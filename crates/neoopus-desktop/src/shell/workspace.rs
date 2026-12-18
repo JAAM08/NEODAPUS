@@ -19,7 +19,7 @@ impl TabViewer for Viewer<'_> {
 
     fn title(&mut self, tab: &mut ViewId) -> egui::WidgetText {
         let info = tab.info();
-        if tab.has_working_content() {
+        if tab.has_working_content() || *tab == ViewId::ResourceExplosion {
             info.title.into()
         } else {
             format!("{} · {}", info.title, info.stage.code()).into()
@@ -32,6 +32,12 @@ impl TabViewer for Viewer<'_> {
             ViewId::Start => crate::views::start::show(app, ui),
             ViewId::BudgetSheet if app.session.is_some() => crate::views::budget::show(app, ui),
             ViewId::Catalog(kind) if app.session.is_some() => crate::views::catalog::show(app, ui, kind),
+            ViewId::AllResources if app.session.is_some() => {
+                crate::views::grouped::show(app, ui, crate::views::grouped::Mode::AllResources)
+            }
+            ViewId::ResourceExplosion if app.session.is_some() => {
+                crate::views::grouped::show(app, ui, crate::views::grouped::Mode::Explosion)
+            }
             ViewId::Messages => crate::views::messages::show(app, ui),
             v if v.needs_project() && app.session.is_none() => {
                 ui.label(RichText::new("Abra una obra para usar esta vista.").color(app.palette.text_muted));

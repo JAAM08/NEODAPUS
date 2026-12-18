@@ -200,6 +200,52 @@ precio de venta sin IVA y con IVA).
   tienen desplazamiento horizontal debajo de su ancho mínimo; la cinta se
   desplaza; la barra de estado recorta primero lo menos importante.
 
+### 3.8 Ajuste a las capturas de OPUS 27 de Antonio (18/12/2026)
+
+Antonio envió capturas de OPUS 27 (presupuesto programable y explosión de
+insumos) como referencia de **organización**. Se copió la disposición y el
+flujo; los íconos, colores, textos y dibujos siguen siendo propios. Lo que no
+existe todavía muestra su estructura con aviso de etapa y sin cifras.
+
+| Elemento de la referencia | En neoøpus M1.0 | Estado |
+|---|---|---|
+| Explorador en árbol: obra → Propuesta / Insumos / Ejecución | Árbol: obra → Propuesta, Insumos (con conteos), Análisis, Herramientas, Ejecución (M2, atenuada) | ✓ |
+| Hoja con columnas #, Tipo, Partida, Concepto, Unidad, Cantidad, PU, Importe, % | Mismas columnas; el total va en el encabezado «Importe»; conceptos en dos renglones; agrupadores con fondo, flecha y carpeta | ✓ |
+| Panel inferior con fichas por tipo de insumo y subtotales | Fichas Todos, Materiales, Mano de obra, Herramienta, Equipo, Auxiliares, Matrices, Fletes, Trabajos; subtotales «—» y tabla vacía hasta M1.3 | estructura ✓, contenido M1.3 |
+| Pestañas verticales «Explorador de reportes» y «Explorador de paramétricos» | Franja derecha con pestañas giradas; abren la lista de informes previstos (M1.8) y la explicación de paramétricas (M1.9) | estructura ✓ |
+| Explosión de insumos agrupada por tipo con subtotal, %, y pie con importes | Grupos «Tipo: …» contraíbles; columnas Clave, Descripción, Unidad, Cantidad, Costo, Importe, Porcentaje; pie con costo directo real y lo demás pendiente | estructura ✓, cantidades M1.3 |
+| Cinta principal: Portapapeles, Editar, Buscar, Filtrar, Agrupar, Cálculo, Mover | Pestaña Presupuesto: Portapapeles (Copiar, Copiar con encabezados, Pegar, Seleccionar todo), Editar (Agrupador, Concepto, Desglosar, Modificar, Eliminar, Deshacer), Buscar (En la obra, En vista), Filtrar (M1.1), Estructura (Arriba, Abajo, Sangrar, Desangrar, Expandir, Contraer), Cálculo (Recalcular, Validar, Columnas) | ✓ (Cortar y filtros por columna en M1.1) |
+| Pestañas «Informe de auditoría / ejecución» abajo a la izquierda | La barra de estado lleva a Validación y Mensajes | equivalente |
+| Botón «Desglosar en pestaña nueva», «Agrupar» de la hoja | No incluidos | M1.1 / M1.3 |
+
+Wireframe de la ventana después del ajuste:
+
+```
+┌ neoøpus M1.0 │ obra                        [Buscar en la obra]  ◧ ▭ ◐ ┐
+│ Proyecto  Presupuesto  Insumos  Análisis  Programación ...            │
+│ [Portapapeles][Editar][Buscar][Filtrar][Estructura][Cálculo][Análisis]│
+├────────────────┬──────────────────────────────────────────────────┬──┤
+│ Explorador     │ Presupuesto ×  Explosión ×                        │R │
+│ ▾ Obra         │ # │ Tipo        │Partida│ Concepto │U│Cant│PU│Imp │e │
+│  ▾ Propuesta   │ 1 │▾▣ Capítulo  │ 01    │ PRELIM…  │ │    │  │ $  │p │
+│    Presupuesto │ 2 │  ▤ Concepto │ 01-001│ texto en │m│ …  │… │ $  │o │
+│    Análisis…   │   │             │       │ 2 líneas │ │    │  │    │r │
+│  ▾ Insumos     ├──────────────────────────────────────────────────┤t │
+│    Todos (n)   │ Desglose Generadores Notas Detalle Validación Msj │e │
+│    Materiales  │ [Todos][Mat][MO][Herr][Eq][Aux][Matr][Flet][Trab] │s │
+│  ▸ Análisis    │ Clave │ Descripción │ U │ Cant │ Rend │ CU │ Total  │P │
+│  ▸ Ejecución   │ (vacío hasta M1.3)                                │a │
+├────────────────┴──────────────────────────────────────────────────┴──┤
+│ estado · avisos · conteos · mensaje        Costo directo · Total: pend│
+└───────────────────────────────────────────────────────────────────────┘
+```
+
+Para seguir ajustando con nuevas capturas: el árbol sale de `ExplorerGroup`
+y `ViewId::info()` (crate `neoopus-app`, `views.rs`); las columnas de la
+hoja de `BudgetColumn` (`state.rs`); las fichas del desglose de
+`shell/context.rs`; la cinta de `shell/ribbon.rs`. Cada cambio de
+organización se anota en la bitácora.
+
 ## 4. Proyectos
 
 ### 4.1 Inicio [M1.0 ✓]

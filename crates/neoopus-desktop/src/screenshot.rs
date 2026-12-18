@@ -57,7 +57,7 @@ impl ScreenshotScript {
                     if let Some(id) = find_concept(app, "02-004") {
                         app.queue.push(Action::SelectNode(id));
                     }
-                    app.prefs.context_tab = ContextTab::Detail;
+                    app.prefs.context_tab = ContextTab::Breakdown;
                 },
             },
             Step {
@@ -116,13 +116,37 @@ impl ScreenshotScript {
                 },
             },
             Step {
-                name: "06_datos_de_la_obra",
+                name: "05b_todos_los_insumos",
                 size: None,
                 setup: |app, ctx, c| {
                     check(
                         c,
                         "Vista de catálogo de materiales abierta",
                         app.dock.as_ref().and_then(|d| d.find_tab(&ViewId::Catalog(ResourceKind::Material))).is_some(),
+                    );
+                    app.dispatch(ctx, Action::OpenView(ViewId::AllResources));
+                },
+            },
+            Step {
+                name: "05c_explosion_de_insumos",
+                size: None,
+                setup: |app, ctx, c| {
+                    check(
+                        c,
+                        "Vista «Todos los insumos» abierta",
+                        app.dock.as_ref().and_then(|d| d.find_tab(&ViewId::AllResources)).is_some(),
+                    );
+                    app.dispatch(ctx, Action::OpenView(ViewId::ResourceExplosion));
+                },
+            },
+            Step {
+                name: "06_datos_de_la_obra",
+                size: None,
+                setup: |app, ctx, c| {
+                    check(
+                        c,
+                        "Vista de explosión de insumos abierta",
+                        app.dock.as_ref().and_then(|d| d.find_tab(&ViewId::ResourceExplosion)).is_some(),
                     );
                     app.dispatch(ctx, Action::ProjectParams);
                     check(c, "Diálogo de datos de la obra abierto", app.dialogs.project.is_some());
@@ -160,7 +184,7 @@ impl ScreenshotScript {
                 name: "09_explorador_de_vistas_y_mensajes",
                 size: None,
                 setup: |app, ctx, _c| {
-                    app.prefs.explorer_tab = crate::state::ExplorerTab::Views;
+                    app.prefs.right_panel = Some(crate::state::RightPanel::Reports);
                     app.dispatch(ctx, Action::ShowMessages);
                 },
             },
@@ -208,7 +232,7 @@ impl ScreenshotScript {
                         format!("Ventana compacta 1024×640 (medido {:.0}×{:.0})", r.width(), r.height()),
                         (r.width() - 1024.0).abs() < 2.0,
                     );
-                    app.prefs.explorer_tab = crate::state::ExplorerTab::Project;
+                    app.prefs.right_panel = None;
                     app.dispatch(ctx, Action::Shortcuts);
                     check(c, "Lista de atajos abierta (F1)", app.dialogs.shortcuts);
                 },

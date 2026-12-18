@@ -24,6 +24,7 @@ pub enum Action {
     Undo,
     Redo,
     Copy,
+    CopyWithHeaders,
     Paste,
     SelectAll,
     // Presupuesto
@@ -37,6 +38,14 @@ pub enum Action {
     ExpandAll,
     CollapseAll,
     ConfigureColumns,
+    /// Mostrar el desglose del concepto activo en el panel inferior.
+    ShowBreakdown,
+    /// Editar la descripción del renglón activo (F2).
+    EditActive,
+    /// Llevar el foco al filtro de la hoja.
+    FocusFilter,
+    /// Recalcular importes y validar.
+    Recalculate,
     ShowValidation,
     SelectNode(NodeId),
     // Navegación y entorno

@@ -22,6 +22,8 @@ pub enum Stage {
     M1_7,
     M1_8,
     M1_9,
+    /// Módulo 2 (estimaciones y control de obra). Fuera del alcance de M1.
+    M2,
 }
 
 impl Stage {
@@ -40,6 +42,7 @@ impl Stage {
             Stage::M1_7 => "M1.7",
             Stage::M1_8 => "M1.8",
             Stage::M1_9 => "M1.9",
+            Stage::M2 => "M2",
         }
     }
 
@@ -55,6 +58,7 @@ impl Stage {
             Stage::M1_7 => "Programación",
             Stage::M1_8 => "Informes",
             Stage::M1_9 => "Herramientas de productividad",
+            Stage::M2 => "Módulo 2: control de obra",
         }
     }
 
@@ -107,15 +111,20 @@ impl RibbonTab {
 pub enum ViewId {
     Start,
     BudgetSheet,
+    BudgetAnalysis,
+    ConceptCatalog,
+    AllResources,
     Catalog(ResourceKind),
     Families,
     ResourceExplosion,
+    ResourceLoad,
     MatrixEditor,
     LaborFactor,
     Crews,
     HourlyCost,
     PriceFooter,
     Indirects,
+    IndirectStaff,
     Financing,
     Profit,
     AdditionalCharges,
@@ -133,39 +142,37 @@ pub enum ViewId {
     CustomFields,
     ImportExport,
     Messages,
+    // Módulo 2: se muestran en el explorador como referencia, deshabilitadas.
+    Estimates,
+    EstimateAnalysis,
+    OffCatalogConcepts,
+    CostAdjustments,
 }
 
-/// Grupo del explorador de vistas.
+/// Grupo (carpeta) del árbol del explorador de vistas.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ExplorerGroup {
-    Work,
-    Catalogs,
+    /// Propuesta: presupuesto y todo lo que se calcula sobre él.
+    Proposal,
+    /// Insumos: catálogos de recursos.
+    Resources,
+    /// Análisis: mano de obra, maquinaria y sobrecostos de detalle.
     Analysis,
-    Overhead,
-    Scheduling,
-    Reports,
-    Productivity,
+    /// Herramientas de productividad e informes.
+    Tools,
+    /// Ejecución: reservado para M2.
+    Execution,
 }
 
 impl ExplorerGroup {
-    pub const ALL: [ExplorerGroup; 7] = [
-        Self::Work,
-        Self::Catalogs,
-        Self::Analysis,
-        Self::Overhead,
-        Self::Scheduling,
-        Self::Reports,
-        Self::Productivity,
-    ];
+    pub const ALL: [ExplorerGroup; 5] = [Self::Proposal, Self::Resources, Self::Analysis, Self::Tools, Self::Execution];
     pub fn label(self) -> &'static str {
         match self {
-            Self::Work => "Obra",
-            Self::Catalogs => "Catálogos",
-            Self::Analysis => "Análisis de precios",
-            Self::Overhead => "Sobrecostos",
-            Self::Scheduling => "Programación",
-            Self::Reports => "Informes",
-            Self::Productivity => "Productividad",
+            Self::Proposal => "Propuesta",
+            Self::Resources => "Insumos",
+            Self::Analysis => "Análisis",
+            Self::Tools => "Herramientas",
+            Self::Execution => "Ejecución (M2)",
         }
     }
 }
@@ -175,33 +182,47 @@ impl ExplorerGroup {
 pub struct ViewInfo {
     pub title: &'static str,
     pub tab: RibbonTab,
-    pub group: ExplorerGroup,
+    /// Carpeta del explorador de vistas; `None` si la vista no aparece en el árbol.
+    pub group: Option<ExplorerGroup>,
     pub stage: Stage,
     /// Qué hará la vista cuando esté completa.
     pub purpose: &'static str,
 }
 
 impl ViewId {
-    /// Todas las vistas de M1, en el orden del explorador.
+    /// Todas las vistas, en el orden del explorador.
     pub fn all() -> Vec<ViewId> {
-        let mut v = vec![ViewId::Start, ViewId::BudgetSheet, ViewId::Messages];
+        let mut v = vec![
+            ViewId::Start,
+            ViewId::Messages,
+            // Propuesta
+            ViewId::BudgetSheet,
+            ViewId::BudgetAnalysis,
+            ViewId::ConceptCatalog,
+            ViewId::Indirects,
+            ViewId::IndirectStaff,
+            ViewId::OverheadSummary,
+            ViewId::ResourceExplosion,
+            ViewId::SupplyProgram,
+            ViewId::ResourceLoad,
+            ViewId::Gantt,
+            ViewId::Calendar,
+            // Insumos
+            ViewId::AllResources,
+        ];
         v.extend(ResourceKind::ALL.iter().map(|k| ViewId::Catalog(*k)));
         v.extend([
             ViewId::Families,
-            ViewId::ResourceExplosion,
+            // Análisis
             ViewId::MatrixEditor,
             ViewId::LaborFactor,
             ViewId::Crews,
             ViewId::HourlyCost,
             ViewId::PriceFooter,
-            ViewId::Indirects,
             ViewId::Financing,
             ViewId::Profit,
             ViewId::AdditionalCharges,
-            ViewId::OverheadSummary,
-            ViewId::Calendar,
-            ViewId::Gantt,
-            ViewId::SupplyProgram,
+            // Herramientas
             ViewId::ReportViewer,
             ViewId::ParametricMatrices,
             ViewId::QuantityTakeoff,
@@ -211,6 +232,11 @@ impl ViewId {
             ViewId::PriceAnalysis,
             ViewId::CustomFields,
             ViewId::ImportExport,
+            // Ejecución (M2)
+            ViewId::Estimates,
+            ViewId::EstimateAnalysis,
+            ViewId::OffCatalogConcepts,
+            ViewId::CostAdjustments,
         ]);
         v
     }
@@ -218,197 +244,253 @@ impl ViewId {
     pub fn info(self) -> ViewInfo {
         use ExplorerGroup as G;
         use RibbonTab as T;
-        let i = |title, tab, group, stage, purpose| ViewInfo { title, tab, group, stage, purpose };
+        let i =
+            |title, tab, group: Option<ExplorerGroup>, stage, purpose| ViewInfo { title, tab, group, stage, purpose };
+        let p = Some(G::Proposal);
+        let a = Some(G::Analysis);
+        let t = Some(G::Tools);
+        let e = Some(G::Execution);
         match self {
-            ViewId::Start => i("Inicio", T::Project, G::Work, Stage::M1_0, "Crear, abrir y retomar obras recientes."),
-            ViewId::BudgetSheet => i(
-                "Hoja de presupuesto",
-                T::Budget,
-                G::Work,
-                Stage::M1_0,
-                "Árbol de capítulos, partidas y conceptos con cantidades, precios unitarios e importes. En M1.0 el precio unitario se captura; en M1.3 vendrá de su matriz.",
-            ),
+            ViewId::Start => i("Inicio", T::Project, None, Stage::M1_0, "Crear, abrir y retomar obras recientes."),
             ViewId::Messages => i(
                 "Mensajes y auditoría",
                 T::Tools,
-                G::Work,
+                None,
                 Stage::M1_0,
                 "Bitácora de acciones, avisos y errores de la sesión.",
             ),
-            ViewId::Catalog(k) => ViewInfo {
-                title: k.catalog_label(),
-                tab: T::Resources,
-                group: G::Catalogs,
-                stage: Stage::M1_2,
-                purpose: "Catálogo de recursos con familias, búsqueda e inserción, historial de precios y cotizaciones. En M1.0 solo consulta, filtro y orden de datos de demostración.",
-            },
-            ViewId::Families => i(
-                "Familias y subfamilias",
-                T::Resources,
-                G::Catalogs,
-                Stage::M1_2,
-                "Clasificación jerárquica de recursos para filtrar, depurar y homologar.",
+            ViewId::BudgetSheet => i(
+                "Presupuesto",
+                T::Budget,
+                p,
+                Stage::M1_0,
+                "Capítulos, partidas y conceptos con cantidades, precios unitarios e importes; abajo, el desglose del concepto seleccionado. En M1.0 el precio unitario se captura; en M1.3 vendrá de su matriz.",
+            ),
+            ViewId::BudgetAnalysis => i(
+                "Análisis de presupuesto",
+                T::Analysis,
+                p,
+                Stage::M1_3,
+                "Resumen del presupuesto por tipo de insumo y por partida, con su participación en el costo directo.",
+            ),
+            ViewId::ConceptCatalog => i(
+                "Conceptos",
+                T::Analysis,
+                p,
+                Stage::M1_3,
+                "Catálogo de conceptos con matriz, reutilizables en otras obras.",
+            ),
+            ViewId::Indirects => i(
+                "Cálculo de indirectos",
+                T::Overhead,
+                p,
+                Stage::M1_6,
+                "Oficina central y de campo por rubro (RLOPSRM art. 211).",
+            ),
+            ViewId::IndirectStaff => i(
+                "Personal en indirectos",
+                T::Overhead,
+                p,
+                Stage::M1_6,
+                "Plantilla de personal indirecto con meses y sueldos.",
+            ),
+            ViewId::OverheadSummary => i(
+                "Cálculo de sobrecostos",
+                T::Overhead,
+                p,
+                Stage::M1_6,
+                "Factor de sobrecosto y precio de venta: indirectos, financiamiento, utilidad y cargos adicionales.",
             ),
             ViewId::ResourceExplosion => i(
                 "Explosión de insumos",
                 T::Resources,
-                G::Analysis,
+                p,
                 Stage::M1_3,
-                "Total de cada insumo en toda la obra, a partir de matrices y cantidades.",
+                "Total de cada insumo en toda la obra, agrupado por tipo, a partir de matrices y cantidades.",
+            ),
+            ViewId::SupplyProgram => i(
+                "Programa de suministros",
+                T::Scheduling,
+                p,
+                Stage::M1_7,
+                "Distribución temporal de materiales, mano de obra y equipo.",
+            ),
+            ViewId::ResourceLoad => i(
+                "Carga de recursos",
+                T::Scheduling,
+                p,
+                Stage::M1_7,
+                "Recursos requeridos por periodo según el programa de obra.",
+            ),
+            ViewId::Gantt => i(
+                "Programa de obra (Gantt)",
+                T::Scheduling,
+                p,
+                Stage::M1_7,
+                "Barras por concepto, duraciones, dependencias, vínculos y ruta crítica.",
+            ),
+            ViewId::Calendar => i(
+                "Calendario de obra",
+                T::Scheduling,
+                p,
+                Stage::M1_7,
+                "Días laborables, feriados, interrupciones y fechas de inicio y término.",
+            ),
+            ViewId::AllResources => ViewInfo {
+                title: "Todos los insumos",
+                tab: T::Resources,
+                group: Some(G::Resources),
+                stage: Stage::M1_2,
+                purpose: "Todos los recursos de la obra agrupados por tipo. En M1.0 solo consulta, filtro y orden.",
+            },
+            ViewId::Catalog(k) => ViewInfo {
+                title: k.catalog_label(),
+                tab: T::Resources,
+                group: Some(G::Resources),
+                stage: Stage::M1_2,
+                purpose: "Catálogo de recursos con familias, búsqueda e inserción, historial de precios y cotizaciones. En M1.0 solo consulta, filtro y orden.",
+            },
+            ViewId::Families => i(
+                "Familias y subfamilias",
+                T::Resources,
+                Some(G::Resources),
+                Stage::M1_2,
+                "Clasificación jerárquica de recursos para filtrar, depurar y homologar.",
             ),
             ViewId::MatrixEditor => i(
                 "Matriz de precio unitario",
                 T::Analysis,
-                G::Analysis,
+                a,
                 Stage::M1_3,
                 "Análisis del concepto: rendimiento, insumos, cuadrillas, básicos anidados, desperdicios y recursos porcentuales.",
             ),
             ViewId::LaborFactor => i(
                 "Salario real (FSR)",
                 T::Analysis,
-                G::Analysis,
+                a,
                 Stage::M1_4,
                 "Factor de salario real por categoría: días pagados y laborados, prestaciones y cuotas (RLOPSRM arts. 190 y 191).",
             ),
             ViewId::Crews => i(
                 "Cuadrillas",
                 T::Analysis,
-                G::Analysis,
+                a,
                 Stage::M1_4,
                 "Integración de categorías por cuadrilla con su costo por jornada.",
             ),
             ViewId::HourlyCost => i(
                 "Costo horario de equipo",
                 T::Analysis,
-                G::Analysis,
+                a,
                 Stage::M1_5,
                 "Cargos fijos, consumos y operación; equipo en reserva, en espera y de renta (RLOPSRM arts. 194 a 206 y 210).",
             ),
             ViewId::PriceFooter => i(
                 "Pie de precios unitarios",
                 T::Overhead,
-                G::Overhead,
+                a,
                 Stage::M1_6,
                 "Configuración de la cascada costo directo → indirectos → financiamiento → utilidad → cargos adicionales.",
-            ),
-            ViewId::Indirects => i(
-                "Costos indirectos",
-                T::Overhead,
-                G::Overhead,
-                Stage::M1_6,
-                "Oficina central y de campo por rubro, personal indirecto (RLOPSRM art. 211).",
             ),
             ViewId::Financing => i(
                 "Financiamiento",
                 T::Overhead,
-                G::Overhead,
+                a,
                 Stage::M1_6,
                 "Flujo de egresos, anticipos y estimaciones con su tasa (RLOPSRM art. 214).",
             ),
-            ViewId::Profit => i(
-                "Utilidad",
-                T::Overhead,
-                G::Overhead,
-                Stage::M1_6,
-                "Porcentaje de utilidad con ISR y PTU (RLOPSRM art. 219).",
-            ),
+            ViewId::Profit => {
+                i("Utilidad", T::Overhead, a, Stage::M1_6, "Porcentaje de utilidad con ISR y PTU (RLOPSRM art. 219).")
+            }
             ViewId::AdditionalCharges => i(
                 "Cargos adicionales",
                 T::Overhead,
-                G::Overhead,
+                a,
                 Stage::M1_6,
                 "Cargos que impone la ley, aplicados después de la utilidad (RLOPSRM art. 220).",
-            ),
-            ViewId::OverheadSummary => i(
-                "Resumen de sobrecostos",
-                T::Overhead,
-                G::Overhead,
-                Stage::M1_6,
-                "Revisión del factor de sobrecosto y del precio de venta.",
-            ),
-            ViewId::Calendar => i(
-                "Calendario de obra",
-                T::Scheduling,
-                G::Scheduling,
-                Stage::M1_7,
-                "Días laborables, feriados, interrupciones y fechas de inicio y término.",
-            ),
-            ViewId::Gantt => i(
-                "Programa de obra (Gantt)",
-                T::Scheduling,
-                G::Scheduling,
-                Stage::M1_7,
-                "Barras por concepto, duraciones, dependencias, vínculos y ruta crítica.",
-            ),
-            ViewId::SupplyProgram => i(
-                "Programa de suministros",
-                T::Scheduling,
-                G::Scheduling,
-                Stage::M1_7,
-                "Distribución temporal de materiales, mano de obra y equipo.",
             ),
             ViewId::ReportViewer => i(
                 "Informes",
                 T::Reports,
-                G::Reports,
+                t,
                 Stage::M1_8,
                 "Explorador de reportes, plantillas, encabezados, vista preliminar e impresión a PDF, Excel y Word.",
             ),
             ViewId::ParametricMatrices => i(
                 "Matrices paramétricas",
                 T::Tools,
-                G::Productivity,
+                t,
                 Stage::M1_9,
                 "Generar matrices a partir de parámetros y agregarlas al presupuesto.",
             ),
             ViewId::QuantityTakeoff => i(
                 "Números generadores",
                 T::Tools,
-                G::Productivity,
+                t,
                 Stage::M1_9,
                 "Operaciones lineales, de áreas, volúmenes y piezas que alimentan la cantidad del concepto.",
             ),
             ViewId::CadMeasure => i(
                 "Medición sobre planos",
                 T::Tools,
-                G::Productivity,
+                t,
                 Stage::M1_9,
                 "Medir sobre DXF y transferir cantidades a generadores.",
             ),
             ViewId::TwoCurrencies => i(
                 "Presupuesto en dos monedas",
                 T::Tools,
-                G::Productivity,
+                t,
                 Stage::M1_9,
                 "Recursos en moneda extranjera con tipo de cambio de la obra.",
             ),
             ViewId::PriceUpdate => i(
                 "Actualizar precios y fechas",
                 T::Tools,
-                G::Productivity,
+                t,
                 Stage::M1_9,
                 "Actualizar costos desde otra obra o desde Excel y recorrer fechas.",
             ),
             ViewId::PriceAnalysis => i(
                 "Análisis gráfico del PU",
                 T::Tools,
-                G::Productivity,
+                t,
                 Stage::M1_9,
                 "Composición del precio unitario y análisis de rendimientos.",
             ),
             ViewId::CustomFields => i(
                 "Campos personalizados",
                 T::Tools,
-                G::Productivity,
+                t,
                 Stage::M1_1,
                 "Campos propios y columnas calculadas con fórmulas; importables desde otra obra.",
             ),
-            ViewId::ImportExport => i(
-                "Importar y exportar",
+            ViewId::ImportExport => {
+                i("Importar y exportar", T::Tools, t, Stage::M1_9, "Intercambio con Excel y otros formatos.")
+            }
+            ViewId::Estimates => {
+                i("Estimaciones", T::Tools, e, Stage::M2, "Estimaciones de obra ejecutada. Pertenece al Módulo 2.")
+            }
+            ViewId::EstimateAnalysis => i(
+                "Análisis de estimaciones",
                 T::Tools,
-                G::Productivity,
-                Stage::M1_9,
-                "Intercambio con Excel y otros formatos.",
+                e,
+                Stage::M2,
+                "Acumulados, amortización de anticipo y retenciones. Pertenece al Módulo 2.",
+            ),
+            ViewId::OffCatalogConcepts => i(
+                "Conceptos fuera de catálogo",
+                T::Tools,
+                e,
+                Stage::M2,
+                "Conceptos extraordinarios durante la ejecución. Pertenece al Módulo 2.",
+            ),
+            ViewId::CostAdjustments => i(
+                "Ajustes de costos",
+                T::Tools,
+                e,
+                Stage::M2,
+                "Ajuste de costos con índices oficiales. Pertenece al Módulo 2.",
             ),
         }
     }
@@ -419,7 +501,15 @@ impl ViewId {
 
     /// `true` si la vista ya tiene funcionalidad (total o parcial) en esta compilación.
     pub fn has_working_content(self) -> bool {
-        matches!(self, ViewId::Start | ViewId::BudgetSheet | ViewId::Messages | ViewId::Catalog(_))
+        matches!(
+            self,
+            ViewId::Start | ViewId::BudgetSheet | ViewId::Messages | ViewId::Catalog(_) | ViewId::AllResources
+        )
+    }
+
+    /// Vistas de M2: visibles en el explorador, pero no se abren desde M1.
+    pub fn is_other_module(self) -> bool {
+        self.info().stage == Stage::M2
     }
 
     /// Vistas que requieren una obra abierta.
@@ -432,7 +522,7 @@ impl ViewId {
     }
 
     pub fn of_group(group: ExplorerGroup) -> Vec<ViewId> {
-        Self::all().into_iter().filter(|v| v.info().group == group).collect()
+        Self::all().into_iter().filter(|v| v.info().group == Some(group)).collect()
     }
 }
 
@@ -447,7 +537,9 @@ mod tests {
         let set: HashSet<_> = all.iter().collect();
         assert_eq!(set.len(), all.len());
         let grouped: usize = ExplorerGroup::ALL.iter().map(|g| ViewId::of_group(*g).len()).sum();
-        assert_eq!(grouped, all.len());
+        let ungrouped = all.iter().filter(|v| v.info().group.is_none()).count();
+        assert_eq!(grouped + ungrouped, all.len());
+        assert_eq!(ungrouped, 2, "solo Inicio y Mensajes quedan fuera del árbol");
         for v in &all {
             assert!(!v.info().title.is_empty());
             assert!(!v.info().purpose.is_empty());
@@ -455,15 +547,20 @@ mod tests {
     }
 
     #[test]
-    fn only_m1_0_views_claim_to_work() {
+    fn only_available_views_claim_to_work() {
         for v in ViewId::all() {
-            if v.has_working_content() && !matches!(v, ViewId::Catalog(_)) {
+            if v.has_working_content() && !matches!(v, ViewId::Catalog(_) | ViewId::AllResources) {
                 assert_eq!(v.info().stage, Stage::M1_0, "{v:?}");
+            }
+            if v.is_other_module() {
+                assert!(!v.has_working_content());
+                assert_eq!(v.info().group, Some(ExplorerGroup::Execution));
             }
         }
         assert!(!ViewId::Gantt.has_working_content());
         assert!(Stage::M1_0.is_available());
         assert!(!Stage::M1_3.is_available());
+        assert!(!Stage::M2.is_available());
     }
 
     #[test]

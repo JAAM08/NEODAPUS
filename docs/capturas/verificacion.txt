@@ -9,6 +9,8 @@ Verificación automática de la interfaz M1.0
 [OK] Deshacer retira el concepto insertado
 [OK] Tras deshacer no quedan cambios pendientes
 [OK] Vista de catálogo de materiales abierta
+[OK] Vista «Todos los insumos» abierta
+[OK] Vista de explosión de insumos abierta
 [OK] Diálogo de datos de la obra abierto
 [OK] Vista pendiente de Gantt abierta
 [OK] Panel de validación visible
@@ -20,4 +22,4 @@ Verificación automática de la interfaz M1.0
 [OK] Lista de atajos abierta (F1)
 [OK] Cerrar obra sin cambios no pide confirmación
 
-19 de 19 comprobaciones correctas.
+21 de 21 comprobaciones correctas.

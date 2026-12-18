@@ -161,28 +161,17 @@ fn groups(c: &mut Ctx<'_>, ui: &mut egui::Ui, tab: RibbonTab) {
             });
         }
         RibbonTab::Budget => {
-            ribbon_group(ui, &pal, "Insertar", |ui| {
-                c.act(
-                    ui,
-                    Icon::AddGroup,
-                    "Agrupador",
-                    Action::InsertGroup,
-                    true,
-                    "Insertar capítulo/partida después del renglón activo (Ctrl+G)",
-                );
-                c.act(ui, Icon::AddRow, "Concepto", Action::InsertConcept, true, "Insertar concepto (Insert)");
-                c.act(ui, Icon::Delete, "Eliminar", Action::Delete, true, "Eliminar la selección (Supr)");
-            });
-            ribbon_group(ui, &pal, "Estructura", |ui| {
-                c.act(ui, Icon::Up, "Subir", Action::MoveUp, true, "Subir renglón (Alt+↑)");
-                c.act(ui, Icon::Down, "Bajar", Action::MoveDown, true, "Bajar renglón (Alt+↓)");
-                c.act(ui, Icon::Indent, "Sangrar", Action::Indent, true, "Mover dentro del agrupador anterior (Alt+→)");
-                c.act(ui, Icon::Outdent, "Desangrar", Action::Outdent, true, "Sacar del agrupador (Alt+←)");
-                c.act(ui, Icon::Expand, "Expandir", Action::ExpandAll, true, "Expandir todos los agrupadores");
-                c.act(ui, Icon::Collapse, "Contraer", Action::CollapseAll, true, "Contraer todos los agrupadores");
-            });
             ribbon_group(ui, &pal, "Portapapeles", |ui| {
                 c.act(ui, Icon::Copy, "Copiar", Action::Copy, true, "Copiar la selección como texto tabulado (Ctrl+C)");
+                c.act(
+                    ui,
+                    Icon::Table,
+                    "Copiar con\nencabezados",
+                    Action::CopyWithHeaders,
+                    true,
+                    "Copiar la selección con el renglón de encabezados",
+                );
+                c.future(ui, Icon::Delete, "Cortar", Stage::M1_1, "Cortar y pegar renglones dentro de la hoja");
                 c.act(
                     ui,
                     Icon::Paste,
@@ -191,20 +180,73 @@ fn groups(c: &mut Ctx<'_>, ui: &mut egui::Ui, tab: RibbonTab) {
                     true,
                     "Pegar renglones desde Excel: Clave, Descripción, Unidad, Cantidad, P. unitario (Ctrl+V)",
                 );
+                c.act(
+                    ui,
+                    Icon::Check,
+                    "Seleccionar\ntodo",
+                    Action::SelectAll,
+                    true,
+                    "Seleccionar todos los renglones visibles (Ctrl+A)",
+                );
             });
-            ribbon_group(ui, &pal, "Vista", |ui| {
-                c.act(ui, Icon::Columns, "Columnas", Action::ConfigureColumns, true, "Elegir columnas visibles");
-                c.act(ui, Icon::Check, "Validar", Action::ShowValidation, true, "Ver observaciones del presupuesto");
-                c.act(ui, Icon::Search, "Buscar", Action::FocusSearch, true, "Buscar en la obra (Ctrl+F)");
-            });
-            ribbon_group(ui, &pal, "Análisis", |ui| {
-                c.future(
+            ribbon_group(ui, &pal, "Editar", |ui| {
+                c.act(
+                    ui,
+                    Icon::AddGroup,
+                    "Agrupador",
+                    Action::InsertGroup,
+                    true,
+                    "Agregar capítulo/partida después del renglón activo (Ctrl+G)",
+                );
+                c.act(ui, Icon::AddRow, "Concepto", Action::InsertConcept, true, "Agregar concepto (Insert)");
+                c.act(
                     ui,
                     Icon::Matrix,
-                    "Asignar\nmatriz",
-                    Stage::M1_3,
-                    "Relacionar el concepto con su matriz de precio unitario",
+                    "Desglosar",
+                    Action::ShowBreakdown,
+                    true,
+                    "Mostrar el desglose del concepto activo en el panel inferior",
                 );
+                c.act(ui, Icon::Pencil, "Modificar", Action::EditActive, true, "Editar el renglón activo (F2)");
+                c.act(ui, Icon::Delete, "Eliminar", Action::Delete, true, "Eliminar la selección (Supr)");
+                c.act(ui, Icon::Undo, "Deshacer", Action::Undo, true, "Deshacer el último cambio (Ctrl+Z)");
+            });
+            ribbon_group(ui, &pal, "Buscar", |ui| {
+                c.act(
+                    ui,
+                    Icon::Search,
+                    "En la obra",
+                    Action::FocusSearch,
+                    false,
+                    "Buscar en presupuesto y catálogos (Ctrl+F)",
+                );
+                c.act(ui, Icon::Columns, "En vista", Action::FocusFilter, true, "Filtrar la hoja por texto");
+            });
+            ribbon_group(ui, &pal, "Filtrar", |ui| {
+                c.future(ui, Icon::Columns, "Por\ncolumna", Stage::M1_1, "Filtrar por el valor de una columna");
+                c.future(ui, Icon::Formula, "Editor", Stage::M1_1, "Filtros combinados con condiciones");
+            });
+            ribbon_group(ui, &pal, "Estructura", |ui| {
+                c.act(ui, Icon::Up, "Arriba", Action::MoveUp, true, "Subir renglón (Alt+↑)");
+                c.act(ui, Icon::Down, "Abajo", Action::MoveDown, true, "Bajar renglón (Alt+↓)");
+                c.act(ui, Icon::Indent, "Sangrar", Action::Indent, true, "Mover dentro del agrupador anterior (Alt+→)");
+                c.act(ui, Icon::Outdent, "Desangrar", Action::Outdent, true, "Sacar del agrupador (Alt+←)");
+                c.act(ui, Icon::Expand, "Expandir", Action::ExpandAll, true, "Expandir todos los agrupadores");
+                c.act(ui, Icon::Collapse, "Contraer", Action::CollapseAll, true, "Contraer todos los agrupadores");
+            });
+            ribbon_group(ui, &pal, "Cálculo", |ui| {
+                c.act(
+                    ui,
+                    Icon::Refresh,
+                    "Recalcular",
+                    Action::Recalculate,
+                    true,
+                    "Recalcular importes y revisar observaciones",
+                );
+                c.act(ui, Icon::Warning, "Validar", Action::ShowValidation, true, "Ver observaciones del presupuesto");
+                c.act(ui, Icon::Columns, "Columnas", Action::ConfigureColumns, true, "Elegir columnas visibles");
+            });
+            ribbon_group(ui, &pal, "Análisis", |ui| {
                 c.future(ui, Icon::Ruler, "Generador", Stage::M1_9, "Números generadores del concepto");
                 c.future(
                     ui,

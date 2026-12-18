@@ -12,6 +12,8 @@ use crate::theme::ThemeMode;
 /// Columnas de la hoja de presupuesto.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum BudgetColumn {
+    RowNumber,
+    Kind,
     Code,
     Description,
     Unit,
@@ -23,7 +25,9 @@ pub enum BudgetColumn {
 }
 
 impl BudgetColumn {
-    pub const ALL: [BudgetColumn; 8] = [
+    pub const ALL: [BudgetColumn; 10] = [
+        Self::RowNumber,
+        Self::Kind,
         Self::Code,
         Self::Description,
         Self::Unit,
@@ -36,13 +40,15 @@ impl BudgetColumn {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Code => "Clave",
-            Self::Description => "Descripción",
+            Self::RowNumber => "#",
+            Self::Kind => "Tipo",
+            Self::Code => "Partida",
+            Self::Description => "Concepto",
             Self::Unit => "Unidad",
             Self::Quantity => "Cantidad",
-            Self::UnitPrice => "P. unitario",
+            Self::UnitPrice => "PU",
             Self::Amount => "Importe",
-            Self::Share => "% del total",
+            Self::Share => "%",
             Self::Origin => "Origen del PU",
         }
     }
@@ -61,19 +67,21 @@ impl BudgetColumn {
 
     pub fn default_width(self) -> f32 {
         match self {
-            Self::Code => 90.0,
-            Self::Description => 420.0,
-            Self::Unit => 56.0,
-            Self::Quantity => 96.0,
-            Self::UnitPrice => 110.0,
+            Self::RowNumber => 34.0,
+            Self::Kind => 128.0,
+            Self::Code => 74.0,
+            Self::Description => 400.0,
+            Self::Unit => 50.0,
+            Self::Quantity => 88.0,
+            Self::UnitPrice => 100.0,
             Self::Amount => 128.0,
-            Self::Share => 72.0,
+            Self::Share => 60.0,
             Self::Origin => 92.0,
         }
     }
 
     pub fn is_numeric(self) -> bool {
-        matches!(self, Self::Quantity | Self::UnitPrice | Self::Amount | Self::Share)
+        matches!(self, Self::Quantity | Self::UnitPrice | Self::Amount | Self::Share | Self::RowNumber)
     }
 
     /// La descripción no se puede ocultar: es el ancla de la hoja.
@@ -82,24 +90,19 @@ impl BudgetColumn {
     }
 }
 
-/// Pestañas del explorador lateral.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum ExplorerTab {
-    #[default]
-    Project,
-    Views,
+/// Exploradores del costado derecho (pestañas verticales).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RightPanel {
     Reports,
     Parametric,
 }
 
-impl ExplorerTab {
-    pub const ALL: [ExplorerTab; 4] = [Self::Project, Self::Views, Self::Reports, Self::Parametric];
+impl RightPanel {
+    pub const ALL: [RightPanel; 2] = [Self::Reports, Self::Parametric];
     pub fn label(self) -> &'static str {
         match self {
-            Self::Project => "Proyecto",
-            Self::Views => "Vistas",
-            Self::Reports => "Reportes",
-            Self::Parametric => "Paramétricas",
+            Self::Reports => "Explorador de reportes",
+            Self::Parametric => "Explorador de paramétricos",
         }
     }
 }
@@ -107,22 +110,23 @@ impl ExplorerTab {
 /// Pestañas del panel contextual inferior.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ContextTab {
+    /// Desglose del concepto: fichas por tipo de insumo y su tabla.
     #[default]
-    Detail,
-    Matrix,
+    Breakdown,
     Takeoff,
     Notes,
+    Detail,
     Validation,
     Messages,
 }
 
 impl ContextTab {
     pub const ALL: [ContextTab; 6] =
-        [Self::Detail, Self::Matrix, Self::Takeoff, Self::Notes, Self::Validation, Self::Messages];
+        [Self::Breakdown, Self::Takeoff, Self::Notes, Self::Detail, Self::Validation, Self::Messages];
     pub fn label(self) -> &'static str {
         match self {
+            Self::Breakdown => "Desglose",
             Self::Detail => "Detalle",
-            Self::Matrix => "Matriz",
             Self::Takeoff => "Generadores",
             Self::Notes => "Notas",
             Self::Validation => "Validación",
@@ -139,7 +143,7 @@ pub struct Prefs {
     pub show_explorer: bool,
     pub show_context: bool,
     pub ribbon_collapsed: bool,
-    pub explorer_tab: ExplorerTab,
+    pub right_panel: Option<RightPanel>,
     pub context_tab: ContextTab,
     pub hidden_columns: HashSet<BudgetColumn>,
     pub recent: Vec<PathBuf>,
@@ -152,8 +156,8 @@ impl Default for Prefs {
             show_explorer: true,
             show_context: true,
             ribbon_collapsed: false,
-            explorer_tab: ExplorerTab::Project,
-            context_tab: ContextTab::Detail,
+            right_panel: None,
+            context_tab: ContextTab::Breakdown,
             hidden_columns: [BudgetColumn::Origin].into(),
             recent: Vec::new(),
         }
@@ -193,6 +197,8 @@ pub struct BudgetViewState {
     pub collapsed: HashSet<NodeId>,
     pub editing: Option<CellEdit>,
     pub filter: String,
+    /// Pedir foco para el filtro en el siguiente cuadro.
+    pub focus_filter: bool,
     pub scroll_to: Option<NodeId>,
 }
 
@@ -264,6 +270,12 @@ impl Default for CatalogViewState {
 #[derive(Clone, Debug, Default)]
 pub struct ViewStates {
     pub budget: BudgetViewState,
+    /// Tipos contraídos en las vistas agrupadas por tipo (todos los insumos, explosión).
+    pub grouped_collapsed: HashSet<ResourceKind>,
+    /// Filtro de las vistas agrupadas por tipo.
+    pub grouped_filter: String,
+    /// Ficha activa del desglose (None = todos los tipos de insumo).
+    pub breakdown_kind: Option<ResourceKind>,
     /// Nota en edición en el panel contextual: (elemento, texto).
     pub notes: Option<(NodeId, String)>,
     pub catalogs: HashMap<ResourceKind, CatalogViewState>,

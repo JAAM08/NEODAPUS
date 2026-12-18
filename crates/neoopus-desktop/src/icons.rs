@@ -565,3 +565,55 @@ pub fn icon_button(
     }
     resp.on_hover_text(tooltip)
 }
+
+/// Ícono propio de cada vista (árbol del explorador y pestañas).
+pub fn view_icon(view: neoopus_app::ViewId) -> Icon {
+    use neoopus_app::ViewId as V;
+    use neoopus_domain::ResourceKind as K;
+    match view {
+        V::Start => Icon::Project,
+        V::Messages => Icon::Messages,
+        V::BudgetSheet => Icon::Table,
+        V::BudgetAnalysis => Icon::Chart,
+        V::ConceptCatalog => Icon::Columns,
+        V::AllResources => Icon::Family,
+        V::Catalog(K::Material) => Icon::Brick,
+        V::Catalog(K::Labor) => Icon::Worker,
+        V::Catalog(K::Tool) => Icon::Wrench,
+        V::Catalog(K::Equipment) => Icon::Machine,
+        V::Catalog(K::Auxiliary) => Icon::Flask,
+        V::Catalog(K::Matrix) => Icon::Matrix,
+        V::Catalog(K::Freight) => Icon::Truck,
+        V::Catalog(K::Subcontract) => Icon::Hammer,
+        V::Families => Icon::Family,
+        V::ResourceExplosion => Icon::Import,
+        V::ResourceLoad => Icon::Chart,
+        V::MatrixEditor => Icon::Matrix,
+        V::LaborFactor => Icon::People,
+        V::Crews => Icon::Worker,
+        V::HourlyCost => Icon::Machine,
+        V::PriceFooter => Icon::Percent,
+        V::Indirects => Icon::Building,
+        V::IndirectStaff => Icon::People,
+        V::Financing => Icon::Bank,
+        V::Profit => Icon::Growth,
+        V::AdditionalCharges => Icon::Balance,
+        V::OverheadSummary => Icon::Percent,
+        V::Calendar => Icon::Calendar,
+        V::Gantt => Icon::Gantt,
+        V::SupplyProgram => Icon::Supply,
+        V::ReportViewer => Icon::Report,
+        V::ParametricMatrices => Icon::Parametric,
+        V::QuantityTakeoff => Icon::Ruler,
+        V::CadMeasure => Icon::Pencil,
+        V::TwoCurrencies => Icon::Currency,
+        V::PriceUpdate => Icon::Refresh,
+        V::PriceAnalysis => Icon::Chart,
+        V::CustomFields => Icon::Formula,
+        V::ImportExport => Icon::Import,
+        V::Estimates => Icon::Report,
+        V::EstimateAnalysis => Icon::Chart,
+        V::OffCatalogConcepts => Icon::AddRow,
+        V::CostAdjustments => Icon::Refresh,
+    }
+}

@@ -9,7 +9,9 @@ use crate::theme::Palette;
 
 /// Botón de la cinta: ícono arriba y texto abajo, ancho fijo.
 pub fn ribbon_button(ui: &mut Ui, pal: &Palette, glyph: Icon, label: &str, enabled: bool, tooltip: &str) -> Response {
-    let size = Vec2::new(64.0, 50.0);
+    // El ancho crece con el texto para que ninguna palabra se corte.
+    let text_w = ui.painter().layout_no_wrap(label.to_string(), egui::FontId::proportional(11.0), pal.text).size().x;
+    let size = Vec2::new((text_w + 10.0).max(56.0), 50.0);
     let (rect, resp) = ui.allocate_exact_size(size, if enabled { Sense::click() } else { Sense::hover() });
     if ui.is_rect_visible(rect) {
         let hovered = enabled && resp.hovered();
@@ -26,7 +28,7 @@ pub fn ribbon_button(ui: &mut Ui, pal: &Palette, glyph: Icon, label: &str, enabl
         let icon_color = if enabled { pal.accent } else { color };
         let icon_rect = egui::Rect::from_center_size(rect.center_top() + egui::vec2(0.0, 14.0), egui::vec2(20.0, 20.0));
         icons::paint(ui.painter(), icon_rect, glyph, icon_color);
-        let galley = ui.painter().layout(label.to_string(), egui::FontId::proportional(11.0), color, size.x - 4.0);
+        let galley = ui.painter().layout_no_wrap(label.to_string(), egui::FontId::proportional(11.0), color);
         let text_pos = egui::pos2(rect.center().x - galley.size().x / 2.0, rect.top() + 28.0);
         ui.painter().galley(text_pos, galley, color);
     }

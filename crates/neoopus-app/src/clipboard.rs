@@ -10,11 +10,15 @@ use neoopus_domain::{Budget, BudgetNode, Money, NodeId, NodeKind, Quantity};
 pub const HEADER: &str = "Clave\tDescripción\tUnidad\tCantidad\tP. unitario\tImporte";
 
 /// Convierte los elementos indicados en TSV. `amount` da el importe de cada uno.
-pub fn to_tsv(budget: &Budget, ids: &[NodeId], amount: impl Fn(NodeId) -> Money) -> String {
-    let mut out = String::from(HEADER);
+/// Con `with_header` se agrega el renglón de encabezados.
+pub fn to_tsv(budget: &Budget, ids: &[NodeId], amount: impl Fn(NodeId) -> Money, with_header: bool) -> String {
+    let mut lines: Vec<String> = Vec::with_capacity(ids.len() + 1);
+    if with_header {
+        lines.push(HEADER.to_string());
+    }
     for id in ids {
         let Some(n) = budget.get(*id) else { continue };
-        out.push('\n');
+        let mut out = String::new();
         let clean = |s: &str| s.replace(['\t', '\n', '\r'], " ");
         match n.kind {
             NodeKind::Group => {
@@ -30,8 +34,9 @@ pub fn to_tsv(budget: &Budget, ids: &[NodeId], amount: impl Fn(NodeId) -> Money)
                 amount(*id).0
             )),
         }
+        lines.push(out);
     }
-    out
+    lines.join("\n")
 }
 
 /// Resultado de interpretar texto pegado.
@@ -92,7 +97,8 @@ mod tests {
                 BudgetNode::concept("01.01", "Muro", "m2", Quantity(dec!(12.5)), Money(dec!(350.10))),
             )
             .unwrap();
-        let tsv = to_tsv(&b, &[g, c], |_| Money(dec!(1)));
+        let tsv = to_tsv(&b, &[g, c], |_| Money(dec!(1)), true);
+        assert_eq!(to_tsv(&b, &[g, c], |_| Money(dec!(1)), false).lines().count(), 2);
         let parsed = parse_tsv(&tsv);
         assert!(parsed.rejected.is_empty());
         assert_eq!(parsed.nodes.len(), 2);

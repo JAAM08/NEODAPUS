@@ -10,11 +10,14 @@ use neoopus_domain::{Money, NodeField, NodeId, NodeValue, Quantity};
 
 use crate::actions::Action;
 use crate::app::NeoApp;
+use crate::icons::Icon;
 use crate::state::{BudgetColumn, CellEdit};
 
-const ROW_H: f32 = 21.0;
+const ROW_H: f32 = 22.0;
+/// Altura de un concepto: dos renglones de descripción.
+const CONCEPT_ROW_H: f32 = 36.0;
 /// Ancho mínimo de la hoja; por debajo aparece la barra de desplazamiento horizontal.
-const BUDGET_MIN_WIDTH: f32 = 860.0;
+const BUDGET_MIN_WIDTH: f32 = 900.0;
 
 pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
     let pal = app.palette;
@@ -24,15 +27,18 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
 
     // Barra propia de la vista.
     let counts = format!("{} renglón(es) visibles · {} seleccionados", rows.len(), app.views.budget.selection.len());
-    let filter = &mut app.views.budget.filter;
+    let crate::state::BudgetViewState { filter, focus_filter, .. } = &mut app.views.budget;
     egui::Sides::new().shrink_right().truncate().show(
         ui,
         |ui| {
-            ui.add(
+            let fr = ui.add(
                 egui::TextEdit::singleline(filter)
                     .hint_text("Filtrar renglones por clave, descripción o unidad")
                     .desired_width(300.0),
             );
+            if std::mem::take(focus_filter) {
+                fr.request_focus();
+            }
             if !filter.is_empty()
                 && crate::widgets::tool_button(ui, &pal, crate::icons::Icon::Close, true, "Quitar filtro").clicked()
             {
@@ -272,6 +278,24 @@ fn table(app: &mut NeoApp, ui: &mut egui::Ui, rows: &[VisibleRow]) {
     let pal = app.palette;
     let cols = app.prefs.visible_columns();
     let scroll_idx = app.views.budget.scroll_to.take().and_then(|id| rows.iter().position(|r| r.id == id));
+    // Los conceptos ocupan dos renglones de texto; los agrupadores, uno.
+    let heights: Vec<f32> =
+        rows.iter().map(|r| if r.kind == neoopus_domain::NodeKind::Concept { CONCEPT_ROW_H } else { ROW_H }).collect();
+    // Desplazamiento solo vertical: `scroll_to_row` también movería la barra
+    // horizontal que envuelve la tabla y escondería las primeras columnas.
+    let scroll_offset = scroll_idx.map(|i| {
+        let view_h = (ui.available_height() - 24.0).max(ROW_H);
+        let spacing = ui.spacing().item_spacing.y;
+        // Se alinea al borde superior de un renglón para que ninguno quede
+        // cortado bajo el encabezado, dejando el renglón buscado hacia el centro.
+        let mut first = i;
+        let mut above = heights[i] / 2.0;
+        while first > 0 && above + heights[first - 1] + spacing <= view_h / 2.0 {
+            first -= 1;
+            above += heights[first] + spacing;
+        }
+        heights[..first].iter().map(|h| h + spacing).sum::<f32>()
+    });
 
     let mut builder = TableBuilder::new(ui)
         .id_salt("budget_table")
@@ -282,14 +306,14 @@ fn table(app: &mut NeoApp, ui: &mut egui::Ui, rows: &[VisibleRow]) {
         .auto_shrink([false, false]);
     for c in &cols {
         let col = if *c == BudgetColumn::Description {
-            Column::remainder().at_least(180.0).clip(true)
+            Column::remainder().at_least(200.0).clip(true)
         } else {
             Column::initial(c.default_width()).at_least(40.0).clip(true)
         };
         builder = builder.column(col);
     }
-    if let Some(i) = scroll_idx {
-        builder = builder.scroll_to_row(i, Some(Align::Center));
+    if let Some(offset) = scroll_offset {
+        builder = builder.vertical_scroll_offset(offset);
     }
 
     // Acciones diferidas (no se puede mutar la sesión mientras se dibuja).
@@ -300,28 +324,39 @@ fn table(app: &mut NeoApp, ui: &mut egui::Ui, rows: &[VisibleRow]) {
     let mut context_target: Option<NodeId> = None;
 
     let level_labels: Vec<String> = app.session.as_ref().map(|s| s.doc().info.level_labels.clone()).unwrap_or_default();
+    let direct_cost = app.session.as_ref().map(|s| s.totals().direct_cost.format(2)).unwrap_or_default();
 
     builder
-        .header(22.0, |mut header| {
+        .header(24.0, |mut header| {
             for c in &cols {
                 header.col(|ui| {
-                    let text = RichText::new(c.label()).strong().size(11.5).color(pal.text_muted);
-                    if c.is_numeric() {
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.label(text));
+                    let label = if *c == BudgetColumn::Amount {
+                        format!("Importe {direct_cost}")
                     } else {
-                        ui.label(text);
+                        c.label().to_string()
+                    };
+                    let text = RichText::new(label).strong().size(11.5).color(pal.text);
+                    if c.is_numeric() {
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            ui.add(egui::Label::new(text).truncate())
+                        });
+                    } else {
+                        ui.with_layout(Layout::centered_and_justified(egui::Direction::LeftToRight), |ui| {
+                            ui.add(egui::Label::new(text).truncate())
+                        });
                     }
                 });
             }
         })
         .body(|body| {
-            body.rows(ROW_H, rows.len(), |mut row| {
-                let r = rows[row.index()];
+            body.heterogeneous_rows(heights.into_iter(), |mut row| {
+                let index = row.index();
+                let r = rows[index];
                 let is_group = r.kind == neoopus_domain::NodeKind::Group;
                 let selected = app.views.budget.selection.contains(&r.id);
                 row.set_selected(selected);
                 for c in &cols {
-                    let (rect, resp) = row.col(|ui| {
+                    let (_rect, resp) = row.col(|ui| {
                         if is_group && !selected {
                             ui.painter().rect_filled(
                                 ui.max_rect().expand2(egui::vec2(4.0, 1.0)),
@@ -335,63 +370,99 @@ fn table(app: &mut NeoApp, ui: &mut egui::Ui, rows: &[VisibleRow]) {
                             edit_result = edit_cell(app, ui);
                             return;
                         }
-                        if *c == BudgetColumn::Description {
-                            ui.add_space(4.0 + r.depth as f32 * 16.0);
-                            if is_group {
-                                let collapsed = app.views.budget.collapsed.contains(&r.id);
-                                let glyph = if !r.has_children {
-                                    crate::icons::Icon::Dot
-                                } else if collapsed {
-                                    crate::icons::Icon::ChevronRight
-                                } else {
-                                    crate::icons::Icon::ChevronDown
-                                };
-                                let tr = crate::icons::icon_button(
-                                    ui,
-                                    glyph,
-                                    10.0,
-                                    true,
-                                    pal.text_muted,
-                                    pal.accent_soft,
-                                    if collapsed { "Expandir" } else { "Contraer" },
-                                );
-                                if tr.clicked() && r.has_children {
-                                    toggle = Some(r.id);
-                                }
-                            } else {
-                                ui.add_space(18.0);
+                        let dim = |rt: RichText| if r.is_match { rt } else { rt.color(pal.text_muted) };
+                        match c {
+                            BudgetColumn::RowNumber => {
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    ui.label(RichText::new((index + 1).to_string()).size(11.0).color(pal.text_muted));
+                                });
                             }
-                        }
-                        let text = cell_text(app, r.id, *c);
-                        let mut rt = RichText::new(text);
-                        if is_group {
-                            rt = rt.strong().color(if *c == BudgetColumn::Code && r.depth == 0 {
-                                pal.brand
-                            } else {
-                                pal.text
-                            });
-                        }
-                        if !r.is_match {
-                            rt = rt.color(pal.text_muted);
-                        }
-                        if *c == BudgetColumn::Origin {
-                            rt = rt.small().color(pal.text_muted);
-                        }
-                        if c.is_numeric() {
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                ui.add(egui::Label::new(rt.monospace()).truncate().selectable(false));
-                            });
-                        } else {
-                            let label = egui::Label::new(rt).truncate().selectable(false);
-                            let hover = ui.add(label);
-                            if *c == BudgetColumn::Description && is_group {
-                                let lvl =
-                                    level_labels.get(r.depth).or(level_labels.last()).cloned().unwrap_or_default();
-                                hover.on_hover_text(lvl);
+                            BudgetColumn::Kind => {
+                                ui.spacing_mut().item_spacing.x = 3.0;
+                                ui.add_space(r.depth as f32 * 12.0);
+                                if is_group {
+                                    let collapsed = app.views.budget.collapsed.contains(&r.id);
+                                    let glyph = if !r.has_children {
+                                        Icon::Dot
+                                    } else if collapsed {
+                                        Icon::ChevronRight
+                                    } else {
+                                        Icon::ChevronDown
+                                    };
+                                    let tr = crate::icons::icon_button(
+                                        ui,
+                                        glyph,
+                                        10.0,
+                                        true,
+                                        pal.text_muted,
+                                        pal.accent_soft,
+                                        if collapsed { "Expandir" } else { "Contraer" },
+                                    );
+                                    if tr.clicked() && r.has_children {
+                                        toggle = Some(r.id);
+                                    }
+                                    crate::icons::icon(ui, Icon::Open, 14.0, pal.brand);
+                                    let lvl =
+                                        level_labels.get(r.depth).or(level_labels.last()).cloned().unwrap_or_default();
+                                    ui.add(
+                                        egui::Label::new(dim(RichText::new(lvl).strong().color(pal.text)))
+                                            .truncate()
+                                            .selectable(false),
+                                    );
+                                } else {
+                                    ui.add_space(18.0);
+                                    crate::icons::icon(ui, Icon::Columns, 13.0, pal.accent);
+                                    ui.add(
+                                        egui::Label::new(dim(RichText::new("Concepto").color(pal.text)))
+                                            .truncate()
+                                            .selectable(false),
+                                    );
+                                }
+                            }
+                            BudgetColumn::Description => {
+                                let text = cell_text(app, r.id, *c);
+                                if is_group {
+                                    ui.add(
+                                        egui::Label::new(dim(RichText::new(text).strong().color(pal.text)))
+                                            .truncate()
+                                            .selectable(false),
+                                    );
+                                } else {
+                                    // Dos renglones visibles; el resto se recorta y se ve completo en la ayuda.
+                                    let resp = ui.add(
+                                        egui::Label::new(dim(RichText::new(&text).size(11.5).color(pal.text)))
+                                            .wrap()
+                                            .selectable(false),
+                                    );
+                                    if text.len() > 90 {
+                                        resp.on_hover_text(text);
+                                    }
+                                }
+                            }
+                            _ => {
+                                let text = cell_text(app, r.id, *c);
+                                let mut rt = RichText::new(text);
+                                if is_group {
+                                    rt = rt.strong().color(if *c == BudgetColumn::Code && r.depth == 0 {
+                                        pal.brand
+                                    } else {
+                                        pal.text
+                                    });
+                                }
+                                rt = dim(rt);
+                                if *c == BudgetColumn::Origin {
+                                    rt = rt.small().color(pal.text_muted);
+                                }
+                                if c.is_numeric() {
+                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                        ui.add(egui::Label::new(rt.monospace()).truncate().selectable(false));
+                                    });
+                                } else {
+                                    ui.add(egui::Label::new(rt).truncate().selectable(false));
+                                }
                             }
                         }
                     });
-                    let _ = rect;
                     if resp.double_clicked() {
                         double = Some((r.id, *c));
                     } else if resp.clicked() {

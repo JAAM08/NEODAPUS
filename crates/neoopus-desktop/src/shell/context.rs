@@ -12,10 +12,12 @@ use crate::widgets::stage_badge;
 
 pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
     let pal = app.palette;
+    // En pantallas bajas el panel no puede comerse la hoja: máximo 40 % del alto.
+    let max_h = (ui.ctx().content_rect().height() * 0.4).clamp(120.0, 520.0);
     egui::Panel::bottom("context_panel")
         .resizable(true)
-        .default_size(190.0)
-        .size_range(90.0..=520.0)
+        .default_size(250.0_f32.min(max_h))
+        .size_range(90.0..=max_h)
         .frame(
             egui::Frame::new()
                 .fill(pal.surface)
@@ -50,13 +52,8 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
             });
             ui.separator();
             match app.prefs.context_tab {
+                ContextTab::Breakdown => breakdown(app, ui),
                 ContextTab::Detail => detail(app, ui),
-                ContextTab::Matrix => pending(
-                    app,
-                    ui,
-                    neoopus_app::Stage::M1_3,
-                    "Desglose de la matriz del concepto: insumos, cuadrillas, básicos, rendimiento y desperdicios.",
-                ),
                 ContextTab::Takeoff => pending(
                     app,
                     ui,
@@ -237,4 +234,133 @@ fn messages(app: &mut NeoApp, ui: &mut egui::Ui) {
             });
         }
     });
+}
+
+/// Desglose del concepto activo: fichas por tipo de insumo con su subtotal y
+/// la tabla de insumos de la matriz. En M1.0 no hay matrices: se muestra la
+/// estructura sin cifras y el precio unitario capturado del concepto.
+fn breakdown(app: &mut NeoApp, ui: &mut egui::Ui) {
+    use crate::icons::{self, Icon};
+    use neoopus_domain::ResourceKind as K;
+    let pal = app.palette;
+    let Some(s) = app.session.as_ref() else { return };
+    let node = app.views.budget.active.and_then(|id| s.doc().budget.get(id)).cloned();
+    let pu_decimals = s.doc().info.rounding.unit_price_decimals;
+
+    // Fichas por tipo de insumo.
+    let tabs: [(Option<K>, &str, Icon); 9] = [
+        (None, "Todos", Icon::Family),
+        (Some(K::Material), "Materiales", Icon::Brick),
+        (Some(K::Labor), "Mano de obra", Icon::Worker),
+        (Some(K::Tool), "Herramienta", Icon::Wrench),
+        (Some(K::Equipment), "Equipo", Icon::Machine),
+        (Some(K::Auxiliary), "Auxiliares", Icon::Flask),
+        (Some(K::Matrix), "Matrices", Icon::Matrix),
+        (Some(K::Freight), "Fletes", Icon::Truck),
+        (Some(K::Subcontract), "Trabajos", Icon::Hammer),
+    ];
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 2.0;
+        for (kind, label, glyph) in tabs {
+            let selected = app.views.breakdown_kind == kind;
+            let (rect, resp) = ui.allocate_exact_size(egui::vec2(78.0, 56.0), egui::Sense::click());
+            if selected {
+                ui.painter().rect(
+                    rect,
+                    3.0,
+                    pal.accent_soft,
+                    egui::Stroke::new(1.0, pal.accent),
+                    egui::StrokeKind::Inside,
+                );
+            } else if resp.hovered() {
+                ui.painter().rect_filled(rect, 3.0, pal.surface_alt);
+            }
+            let p = ui.painter();
+            p.text(
+                rect.center_top() + egui::vec2(0.0, 9.0),
+                egui::Align2::CENTER_CENTER,
+                label,
+                egui::FontId::proportional(11.0),
+                pal.text,
+            );
+            // Sin matriz no hay subtotal: se muestra «—», nunca un cero inventado.
+            p.text(
+                rect.center_top() + egui::vec2(0.0, 22.0),
+                egui::Align2::CENTER_CENTER,
+                "—",
+                egui::FontId::proportional(11.0),
+                pal.text_muted,
+            );
+            icons::paint(
+                p,
+                egui::Rect::from_center_size(rect.center_bottom() - egui::vec2(0.0, 13.0), egui::vec2(20.0, 20.0)),
+                glyph,
+                pal.accent,
+            );
+            if resp.on_hover_text(format!("{label}: subtotal disponible cuando exista la matriz (M1.3)")).clicked() {
+                app.views.breakdown_kind = kind;
+            }
+        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            for (g, tip) in [
+                (Icon::Delete, "Quitar insumo de la matriz"),
+                (Icon::AddRow, "Insertar insumo (F5)"),
+                (Icon::Down, "Bajar insumo"),
+                (Icon::Up, "Subir insumo"),
+            ] {
+                crate::widgets::tool_button(ui, &pal, g, false, &format!("{tip} · disponible en M1.3"));
+            }
+        });
+    });
+
+    // Concepto activo.
+    let heading = match &node {
+        Some(n) if !n.is_group() => format!(
+            "{}  {} · PU capturado {} · sin matriz",
+            n.code,
+            n.description.chars().take(90).collect::<String>(),
+            n.unit_price.format(pu_decimals)
+        ),
+        Some(n) => format!("{}  {} · los agrupadores no tienen matriz", n.code, n.description),
+        None => "Seleccione un concepto del presupuesto para ver su desglose.".to_string(),
+    };
+    ui.label(RichText::new(heading).small().color(pal.text_muted));
+
+    // Tabla de insumos de la matriz (estructura de M1.3, vacía en M1.0).
+    use egui_extras::{Column, TableBuilder};
+    TableBuilder::new(ui)
+        .id_salt("breakdown_table")
+        .striped(true)
+        .resizable(true)
+        .auto_shrink([false, false])
+        .column(Column::initial(80.0))
+        .column(Column::remainder().at_least(200.0))
+        .column(Column::initial(60.0))
+        .column(Column::initial(90.0))
+        .column(Column::initial(90.0))
+        .column(Column::initial(100.0))
+        .column(Column::initial(100.0))
+        .column(Column::initial(90.0))
+        .header(22.0, |mut h| {
+            for t in ["Clave", "Descripción", "Unidad", "Cantidad", "Rendimiento", "Costo unitario", "Total", "Define rend."] {
+                h.col(|ui| {
+                    ui.label(RichText::new(t).strong().size(11.5).color(pal.text));
+                });
+            }
+        })
+        .body(|mut body| {
+            body.row(26.0, |mut row| {
+                row.col(|_ui| {});
+                row.col(|ui| {
+                    ui.label(
+                        RichText::new("Las matrices de precio unitario llegan en M1.3; aquí aparecerán sus insumos con cantidad, rendimiento y costo.")
+                            .italics()
+                            .color(pal.brand),
+                    );
+                });
+                for _ in 0..6 {
+                    row.col(|_ui| {});
+                }
+            });
+        });
 }

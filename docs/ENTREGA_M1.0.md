@@ -117,3 +117,15 @@ carpeta `neoopus` y ejecutar `cargo run --release -p neoopus-desktop -- --demo`.
 3. Después: versiones del presupuesto (base para M2), arrastrar y soltar,
    edición masiva, columnas con campos personalizados y escritura
    incremental en SQLite.
+
+## Adenda (18/12/2026): ajuste a las capturas de OPUS 27
+
+Después de la entrega, Antonio mandó capturas de OPUS 27 para acercar la
+organización de la ventana. Cambios: explorador en árbol, hoja con columnas
+#, Tipo y Partida y el total en el encabezado de Importe, panel inferior de
+desglose con fichas por tipo de insumo, pestañas verticales de reportes y
+paramétricos, vista «Todos los insumos», vista de explosión de insumos
+agrupada por tipo (sin cantidades hasta M1.3) y cinta de Presupuesto
+reagrupada. Detalle en UI_UX_M1.md §3.8 y bitácora D-014 y D-015.
+Verificación: fmt y clippy limpios, 60 pruebas, recorrido de interfaz 21/21.
+M1.1 sigue sin iniciar.

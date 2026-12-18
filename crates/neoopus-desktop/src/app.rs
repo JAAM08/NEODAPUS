@@ -61,6 +61,9 @@ impl NeoApp {
         if opts.reset_layout || opts.screenshot_dir.is_some() {
             prefs = Prefs::default();
             dock = default_dock();
+            // También se olvida el estado guardado de egui (desplazamientos,
+            // anchos de columna), para empezar desde una ventana limpia.
+            cc.egui_ctx.memory_mut(|m| *m = Default::default());
         }
         // Las vistas que requieren obra no se restauran sin obra.
         dock.retain_tabs(|v| !v.needs_project());
@@ -388,7 +391,8 @@ impl NeoApp {
                     None => {}
                 }
             }
-            Action::Copy => self.copy_selection(ctx),
+            Action::Copy => self.copy_selection(ctx, false),
+            Action::CopyWithHeaders => self.copy_selection(ctx, true),
             Action::Paste => match arboard::Clipboard::new().and_then(|mut c| c.get_text()) {
                 Ok(text) => self.paste_text(&text),
                 Err(e) => self.log.warn(format!("No se pudo leer el portapapeles ({e}). Use Ctrl+V sobre la hoja.")),
@@ -471,6 +475,32 @@ impl NeoApp {
                 }
             }
             Action::ConfigureColumns => self.dialogs.columns = true,
+            Action::ShowBreakdown => {
+                self.prefs.show_context = true;
+                self.prefs.context_tab = ContextTab::Breakdown;
+            }
+            Action::EditActive => {
+                self.open_view(ViewId::BudgetSheet);
+                match self.views.budget.active {
+                    Some(id) => crate::views::budget::start_edit(self, id, crate::state::BudgetColumn::Description),
+                    None => self.log.info("Seleccione un renglón para modificarlo."),
+                }
+            }
+            Action::FocusFilter => {
+                self.open_view(ViewId::BudgetSheet);
+                self.views.budget.focus_filter = true;
+            }
+            Action::Recalculate => {
+                let s = self.session.as_ref().expect("verificado");
+                let t = s.totals();
+                let issues = s.issues().len();
+                self.log.info(format!(
+                    "Recalculado: {} concepto(s), costo directo {}. {} observación(es) de validación.",
+                    t.concept_count,
+                    t.direct_cost.format(2),
+                    issues
+                ));
+            }
             Action::ShowValidation => {
                 self.prefs.show_context = true;
                 self.prefs.context_tab = ContextTab::Validation;
@@ -519,7 +549,7 @@ impl NeoApp {
         }
     }
 
-    pub fn copy_selection(&mut self, ctx: &egui::Context) {
+    pub fn copy_selection(&mut self, ctx: &egui::Context, with_header: bool) {
         let Some(s) = self.session.as_ref() else { return };
         let b = &s.doc().budget;
         let ids: Vec<_> = b.preorder().into_iter().filter(|id| self.views.budget.selection.contains(id)).collect();
@@ -528,9 +558,10 @@ impl NeoApp {
             return;
         }
         let totals = s.totals();
-        let text = clipboard::to_tsv(b, &ids, |id| totals.amount(id));
+        let text = clipboard::to_tsv(b, &ids, |id| totals.amount(id), with_header);
         ctx.copy_text(text);
-        self.log.info(format!("{} renglón(es) copiados como texto tabulado (compatible con Excel).", ids.len()));
+        let extra = if with_header { " con encabezados" } else { "" };
+        self.log.info(format!("{} renglón(es) copiados{extra} como texto tabulado (compatible con Excel).", ids.len()));
     }
 
     pub fn paste_text(&mut self, text: &str) {
@@ -631,6 +662,7 @@ impl eframe::App for NeoApp {
             }
         }
 
+        self.focused_view = self.active_view();
         self.handle_shortcuts(&ctx);
         if let Some(mut script) = self.screenshot.take() {
             script.tick(self, &ctx);
@@ -640,6 +672,7 @@ impl eframe::App for NeoApp {
         crate::shell::topbar::show(self, ui);
         crate::shell::ribbon::show(self, ui);
         crate::shell::statusbar::show(self, ui);
+        crate::shell::sidetabs::show(self, ui);
         if self.prefs.show_explorer {
             crate::shell::explorer::show(self, ui);
         }
