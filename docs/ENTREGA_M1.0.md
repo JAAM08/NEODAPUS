@@ -1,0 +1,119 @@
+# Entrega de la etapa M1.0 · Aplicación base
+
+Fecha: 18 de diciembre de 2026 · Estado: **lista para revisión de Antonio** (no se
+avanzó a M1.1).
+
+## 1. Estructura de carpetas creada
+Proyecto creado desde cero en la carpeta compartida del proyecto,
+`neoopus/` (la carpeta estaba vacía salvo los archivos de referencia). Git
+local inicializado en la rama `main`, sin remoto.
+
+```
+neoopus/
+├── Cargo.toml · Cargo.lock · rustfmt.toml · .gitignore · LICENSE (GPL-3.0) · README.md
+├── docs/  ARCHITECTURE.md · UI_UX_M1.md · ROADMAP_M1.md · BITACORA.md · ENTREGA_M1.0.md · capturas/
+└── crates/
+    ├── neoopus-domain/   dominio y modelos
+    ├── neoopus-calc/     motor de cálculo (M1.0: importes y totales)
+    ├── neoopus-app/      servicios, comandos, deshacer/rehacer, validaciones, vistas
+    ├── neoopus-store/    archivo de obra SQLite con migraciones
+    └── neoopus-desktop/  aplicación egui → ejecutable `neoopus`
+```
+Nombre técnico provisional `neoopus`; extensión de obra provisional `.neoobra`.
+Ambos están centralizados en `crates/neoopus-app/src/lib.rs`.
+
+## 2. Arquitectura implementada
+Ver `docs/ARCHITECTURE.md`. Resumen: dominio y cálculo puros (sin egui ni
+SQLite, comprobado con `cargo tree`); servicios con puerto `ProjectStore`;
+persistencia SQLite como adaptador; interfaz que sólo encola acciones y las
+ejecuta un despachador único. Todo cambio es un comando reversible; dinero
+con `rust_decimal` guardado como texto.
+
+## 3. Documentación generada
+`README.md`, `docs/ARCHITECTURE.md`, `docs/UI_UX_M1.md` (todas las pantallas
+de M1 con wireframes), `docs/ROADMAP_M1.md`, `docs/BITACORA.md`.
+
+## 4. Diseño de interfaz
+Barra superior grafito (marca, acceso rápido, obra activa, búsqueda global),
+cinta con 8 pestañas por tarea, explorador lateral con 4 pestañas (proyecto,
+vistas, reportes, paramétricas), área central con pestañas acoplables y
+flotantes, panel inferior del renglón activo (detalle, matriz, generadores,
+notas, validación, mensajes) y barra de estado con costo directo. Paleta
+propia clara y oscura; íconos propios dibujados en código.
+Referencias: manual OPUS 16 para funciones y organización; folleto de
+novedades de OPUS 27, la única fuente pública oficial de la versión 27
+encontrada, para lo verificado de esa versión (tabla 0.1 de `UI_UX_M1.md`).
+
+## 5. Capturas
+`docs/capturas/` (14 archivos), generadas por el recorrido automático:
+presupuesto claro y oscuro, edición en celda, concepto insertado, catálogo,
+datos de la obra, vista pendiente, validaciones, explorador de vistas,
+paneles ocultos 1280×720, compacto 1024×640, atajos, inicio.
+
+## 6. Archivos principales
+`crates/neoopus-desktop/src/app.rs` (estado y despachador),
+`shell/*.rs` (armazón), `views/budget.rs` (hoja de presupuesto),
+`crates/neoopus-app/src/{command,history,session,budget_ops,views}.rs`,
+`crates/neoopus-domain/src/{budget,money,project}.rs`,
+`crates/neoopus-store/src/{sqlite,migrations}.rs`.
+
+## 7. Resultado de compilación y pruebas
+| Comando | Resultado |
+|---------|-----------|
+| `cargo fmt --all -- --check` | sin diferencias |
+| `cargo check --workspace` | correcto |
+| `cargo test --workspace` | 59 pruebas, 0 fallas (dominio 18, cálculo 5, servicios 23, SQLite 7, escritorio 6) |
+| `cargo clippy --workspace --all-targets` | sin advertencias |
+| Recorrido automático de la interfaz | 19 de 19 comprobaciones correctas (`docs/capturas/verificacion.txt`) |
+
+Probado en Linux (Xvfb, OpenGL por software). **No se ejecutó en Windows**.
+
+## 8. Funcionalidades realmente implementadas
+- Nueva obra, abrir, guardar, guardar como (duplicar), cerrar, confirmar
+  cambios sin guardar (también al cerrar la ventana), obras recientes.
+- Archivo SQLite con identificador propio, versión de esquema y migraciones;
+  rechaza archivos ajenos o de versiones más recientes; respaldar y restaurar.
+- Datos de la obra: generales, cliente, concursante (RFC, CMIC, REPSE),
+  responsables, licitación, contrato, moneda e impuestos, decimales y
+  redondeo, etiquetas de niveles; validación al aceptar; se puede deshacer.
+- Hoja de presupuesto: árbol de agrupadores y conceptos, contraer y
+  expandir, edición en celda (clave, descripción, unidad, cantidad, PU
+  capturado), insertar, eliminar, subir, bajar, sangrar, desangrar,
+  selección simple, múltiple y por rango, navegación con teclado, filtro,
+  copiar y pegar con Excel, menú contextual, columnas configurables,
+  importes y totales por agrupador con la política de redondeo, % del total.
+- Deshacer/rehacer ilimitado en la sesión con descripción de la acción.
+- Validaciones (sin clave, sin unidad, cantidad o PU en cero, agrupador
+  vacío, clave repetida) con navegación al renglón.
+- Catálogos (8 tipos): consulta, filtro, orden por columna, selección.
+- Búsqueda global en presupuesto y catálogos.
+- Explorador de vistas con todas las vistas de M1 y su etapa.
+- Pestañas acoplables, divisibles y flotantes; distribución recordada;
+  restablecer distribución; tema claro/oscuro; ocultar explorador, panel y
+  cinta; atajos de teclado; bitácora de mensajes.
+- Obra de demostración marcada como ficticia.
+
+## 9. Funcionalidades pendientes
+Todo lo de M1.1 a M1.9 (ver `ROADMAP_M1.md`). En particular **no existen**:
+matrices, FSR, costo horario, sobrecostos, programa de obra, generadores,
+CAD, informes ni importaciones. Sus vistas se abren y lo declaran.
+Limitaciones conocidas de M1.0:
+- Al reducir mucho la ventana, la descripción conserva su ancho y las
+  columnas de la derecha quedan accesibles con desplazamiento horizontal.
+- Los íconos y la marca son provisionales.
+- Los diálogos de archivo usan el diálogo nativo del sistema; no se probaron
+  en Windows.
+
+## 10. Instrucciones para ejecutar
+Ver `README.md`. En Windows: instalar Rust (rustup), abrir PowerShell en la
+carpeta `neoopus` y ejecutar `cargo run --release -p neoopus-desktop -- --demo`.
+
+## 11. Recomendación para comenzar M1.1
+1. Decidir nombre técnico y extensión de archivo (hoy `neoopus` y `.neoobra`).
+2. Empezar por la prueba de cierre: capturar el catálogo de 44 conceptos del
+   Mini Súper con sus PU capturados y comprobar el costo directo de
+   $408,430.61 al centavo. Eso valida el criterio de redondeo (D-007) antes
+   de construir matrices.
+3. Después: versiones del presupuesto (base para M2), arrastrar y soltar,
+   edición masiva, columnas con campos personalizados y escritura
+   incremental en SQLite.
