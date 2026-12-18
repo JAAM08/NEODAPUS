@@ -1,0 +1,111 @@
+# Roadmap de M1 · Presupuesto programable
+
+Cada etapa sigue el ciclo: análisis → diseño funcional y visual → arquitectura
+→ implementación → pruebas → auditoría → cierre. **No se avanza a la siguiente
+etapa sin aprobación de Antonio.** M2 (estimaciones y control de obra) empieza
+cuando M1 se cierre.
+
+| Etapa | Nombre | Estado |
+|-------|--------|--------|
+| M1.0 | Aplicación base | Entregada, pendiente de aprobación |
+| M1.1 | Obra y hoja de presupuesto | Siguiente |
+| M1.2 | Catálogos de recursos | — |
+| M1.3 | Matrices y análisis de precios unitarios | — |
+| M1.4 | Mano de obra: salario real y cuadrillas | — |
+| M1.5 | Maquinaria: costo horario | — |
+| M1.6 | Sobrecostos | — |
+| M1.7 | Programación | — |
+| M1.8 | Informes | — |
+| M1.9 | Herramientas de productividad | — |
+| Cierre M1 | Caso real completo y auditoría | — |
+
+## M1.0 · Aplicación base
+**Alcance:** workspace Rust, arquitectura por capas, armazón de la ventana
+(barra superior, cinta, explorador, área acoplable, panel contextual, barra de
+estado), temas, componentes, registro de vistas, vistas pendientes, obra en
+SQLite con migraciones, deshacer/rehacer, hoja de presupuesto con PU
+capturado, catálogos de consulta, datos de la obra, respaldos, documentación.
+
+**Criterios de aceptación:** compila; `fmt`, `check`, `test`, `clippy` sin
+errores ni advertencias; la aplicación abre; navegación, paneles, vistas,
+tablas y controles funcionan (recorrido automático `--screenshot`); probada
+en 1600×900, 1366×768, 1280×720 y 1024×640.
+
+**Falta para aprobar:** revisión de Antonio en Windows (ver README), decisión
+de nombre técnico y extensión, revisión de la paleta e íconos provisionales.
+
+## M1.1 · Obra y hoja de presupuesto
+- Hoja: arrastrar y soltar, edición masiva (por %, sustituir texto),
+  numeración y renumeración de claves, estilos por nivel, búsqueda y
+  reemplazo, pegar con asistente de columnas.
+- Versiones del presupuesto (concurso, contrato, actualización) con versión
+  congelada (base para M2).
+- Configuración de columnas: orden, anchos guardados con la obra, campos
+  personalizados y calculados (fórmulas), importar campos desde otra obra.
+- Datos de la obra: divisiones (dependencia), logotipos, búsqueda de obras en
+  carpeta, respaldo de varias obras.
+- Escritura incremental en SQLite (sólo lo que cambió).
+- **Prueba de cierre:** capturar a mano el catálogo de 44 conceptos del Mini
+  Súper Gas La Última Estación con cantidades y PU capturados; costo directo
+  igual al del proyecto 400 ($408,430.61) al centavo.
+
+## M1.2 · Catálogos de recursos
+Captura, edición y eliminación segura en los 8 catálogos; familias y
+subfamilias; búsqueda e inserción (F5); historial de precios y cotizaciones
+por proveedor; depurar y homologar; «matrices donde se usa»; adjuntar
+archivos; campos personalizados. Prueba: catálogo real de JADA.
+
+## M1.3 · Matrices y análisis de precios unitarios
+Motor `calc::matrix`: matrices por concepto y compartidas, básicos y
+anidados (sin ciclos), rendimientos, desperdicios, recursos porcentuales
+(arts. 207 y 209), relación concepto–matriz, desglose y explosión de
+insumos, recálculo en cascada. Prueba: matrices del Mini Súper al centavo.
+
+## M1.4 · Mano de obra
+Motor `calc::labor`: FSR con días pagados y laborados, IMSS por clase de
+riesgo, INFONAVIT, SAR, CEAV, tablas anuales (salario mínimo, UMA);
+cuadrillas. Prueba: oficial con salario nominal $600, clase V, días 2026,
+contra Excel revisado por Antonio.
+
+## M1.5 · Maquinaria
+Motor `calc::equipment`: cargos fijos, consumos, operación, reserva, espera
+y renta (arts. 194–206 y 210). Prueba: ejemplo resuelto con el Reglamento.
+
+## M1.6 · Sobrecostos
+Motor `calc::overhead`: pie de PU configurable, indirectos de oficina
+central y campo, personal indirecto, financiamiento con anticipos y
+estimaciones, utilidad, cargos adicionales; total en barra de estado.
+Prueba: indirectos $23,800, financiamiento 0 %, utilidad 8 % sobre CD
+$408,430.61 → subtotal $466,809.06 antes de IVA.
+
+## M1.7 · Programación
+Calendario, Gantt con barras editables, dependencias, ruta crítica,
+programas de suministros. Alimenta el financiamiento de M1.6.
+
+## M1.8 · Informes
+Crate `neoopus-reports`: Typst (PDF), `rust_xlsxwriter` (Excel), Word;
+explorador, plantillas, encabezados y pies, vista preliminar. Primeros tres
+formatos por definir con Antonio.
+
+## M1.9 · Productividad
+Generadores, medición sobre planos, dos monedas, actualización de precios
+y fechas, matrices paramétricas, análisis gráfico y de rendimientos,
+importación/exportación (`calamine`).
+
+## Cierre de M1
+Presupuesto real completo del Mini Súper (44 conceptos) al centavo, con
+reportes; auditoría de sala limpia (bitácora); decisión sobre el servidor
+MCP (crate `neoopus-mcp`, SDK `rmcp`).
+
+## Dependencias futuras verificadas (18/12/2026)
+
+Se comprobó con `cargo check` que estas versiones compilan junto con las del
+workspace (egui 0.38.1, rusqlite 0.44, rust_decimal 1.43). Se agregarán al
+workspace en su etapa para no cargar dependencias sin uso:
+
+| Crate | Versión | Etapa |
+|-------|---------|-------|
+| `typst` + `typst-pdf` | 0.15.1 | M1.8 |
+| `rust_xlsxwriter` | 0.106.0 | M1.8 |
+| `calamine` | 0.40.0 | M1.9 |
+| `rmcp` | 3.16.0 | por decidir |

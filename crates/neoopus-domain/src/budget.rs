@@ -1,0 +1,581 @@
+//! Presupuesto jerárquico: agrupadores (capítulos, partidas, subpartidas) y
+//! conceptos.
+//!
+//! El presupuesto es un árbol ordenado. Los agrupadores pueden contener otros
+//! agrupadores y conceptos; los conceptos son hojas. La etiqueta de cada nivel
+//! (Capítulo, Partida…) depende de su profundidad y se configura en la obra.
+//!
+//! Todas las operaciones que cambian el árbol devuelven lo necesario para
+//! revertirlas, de modo que la capa de servicios pueda implementar
+//! deshacer/rehacer sin conocer los detalles internos.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use crate::error::DomainError;
+use crate::money::{Money, Quantity};
+
+/// Identificador estable de un elemento del presupuesto.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct NodeId(pub u64);
+
+impl std::fmt::Display for NodeId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "#{}", self.0)
+    }
+}
+
+/// Tipo de elemento del presupuesto.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum NodeKind {
+    /// Agrupador (capítulo, partida, subpartida según su nivel).
+    Group,
+    /// Concepto de obra con unidad, cantidad y precio unitario.
+    Concept,
+}
+
+impl NodeKind {
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Group => "agrupador",
+            Self::Concept => "concepto",
+        }
+    }
+    pub fn from_key(k: &str) -> Option<Self> {
+        match k {
+            "agrupador" => Some(Self::Group),
+            "concepto" => Some(Self::Concept),
+            _ => None,
+        }
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Group => "agrupador",
+            Self::Concept => "concepto",
+        }
+    }
+}
+
+/// De dónde sale el precio unitario de un concepto.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum PriceOrigin {
+    /// Capturado a mano (no hay matriz). Es el único origen disponible en M1.0.
+    #[default]
+    Captured,
+    /// Calculado a partir de su matriz de precio unitario (M1.3).
+    Matrix,
+}
+
+impl PriceOrigin {
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Captured => "capturado",
+            Self::Matrix => "matriz",
+        }
+    }
+    pub fn from_key(k: &str) -> Option<Self> {
+        match k {
+            "capturado" => Some(Self::Captured),
+            "matriz" => Some(Self::Matrix),
+            _ => None,
+        }
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Captured => "Capturado",
+            Self::Matrix => "Matriz",
+        }
+    }
+}
+
+/// Elemento del presupuesto.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BudgetNode {
+    pub id: NodeId,
+    pub parent: Option<NodeId>,
+    pub kind: NodeKind,
+    pub code: String,
+    pub description: String,
+    pub unit: String,
+    pub quantity: Quantity,
+    pub unit_price: Money,
+    pub price_origin: PriceOrigin,
+    pub notes: String,
+    children: Vec<NodeId>,
+}
+
+impl BudgetNode {
+    pub fn group(code: impl Into<String>, description: impl Into<String>) -> Self {
+        Self::blank(NodeKind::Group, code, description)
+    }
+
+    pub fn concept(
+        code: impl Into<String>,
+        description: impl Into<String>,
+        unit: impl Into<String>,
+        quantity: Quantity,
+        unit_price: Money,
+    ) -> Self {
+        let mut n = Self::blank(NodeKind::Concept, code, description);
+        n.unit = unit.into();
+        n.quantity = quantity;
+        n.unit_price = unit_price;
+        n
+    }
+
+    fn blank(kind: NodeKind, code: impl Into<String>, description: impl Into<String>) -> Self {
+        Self {
+            id: NodeId(0),
+            parent: None,
+            kind,
+            code: code.into(),
+            description: description.into(),
+            unit: String::new(),
+            quantity: Quantity::ZERO,
+            unit_price: Money::ZERO,
+            price_origin: PriceOrigin::Captured,
+            notes: String::new(),
+            children: Vec::new(),
+        }
+    }
+
+    pub fn children(&self) -> &[NodeId] {
+        &self.children
+    }
+
+    pub fn is_group(&self) -> bool {
+        self.kind == NodeKind::Group
+    }
+}
+
+/// Campo editable de un elemento.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum NodeField {
+    Code,
+    Description,
+    Unit,
+    Quantity,
+    UnitPrice,
+    Notes,
+}
+
+impl NodeField {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Code => "Clave",
+            Self::Description => "Descripción",
+            Self::Unit => "Unidad",
+            Self::Quantity => "Cantidad",
+            Self::UnitPrice => "P. unitario",
+            Self::Notes => "Notas",
+        }
+    }
+
+    /// Indica si el campo aplica a un tipo de elemento.
+    pub fn applies_to(self, kind: NodeKind) -> bool {
+        match self {
+            Self::Code | Self::Description | Self::Notes => true,
+            Self::Unit | Self::Quantity | Self::UnitPrice => kind == NodeKind::Concept,
+        }
+    }
+}
+
+/// Valor de un campo editable.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum NodeValue {
+    Text(String),
+    Quantity(Quantity),
+    Money(Money),
+}
+
+/// Subárbol retirado del presupuesto, con lo necesario para restaurarlo.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RemovedSubtree {
+    pub parent: Option<NodeId>,
+    pub index: usize,
+    /// Elementos en preorden; el primero es la raíz del subárbol.
+    pub nodes: Vec<BudgetNode>,
+}
+
+/// Presupuesto de la obra.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Budget {
+    nodes: BTreeMap<NodeId, BudgetNode>,
+    roots: Vec<NodeId>,
+    next_id: u64,
+}
+
+impl Budget {
+    pub fn new() -> Self {
+        Self { nodes: BTreeMap::new(), roots: Vec::new(), next_id: 1 }
+    }
+
+    pub fn len(&self) -> usize {
+        self.nodes.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.nodes.is_empty()
+    }
+
+    pub fn roots(&self) -> &[NodeId] {
+        &self.roots
+    }
+
+    pub fn get(&self, id: NodeId) -> Option<&BudgetNode> {
+        self.nodes.get(&id)
+    }
+
+    pub fn contains(&self, id: NodeId) -> bool {
+        self.nodes.contains_key(&id)
+    }
+
+    /// Hijos de `parent` (o raíces si es `None`).
+    pub fn children_of(&self, parent: Option<NodeId>) -> &[NodeId] {
+        match parent {
+            None => &self.roots,
+            Some(p) => self.nodes.get(&p).map(|n| n.children.as_slice()).unwrap_or(&[]),
+        }
+    }
+
+    /// Profundidad del elemento (0 = raíz).
+    pub fn depth(&self, id: NodeId) -> usize {
+        let mut d = 0;
+        let mut cur = self.nodes.get(&id).and_then(|n| n.parent);
+        while let Some(p) = cur {
+            d += 1;
+            cur = self.nodes.get(&p).and_then(|n| n.parent);
+        }
+        d
+    }
+
+    /// Posición del elemento entre sus hermanos.
+    pub fn index_in_parent(&self, id: NodeId) -> Option<usize> {
+        let parent = self.nodes.get(&id)?.parent;
+        self.children_of(parent).iter().position(|c| *c == id)
+    }
+
+    /// Recorrido en preorden de todo el árbol.
+    pub fn preorder(&self) -> Vec<NodeId> {
+        let mut out = Vec::with_capacity(self.nodes.len());
+        for r in &self.roots {
+            self.collect_preorder(*r, &mut out);
+        }
+        out
+    }
+
+    /// Recorrido en preorden del subárbol con raíz `id` (incluye `id`).
+    pub fn subtree(&self, id: NodeId) -> Vec<NodeId> {
+        let mut out = Vec::new();
+        if self.nodes.contains_key(&id) {
+            self.collect_preorder(id, &mut out);
+        }
+        out
+    }
+
+    fn collect_preorder(&self, id: NodeId, out: &mut Vec<NodeId>) {
+        out.push(id);
+        if let Some(n) = self.nodes.get(&id) {
+            for c in &n.children {
+                self.collect_preorder(*c, out);
+            }
+        }
+    }
+
+    /// `true` si `ancestor` es `id` o uno de sus ancestros.
+    pub fn is_ancestor_or_self(&self, ancestor: NodeId, id: NodeId) -> bool {
+        let mut cur = Some(id);
+        while let Some(c) = cur {
+            if c == ancestor {
+                return true;
+            }
+            cur = self.nodes.get(&c).and_then(|n| n.parent);
+        }
+        false
+    }
+
+    /// Conceptos del árbol en preorden.
+    pub fn concepts(&self) -> Vec<&BudgetNode> {
+        self.preorder().into_iter().filter_map(|id| self.nodes.get(&id)).filter(|n| !n.is_group()).collect()
+    }
+
+    fn check_parent(&self, parent: Option<NodeId>) -> Result<(), DomainError> {
+        if let Some(p) = parent {
+            let node = self.nodes.get(&p).ok_or(DomainError::NodeNotFound(p))?;
+            if !node.is_group() {
+                return Err(DomainError::ConceptCannotHaveChildren);
+            }
+        }
+        Ok(())
+    }
+
+    fn siblings_mut(&mut self, parent: Option<NodeId>) -> &mut Vec<NodeId> {
+        match parent {
+            None => &mut self.roots,
+            Some(p) => &mut self.nodes.get_mut(&p).expect("padre verificado").children,
+        }
+    }
+
+    /// Inserta un elemento nuevo bajo `parent` en `index` (o al final si es
+    /// `None`). Devuelve su identificador.
+    pub fn insert(
+        &mut self,
+        parent: Option<NodeId>,
+        index: Option<usize>,
+        mut node: BudgetNode,
+    ) -> Result<NodeId, DomainError> {
+        self.check_parent(parent)?;
+        let len = self.children_of(parent).len();
+        let index = index.unwrap_or(len);
+        if index > len {
+            return Err(DomainError::IndexOutOfRange { index, len });
+        }
+        let id = NodeId(self.next_id);
+        self.next_id += 1;
+        node.id = id;
+        node.parent = parent;
+        node.children.clear();
+        if node.kind == NodeKind::Group {
+            node.unit.clear();
+            node.quantity = Quantity::ZERO;
+            node.unit_price = Money::ZERO;
+        }
+        self.nodes.insert(id, node);
+        self.siblings_mut(parent).insert(index, id);
+        Ok(id)
+    }
+
+    /// Retira el subárbol con raíz `id`.
+    pub fn remove_subtree(&mut self, id: NodeId) -> Result<RemovedSubtree, DomainError> {
+        let node = self.nodes.get(&id).ok_or(DomainError::NodeNotFound(id))?;
+        let parent = node.parent;
+        let index = self.index_in_parent(id).ok_or(DomainError::NodeNotFound(id))?;
+        let ids = self.subtree(id);
+        self.siblings_mut(parent).remove(index);
+        let nodes = ids.iter().filter_map(|i| self.nodes.remove(i)).collect();
+        Ok(RemovedSubtree { parent, index, nodes })
+    }
+
+    /// Restaura un subárbol previamente retirado, con sus mismos identificadores.
+    pub fn restore_subtree(&mut self, removed: RemovedSubtree) -> Result<(), DomainError> {
+        self.check_parent(removed.parent)?;
+        let len = self.children_of(removed.parent).len();
+        if removed.index > len {
+            return Err(DomainError::IndexOutOfRange { index: removed.index, len });
+        }
+        let Some(root) = removed.nodes.first() else {
+            return Ok(());
+        };
+        let root_id = root.id;
+        for n in &removed.nodes {
+            if self.nodes.contains_key(&n.id) {
+                return Err(DomainError::DuplicateNode(n.id));
+            }
+        }
+        for n in removed.nodes {
+            self.next_id = self.next_id.max(n.id.0 + 1);
+            self.nodes.insert(n.id, n);
+        }
+        self.siblings_mut(removed.parent).insert(removed.index, root_id);
+        Ok(())
+    }
+
+    /// Mueve un elemento a otro padre/posición. Devuelve la posición anterior.
+    pub fn move_node(
+        &mut self,
+        id: NodeId,
+        new_parent: Option<NodeId>,
+        new_index: usize,
+    ) -> Result<(Option<NodeId>, usize), DomainError> {
+        let old_parent = self.nodes.get(&id).ok_or(DomainError::NodeNotFound(id))?.parent;
+        self.check_parent(new_parent)?;
+        if let Some(p) = new_parent
+            && self.is_ancestor_or_self(id, p)
+        {
+            return Err(DomainError::CycleDetected);
+        }
+        let old_index = self.index_in_parent(id).ok_or(DomainError::NodeNotFound(id))?;
+        self.siblings_mut(old_parent).remove(old_index);
+        let len = self.children_of(new_parent).len();
+        if new_index > len {
+            // revertir antes de fallar
+            self.siblings_mut(old_parent).insert(old_index, id);
+            return Err(DomainError::IndexOutOfRange { index: new_index, len });
+        }
+        self.siblings_mut(new_parent).insert(new_index, id);
+        self.nodes.get_mut(&id).expect("existe").parent = new_parent;
+        Ok((old_parent, old_index))
+    }
+
+    /// Lee el valor actual de un campo.
+    pub fn field(&self, id: NodeId, field: NodeField) -> Result<NodeValue, DomainError> {
+        let n = self.nodes.get(&id).ok_or(DomainError::NodeNotFound(id))?;
+        Ok(match field {
+            NodeField::Code => NodeValue::Text(n.code.clone()),
+            NodeField::Description => NodeValue::Text(n.description.clone()),
+            NodeField::Unit => NodeValue::Text(n.unit.clone()),
+            NodeField::Notes => NodeValue::Text(n.notes.clone()),
+            NodeField::Quantity => NodeValue::Quantity(n.quantity),
+            NodeField::UnitPrice => NodeValue::Money(n.unit_price),
+        })
+    }
+
+    /// Cambia un campo y devuelve el valor anterior.
+    pub fn set_field(&mut self, id: NodeId, field: NodeField, value: NodeValue) -> Result<NodeValue, DomainError> {
+        let n = self.nodes.get_mut(&id).ok_or(DomainError::NodeNotFound(id))?;
+        if !field.applies_to(n.kind) {
+            return Err(DomainError::FieldNotApplicable { field: field.label(), kind: n.kind.label() });
+        }
+        let mismatch = || DomainError::InvalidValue { field: field.label(), reason: "tipo de dato incorrecto".into() };
+        let old = match (field, value) {
+            (NodeField::Code, NodeValue::Text(t)) => NodeValue::Text(std::mem::replace(&mut n.code, t)),
+            (NodeField::Description, NodeValue::Text(t)) => NodeValue::Text(std::mem::replace(&mut n.description, t)),
+            (NodeField::Unit, NodeValue::Text(t)) => NodeValue::Text(std::mem::replace(&mut n.unit, t)),
+            (NodeField::Notes, NodeValue::Text(t)) => NodeValue::Text(std::mem::replace(&mut n.notes, t)),
+            (NodeField::Quantity, NodeValue::Quantity(q)) => {
+                if q.is_negative() {
+                    return Err(DomainError::InvalidValue {
+                        field: field.label(),
+                        reason: "no puede ser negativa".into(),
+                    });
+                }
+                NodeValue::Quantity(std::mem::replace(&mut n.quantity, q))
+            }
+            (NodeField::UnitPrice, NodeValue::Money(m)) => {
+                if n.price_origin == PriceOrigin::Matrix {
+                    return Err(DomainError::InvalidValue {
+                        field: field.label(),
+                        reason: "el precio sale de su matriz".into(),
+                    });
+                }
+                NodeValue::Money(std::mem::replace(&mut n.unit_price, m))
+            }
+            _ => return Err(mismatch()),
+        };
+        Ok(old)
+    }
+
+    /// Reconstruye el presupuesto desde almacenamiento. Cada renglón trae el
+    /// elemento (con su padre) y su posición entre hermanos.
+    pub fn from_rows(rows: Vec<(BudgetNode, usize)>) -> Result<Self, DomainError> {
+        let mut b = Budget::new();
+        let mut placement: BTreeMap<Option<NodeId>, Vec<(usize, NodeId)>> = BTreeMap::new();
+        for (mut n, pos) in rows {
+            if b.nodes.contains_key(&n.id) {
+                return Err(DomainError::DuplicateNode(n.id));
+            }
+            n.children.clear();
+            b.next_id = b.next_id.max(n.id.0 + 1);
+            placement.entry(n.parent).or_default().push((pos, n.id));
+            b.nodes.insert(n.id, n);
+        }
+        for (parent, mut kids) in placement {
+            kids.sort();
+            let ids: Vec<NodeId> = kids.into_iter().map(|(_, id)| id).collect();
+            match parent {
+                None => b.roots = ids,
+                Some(p) => {
+                    let node = b.nodes.get_mut(&p).ok_or(DomainError::NodeNotFound(p))?;
+                    if !node.is_group() {
+                        return Err(DomainError::ConceptCannotHaveChildren);
+                    }
+                    node.children = ids;
+                }
+            }
+        }
+        // Todo elemento debe ser alcanzable desde una raíz (sin ciclos).
+        if b.preorder().len() != b.nodes.len() {
+            return Err(DomainError::CycleDetected);
+        }
+        Ok(b)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rust_decimal_macros::dec;
+
+    fn sample() -> (Budget, NodeId, NodeId, NodeId) {
+        let mut b = Budget::new();
+        let cap = b.insert(None, None, BudgetNode::group("01", "Preliminares")).unwrap();
+        let c1 = b
+            .insert(Some(cap), None, BudgetNode::concept("01.01", "Trazo", "m2", Quantity(dec!(10)), Money(dec!(5))))
+            .unwrap();
+        let c2 = b
+            .insert(Some(cap), None, BudgetNode::concept("01.02", "Limpieza", "m2", Quantity(dec!(4)), Money(dec!(2))))
+            .unwrap();
+        (b, cap, c1, c2)
+    }
+
+    #[test]
+    fn insert_builds_tree_in_order() {
+        let (b, cap, c1, c2) = sample();
+        assert_eq!(b.roots(), &[cap]);
+        assert_eq!(b.children_of(Some(cap)), &[c1, c2]);
+        assert_eq!(b.depth(c2), 1);
+        assert_eq!(b.preorder(), vec![cap, c1, c2]);
+    }
+
+    #[test]
+    fn concept_cannot_have_children() {
+        let (mut b, _, c1, _) = sample();
+        let err = b.insert(Some(c1), None, BudgetNode::group("x", "x")).unwrap_err();
+        assert_eq!(err, DomainError::ConceptCannotHaveChildren);
+    }
+
+    #[test]
+    fn remove_and_restore_subtree_is_identity() {
+        let (mut b, cap, _, _) = sample();
+        let before = b.clone();
+        let removed = b.remove_subtree(cap).unwrap();
+        assert!(b.is_empty());
+        assert_eq!(removed.nodes.len(), 3);
+        b.restore_subtree(removed).unwrap();
+        assert_eq!(b, before);
+    }
+
+    #[test]
+    fn set_field_validates_kind_and_sign() {
+        let (mut b, cap, c1, _) = sample();
+        assert!(b.set_field(cap, NodeField::Quantity, NodeValue::Quantity(Quantity(dec!(1)))).is_err());
+        assert!(b.set_field(c1, NodeField::Quantity, NodeValue::Quantity(Quantity(dec!(-1)))).is_err());
+        assert!(b.set_field(c1, NodeField::Unit, NodeValue::Money(Money::ZERO)).is_err());
+        let old = b.set_field(c1, NodeField::Description, NodeValue::Text("Trazo y nivelación".into())).unwrap();
+        assert_eq!(old, NodeValue::Text("Trazo".into()));
+    }
+
+    #[test]
+    fn move_rejects_cycles_and_reorders() {
+        let (mut b, cap, c1, c2) = sample();
+        let sub = b.insert(Some(cap), Some(0), BudgetNode::group("01.A", "Sub")).unwrap();
+        assert_eq!(b.move_node(cap, Some(sub), 0), Err(DomainError::CycleDetected));
+        let (op, oi) = b.move_node(c2, Some(sub), 0).unwrap();
+        assert_eq!((op, oi), (Some(cap), 2));
+        assert_eq!(b.children_of(Some(sub)), &[c2]);
+        assert_eq!(b.children_of(Some(cap)), &[sub, c1]);
+        assert_eq!(b.depth(c2), 2);
+    }
+
+    #[test]
+    fn from_rows_rebuilds_any_order() {
+        let (b, _, _, _) = sample();
+        let mut rows: Vec<(BudgetNode, usize)> =
+            b.preorder().iter().map(|id| (b.get(*id).unwrap().clone(), b.index_in_parent(*id).unwrap())).collect();
+        rows.reverse(); // hijos antes que el padre
+        let rebuilt = Budget::from_rows(rows).unwrap();
+        assert_eq!(rebuilt.preorder(), b.preorder());
+        let mut next = rebuilt.clone();
+        let id = next.insert(None, None, BudgetNode::group("02", "Otro")).unwrap();
+        assert!(id.0 > 3);
+    }
+
+    #[test]
+    fn from_rows_rejects_orphans() {
+        let mut n = BudgetNode::group("x", "x");
+        n.id = NodeId(5);
+        n.parent = Some(NodeId(99));
+        assert!(Budget::from_rows(vec![(n, 0)]).is_err());
+    }
+}

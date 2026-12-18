@@ -1,0 +1,62 @@
+# neoøpus (nombre provisional)
+
+Programa de escritorio de presupuestos de obra, análisis de precios unitarios
+y programación para México. Rust + egui. Licencia GPL-3.0-or-later.
+
+> **Etapa actual: M1.0 (aplicación base).** Ya funcionan el armazón de la
+> ventana, la hoja de presupuesto con precio unitario capturado a mano,
+> catálogos de consulta, datos de la obra, guardar/abrir en SQLite, respaldos
+> y deshacer/rehacer. Las matrices, el salario real, el costo horario, los
+> sobrecostos, el programa de obra y los informes llegan en etapas
+> posteriores (ver `docs/ROADMAP_M1.md`); sus vistas existen y lo indican.
+
+## Requisitos
+
+- Rust 1.95 o más reciente (`rustup` instala la versión estable).
+- Windows 10/11, Linux (X11 o Wayland) o macOS.
+- En Linux: bibliotecas de X11/Wayland y `libxkbcommon-x11` (paquete
+  `libxkbcommon-x11-0` en Ubuntu).
+
+## Ejecutar
+
+```
+cargo run --release -p neoopus-desktop                # abre la aplicación
+cargo run --release -p neoopus-desktop -- --demo      # abre la obra de demostración (datos ficticios)
+cargo run --release -p neoopus-desktop -- obra.neoobra
+```
+
+El ejecutable queda en `target/release/neoopus` (`neoopus.exe` en Windows).
+
+Opciones: `--demo`, `--reset-layout` (restablece paneles), `--screenshot
+<carpeta>` (recorrido automático: ejecuta acciones reales, verifica su efecto,
+guarda capturas y `verificacion.txt`).
+
+### En Windows sin Git
+1. Instalar Rust desde https://rustup.rs (opción predeterminada).
+2. Descargar la carpeta `neoopus` del proyecto.
+3. En PowerShell, dentro de la carpeta: `cargo run --release -p neoopus-desktop -- --demo`.
+
+## Verificar
+
+```
+cargo fmt --all -- --check
+cargo check --workspace
+cargo test --workspace
+cargo clippy --workspace --all-targets
+```
+
+## Estructura
+
+| Carpeta | Contenido |
+|---------|-----------|
+| `crates/neoopus-domain` | Entidades y reglas (sin interfaz ni archivos) |
+| `crates/neoopus-calc` | Motor de cálculo (en M1.0: importes y totales) |
+| `crates/neoopus-app` | Casos de uso, comandos, deshacer/rehacer, validaciones, vistas |
+| `crates/neoopus-store` | Archivo de obra SQLite con migraciones |
+| `crates/neoopus-desktop` | Aplicación de escritorio |
+| `docs/` | Arquitectura, diseño de interfaz de M1, roadmap, bitácora, capturas |
+
+## Sala limpia
+La forma de trabajo se inspira en los programas de presupuestos usados en
+México; el código, los íconos, la paleta y los textos son propios. Ver
+`docs/BITACORA.md` y la sección 0 de `docs/UI_UX_M1.md`.

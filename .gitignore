@@ -1,0 +1,16 @@
+# Compilación
+/target/
+**/*.rs.bk
+
+# Obras de prueba y respaldos locales (no se versionan)
+*.neoobra
+*.neoobra-journal
+*.sqlite-journal
+
+# Sistema operativo y editores
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp

@@ -1,0 +1,25 @@
+//! # neoopus-domain
+//!
+//! Núcleo de dominio de neoøpus. Contiene las entidades de una obra (datos
+//! generales, presupuesto jerárquico, catálogo de recursos), los tipos de valor
+//! (dinero, cantidades, porcentajes) y las reglas de integridad que no dependen
+//! de ninguna interfaz, archivo o base de datos.
+//!
+//! Reglas de este crate:
+//! - No depende de `egui`, `rusqlite` ni de ningún otro adaptador.
+//! - Los importes usan aritmética decimal exacta ([`rust_decimal::Decimal`]),
+//!   nunca punto flotante binario.
+//! - Los cálculos de ingeniería de costos viven en `neoopus-calc`; aquí solo se
+//!   modelan los datos y sus invariantes.
+
+pub mod budget;
+pub mod error;
+pub mod money;
+pub mod project;
+pub mod resource;
+
+pub use budget::{Budget, BudgetNode, NodeField, NodeId, NodeKind, NodeValue, PriceOrigin, RemovedSubtree};
+pub use error::DomainError;
+pub use money::{Money, Percent, Quantity, RoundingPolicy, RoundingStrategy};
+pub use project::{ContractInfo, FinancialSettings, Party, ProjectInfo, Responsible, TenderInfo, TenderKind, WorkType};
+pub use resource::{Resource, ResourceCatalog, ResourceId, ResourceKind};

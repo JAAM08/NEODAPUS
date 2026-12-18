@@ -1,0 +1,260 @@
+# Arquitectura de neoøpus (M1.0)
+
+> Nombre comercial y nombre técnico **provisionales**. El nombre visible está en
+> `neoopus_app::APP_DISPLAY_NAME`; el técnico (`neoopus`) en los nombres de
+> crates y del ejecutable; la extensión de archivo (`.neoobra`) en
+> `neoopus_app::PROJECT_FILE_EXTENSION`. Cambiarlos es un cambio mecánico
+> (ver «Cómo renombrar» al final).
+
+## 1. Objetivos de la arquitectura
+
+1. El **motor de cálculo** es una biblioteca pura, probada con casos de
+   referencia, sin interfaz ni base de datos.
+2. La **interfaz** no contiene reglas financieras: muestra, captura y despacha
+   acciones.
+3. La **persistencia** está detrás de un puerto (`ProjectStore`); el dominio no
+   sabe que existe SQLite.
+4. **Una obra = un archivo SQLite** independiente, con esquema versionado y
+   migraciones.
+5. Todo cambio de datos es un **comando reversible** (deshacer/rehacer
+   ilimitado en la sesión).
+6. **Dinero exacto**: `rust_decimal`, nunca `f32`/`f64` para importes,
+   cantidades o porcentajes. Se guardan como TEXTO decimal.
+7. M1 se completa por etapas y **M2/M3 se agregan sin reconstruir M1**.
+
+## 2. Estructura del workspace
+
+```
+neoopus/
+├── Cargo.toml            workspace (edición 2024, resolver 3, versiones fijadas)
+├── Cargo.lock            versiones exactas (se versiona)
+├── README.md
+├── LICENSE               GPL-3.0
+├── docs/
+│   ├── ARCHITECTURE.md   este documento
+│   ├── UI_UX_M1.md       diseño de todas las pantallas de M1 con wireframes
+│   ├── ROADMAP_M1.md     etapas M1.0 … M1.9 y criterios de cierre
+│   ├── BITACORA.md       decisiones con su fuente (evidencia de sala limpia)
+│   └── capturas/         capturas generadas por el recorrido automático
+└── crates/
+    ├── neoopus-domain/   1. dominio y modelos
+    ├── neoopus-calc/     2. motor de cálculo
+    ├── neoopus-app/      3. servicios y casos de uso
+    ├── neoopus-store/    4. persistencia (SQLite)
+    └── neoopus-desktop/  5. interfaz de escritorio (egui/eframe) → binario `neoopus`
+```
+
+Integraciones futuras (6) se agregarán como crates propios cuando su etapa lo
+requiera, para no crear crates vacíos:
+
+| Crate futuro       | Etapa | Contenido                                                     |
+|--------------------|-------|---------------------------------------------------------------|
+| `neoopus-reports`  | M1.8  | Plantillas Typst → PDF; Excel con `rust_xlsxwriter`; Word     |
+| `neoopus-io`       | M1.9  | Importación/exportación (Excel con `calamine`, CSV, tabuladores) |
+| `neoopus-mcp`      | por decidir | Servidor MCP sobre `neoopus-app` (mismos casos de uso que la UI) |
+| `neoopus-control`  | M2    | Estimaciones y control de obra, referido al documento de M1   |
+
+### Grafo de dependencias
+
+```
+                 ┌──────────────────┐
+                 │ neoopus-desktop  │  egui, eframe, egui_extras, egui_dock, rfd
+                 └──┬──────┬─────┬──┘
+                    │      │     │
+          ┌─────────▼┐ ┌───▼─────▼──────┐
+          │  store   │ │      app       │  servicios, comandos, historial
+          │ rusqlite │─▶  (ProjectStore)│
+          └────┬─────┘ └───┬───────┬────┘
+               │           │       │
+               │      ┌────▼───┐   │
+               │      │  calc  │   │
+               │      └────┬───┘   │
+               │      ┌────▼───────▼┐
+               └─────▶│   domain    │  rust_decimal, chrono, serde
+                      └─────────────┘
+```
+
+Reglas comprobables (`cargo tree`): `domain` y `calc` no dependen de `egui` ni
+de `rusqlite`; `app` no depende de `egui` ni de `rusqlite`; sólo `desktop`
+depende de `egui`; sólo `store` depende de `rusqlite`.
+
+## 3. Responsabilidades
+
+### 3.1 `neoopus-domain` — dominio y modelos
+- Tipos de valor: `Money`, `Quantity`, `Percent` (envuelven `Decimal`),
+  `RoundingPolicy` y `RoundingStrategy`. Formato contable mexicano.
+- Obra: `ProjectInfo` (datos generales, cliente y concursante con RFC, CMIC y
+  REPSE, responsables, licitación, contrato, moneda e impuestos, indicador
+  económico, redondeo, etiquetas de niveles, marca de demostración).
+- Presupuesto: `Budget` (árbol ordenado de `BudgetNode` agrupador/concepto) con
+  operaciones que **devuelven lo necesario para revertirlas**
+  (`insert`, `remove_subtree`→`RemovedSubtree`, `restore_subtree`,
+  `move_node`, `set_field`→valor anterior) y reconstrucción desde
+  almacenamiento (`from_rows`, que valida huérfanos, duplicados y ciclos).
+- Recursos: `ResourceCatalog`, `Resource`, `ResourceKind` (materiales, mano de
+  obra, herramienta, equipo, auxiliares, matrices, fletes, trabajos).
+- Errores: `DomainError` (invariantes violadas).
+
+### 3.2 `neoopus-calc` — motor de cálculo
+- M1.0: `concept_amount` y `BudgetTotals` (importes por concepto, totales por
+  agrupador, costo directo, participación porcentual) con la política de
+  redondeo de la obra. Criterio propio documentado (bitácora D-007).
+- Etapas siguientes agregan módulos: `matrix` (M1.3), `labor` (M1.4, FSR,
+  RLOPSRM arts. 190–191), `equipment` (M1.5, arts. 194–206 y 210), `overhead`
+  (M1.6, arts. 185, 211, 214, 219, 220), `schedule` (M1.7).
+  Cada fórmula citará su artículo o se marcará como criterio propio.
+
+### 3.3 `neoopus-app` — servicios y casos de uso
+- `ProjectDocument`: todo lo que se guarda de una obra.
+- `Command`: enumeración serializable de modificaciones. `apply` devuelve el
+  **comando inverso** y un `Effect` (elementos creados/eliminados). `Batch`
+  agrupa varios en un paso de deshacer y es **atómico** (si uno falla, se
+  revierten los anteriores).
+- `History`: pilas de deshacer/rehacer y marca del punto guardado (detecta
+  «sin cambios» al volver por deshacer al estado guardado).
+- `Session`: obra abierta + historial + totales + validaciones; abre y guarda
+  a través del puerto `ProjectStore`.
+- `budget_ops`: traduce intenciones de la hoja (insertar, sangrar, mover,
+  eliminar selección, pegar, renglones visibles con filtro/contraído) en
+  comandos. Se prueba sin interfaz.
+- `validation`: observaciones no bloqueantes (sin clave, sin unidad, cantidad
+  o precio en cero, agrupador vacío, clave repetida, datos de obra inválidos).
+- `clipboard`: TSV compatible con Excel (copiar y pegar renglones).
+- `search`: búsqueda global sin distinguir mayúsculas ni acentos.
+- `views`: registro de **todas** las vistas de M1 con su pestaña de la cinta,
+  grupo del explorador, etapa del roadmap y propósito. La interfaz se construye
+  a partir de este registro y así no puede «olvidar» marcar una vista pendiente.
+- `messages`: bitácora de la sesión (también se envía a `tracing`).
+- `demo`: obra de demostración **marcada como tal** (`is_demo`).
+
+### 3.4 `neoopus-store` — persistencia
+- `SqliteStore` implementa `ProjectStore` (guardar, abrir, respaldar).
+- `PRAGMA application_id = 0x4E454F31` identifica archivos de obra; se rechaza
+  cualquier otro SQLite.
+- `PRAGMA user_version` = versión de esquema; `migrations::MIGRATIONS` se
+  aplica en transacción. Un archivo de una versión **más reciente** se rechaza
+  con un mensaje claro.
+- Guardar es atómico (una transacción). M1.0 reescribe el documento completo;
+  cuando existan matrices (M1.3) se pasará a escritura incremental sin cambiar
+  el puerto.
+- Respaldo con la API de respaldo en línea de SQLite.
+
+### 3.5 `neoopus-desktop` — interfaz
+- `app.rs`: `NeoApp` (estado de la ventana) y **despachador único** de
+  `Action`. Botones, menús, atajos y el recorrido automático solo encolan
+  acciones; se ejecutan al final del cuadro. No hay lógica de negocio aquí.
+- `shell/`: barra superior, cinta, explorador, área de trabajo (pestañas
+  acoplables y flotantes con `egui_dock`), panel contextual, barra de estado.
+- `views/`: inicio, hoja de presupuesto (tabla virtualizada con
+  `egui_extras`), catálogos, mensajes; las demás vistas usan el componente
+  `pending_view`.
+- `dialogs/`: obra nueva, datos de la obra, columnas, confirmación de cambios,
+  atajos, acerca de.
+- `theme.rs`: paleta semántica propia (claro/oscuro); `widgets.rs`: componentes
+  reutilizables (botón de cinta, grupo, insignia de etapa, vista pendiente…).
+- `state.rs`: preferencias persistentes (paneles, tema, columnas, recientes) y
+  estado de cada vista (selección, contraídos, edición en celda).
+- `screenshot.rs`: recorrido automático que ejecuta acciones reales, comprueba
+  su efecto y guarda capturas (`--screenshot <carpeta>`).
+
+## 4. Flujo de datos
+
+```
+ teclado / ratón
+       │
+       ▼
+  widget de egui ──encola──▶ Action ──▶ NeoApp::dispatch
+                                          │
+                     ┌────────────────────┼─────────────────────┐
+                     ▼                    ▼                     ▼
+             budget_ops::* ──▶ Command   ProjectStore         estado de UI
+                                 │      (guardar/abrir)      (paneles, vistas)
+                                 ▼
+                      Session::execute → History → Command::apply(doc)
+                                 │
+                                 ▼
+                 refresh(): BudgetTotals::compute + validate
+                                 │
+                                 ▼
+                     siguiente cuadro: la UI lee Session (solo lectura)
+```
+
+La UI **lee** la sesión para dibujar y **escribe** solo mediante comandos.
+
+## 5. Gestión de estado
+
+| Estado | Dónde vive | Persistencia |
+|--------|-----------|--------------|
+| Datos de la obra | `Session::doc` | archivo `.neoobra` |
+| Historial | `Session::history` | solo la sesión |
+| Totales y validaciones | `Session` (derivados, se recalculan) | no se guardan |
+| Selección, contraídos, edición | `ViewStates` | solo la sesión |
+| Paneles, tema, columnas, recientes | `Prefs` | almacenamiento de eframe |
+| Pestañas y su acomodo | `DockState<ViewId>` | almacenamiento de eframe |
+| Pestaña activa de la cinta | memoria de egui | almacenamiento de eframe |
+
+## 6. Sistema de vistas y navegación
+
+- `ViewId` identifica cada vista; `ViewId::info()` da título, pestaña de la
+  cinta, grupo del explorador, etapa y propósito.
+- Se llega a una vista desde la cinta, el explorador de vistas, el árbol del
+  proyecto, la búsqueda global o el panel de validación. `open_view` enfoca la
+  pestaña si ya existe o la agrega.
+- Vistas pendientes: se abren y muestran su etapa y propósito, sin datos ni
+  cálculos simulados. Sus pestañas llevan la etapa en el título (p. ej.
+  «Programa de obra (Gantt) · M1.7»).
+- Las vistas que requieren obra se cierran al cerrar la obra y no se restauran
+  sin obra.
+
+## 7. Persistencia: esquema v1
+
+| Tabla | Contenido |
+|-------|-----------|
+| `app_meta` | `created_with`, `format` |
+| `project` | un renglón (`id = 1`): datos generales, licitación, contrato, moneda, impuesto, indicador, decimales y redondeo |
+| `party` | `cliente` y `concursante` (RFC, domicilio, representante, CMIC, REPSE) |
+| `responsible` | responsables en orden |
+| `level_label` | etiquetas de nivel (Capítulo, Partida, Subpartida…) |
+| `budget_node` | árbol: `id`, `parent_id` (FK), `sibling_index`, `kind`, clave, descripción, unidad, `quantity` y `unit_price` como TEXTO decimal, `price_origin`, notas |
+| `resource` | recursos por tipo con costo TEXTO decimal y fecha |
+
+Reglas de evolución: nunca se edita una migración publicada; cada etapa agrega
+la suya. M2 agregará tablas propias referidas a `budget_node.id` sin alterar las
+de M1.
+
+## 8. Errores y registro
+
+- `DomainError` → `AppError` → mensaje en la bitácora de la sesión
+  (`MessageLog`) y en `tracing` (consola; nivel con `RUST_LOG`).
+- Las operaciones fallidas no cambian el documento (comandos atómicos).
+- Errores de archivo explican la causa (no es obra, versión más reciente,
+  decimal inválido en tal campo, presupuesto inconsistente).
+- Cerrar con cambios sin guardar pide confirmación (Guardar / No guardar /
+  Cancelar), también al cerrar la ventana.
+
+## 9. Pruebas
+
+- Unitarias por crate (`cargo test`): dinero y redondeo, árbol de presupuesto,
+  comandos y atomicidad, historial y punto guardado, validaciones, portapapeles,
+  búsqueda, operaciones de la hoja, registro de vistas, persistencia (ida y
+  vuelta sin pérdida, decimales como texto, archivos ajenos o futuros,
+  respaldo, datos corruptos), lógica de diálogos y de catálogos.
+- Recorrido automático de la interfaz (`neoopus --screenshot docs/capturas`):
+  ejecuta acciones reales, verifica su efecto y genera `verificacion.txt`.
+
+## 10. Preparado para M2 y siguientes
+
+- El documento de obra crece por agregación (nuevas entidades y tablas), sin
+  cambiar las existentes.
+- `ViewId`, `RibbonTab` y `Stage` se extienden; el despachador y el armazón no
+  cambian.
+- M2 tendrá su propio crate de dominio/servicios que referencia la versión de
+  contrato del presupuesto de M1.
+
+## 11. Cómo renombrar (cuando se decida el nombre)
+
+1. Cambiar `APP_DISPLAY_NAME`, `APP_TECHNICAL_NAME` y
+   `PROJECT_FILE_EXTENSION` en `crates/neoopus-app/src/lib.rs`.
+2. Renombrar carpetas y `name` de los crates `neoopus-*` y el `[[bin]]`.
+3. Buscar y reemplazar `neoopus_` en los `use` (cambio mecánico).
+4. `application_id` puede mantenerse para seguir abriendo obras ya creadas.

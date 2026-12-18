@@ -1,0 +1,50 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/neoopus-domain",
+    "crates/neoopus-calc",
+    "crates/neoopus-app",
+    "crates/neoopus-store",
+    "crates/neoopus-desktop",
+]
+
+[workspace.package]
+version = "0.1.0-m1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "GPL-3.0-or-later"
+authors = ["JADIT — JADA Ingeniería Integral"]
+publish = false
+
+[workspace.dependencies]
+neoopus-domain = { path = "crates/neoopus-domain" }
+neoopus-calc = { path = "crates/neoopus-calc" }
+neoopus-app = { path = "crates/neoopus-app" }
+neoopus-store = { path = "crates/neoopus-store" }
+
+rust_decimal = { version = "1.43", features = ["serde-str"] }
+rust_decimal_macros = "1.40"
+chrono = { version = "0.4.46", default-features = false, features = ["std", "clock", "serde"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2.0"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
+eframe = { version = "0.38.1", default-features = false, features = ["default_fonts", "glow", "persistence", "wayland", "x11", "clipboard"] }
+egui = "0.38.1"
+egui_extras = "0.38.1"
+egui_dock = { version = "0.23.0", features = ["serde"] }
+rfd = "0.18"
+image = { version = "0.25", default-features = false, features = ["png"] }
+tempfile = "3"
+arboard = { version = "3.7", default-features = false }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[profile.dev.package."*"]
+opt-level = 2

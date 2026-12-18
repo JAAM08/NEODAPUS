@@ -1,0 +1,624 @@
+# Diseño de interfaz y experiencia de usuario: M1 (Presupuesto programable)
+
+Versión del documento: M1.0 · 18 de diciembre de 2026 · nombre del producto provisional.
+
+Este documento define **todas** las pantallas de M1, aunque la mayoría se
+implemente en etapas posteriores (ver `ROADMAP_M1.md`). Cada pantalla indica su
+etapa con una insignia `[M1.x]`. Las capturas reales de lo ya construido están
+en `docs/capturas/`.
+
+## 0. Fuentes y criterio de sala limpia
+
+| Fuente | Qué se tomó | Qué **no** se tomó |
+|--------|-------------|--------------------|
+| Manual OPUS Presupuesto Programable (OPUS 16, 2016, 260 p.) | Inventario de funciones, orden de trabajo, qué datos se capturan, qué vistas existen y cómo se relacionan | Textos, capturas, íconos, nombres de menús literales, formatos |
+| Folleto público «Novedades OPUS 27» (ecosoft.com.mx) | Funciones **verificadas** en la versión 27 (ver tabla 0.1) | Imágenes, diseño gráfico, redacción |
+| Conocimiento propio del oficio y RLOPSRM | Vocabulario del oficio (presupuesto, matriz, explosión de insumos…), reglas de cálculo | — |
+
+La **organización** (dónde va cada panel, qué columnas tiene una tabla, la
+lógica de pestañas por tarea) sigue la forma de trabajo a la que está
+acostumbrado quien presupuesta en México. La **apariencia** (paleta, íconos,
+tipografía, textos, marca) es propia. Los wireframes de este documento son
+originales.
+
+### 0.1 Funciones de OPUS 16 frente a lo verificado de OPUS 27
+
+Sólo se encontró una fuente pública y oficial de la versión 27: el folleto de
+novedades. No se localizaron manuales, ayudas ni videos oficiales de la 27 con
+pantallas del Módulo 1. Por eso:
+
+| Función | OPUS 16 (manual) | OPUS 27 (folleto) | Decisión para neoøpus |
+|---------|------------------|-------------------|------------------------|
+| Cinta de opciones por pestañas, barra de acceso rápido | Documentado | No mencionado (no hay evidencia de cambio) | Se adopta la organización por pestañas de tarea |
+| Exploradores de vistas, reportes y matrices paramétricas | Documentado | No mencionado | Se adoptan como pestañas del explorador lateral |
+| Parámetros del proyecto: cliente, concursante, licitación | Documentado | **Campos del concursante integrados: RFC, registros CMIC y REPSE, domicilio y contacto** | Se incluyen RFC, CMIC y REPSE en «Concursante» (ya implementado en M1.0) |
+| Reportes a Excel | Documentado | — | M1.8 |
+| Reportes en Word | No | **Nuevo: reporteador genera Word** | M1.8 incluye exportar a Word |
+| Campos personalizados y columnas calculadas | Documentado | **Nuevo: importar campos personalizados desde otra obra** | M1.1 incluye importación desde otra obra |
+| Inteligencia artificial (OPUS ai) | No | **Nuevo: abrir OPUS ai, importar conceptos analizados, enviar catálogo de referencia** | Equivalente propio: servidor MCP (por decidir su etapa); no se replica OPUS ai |
+| Trabajo en red, servidor de datos, seguridad por usuarios | Documentado | No mencionado | Fuera de alcance (aplicación local, una obra = un archivo) |
+| Estimaciones, Kanban, indicadores, contratos | — | Módulo 2 | Reservado para M2 |
+
+Todo lo demás de este documento proviene del manual de 2016 y del criterio
+propio; **no se afirma** que OPUS 27 se comporte igual.
+
+## 1. Principios de diseño
+
+1. **Densidad útil**: tablas de 21 px por renglón, tipografía de 12.5 px,
+   paneles con márgenes de 6 px. Nada de tarjetas decorativas.
+2. **El presupuesto siempre a la vista**: la hoja es la vista principal; la
+   matriz, los generadores y las notas del renglón activo aparecen debajo sin
+   salir de ella.
+3. **Una acción, un lugar visible y un atajo**: cada operación frecuente está
+   en la cinta, en el menú contextual y en el teclado.
+4. **Honestidad del estado**: lo que no existe se muestra como pendiente con
+   su etapa. Nunca se muestran cifras simuladas. La barra de estado no muestra
+   un total que todavía no puede calcularse.
+5. **Todo se puede deshacer** (Ctrl+Z) y los cambios sin guardar se avisan.
+6. **Identidad sobria**: neutros, grafito y azul de ingeniería; violeta sólo
+   para la marca y la pestaña activa.
+
+## 2. Mapa de navegación
+
+```
+                               ┌──────────────┐
+                 arranque ───▶ │    Inicio    │──── Nueva / Abrir / Demostración / Restaurar
+                               └──────┬───────┘
+                                      ▼
+┌──────────────────────────────── Ventana principal ────────────────────────────────┐
+│ Cinta: Proyecto │ Presupuesto │ Insumos │ Análisis │ Programación │ Sobrecostos │   │
+│        Informes │ Herramientas                                                    │
+│                                                                                   │
+│  Explorador          Área de trabajo (pestañas acoplables)                        │
+│  ├ Proyecto ───────▶ Hoja de presupuesto ◀──── Búsqueda global (Ctrl+F)           │
+│  │  ├ árbol de       │   └ renglón activo ──▶ Panel contextual                   │
+│  │  │ agrupadores ───┘        (Detalle · Matriz · Generadores · Notas ·           │
+│  │  └ catálogos ──────▶ Catálogos (8)         Validación · Mensajes)              │
+│  ├ Vistas ───────────▶ cualquier vista de M1 (registro de vistas)                 │
+│  ├ Reportes ─────────▶ Informes [M1.8]                                            │
+│  └ Paramétricas ─────▶ Matrices paramétricas [M1.9]                               │
+│                                                                                   │
+│  Diálogos: Obra nueva · Datos de la obra · Columnas · Confirmar cambios ·         │
+│            Atajos · Acerca de · (futuros: búsqueda de recursos F5, generadores…)  │
+└───────────────────────────────────────────────────────────────────────────────────┘
+```
+
+Relaciones principales entre vistas:
+
+| Desde | Acción | Hacia |
+|-------|--------|-------|
+| Hoja de presupuesto | Seleccionar concepto | Panel contextual (Detalle, Matriz, Generadores, Notas) |
+| Hoja de presupuesto | Doble clic en P. unitario de concepto con matriz [M1.3] | Editor de matriz |
+| Editor de matriz [M1.3] | Doble clic en insumo | Catálogo del tipo de insumo, con el insumo seleccionado |
+| Catálogo de mano de obra [M1.4] | «Salario real» | Hoja de FSR de la categoría |
+| Catálogo de equipo [M1.5] | «Analizar» | Costo horario del equipo |
+| Validación | Clic en observación | Renglón correspondiente en la hoja |
+| Búsqueda global | Clic en resultado | Renglón en la hoja o catálogo correspondiente |
+| Explorador · árbol | Clic en agrupador | Renglón del agrupador en la hoja (lo expande y selecciona) |
+| Sobrecostos [M1.6] | Cambiar un porcentaje | Recalcula el pie de PU; la barra de estado muestra el nuevo total |
+| Programa de obra [M1.7] | Seleccionar barra | Concepto en la hoja |
+
+## 3. Ventana principal [M1.0 · implementada]
+
+```
+┌─[▣ neoøpus M1.0]│[nuevo][abrir][guardar][deshacer][rehacer]│ Obra activa · sin guardar ───[Buscar en la obra (Ctrl+F)][◧][⬓][◐]┐ ← barra superior (grafito)
+├──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ Proyecto  Presupuesto  Insumos  Análisis  Programación  Sobrecostos  Informes  Herramientas                        [⌃] │ ← pestañas de la cinta
+│ ┌Insertar────────────┐┌Estructura─────────────────────────────┐┌Portapapeles┐┌Vista──────────────┐┌Análisis────────────┐ │
+│ │[Agrup.][Conc.][Elim]││[Subir][Bajar][Sangrar][Desang][Exp][Con]││[Copiar][Pegar]││[Columnas][Validar][Buscar]││[Matriz][Gen.][Masiva]│ │ ← grupos (botones 64×50)
+├───────────────┬──────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│[Proyecto]Vistas│ Hoja de presupuesto ✕ │ Materiales ✕ │ Programa de obra (Gantt) · M1.7 ✕                                 [✕]│ ← pestañas acoplables
+│ Reportes Param.│ [Filtrar renglones…] 28 renglones · 1 seleccionado                  PU capturado · matrices en M1.3  │
+│ OBRA           │ Clave │ Descripción                                  │Unidad│ Cantidad │ P. unitario │   Importe │ %   │
+│ ⌂ Obra demo…   │ 01    │ ▾ PRELIMINARES                               │      │          │             │ $5,067.00 │1.08 │
+│ PRESUPUESTO    │ 01-001│     Limpieza y despalme del terreno…         │ m2   │  180.000 │      $18.40 │ $3,312.00 │0.71 │
+│ Hoja · $467,7… │ 02    │ ▾ CIMENTACIÓN                                │      │          │             │$94,286.35 │20.16│
+│  01 PRELIM.    │ 02.01 │   ▾ Excavaciones y rellenos                  │      │          │             │$16,119.15 │3.45 │
+│  02 CIMENT.    │ 02-001│       Excavación a mano en material tipo II… │ m3   │   42.600 │     $245.00 │$10,437.00 │2.23 │
+│   02.01 …      │ …     │ …                                            │      │          │             │           │     │
+│ CATÁLOGOS      ├──────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ Materiales (8) │ [Detalle] Matriz  Generadores  Notas  Validación (1)  Mensajes •                                     [✕]│ ← panel contextual
+│ Mano de obra…  │ Tipo  Concepto   Clave 02-004 │ Importe $47,726.00  % del CD 10.20 % │ Unidad m3  Cantidad 9.800 …      │
+├────────────────┴──────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ [Guardado] ⚠ 1 aviso · 18 conceptos · 10 agrupadores · último mensaje…   Costo directo $467,750.65 MXN │ Sobrecostos: M1.6 │ Total: pendiente │ ← barra de estado
+└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+### 3.1 Barra superior
+| Elemento | Comportamiento |
+|----------|----------------|
+| Marca y versión | Marca dibujada (provisional) + nombre + etapa |
+| Acceso rápido | Nueva, Abrir, Guardar, Deshacer, Rehacer. Deshacer/Rehacer muestran en su ayuda qué acción revierten; se deshabilitan sin historial |
+| Obra activa | Nombre (ámbar si es demostración). Clic abre «Datos de la obra». Ayuda: ruta del archivo. Indicador «sin guardar» |
+| Búsqueda global | Ctrl+F. Busca claves y descripciones en presupuesto y catálogos, sin distinguir mayúsculas ni acentos, varias palabras. Lista flotante de hasta 40 resultados; Esc cierra |
+| Interruptores | Explorador (F7), panel contextual (F8), tema claro/oscuro |
+
+### 3.2 Cinta de tareas
+- Ocho pestañas; la activa se marca en violeta y se recuerda entre sesiones.
+- Doble clic en una pestaña o Ctrl+F1 contrae la cinta (sólo pestañas).
+- Botones de 64×50 px con ícono propio y texto de dos líneas; grupos con título.
+- **Botón habilitado = acción real.** Funciones futuras: visibles,
+  deshabilitadas, con ayuda «Disponible en M1.x · etapa».
+- En ventanas angostas la cinta se desplaza horizontalmente (no se recorta).
+
+Contenido por pestaña (✓ = funciona en M1.0; ◻ = abre vista pendiente; ✕ = deshabilitado hasta su etapa):
+
+| Pestaña | Grupos y botones |
+|---------|------------------|
+| Proyecto | Obra: Nueva ✓, Abrir ✓, Guardar ✓, Guardar como (duplicar) ✓, Cerrar ✓ · Configuración: Datos de la obra ✓, Pie de PU ✕ M1.6 · Respaldos: Respaldar ✓, Restaurar ✓ · Demostración: Obra de ejemplo ✓ |
+| Presupuesto | Insertar: Agrupador ✓, Concepto ✓, Eliminar ✓ · Estructura: Subir ✓, Bajar ✓, Sangrar ✓, Desangrar ✓, Expandir ✓, Contraer ✓ · Portapapeles: Copiar ✓, Pegar ✓ · Vista: Columnas ✓, Validar ✓, Buscar ✓ · Análisis: Asignar matriz ✕ M1.3, Generador ✕ M1.9, Edición masiva ✕ M1.1 |
+| Insumos | Catálogos: Materiales, Mano de obra, Herramienta, Equipo, Auxiliares, Matrices, Fletes, Trabajos ✓ (consulta) · Herramientas: Familias ◻, Depurar ✕, Homologar ✕, Explosión ◻ |
+| Análisis | Matriz ◻, Básicos ✕ · Salario real ◻, Cuadrillas ◻ · Costo horario ◻ |
+| Programación | Calendario ◻, Gantt ◻, Suministros ◻, Ruta crítica ✕ |
+| Sobrecostos | Pie de PU ◻, Indirectos ◻, Financiamiento ◻, Utilidad ◻, Cargos adicionales ◻, Resumen ◻ |
+| Informes | Explorador ◻, Vista previa ✕, PDF ✕, Excel ✕, Word ✕ |
+| Herramientas | Productividad: Paramétricas ◻, Generadores ◻, Medir planos ◻, Dos monedas ◻, Actualizar precios ◻, Análisis gráfico ◻, Campos ◻, Importar ◻ · Entorno: Explorador ✓, Panel inferior ✓, Tema ✓, Restablecer distribución ✓, Mensajes ✓, Atajos ✓, Acerca de ✓ |
+
+### 3.3 Explorador lateral (redimensionable 180–520 px, F7)
+Pestañas:
+1. **Proyecto** ✓: obra (clic → datos), «Hoja de presupuesto · costo directo»,
+   árbol de agrupadores con sangría por nivel (clic → selecciona en la hoja;
+   ayuda con el importe), catálogos con su número de recursos.
+   Estado vacío: «No hay obra abierta» + Nueva / Abrir.
+2. **Vistas** ✓ (explorador de vistas): todas las vistas de M1 agrupadas (Obra,
+   Catálogos, Análisis de precios, Sobrecostos, Programación, Informes,
+   Productividad) con insignia de etapa; ayuda con el propósito de cada una.
+3. **Reportes** [M1.8]: lista de reportes previstos agrupados; hoy
+   deshabilitados con su etapa.
+4. **Paramétricas** [M1.9]: familias de matrices paramétricas.
+
+### 3.4 Área de trabajo
+- Pestañas acoplables (`egui_dock`): se reordenan, se dividen en paneles
+  lado a lado y se desprenden como ventanas flotantes arrastrando la pestaña.
+- Las vistas pendientes llevan la etapa en el título de su pestaña.
+- Abrir una vista ya abierta la enfoca (no duplica).
+- Sin pestañas: «No hay vistas abiertas. Ábralas desde la cinta o el explorador».
+- La distribución se recuerda; «Restablecer» vuelve a la de fábrica.
+
+### 3.5 Panel contextual (inferior, redimensionable 90–520 px, F8)
+| Pestaña | Contenido | Etapa |
+|---------|-----------|-------|
+| Detalle | Tipo (nivel o concepto), clave, importe, % del costo directo, unidad, cantidad, PU, origen del PU, descripción completa | M1.0 ✓ |
+| Matriz | Desglose de la matriz del concepto activo (ver §6.1) | M1.3 |
+| Generadores | Números generadores del concepto (ver §10.2) | M1.9 |
+| Notas | Texto libre del renglón; Aplicar/Descartar; se guarda con la obra; se deshace | M1.0 ✓ |
+| Validación | Observaciones con ícono de severidad; clic lleva al renglón | M1.0 ✓ |
+| Mensajes | Bitácora de la sesión con hora y tipo; Limpiar | M1.0 ✓ |
+
+### 3.6 Barra de estado
+Izquierda (se recorta primero en ventanas angostas): estado de la obra
+(«Guardado» / «Cambios sin guardar» / «DEMOSTRACIÓN · datos ficticios»),
+observaciones (clic → Validación), conteo de conceptos y agrupadores, último
+mensaje (clic → Mensajes). Derecha (siempre visible): **Costo directo** con
+moneda, **Sobrecostos** (hoy «M1.6»), **Total** (hoy «pendiente»; en M1.6:
+precio de venta sin IVA y con IVA).
+
+### 3.7 Adaptación a resoluciones
+- Mínimo 960×600. Probado en 1600×900, 1366×768, 1280×720 y 1024×640
+  (capturas en `docs/capturas/`).
+- Paneles con tamaño mínimo y máximo; la hoja de presupuesto y los catálogos
+  tienen desplazamiento horizontal debajo de su ancho mínimo; la cinta se
+  desplaza; la barra de estado recorta primero lo menos importante.
+
+## 4. Proyectos
+
+### 4.1 Inicio [M1.0 ✓]
+```
+┌ Inicio ─────────────────────────────────────────────────────────────────────┐
+│ ▣ neoøpus · Presupuesto programable                                        │
+│ Etapa M1.0: aplicación base…                                                │
+│ COMENZAR                              │ ESTADO DEL DESARROLLO DE M1          │
+│ [ Nueva obra…                     ]   │ [M1.0] Aplicación base               │
+│ [ Abrir obra…                     ]   │ [M1.1] Obra y hoja de presupuesto    │
+│ [ Abrir obra de demostración      ]   │ [M1.2] Catálogos de recursos         │
+│ [ Restaurar respaldo…             ]   │ …                                    │
+│ OBRAS RECIENTES                       │ [M1.9] Herramientas de productividad │
+│ obra.neoobra · C:\Obras\…             │                                      │
+└─────────────────────────────────────────────────────────────────────────────┘
+```
+Estados: sin recientes («Aún no hay obras recientes»); reciente que ya no
+existe → deshabilitado con ayuda «El archivo ya no existe».
+
+### 4.2 Obra nueva [M1.0 ✓]
+Diálogo modal: Nombre* (foco inicial), Clave, Tipo de obra (Privada / Pública
+federal (RLOPSRM) / Pública estatal), Ciudad, Estado. «Crear obra» sólo con
+nombre. Enter crea, Esc cancela. La obra nueva no tiene archivo: el primer
+Guardar pide la ubicación.
+
+### 4.3 Abrir, guardar, guardar como, cerrar, duplicar [M1.0 ✓]
+- Abrir: diálogo del sistema filtrado a `.neoobra`. Errores con causa: «no es
+  una obra», «versión más reciente del programa», «valor decimal inválido en
+  cantidad», «presupuesto inconsistente».
+- Guardar (Ctrl+S); Guardar como (Ctrl+Mayús+S) también **duplica** la obra.
+- Cerrar/abrir/nueva/salir con cambios → «Guardar / No guardar / Cancelar».
+  Cerrar la ventana con cambios también pregunta.
+- [M1.1] Buscar obras por nombre o cliente en una carpeta de trabajo.
+
+### 4.4 Datos de la obra [M1.0 ✓ estructura completa]
+```
+┌ Datos de la obra ─────────────────────────────────────────────────── ✕ ┐
+│ [Datos generales] │ Nombre*      [Obra de demostración…              ] │
+│  Cliente          │ Clave        [DEMO-001     ]                        │
+│  Concursante      │ Descripción  [                                    ] │
+│  Responsables     │ Ubicación    [                                    ] │
+│  Licitación       │ Ciudad [Irapuato     ]  Estado [Guanajuato     ]    │
+│  Contrato         │ Tipo de obra [Privada ▾]                            │
+│  Moneda e imptos. │ Fecha de costos [2026-12-01] Inicio [ ] Término [ ] │
+│  Cálculo y redondeo│                                                    │
+├───────────────────┴─────────────────────────────────────────────────────┤
+│ Error: Fecha de inicio: use el formato AAAA-MM-DD.                       │
+│ [Aceptar] [Cancelar]  Los cambios se aplican como una sola acción…       │
+└──────────────────────────────────────────────────────────────────────────┘
+```
+| Sección | Campos |
+|---------|--------|
+| Datos generales | Nombre*, clave, descripción, ubicación, ciudad, estado, tipo de obra, fecha de costos, inicio, término |
+| Cliente | Razón social, RFC, domicilio, ciudad, estado, CP, correo, teléfono, representante legal y cargo |
+| Concursante | Lo anterior + **registro CMIC y REPSE** (verificado en OPUS 27) |
+| Responsables | Tabla Función / Nombre / Cargo; agregar y quitar |
+| Licitación | Procedimiento (no aplica, licitación pública, invitación a cuando menos tres, adjudicación directa), número, convocatoria, descripción, publicación, apertura |
+| Contrato | Número, firma, inicio, término, % de anticipo (lo usará el financiamiento en M1.6) |
+| Moneda e impuestos | Moneda ISO, nombre y tasa del impuesto (IVA 16 %), indicador económico y tasa, segunda moneda y tipo de cambio (completo en M1.9) |
+| Cálculo y redondeo | Decimales de cantidad, PU e importe (0–8), estrategia (comercial, bancario, truncar), etiquetas de niveles |
+| [M1.1] Divisiones y logotipos | Dependencia → dirección → departamento para encabezados; logotipos de cliente y concursante |
+| [M1.1] Campos personalizados | Ver §10.8 |
+
+Validación al aceptar: fechas AAAA-MM-DD, números, término ≥ inicio, nombre
+obligatorio, tipo de cambio > 0. Los errores se listan sin cerrar el diálogo.
+
+### 4.5 Respaldar y restaurar [M1.0 ✓]
+Respaldar copia (API de respaldo de SQLite) la última versión guardada a un
+archivo con fecha y hora; avisa si hay cambios sin guardar. Restaurar pide el
+respaldo y dónde guardar la obra restaurada, y la abre.
+[M1.1] Respaldar varias obras a la vez (carpeta comprimida).
+
+## 5. Presupuesto
+
+### 5.1 Hoja de presupuesto [M1.0 ✓ base; M1.1 completa]
+Columnas (configurables con «Columnas»; la descripción no se oculta):
+
+| Columna | Agrupador | Concepto | Editable | Alineación |
+|---------|-----------|----------|----------|-----------|
+| Clave | ✓ | ✓ | sí | izquierda, monoespaciada |
+| Descripción | ✓ (negritas, fondo por nivel, triángulo de contraer) | ✓ (sangría por nivel) | sí | izquierda |
+| Unidad | — | ✓ | sí | izquierda |
+| Cantidad | — | ✓ | sí (≥ 0) | derecha |
+| P. unitario | — | ✓ | sí si el origen es «Capturado»; con matriz se calcula | derecha |
+| Importe | suma de hijos | cantidad × PU | no (se calcula) | derecha |
+| % del total | ✓ | ✓ | no | derecha |
+| Origen del PU (oculta por omisión) | — | Capturado / Matriz | no | — |
+| [M1.1] Campos personalizados y calculados | | | según campo | |
+
+Interacción:
+- Clic selecciona; Ctrl+clic agrega o quita; Mayús+clic selecciona rango.
+- Doble clic o F2 edita la celda; Enter en concepto edita la cantidad.
+  En edición: Enter aplica, Esc cancela, Tab/Mayús+Tab pasa a la siguiente
+  celda editable del renglón. Un valor inválido no se aplica: la celda se
+  pinta en rojo y una ayuda explica el formato.
+- ↑ ↓ Re Pág Av Pág Ctrl+Inicio Ctrl+Fin mueven el renglón activo (Mayús
+  extiende); ← → contraen/expanden agrupadores.
+- Insert inserta concepto (dentro del agrupador activo o después del concepto
+  activo); Ctrl+G agrupador; Supr elimina la selección (un solo paso de
+  deshacer); Alt+↑/↓ sube/baja; Alt+→ sangra dentro del agrupador anterior;
+  Alt+← desangra.
+- Ctrl+C copia como texto tabulado (Clave, Descripción, Unidad, Cantidad,
+  P. unitario, Importe); Ctrl+V pega desde Excel (un renglón sin unidad,
+  cantidad ni PU se toma como agrupador; renglones inválidos se informan).
+- Filtro de la vista: muestra coincidencias y sus agrupadores como contexto
+  (en gris).
+- Menú contextual del renglón:
+  ```
+  Editar descripción          F2
+  ─────────────────────────────
+  Insertar concepto       Insert
+  Insertar agrupador      Ctrl+G
+  ─────────────────────────────
+  Copiar                  Ctrl+C
+  Pegar                   Ctrl+V
+  Eliminar                  Supr
+  ─────────────────────────────
+  Mover ▸ Subir · Bajar · Sangrar · Desangrar
+  Expandir todo / Contraer todo   (en agrupadores)
+  ─────────────────────────────
+  Asignar matriz…            [M1.3]
+  Números generadores…       [M1.9]
+  Desglose del precio unitario [M1.3]
+  ─────────────────────────────
+  Columnas…
+  ```
+- Estado vacío: «El presupuesto está vacío» + Insertar agrupador / Insertar
+  concepto / Pegar desde Excel.
+- Filtro sin resultados: «Ningún renglón coincide con el filtro».
+
+Pendiente en M1.1: arrastrar y soltar renglones, edición masiva (cantidades o
+precios por porcentaje, sustituir texto), numeración automática de claves,
+renumerar, niveles ilimitados con estilos por nivel, versiones del presupuesto
+(concurso, contrato, actualización) y campos personalizados.
+
+### 5.2 Desglose del concepto [M1.3]
+Pestaña «Matriz» del panel contextual (ver §6.1) y ventana flotante con el
+resumen del PU: costo directo por tipo de insumo, % de cada uno, rendimiento.
+
+### 5.3 Relación concepto–matriz [M1.3]
+Cada concepto puede tener su propia matriz o apuntar a una matriz del catálogo
+(compartida). Al cambiar la matriz compartida se avisa cuántos conceptos la
+usan. «Desasociar matriz» copia la matriz para el renglón.
+
+## 6. Análisis de precios unitarios
+
+### 6.1 Editor de matriz [M1.3]
+```
+┌ Matriz · 02-004 Zapata aislada de concreto f'c=250… ──────────── Unidad m3 ┐
+│ Rendimiento [  1.000 ] m3/jornada   Cuadrilla [C-02 Albañilería ▾]          │
+│ ┌Tipo┬Clave───┬Descripción──────────────────┬Unidad┬Cantidad┬Desp.%┬Costo──────┬Importe────┐ │
+│ │MAT │MAT-001 │Cemento gris CPC 30R          │ton   │  0.3500│  3.00│  $3,950.00│     …     │ │
+│ │MAT │MAT-002 │Arena de río cribada          │m3    │  0.5000│  5.00│    $420.00│     …     │ │
+│ │AUX │AUX-002 │Concreto hecho en obra f'c=200│m3    │  1.0500│      │  (básico) │           │ │
+│ │MO  │C-02    │Cuadrilla albañil + peón      │jor   │1/rend. │      │  (FSR)    │           │ │
+│ │%MO │HER-001 │Herramienta menor             │%mo   │  3.00 %│      │           │           │ │
+│ │EQ  │EQ-001  │Revolvedora de 1 saco         │hr    │  0.2500│      │(c. horario)│          │ │
+│ └────┴────────┴──────────────────────────────┴──────┴────────┴──────┴───────────┴───────────┘ │
+│ Subtotales: Materiales │ Mano de obra │ Herramienta │ Equipo │ Básicos   → Costo directo       │
+│ [Insertar insumo F5] [Quitar] [Ir al recurso] [Usar básico] [Explosión]                        │
+└─────────────────────────────────────────────────────────────────────────────────────────────────┘
+```
+(cifras ilustrativas del diseño; ninguna se calcula en M1.0)
+
+- Columnas: Tipo, Clave, Descripción, Unidad, Cantidad (o 1/rendimiento),
+  % desperdicio, Costo unitario, Importe; [opcional] Precio en moneda 2.
+- Insertar insumo (F5): buscador de recursos con filtros por tipo y familia,
+  vista previa del costo y multiselección.
+- Básicos y matrices anidadas: un auxiliar se inserta como insumo y su costo
+  sale de su propia matriz (profundidad ilimitada, sin ciclos).
+- Recursos porcentuales: herramienta menor y equipo de seguridad como % de
+  la mano de obra (RLOPSRM arts. 207 y 209).
+- Validaciones: insumo sin costo, rendimiento cero, ciclo de básicos.
+
+### 6.2 Explosión de insumos [M1.3]
+Tabla: Tipo, Clave, Descripción, Unidad, Cantidad total, Costo, Importe, % del
+CD; agrupada por tipo; filtro por partida; exportable. Doble clic → recurso.
+
+### 6.3 Análisis gráfico y de rendimientos [M1.9]
+Barras de composición del PU por tipo de insumo; comparación de rendimientos
+entre conceptos semejantes.
+
+## 7. Catálogos
+
+### 7.1 Vista de catálogo (los 8 tipos) [M1.0 consulta ✓ · M1.2 completa]
+```
+┌ Materiales [M1.2] [Filtrar por clave, descripción, unidad o familia] ─── Consulta… ┐
+│ Clave (asc.) │ Descripción                      │Unidad│ Familia     │    Costo │ Fecha     │
+│ MAT-001      │ Cemento gris CPC 30R en saco…    │ ton  │ Cementantes │$3,950.00 │01/12/2026 │
+└───────────────────────────────────────────────────────────────────────────────────────────┘
+```
+M1.0: filtro, orden por cualquier columna (clic en el encabezado alterna
+asc./desc.), selección simple y múltiple (Ctrl), desplazamiento horizontal.
+Estado vacío: «El catálogo … está vacío. La captura llega en M1.2».
+
+Columnas por tipo en M1.2:
+
+| Catálogo | Columnas adicionales |
+|----------|----------------------|
+| Materiales | Proveedor, fecha de cotización, precio en moneda 2, desperdicio usual |
+| Mano de obra | Salario base, FSR, salario real (calculado), categoría IMSS |
+| Herramienta | Tipo (pieza o % de MO) |
+| Equipo | Tipo (propio, rentado), valor de adquisición, vida económica, costo horario (calculado) |
+| Auxiliares | Unidad, costo (calculado de su matriz) |
+| Matrices | Unidad, costo directo, conceptos que la usan |
+| Fletes | Origen/destino, capacidad, distancia |
+| Trabajos (subcontratos) | Proveedor, alcance |
+
+Operaciones M1.2: insertar (ventana de inserción por tipo), editar en celda,
+eliminar (sólo si no se usa, o con confirmación que lista dónde se usa),
+familias y subfamilias (§7.2), «Matrices donde se usa», historial de precios
+y cotizaciones por recurso (proveedor, fecha, precio sin IVA, documento),
+depurar (quitar no usados), homologar claves repetidas, adjuntar archivos,
+campos personalizados.
+
+### 7.2 Familias y subfamilias [M1.2]
+Árbol editable a la izquierda; recursos de la familia a la derecha; arrastrar
+recursos para cambiar su familia.
+
+### 7.3 Búsqueda e inserción de recursos (F5) [M1.2]
+Diálogo con: texto, tipo, familia, sólo usados/no usados; resultados con
+costo y unidad; insertar uno o varios en la matriz activa.
+
+## 8. Mano de obra y maquinaria
+
+### 8.1 Salario real (FSR/FASAR) [M1.4]
+```
+┌ Salario real · Categoría: Oficial albañil ─────────────────────────────────┐
+│ PARÁMETROS DEL AÑO          │ DÍAS                  │ RESULTADO             │
+│ UMA [      ] Sal. mín [    ]│ Calendario  365       │ Tp/Tl                 │
+│ Clase de riesgo [V ▾]       │ Pagados (Tp) …        │ Ps (prestaciones)     │
+│ Prima de riesgo [   %]      │ Laborados (Tl) …      │ Fsr = Ps·(Tp/Tl)+Tp/Tl│
+│ INFONAVIT [5 %] SAR [2 %]   │ Domingos, festivos,   │ Salario real          │
+│ CEAV (por tabla) …          │ vacaciones (12+), …   │ (RLOPSRM 190–191)     │
+└──────────────────────────────────────────────────────────────────────────────┘
+```
+Hoja por categoría con: cuotas IMSS por rama (enfermedad y maternidad, IV,
+guarderías, riesgo de trabajo), INFONAVIT, SAR, CEAV, días pagados y
+laborados. Tablas anuales editables (salario mínimo, UMA). Cada renglón cita
+su fundamento.
+
+### 8.2 Cuadrillas [M1.4]
+Tabla de cuadrillas; al seleccionar una: integrantes (categoría, cantidad,
+salario real, importe) y costo por jornada.
+
+### 8.3 Costo horario de equipo [M1.5]
+Pestañas: Datos (valor, valor de rescate, vida económica, horas por año,
+tasa de interés, seguro, mantenimiento) · Cargos fijos (depreciación,
+inversión, seguros, mantenimiento) · Consumos (combustible, lubricantes,
+llantas, piezas especiales) · Operación (operador: salario real / horas
+efectivas) · Resumen (costo horario activo, en reserva, en espera; renta
+diaria). Fundamento RLOPSRM arts. 194–206 y 210.
+
+## 9. Sobrecostos [M1.6]
+
+### 9.1 Pie de precios unitarios
+Configuración de la cascada: CD → Indirectos → Financiamiento → Utilidad →
+Cargos adicionales (RLOPSRM art. 185), con fórmulas personalizables (lista
+ordenada de conceptos del pie, base y porcentaje). Vista previa con un PU de
+ejemplo de la obra.
+
+### 9.2 Costos indirectos
+```
+┌ Indirectos ──────────────────────────────────────────────────────────────┐
+│ Rubro                                 │ Oficina central │ Oficina de campo│
+│ I. Honorarios, sueldos y prestaciones │                 │                 │
+│    Personal directivo …               │                 │                 │
+│ II. Depreciación, mantenimiento…      │                 │                 │
+│ … (rubros art. 211)                    │                 │                 │
+│ Total                                 │                 │                 │
+│ % sobre costo directo                 │                 │                 │
+└──────────────────────────────────────────────────────────────────────────┘
+```
+Personal indirecto con meses y sueldo; totales y porcentaje.
+
+### 9.3 Financiamiento
+Programa de egresos (del programa de obra M1.7), anticipos (del contrato),
+estimaciones mensuales, tasa (indicador + puntos); tabla mensual de saldo y
+costo financiero; % resultante (art. 214).
+
+### 9.4 Utilidad y cargos adicionales
+Utilidad con ISR y PTU (art. 219); cargos adicionales que imponga la ley
+(art. 220), aplicados después de la utilidad.
+
+### 9.5 Resumen de sobrecostos
+Factor de sobrecosto, precio de venta sin y con IVA, comparación con el costo
+directo, y verificación de que la suma de importes de PU con sobrecosto
+coincide con el total (tolerancia en centavos documentada).
+
+## 10. Programación y productividad
+
+### 10.1 Programación [M1.7]
+- **Calendario**: días laborables por semana, festivos, interrupciones;
+  fecha de inicio y término.
+- **Programa de obra (Gantt)**: tabla a la izquierda (clave, descripción,
+  duración, inicio, término, % avance programado) y barras a la derecha con
+  escala por día/semana/mes; arrastrar barra para mover, extremo para cambiar
+  duración; vínculos FC/CC/FF/CF con demora; ruta crítica resaltada; ocultar
+  vínculos; reiniciar programación.
+```
+┌ Programa de obra ─────────────────────────────────────────────────────────────┐
+│ Clave │ Descripción        │Dur.│ Inicio   │ Término  ║ ene  │ feb  │ mar     │
+│ 01    │ PRELIMINARES       │  5 │11/01/2027│15/01/2027║█████ │      │         │
+│ 02-001│ Excavación a mano  │  8 │18/01/2027│27/01/2027║  ████┼─▶    │         │
+│ 02-004│ Zapata aislada     │ 10 │28/01/2027│10/02/2027║      │██████│         │
+└───────────────────────────────────────────────────────────────────────────────┘
+```
+- **Programa de suministros**: materiales, mano de obra y equipo por periodo
+  (distribución temporal según las barras).
+
+### 10.2 Generadores y números generadores [M1.9]
+Tabla por concepto: descripción, eje/tramo, operación (lineal, área, volumen,
+piezas), largo, ancho, alto, piezas, parcial; total que alimenta la cantidad
+del concepto (con opción de vincular o sólo copiar).
+
+### 10.3 Medición sobre planos [M1.9]
+Abrir DXF/PDF de plano, calibrar escala, medir longitudes, áreas y conteos, y
+transferir a generadores.
+
+### 10.4 Presupuesto en dos monedas [M1.9]
+Recursos en moneda 2 con tipo de cambio de la obra; columnas de importe en
+ambas monedas.
+
+### 10.5 Actualización de precios y fechas [M1.9]
+Actualizar costos de recursos desde otra obra, desde catálogo de referencia
+o desde Excel; recorrer fechas del programa.
+
+### 10.6 Matrices paramétricas [M1.9]
+Elegir familia → ajustar parámetros (p. ej. resistencia, espesor) → generar
+matriz → integrarla al presupuesto.
+
+### 10.7 Importación y exportación [M1.9]
+Excel/CSV con asistente de columnas; tabuladores públicos; exportación de
+cualquier vista a Excel.
+
+### 10.8 Campos personalizados y calculados [M1.1]
+Por vista: agregar campos (texto, número, decimal, fecha, booleano, lista) y
+columnas calculadas con fórmulas sobre otros campos; **importar desde otra
+obra** (verificado en OPUS 27).
+
+## 11. Informes [M1.8]
+```
+┌ Informes ──────────────────────────────────────────────────────────────────┐
+│ EXPLORADOR          │ VISTA PREVIA (página carta/oficio, zoom)              │
+│ Presupuesto         │ ┌──────────────────────────────┐                     │
+│  · Catálogo de conc.│ │ [logo] Encabezado de la obra  │                     │
+│  · Por partidas     │ │ Clave │ Descripción │ … │ Imp.│                     │
+│ Análisis            │ │ …                              │                     │
+│  · Matrices de PU   │ └──────────────────────────────┘                     │
+│ …                   │ [PDF] [Excel] [Word] [Imprimir] [Encabezado…]        │
+└─────────────────────────────────────────────────────────────────────────────┘
+```
+Reportes de sistema y de usuario; plantillas propias en Typst; encabezados y
+pies de página asignables (con datos de la obra, divisiones, responsables y
+logotipos); vista preliminar con configuración de página; salida a PDF,
+Excel y **Word** (Word verificado en OPUS 27). Primeros tres formatos a
+definir con Antonio.
+
+## 12. Atajos de teclado (vigentes en M1.0)
+
+| Atajo | Acción |
+|-------|--------|
+| Ctrl+N / Ctrl+O | Nueva obra / Abrir |
+| Ctrl+S / Ctrl+Mayús+S | Guardar / Guardar como |
+| Ctrl+P | Datos de la obra |
+| Ctrl+Z / Ctrl+Y o Ctrl+Mayús+Z | Deshacer / Rehacer |
+| Ctrl+F | Búsqueda global |
+| Insert o Ctrl+Enter | Insertar concepto |
+| Ctrl+G o Ctrl+Mayús+Insert | Insertar agrupador |
+| Supr | Eliminar selección |
+| F2 / Enter | Editar descripción / editar cantidad |
+| Tab / Mayús+Tab | Siguiente / anterior celda en edición |
+| Esc | Cancelar edición / quitar selección |
+| ↑ ↓ Re Pág Av Pág Ctrl+Inicio Ctrl+Fin | Navegar renglones (Mayús extiende) |
+| ← → | Contraer / expandir agrupador |
+| Alt+↑ / Alt+↓ | Subir / bajar |
+| Alt+→ / Alt+← | Sangrar / desangrar |
+| Ctrl+C / Ctrl+V | Copiar / pegar renglones (formato Excel) |
+| Ctrl+A | Seleccionar todo lo visible |
+| F7 / F8 | Explorador / panel contextual |
+| Ctrl+F1 | Contraer la cinta |
+| F1 | Lista de atajos |
+| Previstos | F5 buscar recurso (M1.2) · F9 recalcular (M1.3) · Ctrl+E generadores (M1.9) |
+
+## 13. Estados vacíos, errores y mensajes
+
+| Situación | Comportamiento |
+|-----------|----------------|
+| Sin obra | Inicio; botones que requieren obra deshabilitados; explorador ofrece Nueva/Abrir |
+| Presupuesto vacío | Estado vacío con acciones (§5.1) |
+| Catálogo vacío | Mensaje con la etapa de captura |
+| Filtro sin resultados | Mensaje en la vista |
+| Valor inválido en celda | Celda roja + ayuda con formato; no se aplica |
+| Error de dominio (p. ej. sangrar el primer renglón) | Mensaje informativo en barra de estado y bitácora; sin cambios |
+| Error de archivo | Mensaje con causa; la obra abierta no se pierde |
+| Cambios sin guardar | Confirmación Guardar / No guardar / Cancelar |
+| Obra de demostración | Nombre en ámbar, insignia en barra de estado y aviso en catálogos |
+| Vista pendiente | Título + insignia de etapa + «no calcula ni guarda datos» + propósito |
+
+## 14. Identidad visual (provisional)
+
+| Elemento | Claro | Oscuro | Uso |
+|----------|-------|--------|-----|
+| Barra superior (grafito) | #23272E | #16191D | marca, obra, acceso rápido |
+| Fondo de ventana | #E9ECF0 | #1C1F24 | paneles |
+| Superficie | #FFFFFF | #202429 | tablas y editores |
+| Texto / secundario | #1F2328 / #5B6470 | #E3E6EA / #9AA3AE | — |
+| Azul de ingeniería | #1F5FA8 | #5B9BE3 | foco, selección, íconos |
+| Violeta (marca) | #6A4C9C | #A38BD6 | pestaña activa, etapa pendiente, clave de capítulo |
+| Correcto / advertencia / error | #2E7D4F / #9A6200 / #B3261E | #5CB880 / #E0A83E / #EF6B62 | sólo estados |
+| Renglones de agrupador | 3 tonos por nivel | 3 tonos | jerarquía |
+
+Íconos: juego propio vectorial de trazo uniforme (`icons.rs`), dibujado en
+código; no se usan fuentes de símbolos ni recursos de terceros. El logo y el
+juego de íconos definitivo se diseñarán con Antonio.
+
+## 15. Integración futura con M2
+
+La cinta reservará una pestaña «Control» (estimaciones, avances, Kanban,
+indicadores) que sólo aparece cuando el módulo M2 esté presente; la hoja de
+presupuesto mostrará la versión de contrato congelada como base de M2. M1 no
+cambia para ello.

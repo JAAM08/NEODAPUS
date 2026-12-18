@@ -1,0 +1,23 @@
+Verificación automática de la interfaz M1.0
+
+[OK] La obra de demostración se abrió al iniciar
+[OK] Selección del concepto 02-004 desde la navegación
+[OK] Cambio a tema oscuro
+[OK] Edición en celda abierta en la columna Cantidad
+[OK] Insertar concepto agrega un renglón
+[OK] El concepto nuevo queda en edición
+[OK] Deshacer retira el concepto insertado
+[OK] Tras deshacer no quedan cambios pendientes
+[OK] Vista de catálogo de materiales abierta
+[OK] Diálogo de datos de la obra abierto
+[OK] Vista pendiente de Gantt abierta
+[OK] Panel de validación visible
+[OK] La validación detecta el concepto con cantidad en cero
+[OK] Explorador, panel inferior y cinta se ocultan
+[OK] Ventana redimensionada a 1280×720 (medido 1280×720)
+[OK] Paneles recuperados
+[OK] Ventana compacta 1024×640 (medido 1024×640)
+[OK] Lista de atajos abierta (F1)
+[OK] Cerrar obra sin cambios no pide confirmación
+
+19 de 19 comprobaciones correctas.

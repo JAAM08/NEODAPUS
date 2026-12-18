@@ -1,0 +1,578 @@
+//! Hoja de presupuesto: árbol de agrupadores y conceptos con edición en celda.
+
+use std::str::FromStr;
+
+use egui::{Align, Key, Layout, Modifiers, RichText, Sense};
+use egui_extras::{Column, TableBuilder};
+use neoopus_app::budget_ops::{VisibleRow, visible_rows};
+use neoopus_app::{Command, ViewId};
+use neoopus_domain::{Money, NodeField, NodeId, NodeValue, Quantity};
+
+use crate::actions::Action;
+use crate::app::NeoApp;
+use crate::state::{BudgetColumn, CellEdit};
+
+const ROW_H: f32 = 21.0;
+/// Ancho mínimo de la hoja; por debajo aparece la barra de desplazamiento horizontal.
+const BUDGET_MIN_WIDTH: f32 = 860.0;
+
+pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
+    let pal = app.palette;
+    let Some(session) = app.session.as_ref() else { return };
+    let rows = visible_rows(&session.doc().budget, &app.views.budget.collapsed, &app.views.budget.filter);
+    let empty = session.doc().budget.is_empty();
+
+    // Barra propia de la vista.
+    let counts = format!("{} renglón(es) visibles · {} seleccionados", rows.len(), app.views.budget.selection.len());
+    let filter = &mut app.views.budget.filter;
+    egui::Sides::new().shrink_right().truncate().show(
+        ui,
+        |ui| {
+            ui.add(
+                egui::TextEdit::singleline(filter)
+                    .hint_text("Filtrar renglones por clave, descripción o unidad")
+                    .desired_width(300.0),
+            );
+            if !filter.is_empty()
+                && crate::widgets::tool_button(ui, &pal, crate::icons::Icon::Close, true, "Quitar filtro").clicked()
+            {
+                filter.clear();
+            }
+            ui.label(RichText::new(counts).color(pal.text_muted));
+        },
+        |ui| {
+            ui.add(
+                egui::Label::new(
+                    RichText::new("PU capturado a mano · las matrices llegan en M1.3").small().color(pal.brand),
+                )
+                .truncate(),
+            );
+        },
+    );
+    ui.add_space(2.0);
+
+    if empty {
+        empty_state(app, ui);
+        return;
+    }
+    if rows.is_empty() {
+        ui.label(RichText::new("Ningún renglón coincide con el filtro.").color(pal.text_muted));
+        return;
+    }
+
+    keyboard(app, ui, &rows);
+    // Desplazamiento horizontal: en ventanas angostas ninguna columna se pierde.
+    egui::ScrollArea::horizontal().id_salt("budget_hscroll").auto_shrink([false, false]).show(ui, |ui| {
+        ui.set_min_width(BUDGET_MIN_WIDTH);
+        table(app, ui, &rows);
+    });
+}
+
+fn empty_state(app: &mut NeoApp, ui: &mut egui::Ui) {
+    let pal = app.palette;
+    ui.add_space(24.0);
+    ui.vertical_centered(|ui| {
+        ui.label(RichText::new("El presupuesto está vacío").heading().color(pal.text));
+        ui.label(
+            RichText::new(
+                "Empiece con un capítulo y agregue conceptos dentro de él, o pegue renglones copiados de Excel.",
+            )
+            .color(pal.text_muted),
+        );
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            ui.add_space((ui.available_width() - 420.0).max(0.0) / 2.0);
+            if ui.button("Insertar agrupador (Ctrl+G)").clicked() {
+                app.queue.push(Action::InsertGroup);
+            }
+            if ui.button("Insertar concepto (Insert)").clicked() {
+                app.queue.push(Action::InsertConcept);
+            }
+            if ui.button("Pegar desde Excel").clicked() {
+                app.queue.push(Action::Paste);
+            }
+        });
+    });
+}
+
+fn keyboard(app: &mut NeoApp, ui: &mut egui::Ui, rows: &[VisibleRow]) {
+    if app.focused_view != Some(ViewId::BudgetSheet) || app.views.budget.editing.is_some() {
+        return;
+    }
+    if ui.ctx().memory(|m| m.focused().is_some()) {
+        return;
+    }
+    let st = &mut app.views.budget;
+    let pos = st.active.and_then(|a| rows.iter().position(|r| r.id == a));
+    let events = ui.input(|i| i.events.clone());
+    for e in events {
+        match e {
+            egui::Event::Copy => app.queue.push(Action::Copy),
+            egui::Event::Paste(text) => {
+                app.paste_text(&text);
+                return;
+            }
+            egui::Event::Key { key, pressed: true, modifiers, .. } if modifiers.alt => {
+                let _ = key; // Alt+flechas se atienden como atajos globales
+            }
+            egui::Event::Key { key, pressed: true, modifiers, .. } => {
+                let st = &mut app.views.budget;
+                let move_to = |st: &mut crate::state::BudgetViewState, idx: usize, extend: bool| {
+                    let id = rows[idx].id;
+                    if extend {
+                        let anchor = st.anchor.and_then(|a| rows.iter().position(|r| r.id == a)).unwrap_or(idx);
+                        let (a, b) = if anchor <= idx { (anchor, idx) } else { (idx, anchor) };
+                        st.selection = rows[a..=b].iter().map(|r| r.id).collect();
+                        st.active = Some(id);
+                    } else {
+                        st.select_only(id);
+                    }
+                    st.scroll_to = Some(id);
+                };
+                match key {
+                    Key::ArrowDown => {
+                        let i = pos.map(|p| (p + 1).min(rows.len() - 1)).unwrap_or(0);
+                        move_to(st, i, modifiers.shift);
+                    }
+                    Key::ArrowUp => {
+                        let i = pos.map(|p| p.saturating_sub(1)).unwrap_or(0);
+                        move_to(st, i, modifiers.shift);
+                    }
+                    Key::Home if modifiers.command => move_to(st, 0, modifiers.shift),
+                    Key::End if modifiers.command => move_to(st, rows.len() - 1, modifiers.shift),
+                    Key::PageDown => {
+                        move_to(st, pos.map(|p| (p + 20).min(rows.len() - 1)).unwrap_or(0), modifiers.shift)
+                    }
+                    Key::PageUp => move_to(st, pos.map(|p| p.saturating_sub(20)).unwrap_or(0), modifiers.shift),
+                    Key::ArrowRight if modifiers == Modifiers::NONE => {
+                        if let Some(id) = st.active {
+                            st.collapsed.remove(&id);
+                        }
+                    }
+                    Key::ArrowLeft if modifiers == Modifiers::NONE => {
+                        if let Some(p) = pos
+                            && rows[p].kind == neoopus_domain::NodeKind::Group
+                        {
+                            st.collapsed.insert(rows[p].id);
+                        }
+                    }
+                    Key::F2 | Key::Enter if modifiers == Modifiers::NONE => {
+                        if let Some(id) = st.active {
+                            let col = if rows
+                                .iter()
+                                .find(|r| r.id == id)
+                                .is_some_and(|r| r.kind == neoopus_domain::NodeKind::Concept)
+                                && key == Key::Enter
+                            {
+                                BudgetColumn::Quantity
+                            } else {
+                                BudgetColumn::Description
+                            };
+                            start_edit(app, id, col);
+                            return;
+                        }
+                    }
+                    Key::Escape => {
+                        st.selection.clear();
+                    }
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn cell_text(app: &NeoApp, id: NodeId, col: BudgetColumn) -> String {
+    let Some(s) = app.session.as_ref() else { return String::new() };
+    let Some(n) = s.doc().budget.get(id) else { return String::new() };
+    let r = s.doc().info.rounding;
+    match col {
+        BudgetColumn::Code => n.code.clone(),
+        BudgetColumn::Description => n.description.clone(),
+        BudgetColumn::Unit => n.unit.clone(),
+        BudgetColumn::Quantity if !n.is_group() => n.quantity.format(r.quantity_decimals),
+        BudgetColumn::UnitPrice if !n.is_group() => n.unit_price.format(r.unit_price_decimals),
+        BudgetColumn::Amount => s.totals().amount(id).format(r.amount_decimals),
+        BudgetColumn::Share => s.totals().share_percent(id).map(|p| format!("{p:.2} %")).unwrap_or_default(),
+        BudgetColumn::Origin if !n.is_group() => n.price_origin.label().to_string(),
+        _ => String::new(),
+    }
+}
+
+fn editable(app: &NeoApp, id: NodeId, col: BudgetColumn) -> bool {
+    let kind = app.session.as_ref().and_then(|s| s.doc().budget.get(id)).map(|n| n.kind);
+    match (col.field(), kind) {
+        (Some(f), Some(k)) => f.applies_to(k),
+        _ => false,
+    }
+}
+
+pub fn start_edit(app: &mut NeoApp, id: NodeId, col: BudgetColumn) {
+    if !editable(app, id, col) {
+        return;
+    }
+    let buffer = match col {
+        BudgetColumn::Quantity | BudgetColumn::UnitPrice => {
+            let n = app.session.as_ref().and_then(|s| s.doc().budget.get(id));
+            match (col, n) {
+                (BudgetColumn::Quantity, Some(n)) => n.quantity.0.normalize().to_string(),
+                (BudgetColumn::UnitPrice, Some(n)) => n.unit_price.0.normalize().to_string(),
+                _ => String::new(),
+            }
+        }
+        _ => cell_text(app, id, col),
+    };
+    app.views.budget.select_only(id);
+    app.views.budget.editing = Some(CellEdit { id, column: col, buffer, error: None, request_focus: true });
+}
+
+/// Intenta aplicar la edición; devuelve `true` si terminó (aplicada o sin cambios).
+fn commit_edit(app: &mut NeoApp) -> bool {
+    let Some(edit) = app.views.budget.editing.clone() else { return true };
+    let Some(field) = edit.column.field() else { return true };
+    let value = match field {
+        NodeField::Quantity => match Quantity::from_str(edit.buffer.trim()) {
+            Ok(q) if !q.is_negative() => NodeValue::Quantity(q),
+            Ok(_) => return fail(app, "La cantidad no puede ser negativa."),
+            Err(_) => return fail(app, "Cantidad no válida. Use números, por ejemplo 12.5"),
+        },
+        NodeField::UnitPrice => match Money::from_str(edit.buffer.trim()) {
+            Ok(m) => NodeValue::Money(m),
+            Err(_) => return fail(app, "Precio no válido. Use números, por ejemplo 1250.00"),
+        },
+        NodeField::Code | NodeField::Unit => NodeValue::Text(edit.buffer.trim().to_string()),
+        _ => NodeValue::Text(edit.buffer.clone()),
+    };
+    let current = app.session.as_ref().and_then(|s| s.doc().budget.field(edit.id, field).ok());
+    app.views.budget.editing = None;
+    if current.as_ref() != Some(&value) {
+        app.execute(Command::SetField { id: edit.id, field, value });
+    }
+    true
+}
+
+fn fail(app: &mut NeoApp, msg: &str) -> bool {
+    if let Some(e) = app.views.budget.editing.as_mut() {
+        e.error = Some(msg.to_string());
+        e.request_focus = true;
+    }
+    false
+}
+
+fn next_editable(app: &NeoApp, id: NodeId, from: BudgetColumn, backwards: bool) -> Option<BudgetColumn> {
+    let cols = app.prefs.visible_columns();
+    let idx = cols.iter().position(|c| *c == from)?;
+    let order: Vec<BudgetColumn> =
+        if backwards { cols[..idx].iter().rev().copied().collect() } else { cols[idx + 1..].to_vec() };
+    order.into_iter().find(|c| editable(app, id, *c))
+}
+
+fn table(app: &mut NeoApp, ui: &mut egui::Ui, rows: &[VisibleRow]) {
+    let pal = app.palette;
+    let cols = app.prefs.visible_columns();
+    let scroll_idx = app.views.budget.scroll_to.take().and_then(|id| rows.iter().position(|r| r.id == id));
+
+    let mut builder = TableBuilder::new(ui)
+        .id_salt("budget_table")
+        .striped(false)
+        .resizable(true)
+        .sense(Sense::click())
+        .cell_layout(Layout::left_to_right(Align::Center))
+        .auto_shrink([false, false]);
+    for c in &cols {
+        let col = if *c == BudgetColumn::Description {
+            Column::remainder().at_least(180.0).clip(true)
+        } else {
+            Column::initial(c.default_width()).at_least(40.0).clip(true)
+        };
+        builder = builder.column(col);
+    }
+    if let Some(i) = scroll_idx {
+        builder = builder.scroll_to_row(i, Some(Align::Center));
+    }
+
+    // Acciones diferidas (no se puede mutar la sesión mientras se dibuja).
+    let mut clicked: Option<(NodeId, Modifiers)> = None;
+    let mut double: Option<(NodeId, BudgetColumn)> = None;
+    let mut toggle: Option<NodeId> = None;
+    let mut edit_result: Option<EditOutcome> = None;
+    let mut context_target: Option<NodeId> = None;
+
+    let level_labels: Vec<String> = app.session.as_ref().map(|s| s.doc().info.level_labels.clone()).unwrap_or_default();
+
+    builder
+        .header(22.0, |mut header| {
+            for c in &cols {
+                header.col(|ui| {
+                    let text = RichText::new(c.label()).strong().size(11.5).color(pal.text_muted);
+                    if c.is_numeric() {
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.label(text));
+                    } else {
+                        ui.label(text);
+                    }
+                });
+            }
+        })
+        .body(|body| {
+            body.rows(ROW_H, rows.len(), |mut row| {
+                let r = rows[row.index()];
+                let is_group = r.kind == neoopus_domain::NodeKind::Group;
+                let selected = app.views.budget.selection.contains(&r.id);
+                row.set_selected(selected);
+                for c in &cols {
+                    let (rect, resp) = row.col(|ui| {
+                        if is_group && !selected {
+                            ui.painter().rect_filled(
+                                ui.max_rect().expand2(egui::vec2(4.0, 1.0)),
+                                0.0,
+                                pal.group_row(r.depth),
+                            );
+                        }
+                        let editing_here =
+                            app.views.budget.editing.as_ref().is_some_and(|e| e.id == r.id && e.column == *c);
+                        if editing_here {
+                            edit_result = edit_cell(app, ui);
+                            return;
+                        }
+                        if *c == BudgetColumn::Description {
+                            ui.add_space(4.0 + r.depth as f32 * 16.0);
+                            if is_group {
+                                let collapsed = app.views.budget.collapsed.contains(&r.id);
+                                let glyph = if !r.has_children {
+                                    crate::icons::Icon::Dot
+                                } else if collapsed {
+                                    crate::icons::Icon::ChevronRight
+                                } else {
+                                    crate::icons::Icon::ChevronDown
+                                };
+                                let tr = crate::icons::icon_button(
+                                    ui,
+                                    glyph,
+                                    10.0,
+                                    true,
+                                    pal.text_muted,
+                                    pal.accent_soft,
+                                    if collapsed { "Expandir" } else { "Contraer" },
+                                );
+                                if tr.clicked() && r.has_children {
+                                    toggle = Some(r.id);
+                                }
+                            } else {
+                                ui.add_space(18.0);
+                            }
+                        }
+                        let text = cell_text(app, r.id, *c);
+                        let mut rt = RichText::new(text);
+                        if is_group {
+                            rt = rt.strong().color(if *c == BudgetColumn::Code && r.depth == 0 {
+                                pal.brand
+                            } else {
+                                pal.text
+                            });
+                        }
+                        if !r.is_match {
+                            rt = rt.color(pal.text_muted);
+                        }
+                        if *c == BudgetColumn::Origin {
+                            rt = rt.small().color(pal.text_muted);
+                        }
+                        if c.is_numeric() {
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                ui.add(egui::Label::new(rt.monospace()).truncate().selectable(false));
+                            });
+                        } else {
+                            let label = egui::Label::new(rt).truncate().selectable(false);
+                            let hover = ui.add(label);
+                            if *c == BudgetColumn::Description && is_group {
+                                let lvl =
+                                    level_labels.get(r.depth).or(level_labels.last()).cloned().unwrap_or_default();
+                                hover.on_hover_text(lvl);
+                            }
+                        }
+                    });
+                    let _ = rect;
+                    if resp.double_clicked() {
+                        double = Some((r.id, *c));
+                    } else if resp.clicked() {
+                        clicked = Some((r.id, resp.ctx.input(|i| i.modifiers)));
+                    }
+                    if resp.secondary_clicked() {
+                        context_target = Some(r.id);
+                    }
+                }
+                row.response().context_menu(|ui| context_menu(app, ui, r.id));
+            });
+        });
+
+    // Aplicar resultados de la edición.
+    match edit_result {
+        Some(EditOutcome::Commit) => {
+            commit_edit(app);
+        }
+        Some(EditOutcome::CommitAndMove { backwards }) => {
+            if let Some(e) = app.views.budget.editing.clone()
+                && commit_edit(app)
+                && let Some(next) = next_editable(app, e.id, e.column, backwards)
+            {
+                start_edit(app, e.id, next);
+            }
+        }
+        Some(EditOutcome::Cancel) => app.views.budget.editing = None,
+        None => {}
+    }
+    if let Some(id) = toggle {
+        let c = &mut app.views.budget.collapsed;
+        if !c.remove(&id) {
+            c.insert(id);
+        }
+    }
+    if let Some(id) = context_target
+        && !app.views.budget.selection.contains(&id)
+    {
+        app.views.budget.select_only(id);
+    }
+    if let Some((id, col)) = double {
+        if editable(app, id, col) {
+            start_edit(app, id, col);
+        } else if col == BudgetColumn::Amount || col == BudgetColumn::Share {
+            app.log.info("El importe se calcula: cantidad × precio unitario.");
+        }
+    } else if let Some((id, mods)) = clicked {
+        if app.views.budget.editing.is_some() {
+            commit_edit(app);
+        }
+        let st = &mut app.views.budget;
+        if mods.command {
+            if !st.selection.remove(&id) {
+                st.selection.insert(id);
+            }
+            st.active = Some(id);
+            st.anchor = Some(id);
+        } else if mods.shift {
+            let a = st.anchor.and_then(|a| rows.iter().position(|r| r.id == a));
+            let b = rows.iter().position(|r| r.id == id);
+            if let (Some(a), Some(b)) = (a, b) {
+                let (x, y) = if a <= b { (a, b) } else { (b, a) };
+                st.selection = rows[x..=y].iter().map(|r| r.id).collect();
+                st.active = Some(id);
+            }
+        } else {
+            st.select_only(id);
+        }
+    }
+}
+
+enum EditOutcome {
+    Commit,
+    CommitAndMove { backwards: bool },
+    Cancel,
+}
+
+fn edit_cell(app: &mut NeoApp, ui: &mut egui::Ui) -> Option<EditOutcome> {
+    let pal = app.palette;
+    let edit = app.views.budget.editing.as_mut()?;
+    let numeric = edit.column.is_numeric();
+    let mut te = egui::TextEdit::singleline(&mut edit.buffer)
+        .desired_width(f32::INFINITY)
+        .id(egui::Id::unique("budget_cell_edit"));
+    if numeric {
+        te = te.align(egui::Align2::RIGHT_CENTER);
+    }
+    if edit.error.is_some() {
+        te = te.text_color(pal.error);
+    }
+    let resp = ui.add(te);
+    if edit.request_focus {
+        resp.request_focus();
+        edit.request_focus = false;
+    }
+    if let Some(err) = &edit.error {
+        resp.clone().on_hover_text(err.clone());
+        resp.show_tooltip_text(err.clone());
+    }
+    let (enter, esc, tab, shift) = ui
+        .input(|i| (i.key_pressed(Key::Enter), i.key_pressed(Key::Escape), i.key_pressed(Key::Tab), i.modifiers.shift));
+    if esc {
+        return Some(EditOutcome::Cancel);
+    }
+    if tab && (resp.has_focus() || resp.lost_focus()) {
+        return Some(EditOutcome::CommitAndMove { backwards: shift });
+    }
+    if resp.lost_focus() || (enter && resp.has_focus()) {
+        return Some(EditOutcome::Commit);
+    }
+    None
+}
+
+fn context_menu(app: &mut NeoApp, ui: &mut egui::Ui, id: NodeId) {
+    let is_group = app.session.as_ref().and_then(|s| s.doc().budget.get(id)).is_some_and(|n| n.is_group());
+    let q = &mut app.queue;
+    ui.set_min_width(220.0);
+    let item = |ui: &mut egui::Ui, text: &str, shortcut: &str| {
+        ui.add(egui::Button::new(text).shortcut_text(shortcut)).clicked()
+    };
+    if item(ui, "Editar descripción", "F2") {
+        q.push(Action::SelectNode(id));
+        start_edit(app, id, BudgetColumn::Description);
+        ui.close();
+        return;
+    }
+    let q = &mut app.queue;
+    ui.separator();
+    if item(ui, "Insertar concepto", "Insert") {
+        q.push(Action::InsertConcept);
+        ui.close();
+    }
+    if item(ui, "Insertar agrupador", "Ctrl+G") {
+        q.push(Action::InsertGroup);
+        ui.close();
+    }
+    ui.separator();
+    if item(ui, "Copiar", "Ctrl+C") {
+        q.push(Action::Copy);
+        ui.close();
+    }
+    if item(ui, "Pegar", "Ctrl+V") {
+        q.push(Action::Paste);
+        ui.close();
+    }
+    if item(ui, "Eliminar", "Supr") {
+        q.push(Action::Delete);
+        ui.close();
+    }
+    ui.separator();
+    ui.menu_button("Mover", |ui| {
+        for (t, k, a) in [
+            ("Subir", "Alt+↑", Action::MoveUp),
+            ("Bajar", "Alt+↓", Action::MoveDown),
+            ("Sangrar", "Alt+→", Action::Indent),
+            ("Desangrar", "Alt+←", Action::Outdent),
+        ] {
+            if ui.add(egui::Button::new(t).shortcut_text(k)).clicked() {
+                app.queue.push(a);
+                ui.close();
+            }
+        }
+    });
+    if is_group {
+        if ui.button("Expandir todo").clicked() {
+            app.queue.push(Action::ExpandAll);
+            ui.close();
+        }
+        if ui.button("Contraer todo").clicked() {
+            app.queue.push(Action::CollapseAll);
+            ui.close();
+        }
+    }
+    ui.separator();
+    ui.add_enabled(false, egui::Button::new("Asignar matriz…")).on_disabled_hover_text("Disponible en M1.3");
+    ui.add_enabled(false, egui::Button::new("Números generadores…")).on_disabled_hover_text("Disponible en M1.9");
+    ui.add_enabled(false, egui::Button::new("Desglose del precio unitario"))
+        .on_disabled_hover_text("Disponible en M1.3");
+    ui.separator();
+    if ui.button("Columnas…").clicked() {
+        app.queue.push(Action::ConfigureColumns);
+        ui.close();
+    }
+}
