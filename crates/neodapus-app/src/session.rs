@@ -81,6 +81,14 @@ impl Session {
     fn refresh(&mut self) {
         self.totals = BudgetTotals::compute(&self.doc.budget, &self.doc.info.rounding);
         self.issues = validate(&self.doc);
+        for id in &self.totals.overflow {
+            let label = self.doc.budget.get(*id).map(|n| n.code.clone()).unwrap_or_default();
+            self.issues.push(crate::validation::Issue {
+                severity: crate::validation::Severity::Error,
+                node: Some(*id),
+                message: format!("{label}: el importe excede el rango que se puede calcular; se muestra en cero."),
+            });
+        }
     }
 
     pub fn doc(&self) -> &ProjectDocument {

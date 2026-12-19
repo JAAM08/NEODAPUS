@@ -64,6 +64,28 @@ impl SqliteStore {
         Ok(conn)
     }
 
+    /// Abre en solo lectura. Si un guardado anterior se interrumpió (por ejemplo,
+    /// un corte de luz), SQLite necesita escribir una vez para deshacer esa
+    /// transacción a medias; en ese caso se abre en escritura solo para eso.
+    fn open_for_reading(path: &Path) -> Result<Connection, StoreFailure> {
+        let probe = |c: &Connection| c.query_row("PRAGMA schema_version", [], |r| r.get::<_, i64>(0)).map(|_| ());
+        let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .map_err(fail("no se pudo abrir el archivo"))?;
+        match probe(&conn) {
+            Err(rusqlite::Error::SqliteFailure(e, _)) if e.code == rusqlite::ErrorCode::ReadOnly => {
+                drop(conn);
+                let rw = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)
+                    .map_err(fail("no se pudo recuperar el archivo tras un guardado interrumpido"))?;
+                probe(&rw).map_err(fail("no se pudo recuperar el archivo tras un guardado interrumpido"))?;
+                drop(rw);
+                Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+                    .map_err(fail("no se pudo abrir el archivo"))
+            }
+            Err(e) => Err(fail("no se pudo leer el archivo")(e)),
+            Ok(()) => Ok(conn),
+        }
+    }
+
     fn check_identity(conn: &Connection) -> Result<(), StoreFailure> {
         let app_id: i32 = conn.query_row("PRAGMA application_id", [], |r| r.get(0)).map_err(fail("lectura"))?;
         let version = current_version(conn).map_err(fail("lectura"))?;
@@ -469,15 +491,23 @@ impl ProjectStore for SqliteStore {
         if !path.exists() {
             return Err(StoreFailure(format!("no existe el archivo {}", path.display())));
         }
-        let mut conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)
-            .map_err(fail("no se pudo abrir el archivo"))?;
+        // Se abre en solo lectura: abrir o previsualizar una obra no modifica el
+        // archivo, y funciona aunque esté en una carpeta sin permiso de escritura.
+        let conn = Self::open_for_reading(path)?;
         Self::check_identity(&conn)?;
-        if current_version(&conn).map_err(fail("lectura"))? < latest_version() {
-            let tx = conn.transaction().map_err(fail("migración"))?;
-            migrate(&tx).map_err(fail("migración"))?;
-            tx.commit().map_err(fail("migración"))?;
+        if current_version(&conn).map_err(fail("lectura"))? >= latest_version() {
+            return Self::read(&conn);
         }
-        Self::read(&conn)
+        // Obra de una versión anterior del esquema: se actualiza en memoria y el
+        // archivo no cambia hasta que el usuario guarde.
+        drop(conn);
+        let mut mem = Connection::open_in_memory().map_err(fail("migración"))?;
+        mem.restore(rusqlite::MAIN_DB, path, None::<fn(rusqlite::backup::Progress)>)
+            .map_err(fail("no se pudo leer el archivo"))?;
+        let tx = mem.transaction().map_err(fail("migración"))?;
+        migrate(&tx).map_err(fail("migración"))?;
+        tx.commit().map_err(fail("migración"))?;
+        Self::read(&mem)
     }
 
     fn backup(&self, source: &Path, destination: &Path) -> Result<(), StoreFailure> {
@@ -628,6 +658,41 @@ mod tests {
             drop(conn);
             let err = SqliteStore.load(&path).unwrap_err();
             assert!(err.0.contains("identificador inválido") && err.0.contains(expected), "{sql}: {err}");
+        }
+    }
+
+    #[test]
+    fn opening_does_not_modify_the_file_and_works_read_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("solo-lectura.neodapus");
+        SqliteStore.save(&path, &demo_document()).unwrap();
+        let before = std::fs::read(&path).unwrap();
+        let mut perms = std::fs::metadata(&path).unwrap().permissions();
+        perms.set_readonly(true);
+        std::fs::set_permissions(&path, perms.clone()).unwrap();
+        let doc = SqliteStore.load(&path).unwrap();
+        assert_eq!(doc, demo_document());
+        assert_eq!(std::fs::read(&path).unwrap(), before, "abrir no debe cambiar el archivo");
+        #[allow(clippy::permissions_set_readonly_false)]
+        perms.set_readonly(false);
+        std::fs::set_permissions(&path, perms).unwrap();
+    }
+
+    #[test]
+    fn out_of_range_values_are_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("rango.neodapus");
+        let cases = [
+            ("UPDATE budget_node SET quantity = '-3' WHERE kind = 'concepto'", "negativa"),
+            ("UPDATE budget_node SET unit_price = '5000000000000' WHERE kind = 'concepto'", "fuera de rango"),
+            ("UPDATE budget_node SET sibling_index = sibling_index + 10 WHERE parent_id IS NULL", "salteadas"),
+            ("UPDATE resource SET cost = '-1'", "negativo"),
+        ];
+        for (sql, expected) in cases {
+            SqliteStore.save(&path, &demo_document()).unwrap();
+            Connection::open(&path).unwrap().execute(sql, []).unwrap();
+            let err = SqliteStore.load(&path).unwrap_err();
+            assert!(err.0.contains(expected), "{sql}: {err}");
         }
     }
 

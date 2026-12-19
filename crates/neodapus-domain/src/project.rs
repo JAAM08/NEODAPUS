@@ -220,13 +220,29 @@ impl ProjectInfo {
         if !self.rounding.is_valid() {
             out.push(format!("Los decimales no pueden exceder {}.", RoundingPolicy::MAX_DECIMALS));
         }
-        if self.financial.tax_rate.is_negative() {
-            out.push("La tasa de impuesto no puede ser negativa.".into());
+        let f = &self.financial;
+        let pct_ok = |p: Percent| !p.is_negative() && p.0 <= Decimal::ONE_HUNDRED;
+        if !pct_ok(f.tax_rate) {
+            out.push("La tasa de impuesto debe estar entre 0 % y 100 %.".into());
+        }
+        if !pct_ok(self.contract.advance_percent) {
+            out.push("El anticipo debe estar entre 0 % y 100 %.".into());
+        }
+        if !f.indicator_rate.in_range() {
+            out.push("El indicador económico está fuera de rango.".into());
+        }
+        if f.exchange_rate <= Decimal::ZERO || f.exchange_rate.abs() >= crate::money::MAX_ABS_VALUE {
+            out.push("El tipo de cambio debe ser mayor que cero.".into());
         }
         if let (Some(a), Some(b)) = (self.start_date, self.end_date)
             && b < a
         {
             out.push("La fecha de término es anterior a la de inicio.".into());
+        }
+        if let (Some(a), Some(b)) = (self.contract.start_date, self.contract.end_date)
+            && b < a
+        {
+            out.push("El término del contrato es anterior a su inicio.".into());
         }
         out
     }
@@ -250,6 +266,18 @@ mod tests {
         p.end_date = NaiveDate::from_ymd_opt(2027, 1, 1);
         let probs = p.problems();
         assert_eq!(probs.len(), 2);
+    }
+
+    #[test]
+    fn problems_detects_out_of_range_financial_data() {
+        assert!(ProjectInfo { name: "Obra".into(), ..Default::default() }.problems().is_empty());
+        let mut p = ProjectInfo { name: "Obra".into(), ..Default::default() };
+        p.financial.tax_rate = Percent(Decimal::from(101));
+        p.financial.exchange_rate = Decimal::ZERO;
+        p.contract.advance_percent = Percent(Decimal::NEGATIVE_ONE);
+        p.contract.start_date = NaiveDate::from_ymd_opt(2027, 2, 1);
+        p.contract.end_date = NaiveDate::from_ymd_opt(2027, 1, 1);
+        assert_eq!(p.problems().len(), 4, "{:?}", p.problems());
     }
 
     #[test]

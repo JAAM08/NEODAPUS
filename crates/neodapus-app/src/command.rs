@@ -28,6 +28,10 @@ pub enum Command {
     Move { id: NodeId, parent: Option<NodeId>, index: usize },
     /// Reemplaza los datos generales de la obra.
     SetProjectInfo(Box<ProjectInfo>),
+    /// Inverso de `SetProjectInfo`: restaura los datos anteriores sin volver a
+    /// validarlos, para que deshacer funcione aunque la obra se haya abierto
+    /// con datos incompletos.
+    RestoreProjectInfo(Box<ProjectInfo>),
     /// Varios comandos que se deshacen como uno solo.
     Batch { label: String, commands: Vec<Command> },
 }
@@ -64,7 +68,7 @@ impl Command {
             Command::Remove { .. } => "Eliminar".into(),
             Command::Restore(_) => "Restaurar".into(),
             Command::Move { .. } => "Mover".into(),
-            Command::SetProjectInfo(_) => "Modificar datos de la obra".into(),
+            Command::SetProjectInfo(_) | Command::RestoreProjectInfo(_) => "Modificar datos de la obra".into(),
             Command::Batch { label, .. } => label.clone(),
         }
     }
@@ -158,7 +162,11 @@ impl Command {
                     return Err(AppError::Invalid(problems.join(" ")));
                 }
                 let old = std::mem::replace(&mut doc.info, *info);
-                (Command::SetProjectInfo(Box::new(old)), Effect::default())
+                (Command::RestoreProjectInfo(Box::new(old)), Effect::default())
+            }
+            Command::RestoreProjectInfo(info) => {
+                let old = std::mem::replace(&mut doc.info, *info);
+                (Command::RestoreProjectInfo(Box::new(old)), Effect::default())
             }
             Command::Batch { label, commands } => {
                 let mut inverses = Vec::with_capacity(commands.len());
@@ -231,5 +239,21 @@ mod tests {
         let (mut d, _) = doc_with_group();
         let bad = ProjectInfo { name: String::new(), ..Default::default() };
         assert!(Command::SetProjectInfo(Box::new(bad)).apply(&mut d).is_err());
+    }
+
+    #[test]
+    fn undo_restores_project_info_even_if_it_was_invalid() {
+        // Obra abierta con datos que no pasan la validación (sin nombre).
+        let (mut d, _) = doc_with_group();
+        d.info.name.clear();
+        let before = d.clone();
+        let mut h = crate::history::History::new();
+        let good = ProjectInfo { name: "Obra".into(), ..Default::default() };
+        h.execute(Command::SetProjectInfo(Box::new(good)), &mut d).unwrap();
+        assert_eq!(d.info.name, "Obra");
+        h.undo(&mut d).unwrap();
+        assert_eq!(d, before);
+        h.redo(&mut d).unwrap();
+        assert_eq!(d.info.name, "Obra");
     }
 }

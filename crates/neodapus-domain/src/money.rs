@@ -27,6 +27,14 @@ impl fmt::Display for ParseNumberError {
 
 impl std::error::Error for ParseNumberError {}
 
+/// Valor absoluto máximo (exclusivo) que admite un importe, cantidad o
+/// porcentaje: un billón (10¹²). Con este tope, cantidad × precio cabe con
+/// holgura en el rango de `Decimal` y los cálculos no se desbordan.
+pub const MAX_ABS_VALUE: Decimal = Decimal::from_parts(3_567_587_328, 232, 0, false, 0);
+
+/// Máximo de cifras decimales que se aceptan al capturar un número.
+pub const MAX_INPUT_DECIMALS: usize = 12;
+
 /// Símbolo que admite cada tipo numérico al leerlo.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Symbol {
@@ -96,6 +104,9 @@ fn parse_strict(input: &str, symbol: Symbol) -> Result<Decimal, ParseNumberError
     {
         return Err(err("los decimales deben ser solo dígitos"));
     }
+    if frac_part.is_some_and(|f| f.len() > MAX_INPUT_DECIMALS) {
+        return Err(err("tiene más de 12 decimales"));
+    }
     if int_part.is_empty() && frac_part.is_none() {
         return Err(err("no tiene dígitos"));
     }
@@ -114,7 +125,11 @@ fn parse_strict(input: &str, symbol: Symbol) -> Result<Decimal, ParseNumberError
         Some(f) => format!("{}{}.{f}", if negative { "-" } else { "" }, if digits.is_empty() { "0" } else { &digits }),
         None => format!("{}{digits}", if negative { "-" } else { "" }),
     };
-    Decimal::from_str(&text).map_err(|_| err("está fuera del rango que se puede guardar"))
+    let value = Decimal::from_str(&text).map_err(|_| err("está fuera del rango que se puede guardar"))?;
+    if value.abs() >= MAX_ABS_VALUE {
+        return Err(err("es demasiado grande (el máximo es 999,999,999,999.99)"));
+    }
+    Ok(value)
 }
 
 macro_rules! decimal_newtype {
@@ -130,6 +145,9 @@ macro_rules! decimal_newtype {
             pub fn value(self) -> Decimal { self.0 }
             pub fn is_zero(self) -> bool { self.0.is_zero() }
             pub fn is_negative(self) -> bool { self.0.is_sign_negative() && !self.0.is_zero() }
+            /// `true` si el valor está dentro del rango que admite el programa
+            /// (valor absoluto menor que [`MAX_ABS_VALUE`]).
+            pub fn in_range(self) -> bool { self.0.abs() < MAX_ABS_VALUE }
             /// Redondea a `decimals` cifras con la estrategia indicada.
             pub fn round(self, decimals: u32, strategy: RoundingStrategy) -> Self {
                 Self(self.0.round_dp_with_strategy(decimals, strategy.into()))
@@ -331,6 +349,21 @@ mod tests {
         assert_eq!("$1,234.50".parse::<Money>().unwrap().0, dec!(1234.50));
         assert_eq!("16 %".parse::<Percent>().unwrap().0, dec!(16));
         assert!("abc".parse::<Money>().is_err());
+    }
+
+    #[test]
+    fn parse_limits_size_and_decimals() {
+        assert_eq!(MAX_ABS_VALUE, Decimal::from(1_000_000_000_000_i64));
+        assert!("999,999,999,999.99".parse::<Money>().is_ok());
+        assert!("-999999999999.999".parse::<Quantity>().is_ok());
+        let e = "1,000,000,000,000".parse::<Money>().unwrap_err();
+        assert!(e.reason.contains("demasiado grande"), "{e}");
+        assert!("-1000000000000".parse::<Quantity>().is_err());
+        assert!("99999999999999999999999999999999".parse::<Quantity>().is_err());
+        assert!("0.123456789012".parse::<Quantity>().is_ok());
+        let e = "0.1234567890123".parse::<Quantity>().unwrap_err();
+        assert!(e.reason.contains("12 decimales"), "{e}");
+        assert!(Money(MAX_ABS_VALUE - Decimal::ONE).in_range() && !Money(-MAX_ABS_VALUE).in_range());
     }
 
     #[test]

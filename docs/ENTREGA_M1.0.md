@@ -198,3 +198,40 @@ Verificación: fmt y Clippy limpios, 73 pruebas, recorrido de interfaz 32/32.
    es error con la parte que falta.
 
 Verificación: fmt y Clippy limpios, 79 pruebas, recorrido de interfaz 32/32.
+
+## Adenda 6 (19/12/2026): revisión general de estabilidad
+
+Revisión propia de todo M1.0 buscando valores por omisión silenciosos,
+conversiones sin comprobar, pánicos posibles y datos que el programa aceptaba
+al abrir pero no al capturar.
+
+1. **Desbordamiento en importes:** cantidad × precio y las sumas usaban
+   operadores que detienen el programa si se desbordan. Ahora el cálculo usa
+   aritmética comprobada; un desbordamiento deja el importe en cero y aparece
+   como error en la validación. Además se limita la captura (celdas, pegado y
+   datos de la obra) a valores menores que un billón y a 12 decimales, con lo
+   que el desbordamiento no ocurre en la práctica.
+2. **Datos que solo se validaban al capturar:** al abrir ahora también son
+   error una cantidad negativa, un costo de recurso negativo, valores fuera de
+   rango y posiciones repetidas o salteadas entre hermanos. Insertar un
+   elemento también valida sus valores.
+3. **Datos de la obra:** se validan IVA y anticipo entre 0 y 100 %, tipo de
+   cambio mayor que cero, indicador en rango y que el término del contrato no
+   sea anterior a su inicio.
+4. **Deshacer datos de la obra:** si la obra se abrió con datos que no pasan la
+   validación (por ejemplo, sin nombre), deshacer un cambio fallaba porque
+   volvía a validar los datos anteriores. El inverso ya no valida.
+5. **Abrir no modifica el archivo:** abrir (y la vista previa del diálogo
+   «Abrir obra») usaba modo de escritura y actualizaba el esquema en el
+   archivo. Ahora abre en solo lectura, funciona con archivos de solo lectura y
+   una actualización de esquema se hace en memoria hasta guardar. Si un
+   guardado anterior se interrumpió, se abre en escritura solo para que SQLite
+   lo deshaga.
+6. **Teclado:** con una flecha mantenida, varias pulsaciones en el mismo
+   cuadro avanzaban un solo renglón; ahora avanza uno por pulsación.
+
+Revisado sin cambios: guardado (transacción única; no sobrescribe archivos
+que no son obras), historial y punto guardado, lotes atómicos, índices de la
+hoja y confirmación de cambios sin guardar al cerrar.
+
+Verificación: fmt y Clippy limpios, 87 pruebas, recorrido de interfaz 32/32.

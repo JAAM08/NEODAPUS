@@ -116,6 +116,28 @@ pub struct BudgetNode {
 }
 
 impl BudgetNode {
+    /// Comprueba los valores numéricos del elemento: cantidad no negativa y
+    /// cantidad y precio dentro del rango que admite el programa.
+    pub fn check_values(&self) -> Result<(), DomainError> {
+        let bad = |field: &'static str, reason: &str| {
+            Err(DomainError::InvalidValue { field, reason: format!("{reason} en «{}»", self.label_for_error()) })
+        };
+        if self.quantity.is_negative() {
+            return bad("Cantidad", "no puede ser negativa");
+        }
+        if !self.quantity.in_range() {
+            return bad("Cantidad", "está fuera de rango");
+        }
+        if !self.unit_price.in_range() {
+            return bad("P. unitario", "está fuera de rango");
+        }
+        Ok(())
+    }
+
+    fn label_for_error(&self) -> String {
+        if self.code.trim().is_empty() { self.description.chars().take(40).collect() } else { self.code.clone() }
+    }
+
     pub fn group(code: impl Into<String>, description: impl Into<String>) -> Self {
         Self::blank(NodeKind::Group, code, description)
     }
@@ -352,6 +374,7 @@ impl Budget {
         if self.next_id > MAX_ID {
             return Err(DomainError::IdsExhausted("elementos del presupuesto"));
         }
+        node.check_values()?;
         let id = NodeId(self.next_id);
         self.next_id += 1;
         node.id = id;
@@ -462,9 +485,21 @@ impl Budget {
                         reason: "no puede ser negativa".into(),
                     });
                 }
+                if !q.in_range() {
+                    return Err(DomainError::InvalidValue {
+                        field: field.label(),
+                        reason: "está fuera de rango".into(),
+                    });
+                }
                 NodeValue::Quantity(std::mem::replace(&mut n.quantity, q))
             }
             (NodeField::UnitPrice, NodeValue::Money(m)) => {
+                if !m.in_range() {
+                    return Err(DomainError::InvalidValue {
+                        field: field.label(),
+                        reason: "está fuera de rango".into(),
+                    });
+                }
                 if n.price_origin == PriceOrigin::Matrix {
                     return Err(DomainError::InvalidValue {
                         field: field.label(),
@@ -491,6 +526,7 @@ impl Budget {
             if b.nodes.contains_key(&n.id) {
                 return Err(DomainError::DuplicateNode(n.id));
             }
+            n.check_values()?;
             n.children.clear();
             b.next_id = b.next_id.max(n.id.0 + 1);
             placement.entry(n.parent).or_default().push((pos, n.id));
@@ -498,6 +534,15 @@ impl Budget {
         }
         for (parent, mut kids) in placement {
             kids.sort();
+            // Las posiciones entre hermanos deben ser 0, 1, 2…: un hueco o una
+            // repetición indica un archivo dañado.
+            if kids.iter().enumerate().any(|(i, (pos, _))| *pos != i) {
+                let whose = parent.map_or_else(|| "el primer nivel".to_string(), |p| format!("el agrupador {p}"));
+                return Err(DomainError::InvalidValue {
+                    field: "posición",
+                    reason: format!("posiciones repetidas o salteadas en {whose}"),
+                });
+            }
             let ids: Vec<NodeId> = kids.into_iter().map(|(_, id)| id).collect();
             match parent {
                 None => b.roots = ids,
@@ -614,6 +659,38 @@ mod tests {
             let err = Budget::from_rows(vec![(n, 0)]).unwrap_err();
             assert!(matches!(err, DomainError::InvalidId { .. }), "{id}/{parent:?}: {err}");
         }
+    }
+
+    #[test]
+    fn from_rows_rejects_bad_values_and_positions() {
+        let (b, _, _, _) = sample();
+        let rows = || -> Vec<(BudgetNode, usize)> {
+            b.preorder().iter().map(|id| (b.get(*id).unwrap().clone(), b.index_in_parent(*id).unwrap())).collect()
+        };
+        let concept_row = |r: &Vec<(BudgetNode, usize)>| r.iter().position(|(n, _)| !n.is_group()).unwrap();
+        let mut r = rows();
+        let k = concept_row(&r);
+        r[k].0.quantity = Quantity(dec!(-1));
+        assert!(Budget::from_rows(r).unwrap_err().to_string().contains("negativa"));
+        let mut r = rows();
+        r[k].0.unit_price = Money(crate::money::MAX_ABS_VALUE);
+        assert!(Budget::from_rows(r).unwrap_err().to_string().contains("fuera de rango"));
+        let mut r = rows();
+        r[k].1 += 5;
+        assert!(Budget::from_rows(r).unwrap_err().to_string().contains("salteadas"));
+        // Valores límite válidos.
+        let mut r = rows();
+        r[k].0.unit_price = Money(crate::money::MAX_ABS_VALUE - dec!(0.01));
+        assert!(Budget::from_rows(r).is_ok());
+    }
+
+    #[test]
+    fn insert_and_set_field_reject_out_of_range() {
+        let (mut b, cap, c1, _) = sample();
+        let huge = Quantity(crate::money::MAX_ABS_VALUE);
+        assert!(b.insert(Some(cap), None, BudgetNode::concept("x", "x", "m", huge, Money::ZERO)).is_err());
+        assert!(b.set_field(c1, NodeField::Quantity, NodeValue::Quantity(huge)).is_err());
+        assert!(b.set_field(c1, NodeField::UnitPrice, NodeValue::Money(Money(-crate::money::MAX_ABS_VALUE))).is_err());
     }
 
     #[test]

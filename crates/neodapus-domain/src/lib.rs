@@ -22,6 +22,6 @@ pub use budget::{
     Budget, BudgetNode, MAX_ID, NodeField, NodeId, NodeKind, NodeValue, PriceOrigin, RemovedSubtree, check_id,
 };
 pub use error::DomainError;
-pub use money::{Money, ParseNumberError, Percent, Quantity, RoundingPolicy, RoundingStrategy};
+pub use money::{MAX_ABS_VALUE, Money, ParseNumberError, Percent, Quantity, RoundingPolicy, RoundingStrategy};
 pub use project::{ContractInfo, FinancialSettings, Party, ProjectInfo, Responsible, TenderInfo, TenderKind, WorkType};
 pub use resource::{Resource, ResourceCatalog, ResourceId, ResourceKind};

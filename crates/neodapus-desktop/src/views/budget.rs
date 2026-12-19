@@ -150,7 +150,9 @@ fn keyboard(app: &mut NeoApp, ui: &mut egui::Ui, rows: &[VisibleRow]) {
         return;
     }
     let st = &mut app.views.budget;
-    let pos = st.active.and_then(|a| rows.iter().position(|r| r.id == a));
+    // Se actualiza en cada tecla para que varias pulsaciones en el mismo
+    // cuadro (tecla mantenida) avancen un renglón cada una.
+    let mut pos = st.active.and_then(|a| rows.iter().position(|r| r.id == a));
     let events = ui.input(|i| i.events.clone());
     for e in events {
         match e {
@@ -188,6 +190,7 @@ fn keyboard(app: &mut NeoApp, ui: &mut egui::Ui, rows: &[VisibleRow]) {
                 if let Some(nav) = nav {
                     if let Some(i) = nav_target(rows.len(), pos, nav) {
                         move_to(st, i, modifiers.shift);
+                        pos = Some(i);
                     }
                     continue;
                 }

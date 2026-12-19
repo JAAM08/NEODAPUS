@@ -106,6 +106,20 @@ pub struct Resource {
     pub cost_date: Option<NaiveDate>,
 }
 
+impl Resource {
+    /// El costo no puede ser negativo ni salir del rango que admite el programa.
+    pub fn check_cost(&self) -> Result<(), DomainError> {
+        let reason = if self.cost.is_negative() {
+            "no puede ser negativo"
+        } else if !self.cost.in_range() {
+            "está fuera de rango"
+        } else {
+            return Ok(());
+        };
+        Err(DomainError::InvalidValue { field: "costo", reason: format!("{reason} en el recurso «{}»", self.code) })
+    }
+}
+
 /// Catálogo de recursos de la obra.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ResourceCatalog {
@@ -134,6 +148,7 @@ impl ResourceCatalog {
             if !seen.insert(r.id) {
                 return Err(DomainError::DuplicateResource(r.id));
             }
+            r.check_cost()?;
         }
         // `check_id` garantiza que el máximo + 1 no se desborda.
         let next_id = items.iter().map(|r| r.id.0).max().unwrap_or(0) + 1;
@@ -144,6 +159,7 @@ impl ResourceCatalog {
         if self.next_id > MAX_ID {
             return Err(DomainError::IdsExhausted("recursos"));
         }
+        r.check_cost()?;
         let id = ResourceId(self.next_id);
         self.next_id += 1;
         r.id = id;
@@ -214,6 +230,8 @@ mod tests {
         }
         let err = ResourceCatalog::from_items(vec![with_id(4), with_id(4)]).unwrap_err();
         assert_eq!(err, DomainError::DuplicateResource(ResourceId(4)));
+        let negative = Resource { cost: Money(rust_decimal::Decimal::NEGATIVE_ONE), ..with_id(2) };
+        assert!(ResourceCatalog::from_items(vec![negative]).unwrap_err().to_string().contains("negativo"));
         let mut full = ResourceCatalog::from_items(vec![with_id(MAX_ID)]).unwrap();
         assert_eq!(full.add(res(ResourceKind::Labor, "B")), Err(DomainError::IdsExhausted("recursos")));
     }
