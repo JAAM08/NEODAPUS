@@ -4,36 +4,66 @@ use std::path::Path;
 use std::str::FromStr;
 
 use chrono::NaiveDate;
-use neodapus_app::{ProjectDocument, ProjectStore, StoreFailure};
+use neodapus_app::{ProjectDocument, ProjectStore, SaveReport, SavedBase, StoreFailure};
 use neodapus_domain::{
-    Budget, BudgetNode, ContractInfo, FinancialSettings, MAX_ID, Money, NodeId, NodeKind, Party, Percent, PriceOrigin,
-    ProjectInfo, Quantity, Resource, ResourceCatalog, ResourceId, ResourceKind, Responsible, RoundingPolicy,
-    RoundingStrategy, TenderInfo, TenderKind, WorkType,
+    ContractInfo, CustomFieldKind, FinancialSettings, MAX_ID, Money, Party, Percent, ProjectInfo, Resource,
+    ResourceCatalog, ResourceId, ResourceKind, Responsible, RoundingPolicy, RoundingStrategy, TenderInfo, TenderKind,
+    WorkType,
 };
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Row, Transaction, params};
 use rust_decimal::Decimal;
 
 use crate::APPLICATION_ID;
 use crate::migrations::{current_version, latest_version, migrate};
+use crate::nodes::{Tree, TreeWriter, read_tree};
+use crate::settings::{read_info_extra, read_sheet, read_versions, write_info_extra, write_sheet, write_version};
+
+/// Tablas de la obra, en el orden en que se vacían (respetando llaves foráneas).
+const TABLES: [&str; 16] = [
+    "node_value",
+    "version_node_value",
+    "version_node",
+    "budget_version",
+    "custom_field",
+    "sheet_column",
+    "level_style",
+    "division",
+    "logo",
+    "budget_node",
+    "resource",
+    "responsible",
+    "level_label",
+    "party",
+    "project",
+    "app_meta",
+];
+
+/// Marca nueva para un guardado: hora en nanosegundos, proceso y contador.
+fn new_token() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    format!("{nanos:x}-{:x}-{:x}", std::process::id(), COUNTER.fetch_add(1, Ordering::Relaxed))
+}
 
 /// Almacén de obras en archivos SQLite.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SqliteStore;
 
-fn fail(context: &str) -> impl Fn(rusqlite::Error) -> StoreFailure + '_ {
+pub(crate) fn fail(context: &str) -> impl Fn(rusqlite::Error) -> StoreFailure + '_ {
     move |e| StoreFailure(format!("{context}: {e}"))
 }
 
 /// Convierte un identificador entero de SQLite (con signo) a uno del dominio.
 /// Rechaza ceros, negativos y valores por encima de [`MAX_ID`].
-fn id_from_sql(v: i64, what: &str) -> Result<u64, StoreFailure> {
+pub(crate) fn id_from_sql(v: i64, what: &str) -> Result<u64, StoreFailure> {
     u64::try_from(v).ok().filter(|id| (1..=MAX_ID).contains(id)).ok_or_else(|| {
         StoreFailure(format!("identificador inválido ({v}) en {what}: debe ser un entero entre 1 y {MAX_ID}"))
     })
 }
 
 /// Convierte un identificador del dominio al entero con signo de SQLite.
-fn id_to_sql(id: u64) -> rusqlite::Result<i64> {
+pub(crate) fn id_to_sql(id: u64) -> rusqlite::Result<i64> {
     i64::try_from(id).map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
 }
 
@@ -53,7 +83,7 @@ fn date_from_sql(s: Option<String>, field: &str) -> Result<Option<NaiveDate>, St
     }
 }
 
-fn dec_from_sql(s: &str, field: &str) -> Result<Decimal, StoreFailure> {
+pub(crate) fn dec_from_sql(s: &str, field: &str) -> Result<Decimal, StoreFailure> {
     Decimal::from_str(s).map_err(|e| StoreFailure(format!("valor decimal inválido en {field} («{s}»): {e}")))
 }
 
@@ -106,17 +136,82 @@ impl SqliteStore {
         Ok(())
     }
 
-    fn write(tx: &Transaction<'_>, doc: &ProjectDocument) -> rusqlite::Result<()> {
-        for t in ["budget_node", "resource", "responsible", "level_label", "party", "project", "app_meta"] {
+    /// Escribe la obra completa (vacía antes todas las tablas). Devuelve los renglones escritos.
+    fn write(tx: &Transaction<'_>, doc: &ProjectDocument, token: &str) -> rusqlite::Result<usize> {
+        for t in TABLES {
             tx.execute(&format!("DELETE FROM {t}"), [])?;
         }
         tx.execute(
-            "INSERT INTO app_meta (key, value) VALUES ('created_with', ?1), ('format', 'neodapus')",
-            params![format!("{} {}", neodapus_app::APP_TECHNICAL_NAME, env!("CARGO_PKG_VERSION"))],
+            "INSERT INTO app_meta (key, value) VALUES ('created_with', ?1), ('format', 'neodapus'), ('save_token', ?2)",
+            params![format!("{} {}", neodapus_app::APP_TECHNICAL_NAME, env!("CARGO_PKG_VERSION")), token],
         )?;
-        let i = &doc.info;
-        let f = &i.financial;
+        Self::write_counters(tx, doc)?;
+        let mut rows = Self::write_info(tx, &doc.info)?;
+        rows += write_info_extra(tx, &doc.info)?;
+        rows += write_sheet(tx, &doc.sheet)?;
+        rows += TreeWriter::new(tx, Tree::Working)?.insert_all(&doc.budget)?;
+        for r in doc.resources.all() {
+            rows += Self::insert_resource(tx, r)?;
+        }
+        for (i, v) in doc.versions.all().iter().enumerate() {
+            rows += write_version(tx, v, i)?;
+        }
+        Ok(rows)
+    }
+
+    /// Contadores de identificadores: así un identificador eliminado no se
+    /// reutiliza al volver a abrir la obra.
+    pub(crate) fn write_counters(tx: &Transaction<'_>, doc: &ProjectDocument) -> rusqlite::Result<usize> {
+        let mut rows = 0;
+        for (key, value) in [
+            ("next_node_id", doc.budget.next_id()),
+            ("next_field_id", doc.sheet.next_field_id),
+            ("next_version_id", doc.versions.next_id()),
+        ] {
+            rows += tx.execute(
+                "INSERT OR REPLACE INTO app_meta (key, value) VALUES (?1, ?2)",
+                params![key, value.to_string()],
+            )?;
+        }
+        Ok(rows)
+    }
+
+    fn read_counter(conn: &Connection, key: &str) -> Result<Option<u64>, StoreFailure> {
+        let v: Option<String> = conn
+            .query_row("SELECT value FROM app_meta WHERE key = ?1", [key], |r| r.get(0))
+            .optional()
+            .map_err(fail("lectura"))?;
+        v.map(|s| {
+            s.parse::<u64>()
+                .ok()
+                .filter(|n| (1..=MAX_ID + 1).contains(n))
+                .ok_or_else(|| StoreFailure(format!("contador inválido «{s}» en {key}")))
+        })
+        .transpose()
+    }
+
+    pub(crate) fn insert_resource(tx: &Transaction<'_>, r: &Resource) -> rusqlite::Result<usize> {
         tx.execute(
+            "INSERT INTO resource (id, kind, code, description, unit, family, cost, cost_date)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                id_to_sql(r.id.0)?,
+                r.kind.key(),
+                r.code,
+                r.description,
+                r.unit,
+                r.family,
+                r.cost.0.to_string(),
+                date_to_sql(r.cost_date)
+            ],
+        )
+    }
+
+    /// Escribe datos generales, partes, responsables y etiquetas de nivel (tablas vacías).
+    pub(crate) fn write_info(tx: &Transaction<'_>, i: &ProjectInfo) -> rusqlite::Result<usize> {
+        let mut rows = 0;
+        let f = &i.financial;
+        rows += tx.execute(
             "INSERT INTO project (id, code, name, description, location, city, state, work_type, cost_date, start_date,
                 end_date, currency, secondary_currency, exchange_rate, tax_name, tax_rate, indicator_name, indicator_rate,
                 quantity_decimals, unit_price_decimals, amount_decimals, rounding_strategy, is_demo, tender_kind,
@@ -161,7 +256,7 @@ impl SqliteStore {
             ],
         )?;
         for (role, p) in [("cliente", &i.client), ("concursante", &i.contractor)] {
-            tx.execute(
+            rows += tx.execute(
                 "INSERT INTO party (role, name, rfc, address, city, state, postal_code, email, phone,
                     legal_representative, representative_position, cmic_registry, repse_registry)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
@@ -183,52 +278,16 @@ impl SqliteStore {
             )?;
         }
         for (idx, r) in i.responsibles.iter().enumerate() {
-            tx.execute(
+            rows += tx.execute(
                 "INSERT INTO responsible (sort_index, role, name, job_title) VALUES (?1, ?2, ?3, ?4)",
                 params![idx as i64, r.role, r.name, r.position],
             )?;
         }
         for (depth, label) in i.level_labels.iter().enumerate() {
-            tx.execute("INSERT INTO level_label (depth, label) VALUES (?1, ?2)", params![depth as i64, label])?;
+            rows +=
+                tx.execute("INSERT INTO level_label (depth, label) VALUES (?1, ?2)", params![depth as i64, label])?;
         }
-        let mut stmt = tx.prepare(
-            "INSERT INTO budget_node (id, parent_id, sibling_index, kind, code, description, unit, quantity,
-                unit_price, price_origin, notes) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
-        )?;
-        for id in doc.budget.preorder() {
-            let n = doc.budget.get(id).expect("preorden consistente");
-            let idx = doc.budget.index_in_parent(id).unwrap_or(0);
-            stmt.execute(params![
-                id_to_sql(n.id.0)?,
-                n.parent.map(|p| id_to_sql(p.0)).transpose()?,
-                idx as i64,
-                n.kind.key(),
-                n.code,
-                n.description,
-                n.unit,
-                n.quantity.0.to_string(),
-                n.unit_price.0.to_string(),
-                n.price_origin.key(),
-                n.notes,
-            ])?;
-        }
-        let mut stmt = tx.prepare(
-            "INSERT INTO resource (id, kind, code, description, unit, family, cost, cost_date)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-        )?;
-        for r in doc.resources.all() {
-            stmt.execute(params![
-                id_to_sql(r.id.0)?,
-                r.kind.key(),
-                r.code,
-                r.description,
-                r.unit,
-                r.family,
-                r.cost.0.to_string(),
-                date_to_sql(r.cost_date)
-            ])?;
-        }
-        Ok(())
+        Ok(rows)
     }
 
     fn read_party(conn: &Connection, role: &str) -> Result<Party, StoreFailure> {
@@ -370,63 +429,33 @@ impl SqliteStore {
             responsibles,
             level_labels: if level_labels.is_empty() { ProjectInfo::default().level_labels } else { level_labels },
             is_demo: raw.ints[3] != 0,
+            divisions: Vec::new(),
+            client_logo: None,
+            contractor_logo: None,
         };
 
-        let mut rows: Vec<(BudgetNode, usize)> = Vec::new();
-        {
-            let mut stmt = conn
-                .prepare(
-                    "SELECT id, parent_id, sibling_index, kind, code, description, unit, quantity, unit_price,
-                        price_origin, notes FROM budget_node",
-                )
-                .map_err(fail("lectura del presupuesto"))?;
-            let mapped = stmt
-                .query_map([], |r| {
-                    Ok((
-                        r.get::<_, i64>(0)?,
-                        r.get::<_, Option<i64>>(1)?,
-                        r.get::<_, i64>(2)?,
-                        r.get::<_, String>(3)?,
-                        [r.get::<_, String>(4)?, r.get::<_, String>(5)?, r.get::<_, String>(6)?],
-                        r.get::<_, String>(7)?,
-                        r.get::<_, String>(8)?,
-                        r.get::<_, String>(9)?,
-                        r.get::<_, String>(10)?,
-                    ))
-                })
-                .map_err(fail("lectura del presupuesto"))?;
-            for m in mapped {
-                let (id, parent, idx, kind, [code, description, unit], qty, pu, origin, notes) =
-                    m.map_err(fail("lectura del presupuesto"))?;
-                let code_for_error = if code.is_empty() { format!("#{id}") } else { format!("«{code}»") };
-                let kind = NodeKind::from_key(&kind)
-                    .ok_or_else(|| StoreFailure(format!("tipo de elemento desconocido «{kind}»")))?;
-                let mut node = match kind {
-                    NodeKind::Group => BudgetNode::group(code, description),
-                    NodeKind::Concept => BudgetNode::concept(
-                        code,
-                        description,
-                        unit,
-                        Quantity(dec_from_sql(&qty, "cantidad")?),
-                        Money(dec_from_sql(&pu, "precio unitario")?),
-                    ),
-                };
-                node.id = NodeId(id_from_sql(id, &format!("el elemento {code_for_error}"))?);
-                node.parent = parent
-                    .map(|p| id_from_sql(p, &format!("el padre del elemento {code_for_error}")).map(NodeId))
-                    .transpose()?;
-                node.price_origin = PriceOrigin::from_key(&origin).ok_or_else(|| {
-                    StoreFailure(format!(
-                        "origen del precio unitario desconocido «{origin}» en el elemento {code_for_error}"
-                    ))
+        let mut info = info;
+        read_info_extra(conn, &mut info)?;
+        let sheet = read_sheet(conn)?;
+        let mut budget = read_tree(conn, Tree::Working)?;
+        let mut sheet = sheet;
+        // Los valores capturados deben corresponder a un campo capturable de su mismo tipo.
+        for id in budget.ids() {
+            let n = budget.get(id).expect("id existente");
+            for (fid, v) in &n.extra {
+                let label = if n.code.is_empty() { format!("#{}", id.0) } else { format!("«{}»", n.code) };
+                let def = sheet.field(*fid).ok_or_else(|| {
+                    StoreFailure(format!("el elemento {label} tiene un valor del {fid}, que no existe en la hoja"))
                 })?;
-                node.notes = notes;
-                let idx = usize::try_from(idx)
-                    .map_err(|_| StoreFailure(format!("posición inválida ({idx}) en el elemento {code_for_error}")))?;
-                rows.push((node, idx));
+                if matches!(def.kind, CustomFieldKind::Formula { .. }) {
+                    return Err(StoreFailure(format!(
+                        "el elemento {label} tiene un valor guardado del campo calculado «{}»",
+                        def.name
+                    )));
+                }
+                def.check_value(v).map_err(|e| StoreFailure(format!("valor inválido en el elemento {label}: {e}")))?;
             }
         }
-        let budget = Budget::from_rows(rows).map_err(|e| StoreFailure(format!("presupuesto inconsistente: {e}")))?;
 
         let mut items = Vec::new();
         {
@@ -468,12 +497,45 @@ impl SqliteStore {
         }
         let resources = ResourceCatalog::from_items(items)
             .map_err(|e| StoreFailure(format!("catálogo de recursos inconsistente: {e}")))?;
-        Ok(ProjectDocument { info, budget, resources })
+        let mut versions = read_versions(conn)?;
+        if let Some(n) = Self::read_counter(conn, "next_node_id")? {
+            if n < budget.next_id() {
+                return Err(StoreFailure(format!(
+                    "el contador de elementos ({n}) es menor que un identificador en uso"
+                )));
+            }
+            budget.ensure_next_id(n).map_err(|e| StoreFailure(e.to_string()))?;
+        }
+        if let Some(n) = Self::read_counter(conn, "next_field_id")? {
+            if n < sheet.next_field_id {
+                return Err(StoreFailure(format!("el contador de campos ({n}) es menor que un identificador en uso")));
+            }
+            sheet.next_field_id = n;
+        }
+        if let Some(n) = Self::read_counter(conn, "next_version_id")? {
+            if n < versions.next_id() {
+                return Err(StoreFailure(format!(
+                    "el contador de versiones ({n}) es menor que un identificador en uso"
+                )));
+            }
+            versions.ensure_next_id(n).map_err(|e| StoreFailure(e.to_string()))?;
+        }
+        let problems = info.problems();
+        if problems.iter().any(|p| p.contains("logotipo") || p.contains("división")) {
+            return Err(StoreFailure(format!("datos de la obra inválidos: {}", problems.join(" "))));
+        }
+        Ok(ProjectDocument { info, budget, resources, sheet, versions })
     }
 }
 
-impl ProjectStore for SqliteStore {
-    fn save(&self, path: &Path, doc: &ProjectDocument) -> Result<(), StoreFailure> {
+impl SqliteStore {
+    /// Guarda completo o, si `base` corresponde al archivo, solo los cambios.
+    fn save_impl(
+        &self,
+        path: &Path,
+        base: Option<&SavedBase>,
+        doc: &ProjectDocument,
+    ) -> Result<SaveReport, StoreFailure> {
         let mut conn = Self::open_rw(path)?;
         Self::check_identity(&conn)?;
         let tx = conn.transaction().map_err(fail("no se pudo iniciar la transacción"))?;
@@ -482,9 +544,45 @@ impl ProjectStore for SqliteStore {
             tracing::info!("esquema actualizado a {:?} en {}", applied, path.display());
         }
         tx.pragma_update(None, "application_id", APPLICATION_ID).map_err(fail("configuración"))?;
-        Self::write(&tx, doc).map_err(fail("no se pudo guardar la obra"))?;
+        let on_disk: Option<String> = tx
+            .query_row("SELECT value FROM app_meta WHERE key = 'save_token'", [], |r| r.get(0))
+            .optional()
+            .map_err(fail("lectura"))?;
+        let token = new_token();
+        let incremental = applied.is_empty()
+            && base.is_some_and(|b| !b.token.is_empty() && on_disk.as_deref() == Some(b.token.as_str()));
+        let rows = match (incremental, base) {
+            (true, Some(b)) => {
+                let rows =
+                    crate::incremental::write_changes(&tx, &b.doc, doc).map_err(fail("no se pudo guardar la obra"))?;
+                tx.execute("UPDATE app_meta SET value = ?1 WHERE key = 'save_token'", [&token])
+                    .map_err(fail("no se pudo guardar la obra"))?;
+                rows
+            }
+            _ => Self::write(&tx, doc, &token).map_err(fail("no se pudo guardar la obra"))?,
+        };
         tx.commit().map_err(fail("no se pudo confirmar el guardado"))?;
-        Ok(())
+        Ok(SaveReport { incremental, rows_written: rows, token })
+    }
+}
+
+impl ProjectStore for SqliteStore {
+    fn save(&self, path: &Path, doc: &ProjectDocument) -> Result<(), StoreFailure> {
+        self.save_impl(path, None, doc).map(|_| ())
+    }
+
+    fn save_changes(
+        &self,
+        path: &Path,
+        base: Option<&SavedBase>,
+        doc: &ProjectDocument,
+    ) -> Result<SaveReport, StoreFailure> {
+        self.save_impl(path, base, doc)
+    }
+
+    fn save_token(&self, path: &Path) -> Option<String> {
+        let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
+        conn.query_row("SELECT value FROM app_meta WHERE key = 'save_token'", [], |r| r.get(0)).optional().ok()?
     }
 
     fn load(&self, path: &Path) -> Result<ProjectDocument, StoreFailure> {

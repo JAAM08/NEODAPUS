@@ -151,6 +151,89 @@ impl Default for FinancialSettings {
     }
 }
 
+/// División administrativa del cliente (dependencia, subdependencia,
+/// dirección…). Aparece en los encabezados de los reportes.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Division {
+    /// Nombre del nivel («Dependencia», «Dirección»…).
+    pub label: String,
+    pub value: String,
+}
+
+/// Formato de imagen admitido para logotipos.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ImageFormat {
+    Png,
+    Jpeg,
+}
+
+impl ImageFormat {
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Png => "png",
+            Self::Jpeg => "jpeg",
+        }
+    }
+    pub fn from_key(k: &str) -> Option<Self> {
+        [Self::Png, Self::Jpeg].into_iter().find(|f| f.key() == k)
+    }
+    /// Reconoce el formato por la firma del archivo.
+    pub fn sniff(bytes: &[u8]) -> Option<Self> {
+        if bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]) {
+            Some(Self::Png)
+        } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+            Some(Self::Jpeg)
+        } else {
+            None
+        }
+    }
+}
+
+/// Logotipo guardado dentro de la obra (para reportes).
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Logo {
+    pub format: ImageFormat,
+    pub bytes: Vec<u8>,
+}
+
+impl std::fmt::Debug for Logo {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Logo({:?}, {} bytes)", self.format, self.bytes.len())
+    }
+}
+
+/// Tamaño máximo de un logotipo (1 MiB).
+pub const MAX_LOGO_BYTES: usize = 1024 * 1024;
+
+impl Logo {
+    /// Crea un logotipo a partir del contenido de un archivo, comprobando
+    /// tamaño y formato.
+    pub fn from_bytes(bytes: Vec<u8>) -> Result<Self, String> {
+        if bytes.len() > MAX_LOGO_BYTES {
+            return Err(format!(
+                "la imagen pesa {} KB; el máximo es {} KB",
+                bytes.len().div_ceil(1024),
+                MAX_LOGO_BYTES / 1024
+            ));
+        }
+        let format = ImageFormat::sniff(&bytes).ok_or_else(|| "la imagen debe ser PNG o JPEG".to_string())?;
+        Ok(Self { format, bytes })
+    }
+
+    pub fn problem(&self, whose: &str) -> Option<String> {
+        if self.bytes.len() > MAX_LOGO_BYTES {
+            return Some(format!("El logotipo del {whose} excede {} KB.", MAX_LOGO_BYTES / 1024));
+        }
+        if ImageFormat::sniff(&self.bytes) != Some(self.format) {
+            return Some(format!(
+                "El logotipo del {whose} no es una imagen {} válida.",
+                self.format.key().to_uppercase()
+            ));
+        }
+        None
+    }
+}
+
 /// Datos generales de una obra. Hay uno por archivo de obra.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProjectInfo {
@@ -176,6 +259,10 @@ pub struct ProjectInfo {
     pub level_labels: Vec<String>,
     /// Marca de datos de demostración: la interfaz lo advierte siempre.
     pub is_demo: bool,
+    /// Divisiones administrativas del cliente, de la más general a la más particular.
+    pub divisions: Vec<Division>,
+    pub client_logo: Option<Logo>,
+    pub contractor_logo: Option<Logo>,
 }
 
 impl Default for ProjectInfo {
@@ -200,9 +287,18 @@ impl Default for ProjectInfo {
             rounding: RoundingPolicy::default(),
             level_labels: vec!["Capítulo".into(), "Partida".into(), "Subpartida".into()],
             is_demo: false,
+            divisions: Vec::new(),
+            client_logo: None,
+            contractor_logo: None,
         }
     }
 }
+
+/// Divisiones del cliente que admite una obra.
+pub const MAX_DIVISIONS: usize = 6;
+
+/// Niveles que se proponen para las divisiones del cliente.
+pub const DEFAULT_DIVISION_LABELS: [&str; 4] = ["Dependencia", "Subdependencia", "Dirección", "Departamento"];
 
 impl ProjectInfo {
     /// Etiqueta del nivel de agrupación `depth` (los niveles más profundos
@@ -244,6 +340,22 @@ impl ProjectInfo {
         {
             out.push("El término del contrato es anterior a su inicio.".into());
         }
+        if self.divisions.len() > MAX_DIVISIONS {
+            out.push(format!("La obra admite hasta {MAX_DIVISIONS} divisiones del cliente."));
+        }
+        for (i, d) in self.divisions.iter().enumerate() {
+            if d.label.trim().is_empty() {
+                out.push(format!("La división {} del cliente no tiene nombre de nivel.", i + 1));
+            }
+        }
+        if self.level_labels.is_empty() || self.level_labels.iter().any(|l| l.trim().is_empty()) {
+            out.push("Las etiquetas de los niveles no pueden estar vacías.".into());
+        }
+        for (logo, whose) in [(&self.client_logo, "cliente"), (&self.contractor_logo, "concursante")] {
+            if let Some(p) = logo.as_ref().and_then(|l| l.problem(whose)) {
+                out.push(p);
+            }
+        }
         out
     }
 }
@@ -278,6 +390,28 @@ mod tests {
         p.contract.start_date = NaiveDate::from_ymd_opt(2027, 2, 1);
         p.contract.end_date = NaiveDate::from_ymd_opt(2027, 1, 1);
         assert_eq!(p.problems().len(), 4, "{:?}", p.problems());
+    }
+
+    #[test]
+    fn divisions_and_logos_are_validated() {
+        let mut p = ProjectInfo { name: "Obra".into(), ..Default::default() };
+        p.divisions.push(Division { label: "Dependencia".into(), value: "CMAPAS".into() });
+        assert!(p.problems().is_empty());
+        p.divisions.push(Division { label: " ".into(), value: "x".into() });
+        assert_eq!(p.problems().len(), 1);
+        p.divisions.pop();
+        let png = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0].to_vec();
+        let logo = Logo::from_bytes(png).unwrap();
+        assert_eq!(logo.format, ImageFormat::Png);
+        p.client_logo = Some(logo.clone());
+        assert!(p.problems().is_empty());
+        p.contractor_logo = Some(Logo { format: ImageFormat::Jpeg, bytes: logo.bytes.clone() });
+        assert_eq!(p.problems().len(), 1, "la firma no coincide con el formato");
+        assert!(Logo::from_bytes(b"GIF89a".to_vec()).is_err());
+        assert!(Logo::from_bytes(vec![0xFF; MAX_LOGO_BYTES + 1]).is_err());
+        p.contractor_logo = None;
+        p.level_labels = vec![String::new()];
+        assert_eq!(p.problems().len(), 1);
     }
 
     #[test]

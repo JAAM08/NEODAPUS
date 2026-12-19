@@ -14,7 +14,8 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::error::DomainError;
-use crate::money::{Money, Quantity};
+use crate::money::{MAX_ABS_VALUE, Money, Quantity};
+use crate::sheet::{FieldId, FieldValue};
 
 /// Identificador más alto permitido para elementos y recursos. Se deja un
 /// margen bajo `i64::MAX` para que el siguiente identificador libre también
@@ -112,6 +113,9 @@ pub struct BudgetNode {
     pub unit_price: Money,
     pub price_origin: PriceOrigin,
     pub notes: String,
+    /// Valores de los campos personalizados capturables (los calculados no se guardan).
+    #[serde(default)]
+    pub extra: BTreeMap<FieldId, FieldValue>,
     children: Vec<NodeId>,
 }
 
@@ -130,6 +134,12 @@ impl BudgetNode {
         }
         if !self.unit_price.in_range() {
             return bad("P. unitario", "está fuera de rango");
+        }
+        for v in self.extra.values() {
+            check_extra(v).map_err(|reason| DomainError::InvalidValue {
+                field: "campo personalizado",
+                reason: format!("{reason} en «{}»", self.label_for_error()),
+            })?;
         }
         Ok(())
     }
@@ -168,6 +178,7 @@ impl BudgetNode {
             unit_price: Money::ZERO,
             price_origin: PriceOrigin::Captured,
             notes: String::new(),
+            extra: BTreeMap::new(),
             children: Vec::new(),
         }
     }
@@ -178,6 +189,15 @@ impl BudgetNode {
 
     pub fn is_group(&self) -> bool {
         self.kind == NodeKind::Group
+    }
+}
+
+/// Límite genérico de un valor personalizado (el tipo lo valida la obra).
+fn check_extra(v: &FieldValue) -> Result<(), String> {
+    match v {
+        FieldValue::Number(n) if n.abs() >= MAX_ABS_VALUE => Err("valor fuera de rango".into()),
+        FieldValue::Text(t) if t.chars().count() > 1000 => Err("texto de más de 1000 caracteres".into()),
+        _ => Ok(()),
     }
 }
 
@@ -253,6 +273,28 @@ impl Budget {
 
     pub fn len(&self) -> usize {
         self.nodes.len()
+    }
+
+    /// Siguiente identificador libre. Se guarda con la obra para que un
+    /// identificador eliminado no se reutilice (las versiones se comparan por
+    /// identificador).
+    pub fn next_id(&self) -> u64 {
+        self.next_id
+    }
+
+    /// Asegura que el siguiente identificador sea al menos `n`.
+    pub fn ensure_next_id(&mut self, n: u64) -> Result<(), DomainError> {
+        if n == 0 || n > MAX_ID + 1 {
+            return Err(DomainError::InvalidId { what: "contador de elementos", id: n });
+        }
+        self.next_id = self.next_id.max(n);
+        Ok(())
+    }
+
+    /// Deja el contador justo después del identificador más alto (para copias
+    /// de solo lectura, como las versiones).
+    pub fn compact_next_id(&mut self) {
+        self.next_id = self.nodes.keys().last().map_or(1, |k| k.0 + 1);
     }
 
     pub fn is_empty(&self) -> bool {
@@ -513,6 +555,41 @@ impl Budget {
         Ok(old)
     }
 
+    /// Cambia (o quita, con `None`) el valor de un campo personalizado.
+    /// Devuelve el valor anterior.
+    pub fn set_extra(
+        &mut self,
+        id: NodeId,
+        field: FieldId,
+        value: Option<FieldValue>,
+    ) -> Result<Option<FieldValue>, DomainError> {
+        let n = self.nodes.get_mut(&id).ok_or(DomainError::NodeNotFound(id))?;
+        Ok(match value {
+            Some(v) => {
+                check_extra(&v).map_err(|reason| DomainError::InvalidValue { field: "campo personalizado", reason })?;
+                n.extra.insert(field, v)
+            }
+            None => n.extra.remove(&field),
+        })
+    }
+
+    /// Quita un campo personalizado de todos los elementos. Devuelve los valores
+    /// que tenía cada uno (para deshacer).
+    pub fn take_field(&mut self, field: FieldId) -> Vec<(NodeId, FieldValue)> {
+        let mut out = Vec::new();
+        for (id, n) in self.nodes.iter_mut() {
+            if let Some(v) = n.extra.remove(&field) {
+                out.push((*id, v));
+            }
+        }
+        out
+    }
+
+    /// Ids de todos los elementos (en orden de identificador).
+    pub fn ids(&self) -> impl Iterator<Item = NodeId> + '_ {
+        self.nodes.keys().copied()
+    }
+
     /// Reconstruye el presupuesto desde almacenamiento. Cada renglón trae el
     /// elemento (con su padre) y su posición entre hermanos.
     pub fn from_rows(rows: Vec<(BudgetNode, usize)>) -> Result<Self, DomainError> {
@@ -709,6 +786,19 @@ mod tests {
             cost_date: None,
         };
         assert_eq!(c.add(r).unwrap(), crate::ResourceId(1));
+    }
+
+    #[test]
+    fn extra_values_follow_the_node() {
+        let (mut b, cap, c1, _) = sample();
+        let f = FieldId(1);
+        assert_eq!(b.set_extra(c1, f, Some(FieldValue::Number(dec!(3)))).unwrap(), None);
+        assert!(b.set_extra(c1, f, Some(FieldValue::Number(MAX_ABS_VALUE))).is_err());
+        let removed = b.remove_subtree(cap).unwrap();
+        b.restore_subtree(removed).unwrap();
+        assert_eq!(b.get(c1).unwrap().extra.get(&f), Some(&FieldValue::Number(dec!(3))));
+        assert_eq!(b.take_field(f), vec![(c1, FieldValue::Number(dec!(3)))]);
+        assert!(b.get(c1).unwrap().extra.is_empty());
     }
 
     #[test]

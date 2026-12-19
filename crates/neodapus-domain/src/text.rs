@@ -1,0 +1,111 @@
+//! Comparación y reemplazo de texto sin distinguir mayúsculas ni acentos.
+//!
+//! Cada carácter se pliega a **un** carácter (minúscula sin acento), así las
+//! posiciones del texto plegado coinciden con las del original y un reemplazo
+//! puede hacerse sobre el texto original sin perder lo que no coincide.
+
+/// Pliega un carácter: minúscula y sin acento. Siempre devuelve un solo
+/// carácter (si la minúscula tiene varios, se conserva el original).
+pub fn fold_char(c: char) -> char {
+    let mut lower = c.to_lowercase();
+    let l = match (lower.next(), lower.next()) {
+        (Some(l), None) => l,
+        _ => c,
+    };
+    match l {
+        'á' | 'à' | 'ä' | 'â' => 'a',
+        'é' | 'è' | 'ë' | 'ê' => 'e',
+        'í' | 'ì' | 'ï' | 'î' => 'i',
+        'ó' | 'ò' | 'ö' | 'ô' => 'o',
+        'ú' | 'ù' | 'ü' | 'û' => 'u',
+        other => other,
+    }
+}
+
+/// Pliega un texto completo.
+pub fn fold(s: &str) -> String {
+    s.chars().map(fold_char).collect()
+}
+
+/// Opciones de búsqueda.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MatchOptions {
+    /// Distinguir mayúsculas y acentos.
+    pub exact_case: bool,
+    /// Solo palabras completas.
+    pub whole_word: bool,
+}
+
+/// Posiciones (en caracteres) donde aparece `needle` en `hay`, sin traslapes.
+pub fn find_all(hay: &str, needle: &str, opts: MatchOptions) -> Vec<usize> {
+    let h: Vec<char> = hay.chars().collect();
+    let n: Vec<char> = needle.chars().collect();
+    if n.is_empty() || n.len() > h.len() {
+        return Vec::new();
+    }
+    let norm = |c: char| if opts.exact_case { c } else { fold_char(c) };
+    let hn: Vec<char> = h.iter().map(|c| norm(*c)).collect();
+    let nn: Vec<char> = n.iter().map(|c| norm(*c)).collect();
+    let is_word = |c: char| c.is_alphanumeric() || c == '_';
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i + nn.len() <= hn.len() {
+        if hn[i..i + nn.len()] == nn[..] {
+            let before_ok = i == 0 || !is_word(h[i - 1]);
+            let after_ok = i + nn.len() == h.len() || !is_word(h[i + nn.len()]);
+            if !opts.whole_word || (before_ok && after_ok) {
+                out.push(i);
+                i += nn.len();
+                continue;
+            }
+        }
+        i += 1;
+    }
+    out
+}
+
+/// Reemplaza todas las apariciones. Devuelve el texto nuevo y cuántas hubo.
+pub fn replace_all(hay: &str, needle: &str, replacement: &str, opts: MatchOptions) -> (String, usize) {
+    let hits = find_all(hay, needle, opts);
+    if hits.is_empty() {
+        return (hay.to_string(), 0);
+    }
+    let h: Vec<char> = hay.chars().collect();
+    let len = needle.chars().count();
+    let mut out = String::with_capacity(hay.len());
+    let mut i = 0;
+    for start in &hits {
+        out.extend(&h[i..*start]);
+        out.push_str(replacement);
+        i = start + len;
+    }
+    out.extend(&h[i..]);
+    (out, hits.len())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fold_keeps_length() {
+        for s in ["Excavación", "ÁÉÍÓÚÜÑ", "İstanbul", "ß"] {
+            assert_eq!(fold(s).chars().count(), s.chars().count(), "{s}");
+        }
+        assert_eq!(fold("Excavación"), "excavacion");
+    }
+
+    #[test]
+    fn find_and_replace_respect_options() {
+        let o = MatchOptions::default();
+        assert_eq!(find_all("Tubo tubo TÚBO", "tubo", o), vec![0, 5, 10]);
+        let exact = MatchOptions { exact_case: true, ..o };
+        assert_eq!(find_all("Tubo tubo TÚBO", "tubo", exact), vec![5]);
+        let word = MatchOptions { whole_word: true, ..o };
+        assert_eq!(find_all("tubos tubo", "tubo", word), vec![6]);
+        let (s, n) = replace_all("Cable THW cal. 10, cable thw", "thw", "THHW-LS", o);
+        assert_eq!((s.as_str(), n), ("Cable THHW-LS cal. 10, cable THHW-LS", 2));
+        assert_eq!(replace_all("aaa", "aa", "b", o), ("ba".to_string(), 1), "sin traslapes");
+        assert_eq!(replace_all("abc", "", "x", o).1, 0);
+    }
+}

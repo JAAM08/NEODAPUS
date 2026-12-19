@@ -28,7 +28,7 @@ pub enum Stage {
 
 impl Stage {
     /// Etapa vigente de esta compilación.
-    pub const CURRENT: Stage = Stage::M1_0;
+    pub const CURRENT: Stage = Stage::M1_1;
 
     pub fn code(self) -> &'static str {
         match self {
@@ -112,6 +112,12 @@ pub enum ViewId {
     Start,
     BudgetSheet,
     BudgetAnalysis,
+    /// Versiones guardadas del presupuesto (concurso, contrato, actualización).
+    BudgetVersions,
+    /// Desglose de un concepto en su propia pestaña.
+    ConceptBreakdown(neodapus_domain::NodeId),
+    /// Obras de una carpeta: búsqueda y respaldo de varias.
+    ProjectLibrary,
     ConceptCatalog,
     AllResources,
     Catalog(ResourceKind),
@@ -198,6 +204,7 @@ impl ViewId {
             // Propuesta
             ViewId::BudgetSheet,
             ViewId::BudgetAnalysis,
+            ViewId::BudgetVersions,
             ViewId::ConceptCatalog,
             ViewId::Indirects,
             ViewId::IndirectStaff,
@@ -231,6 +238,7 @@ impl ViewId {
             ViewId::PriceUpdate,
             ViewId::PriceAnalysis,
             ViewId::CustomFields,
+            ViewId::ProjectLibrary,
             ViewId::ImportExport,
             // Ejecución (M2)
             ViewId::Estimates,
@@ -252,6 +260,27 @@ impl ViewId {
         let e = Some(G::Execution);
         match self {
             ViewId::Start => i("Inicio", T::Project, None, Stage::M1_0, "Crear, abrir y retomar obras recientes."),
+            ViewId::BudgetVersions => i(
+                "Versiones del presupuesto",
+                T::Budget,
+                p,
+                Stage::M1_1,
+                "Copias fechadas del presupuesto (concurso, contrato, actualización); la de contrato congelada es la base de M2.",
+            ),
+            ViewId::ConceptBreakdown(_) => i(
+                "Desglose del concepto",
+                T::Budget,
+                None,
+                Stage::M1_1,
+                "Datos del concepto en su propia pestaña; su matriz llega en M1.3.",
+            ),
+            ViewId::ProjectLibrary => i(
+                "Obras en carpeta",
+                T::Project,
+                t,
+                Stage::M1_1,
+                "Buscar obras en una carpeta, abrirlas y respaldar varias a la vez.",
+            ),
             ViewId::Messages => i(
                 "Mensajes y auditoría",
                 T::Tools,
@@ -503,7 +532,15 @@ impl ViewId {
     pub fn has_working_content(self) -> bool {
         matches!(
             self,
-            ViewId::Start | ViewId::BudgetSheet | ViewId::Messages | ViewId::Catalog(_) | ViewId::AllResources
+            ViewId::Start
+                | ViewId::BudgetSheet
+                | ViewId::Messages
+                | ViewId::Catalog(_)
+                | ViewId::AllResources
+                | ViewId::BudgetVersions
+                | ViewId::ConceptBreakdown(_)
+                | ViewId::ProjectLibrary
+                | ViewId::CustomFields
         )
     }
 
@@ -514,7 +551,7 @@ impl ViewId {
 
     /// Vistas que requieren una obra abierta.
     pub fn needs_project(self) -> bool {
-        !matches!(self, ViewId::Start | ViewId::Messages)
+        !matches!(self, ViewId::Start | ViewId::Messages | ViewId::ProjectLibrary)
     }
 
     pub fn of_tab(tab: RibbonTab) -> Vec<ViewId> {
@@ -550,7 +587,7 @@ mod tests {
     fn only_available_views_claim_to_work() {
         for v in ViewId::all() {
             if v.has_working_content() && !matches!(v, ViewId::Catalog(_) | ViewId::AllResources) {
-                assert_eq!(v.info().stage, Stage::M1_0, "{v:?}");
+                assert!(v.info().stage.is_available(), "{v:?}");
             }
             if v.is_other_module() {
                 assert!(!v.has_working_content());
@@ -558,7 +595,7 @@ mod tests {
             }
         }
         assert!(!ViewId::Gantt.has_working_content());
-        assert!(Stage::M1_0.is_available());
+        assert!(Stage::M1_0.is_available() && Stage::M1_1.is_available());
         assert!(!Stage::M1_3.is_available());
         assert!(!Stage::M2.is_available());
     }

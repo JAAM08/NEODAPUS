@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use neodapus_calc::BudgetTotals;
+use neodapus_calc::{BudgetTotals, CustomValues};
 use neodapus_domain::ProjectInfo;
 
 use crate::command::{Command, Effect};
@@ -10,7 +10,7 @@ use crate::document::ProjectDocument;
 use crate::error::AppError;
 use crate::history::History;
 use crate::messages::MessageLog;
-use crate::ports::ProjectStore;
+use crate::ports::{ProjectStore, SaveReport, SavedBase};
 use crate::validation::{Issue, validate};
 
 /// Obra abierta.
@@ -20,7 +20,11 @@ pub struct Session {
     history: History,
     path: Option<PathBuf>,
     totals: BudgetTotals,
+    custom: CustomValues,
     issues: Vec<Issue>,
+    /// Estado del archivo en el último guardado o lectura (para guardar solo cambios).
+    base: Option<SavedBase>,
+    last_save: Option<SaveReport>,
 }
 
 impl Session {
@@ -30,7 +34,16 @@ impl Session {
     }
 
     pub fn from_document(doc: ProjectDocument, path: Option<PathBuf>) -> Self {
-        let mut s = Self { doc, history: History::new(), path, totals: BudgetTotals::default(), issues: Vec::new() };
+        let mut s = Self {
+            doc,
+            history: History::new(),
+            path,
+            totals: BudgetTotals::default(),
+            custom: CustomValues::default(),
+            issues: Vec::new(),
+            base: None,
+            last_save: None,
+        };
         s.refresh();
         s
     }
@@ -38,23 +51,42 @@ impl Session {
     /// Abre una obra desde un archivo.
     pub fn open(store: &dyn ProjectStore, path: &Path) -> Result<Self, AppError> {
         let doc = store.load(path)?;
-        Ok(Self::from_document(doc, Some(path.to_path_buf())))
+        let token = store.save_token(path);
+        let base = token.map(|token| SavedBase { doc: doc.clone(), token });
+        let mut s = Self::from_document(doc, Some(path.to_path_buf()));
+        s.base = base;
+        Ok(s)
     }
 
-    /// Guarda en el archivo actual.
+    /// Guarda en el archivo actual, escribiendo solo lo que cambió desde el
+    /// último guardado (si el almacén lo permite).
     pub fn save(&mut self, store: &dyn ProjectStore) -> Result<PathBuf, AppError> {
         let path = self.path.clone().ok_or(AppError::NoFilePath)?;
-        store.save(&path, &self.doc)?;
-        self.history.mark_saved();
+        let report = store.save_changes(&path, self.base.as_ref(), &self.doc)?;
+        self.after_save(report);
         Ok(path)
     }
 
-    /// Guarda en un archivo nuevo y lo adopta como archivo de la obra.
+    /// Guarda en un archivo nuevo (completo) y lo adopta como archivo de la obra.
     pub fn save_as(&mut self, store: &dyn ProjectStore, path: &Path) -> Result<(), AppError> {
-        store.save(path, &self.doc)?;
+        let same = self.path.as_deref() == Some(path);
+        let base = if same { self.base.as_ref() } else { None };
+        let report = store.save_changes(path, base, &self.doc)?;
         self.path = Some(path.to_path_buf());
-        self.history.mark_saved();
+        self.after_save(report);
         Ok(())
+    }
+
+    fn after_save(&mut self, report: SaveReport) {
+        self.base =
+            (!report.token.is_empty()).then(|| SavedBase { doc: self.doc.clone(), token: report.token.clone() });
+        self.last_save = Some(report);
+        self.history.mark_saved();
+    }
+
+    /// Cómo se hizo el último guardado.
+    pub fn last_save(&self) -> Option<&SaveReport> {
+        self.last_save.as_ref()
     }
 
     /// Ejecuta una modificación registrándola en el historial.
@@ -80,6 +112,7 @@ impl Session {
     /// conceptos; en M1.3 se hará incremental cuando existan matrices.
     fn refresh(&mut self) {
         self.totals = BudgetTotals::compute(&self.doc.budget, &self.doc.info.rounding);
+        self.custom = CustomValues::compute(&self.doc.budget, &self.doc.sheet, &self.totals, &self.doc.info.rounding);
         self.issues = validate(&self.doc);
         for id in &self.totals.overflow {
             let label = self.doc.budget.get(*id).map(|n| n.code.clone()).unwrap_or_default();
@@ -99,6 +132,10 @@ impl Session {
     }
     pub fn totals(&self) -> &BudgetTotals {
         &self.totals
+    }
+    /// Valores de los campos calculados.
+    pub fn custom_values(&self) -> &CustomValues {
+        &self.custom
     }
     pub fn issues(&self) -> &[Issue] {
         &self.issues

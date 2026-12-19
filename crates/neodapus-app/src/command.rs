@@ -3,7 +3,10 @@
 //! Aplicar un comando devuelve su inverso: el comando que deja el documento
 //! como estaba. El historial guarda esos inversos para deshacer y rehacer.
 
-use neodapus_domain::{BudgetNode, NodeField, NodeId, NodeValue, ProjectInfo, RemovedSubtree};
+use neodapus_domain::{
+    Budget, BudgetNode, BudgetVersion, ColumnSpec, CustomField, FieldId, FieldValue, NodeField, NodeId, NodeValue,
+    ProjectInfo, RemovedSubtree, SheetSettings, VersionId,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::document::ProjectDocument;
@@ -34,6 +37,41 @@ pub enum Command {
     RestoreProjectInfo(Box<ProjectInfo>),
     /// Varios comandos que se deshacen como uno solo.
     Batch { label: String, commands: Vec<Command> },
+    /// Agrupa hermanos dentro de un agrupador nuevo (o restaurado, si `group`
+    /// ya trae identificador) que se inserta en `parent`/`index`. Los miembros
+    /// quedan dentro en el orden dado.
+    Wrap { parent: Option<NodeId>, index: usize, group: Box<BudgetNode>, members: Vec<NodeId> },
+    /// Inverso de `Wrap`: saca a los miembros a sus posiciones originales y
+    /// retira el agrupador, que debe quedar vacío.
+    Unwrap { group: NodeId, places: Vec<(NodeId, usize)> },
+    /// Cambia (o quita) el valor de un campo personalizado en un elemento.
+    SetExtra { id: NodeId, field: FieldId, value: Option<FieldValue> },
+    /// Reemplaza la configuración de la hoja (columnas, campos, estilos).
+    SetSheet(Box<SheetSettings>),
+    /// Inverso de `SetSheet`, sin volver a validar.
+    RestoreSheet(Box<SheetSettings>),
+    /// Elimina un campo personalizado con su columna y sus valores.
+    RemoveField { id: FieldId },
+    /// Inverso de `RemoveField`.
+    RestoreField {
+        field: Box<CustomField>,
+        field_index: usize,
+        column: ColumnSpec,
+        column_index: usize,
+        values: Vec<(NodeId, FieldValue)>,
+    },
+    /// Guarda una versión del presupuesto.
+    CreateVersion(Box<BudgetVersion>),
+    /// Elimina una versión no congelada.
+    DeleteVersion { id: VersionId },
+    /// Inverso de `DeleteVersion`.
+    RestoreVersion { index: usize, version: Box<BudgetVersion> },
+    /// Cambia nombre y notas de una versión no congelada.
+    RenameVersion { id: VersionId, name: String, notes: String },
+    /// Congela (o, solo al deshacer, descongela) una versión.
+    FreezeVersion { id: VersionId, frozen: bool },
+    /// Reemplaza el presupuesto de trabajo completo (restaurar una versión).
+    ReplaceBudget(Box<Budget>),
 }
 
 /// Efecto visible de un comando, útil para que la interfaz ajuste la selección.
@@ -70,6 +108,17 @@ impl Command {
             Command::Move { .. } => "Mover".into(),
             Command::SetProjectInfo(_) | Command::RestoreProjectInfo(_) => "Modificar datos de la obra".into(),
             Command::Batch { label, .. } => label.clone(),
+            Command::Wrap { members, .. } => format!("Agrupar {} elemento(s)", members.len()),
+            Command::Unwrap { .. } => "Desagrupar".into(),
+            Command::SetExtra { .. } => "Editar campo personalizado".into(),
+            Command::SetSheet(_) | Command::RestoreSheet(_) => "Configurar la hoja".into(),
+            Command::RemoveField { .. } => "Eliminar campo personalizado".into(),
+            Command::RestoreField { .. } => "Restaurar campo personalizado".into(),
+            Command::CreateVersion(v) => format!("Guardar versión «{}»", v.name),
+            Command::DeleteVersion { .. } | Command::RestoreVersion { .. } => "Eliminar versión".into(),
+            Command::RenameVersion { .. } => "Renombrar versión".into(),
+            Command::FreezeVersion { .. } => "Congelar versión".into(),
+            Command::ReplaceBudget(_) => "Restaurar versión como presupuesto de trabajo".into(),
         }
     }
 
@@ -189,8 +238,238 @@ impl Command {
                 inverses.reverse();
                 (Command::Batch { label, commands: inverses }, effect)
             }
+            Command::Wrap { parent, index, group, members } => apply_wrap(doc, parent, index, *group, members)?,
+            Command::Unwrap { group, places } => apply_unwrap(doc, group, places)?,
+            Command::SetExtra { id, field, value } => {
+                let def = doc
+                    .sheet
+                    .field(field)
+                    .ok_or_else(|| AppError::Invalid(format!("el {field} no existe en la obra")))?;
+                if let Some(v) = &value {
+                    def.check_value(v)?;
+                }
+                let old = doc.budget.set_extra(id, field, value)?;
+                (Command::SetExtra { id, field, value: old }, Effect::default())
+            }
+            Command::SetSheet(sheet) => {
+                check_sheet(&sheet)?;
+                // Los valores capturados deben corresponder al tipo de su campo.
+                for id in doc.budget.ids().collect::<Vec<_>>() {
+                    let n = doc.budget.get(id).expect("id existente");
+                    for (fid, v) in &n.extra {
+                        let def = sheet.field(*fid).ok_or_else(|| {
+                            AppError::Invalid(format!("el {fid} tiene valores y no está en la configuración"))
+                        })?;
+                        def.check_value(v).map_err(|e| {
+                            AppError::Invalid(format!("{e}; borre los valores antes de cambiar el tipo del campo"))
+                        })?;
+                    }
+                }
+                let old = std::mem::replace(&mut doc.sheet, *sheet);
+                (Command::RestoreSheet(Box::new(old)), Effect::default())
+            }
+            Command::RestoreSheet(sheet) => {
+                let old = std::mem::replace(&mut doc.sheet, *sheet);
+                (Command::RestoreSheet(Box::new(old)), Effect::default())
+            }
+            Command::RemoveField { id } => {
+                let field_index = doc
+                    .sheet
+                    .fields
+                    .iter()
+                    .position(|f| f.id == id)
+                    .ok_or_else(|| AppError::Invalid(format!("el {id} no existe en la obra")))?;
+                let mut probe = doc.sheet.clone();
+                let field = probe.fields.remove(field_index);
+                let column_index =
+                    probe
+                        .columns
+                        .iter()
+                        .position(|c| c.key == neodapus_domain::ColumnKey::Custom(id))
+                        .ok_or_else(|| AppError::Invalid(format!("el campo «{}» no tiene columna", field.name)))?;
+                let column = probe.columns.remove(column_index);
+                if let Some(user) = neodapus_calc::formula_problems(&probe).first() {
+                    return Err(AppError::Invalid(format!(
+                        "no se puede eliminar «{}» porque lo usa una fórmula ({user})",
+                        field.name
+                    )));
+                }
+                doc.sheet = probe;
+                let values = doc.budget.take_field(id);
+                (
+                    Command::RestoreField { field: Box::new(field), field_index, column, column_index, values },
+                    Effect::default(),
+                )
+            }
+            Command::RestoreField { field, field_index, column, column_index, values } => {
+                let id = field.id;
+                if field_index > doc.sheet.fields.len() || column_index > doc.sheet.columns.len() {
+                    return Err(AppError::Invalid("posición del campo fuera de rango".into()));
+                }
+                doc.sheet.fields.insert(field_index, *field);
+                doc.sheet.columns.insert(column_index, column);
+                doc.sheet.next_field_id = doc.sheet.next_field_id.max(id.0 + 1);
+                for (node, v) in values {
+                    // Los elementos existen: el campo se quitó sin tocar el árbol.
+                    doc.budget.set_extra(node, id, Some(v))?;
+                }
+                (Command::RemoveField { id }, Effect::default())
+            }
+            Command::CreateVersion(v) => {
+                let id = if v.id.0 == 0 {
+                    doc.versions.add(*v)?
+                } else {
+                    let id = v.id;
+                    let at = doc.versions.len();
+                    doc.versions.restore(at, *v)?;
+                    id
+                };
+                (Command::DeleteVersion { id }, Effect::default())
+            }
+            Command::DeleteVersion { id } => {
+                let (index, version) = doc.versions.remove(id)?;
+                (Command::RestoreVersion { index, version: Box::new(version) }, Effect::default())
+            }
+            Command::RestoreVersion { index, version } => {
+                let id = version.id;
+                doc.versions.restore(index, *version)?;
+                (Command::DeleteVersion { id }, Effect::default())
+            }
+            Command::RenameVersion { id, name, notes } => {
+                let (old_name, old_notes) = doc.versions.rename(id, name, notes)?;
+                (Command::RenameVersion { id, name: old_name, notes: old_notes }, Effect::default())
+            }
+            Command::FreezeVersion { id, frozen } => {
+                let old = doc.versions.set_frozen(id, frozen)?;
+                (Command::FreezeVersion { id, frozen: old }, Effect::default())
+            }
+            Command::ReplaceBudget(mut budget) => {
+                // El presupuesto restaurado no reutiliza identificadores ya usados.
+                budget.ensure_next_id(doc.budget.next_id())?;
+                // Los valores personalizados de la versión deben existir en la hoja actual.
+                for id in budget.ids() {
+                    let n = budget.get(id).expect("id existente");
+                    for fid in n.extra.keys() {
+                        if doc.sheet.field(*fid).is_none() {
+                            return Err(AppError::Invalid(format!(
+                                "la versión usa el {fid}, que ya no existe en la obra"
+                            )));
+                        }
+                    }
+                }
+                let removed: Vec<NodeId> = doc.budget.ids().collect();
+                let old = std::mem::replace(&mut doc.budget, *budget);
+                let created: Vec<NodeId> = doc.budget.ids().collect();
+                (Command::ReplaceBudget(Box::new(old)), Effect { created, removed })
+            }
         })
     }
+}
+
+/// Valida una configuración de hoja completa (estructura y fórmulas).
+pub fn check_sheet(sheet: &SheetSettings) -> Result<(), AppError> {
+    sheet.check()?;
+    let problems = neodapus_calc::formula_problems(sheet);
+    if !problems.is_empty() {
+        return Err(AppError::Invalid(problems.join(" ")));
+    }
+    Ok(())
+}
+
+fn apply_wrap(
+    doc: &mut ProjectDocument,
+    parent: Option<NodeId>,
+    index: usize,
+    group: BudgetNode,
+    members: Vec<NodeId>,
+) -> Result<(Command, Effect), AppError> {
+    let budget = &mut doc.budget;
+    if members.is_empty() {
+        return Err(AppError::Invalid("no hay elementos que agrupar".into()));
+    }
+    // Todos los miembros deben ser hermanos bajo `parent` y no repetirse.
+    let mut places = Vec::with_capacity(members.len());
+    for m in &members {
+        let n = budget.get(*m).ok_or(neodapus_domain::DomainError::NodeNotFound(*m))?;
+        if n.parent != parent {
+            return Err(AppError::Invalid("solo se pueden agrupar elementos del mismo agrupador".into()));
+        }
+        if places.iter().any(|(x, _)| x == m) {
+            return Err(AppError::Invalid("un elemento aparece dos veces".into()));
+        }
+        places.push((*m, budget.index_in_parent(*m).expect("existe")));
+    }
+    let snapshot = budget.clone();
+    let gid = if group.id.0 == 0 {
+        budget.insert(parent, Some(index), group)?
+    } else {
+        let id = group.id;
+        budget.restore_subtree(RemovedSubtree { parent, index, nodes: vec![group] })?;
+        id
+    };
+    for (i, m) in members.iter().enumerate() {
+        if let Err(e) = budget.move_node(*m, Some(gid), i) {
+            *budget = snapshot;
+            return Err(e.into());
+        }
+    }
+    // Para deshacer, las posiciones originales se aplican de menor a mayor.
+    places.sort_by_key(|(_, i)| *i);
+    Ok((Command::Unwrap { group: gid, places }, Effect { created: vec![gid], removed: vec![] }))
+}
+
+fn apply_unwrap(
+    doc: &mut ProjectDocument,
+    group: NodeId,
+    mut places: Vec<(NodeId, usize)>,
+) -> Result<(Command, Effect), AppError> {
+    let budget = &mut doc.budget;
+    let g = budget.get(group).ok_or(neodapus_domain::DomainError::NodeNotFound(group))?;
+    let parent = g.parent;
+    let index = budget.index_in_parent(group).expect("existe");
+    let members: Vec<NodeId> = g.children().to_vec();
+    let mut expected: Vec<NodeId> = places.iter().map(|(m, _)| *m).collect();
+    expected.sort();
+    let mut actual = members.clone();
+    actual.sort();
+    if expected != actual {
+        return Err(AppError::Invalid("el agrupador cambió de contenido; no se puede desagrupar".into()));
+    }
+    let snapshot = budget.clone();
+    let result = (|| -> Result<RemovedSubtree, AppError> {
+        // El agrupador pasa al final para no estorbar las posiciones originales.
+        let end = budget.children_of(parent).len() - 1;
+        budget.move_node(group, parent, end)?;
+        places.sort_by_key(|(_, i)| *i);
+        for (m, i) in &places {
+            budget.move_node(*m, parent, *i)?;
+        }
+        Ok(budget.remove_subtree(group)?)
+    })();
+    match result {
+        Ok(mut removed) => {
+            let mut node = removed.nodes.remove(0);
+            // `restore_subtree` exige que venga sin hijos (ya salieron todos).
+            node = clear_children(node);
+            Ok((
+                Command::Wrap { parent, index, group: Box::new(node), members },
+                Effect { created: vec![], removed: vec![group] },
+            ))
+        }
+        Err(e) => {
+            *budget = snapshot;
+            Err(e)
+        }
+    }
+}
+
+/// Copia de un agrupador sin hijos.
+fn clear_children(node: BudgetNode) -> BudgetNode {
+    let mut fresh = BudgetNode::group(node.code.clone(), node.description.clone());
+    fresh.id = node.id;
+    fresh.notes = node.notes;
+    fresh.extra = node.extra;
+    fresh
 }
 
 #[cfg(test)]
@@ -232,6 +511,146 @@ mod tests {
         };
         assert!(batch.apply(&mut d).is_err());
         assert_eq!(d, before);
+    }
+
+    fn shape(d: &ProjectDocument) -> Vec<(NodeId, Option<NodeId>, usize)> {
+        d.budget
+            .preorder()
+            .into_iter()
+            .map(|id| (id, d.budget.get(id).unwrap().parent, d.budget.index_in_parent(id).unwrap()))
+            .collect()
+    }
+
+    #[test]
+    fn wrap_and_unwrap_roundtrip_with_non_contiguous_members() {
+        let mut d = ProjectDocument::default();
+        let mut ids = Vec::new();
+        for c in ["a", "m0", "b", "m1", "c"] {
+            ids.push(
+                d.budget.insert(None, None, BudgetNode::concept(c, c, "m", Quantity(dec!(1)), Money(dec!(1)))).unwrap(),
+            );
+        }
+        let before = d.clone();
+        let mut h = crate::history::History::new();
+        let cmd = Command::Wrap {
+            parent: None,
+            index: 1,
+            group: Box::new(BudgetNode::group("G", "Grupo")),
+            members: vec![ids[1], ids[3]],
+        };
+        let eff = h.execute(cmd, &mut d).unwrap();
+        let g = eff.created[0];
+        assert_eq!(d.budget.roots(), &[ids[0], g, ids[2], ids[4]]);
+        assert_eq!(d.budget.children_of(Some(g)), &[ids[1], ids[3]]);
+        let after = shape(&d);
+        h.undo(&mut d).unwrap();
+        assert_eq!(shape(&d), shape(&before));
+        h.redo(&mut d).unwrap();
+        assert_eq!(shape(&d), after, "rehacer recupera el mismo agrupador");
+        h.undo(&mut d).unwrap();
+        assert_eq!(d.budget.preorder(), before.budget.preorder());
+    }
+
+    #[test]
+    fn wrap_rejects_members_of_different_parents() {
+        let (mut d, g) = doc_with_group();
+        let c =
+            d.budget.insert(Some(g), None, BudgetNode::concept("x", "x", "m", Quantity::ZERO, Money::ZERO)).unwrap();
+        let before = d.clone();
+        let cmd =
+            Command::Wrap { parent: None, index: 0, group: Box::new(BudgetNode::group("", "n")), members: vec![g, c] };
+        assert!(cmd.apply(&mut d).is_err());
+        assert_eq!(d, before);
+    }
+
+    #[test]
+    fn custom_fields_values_and_removal_undo() {
+        use neodapus_domain::{ColumnKey, CustomFieldKind};
+        let (mut d, g) = doc_with_group();
+        let c =
+            d.budget.insert(Some(g), None, BudgetNode::concept("x", "x", "m", Quantity::ZERO, Money::ZERO)).unwrap();
+        let mut h = crate::history::History::new();
+        let mut sheet = d.sheet.clone();
+        let fid = sheet.allocate_field_id().unwrap();
+        sheet.fields.push(CustomField { id: fid, name: "Peso".into(), kind: CustomFieldKind::Number { decimals: 2 } });
+        sheet.columns.push(ColumnSpec { key: ColumnKey::Custom(fid), visible: true, width: None });
+        h.execute(Command::SetSheet(Box::new(sheet)), &mut d).unwrap();
+        // Tipo equivocado: se rechaza.
+        assert!(
+            h.execute(Command::SetExtra { id: c, field: fid, value: Some(FieldValue::Text("x".into())) }, &mut d)
+                .is_err()
+        );
+        h.execute(Command::SetExtra { id: c, field: fid, value: Some(FieldValue::Number(dec!(4))) }, &mut d).unwrap();
+        // Cambiar el campo a texto con valores numéricos capturados no se permite.
+        let mut to_text = d.sheet.clone();
+        to_text.fields[0].kind = CustomFieldKind::Text;
+        assert!(h.execute(Command::SetSheet(Box::new(to_text)), &mut d).is_err());
+        let with_value = d.clone();
+        h.execute(Command::RemoveField { id: fid }, &mut d).unwrap();
+        assert!(d.sheet.fields.is_empty() && d.budget.get(c).unwrap().extra.is_empty());
+        h.undo(&mut d).unwrap();
+        assert_eq!(d, with_value);
+    }
+
+    #[test]
+    fn field_used_by_formula_cannot_be_removed() {
+        use neodapus_domain::{ColumnKey, CustomFieldKind};
+        let (mut d, _) = doc_with_group();
+        let mut sheet = d.sheet.clone();
+        let a = sheet.allocate_field_id().unwrap();
+        let b = sheet.allocate_field_id().unwrap();
+        sheet.fields.push(CustomField { id: a, name: "Peso".into(), kind: CustomFieldKind::Number { decimals: 2 } });
+        sheet.fields.push(CustomField {
+            id: b,
+            name: "Total".into(),
+            kind: CustomFieldKind::Formula { expression: "[Peso]*cantidad".into(), decimals: 2, sum_in_groups: true },
+        });
+        for f in [a, b] {
+            sheet.columns.push(ColumnSpec { key: ColumnKey::Custom(f), visible: true, width: None });
+        }
+        Command::SetSheet(Box::new(sheet.clone())).apply(&mut d).unwrap();
+        let err = Command::RemoveField { id: a }.apply(&mut d).unwrap_err();
+        assert!(err.to_string().contains("fórmula"), "{err}");
+        // Una fórmula con errores tampoco se acepta.
+        sheet.fields[1].kind =
+            CustomFieldKind::Formula { expression: "[Nada]".into(), decimals: 2, sum_in_groups: false };
+        assert!(Command::SetSheet(Box::new(sheet)).apply(&mut d).is_err());
+    }
+
+    #[test]
+    fn versions_create_freeze_delete_and_restore_budget() {
+        use neodapus_domain::{RoundingPolicy, VersionKind};
+        let (mut d, g) = doc_with_group();
+        let mut h = crate::history::History::new();
+        let v = BudgetVersion {
+            id: VersionId(0),
+            kind: VersionKind::Tender,
+            name: "Concurso".into(),
+            created: chrono::NaiveDate::from_ymd_opt(2027, 1, 1).unwrap().and_hms_opt(9, 0, 0).unwrap(),
+            notes: String::new(),
+            frozen: false,
+            rounding: RoundingPolicy::default(),
+            budget: d.budget.clone(),
+        };
+        h.execute(Command::CreateVersion(Box::new(v)), &mut d).unwrap();
+        let vid = d.versions.all()[0].id;
+        h.execute(Command::FreezeVersion { id: vid, frozen: true }, &mut d).unwrap();
+        assert!(h.execute(Command::DeleteVersion { id: vid }, &mut d).is_err());
+        // Se cambia el presupuesto y luego se restaura la versión.
+        h.execute(Command::Remove { id: g }, &mut d).unwrap();
+        assert!(d.budget.is_empty());
+        let snap = d.versions.get(vid).unwrap().budget.clone();
+        h.execute(Command::ReplaceBudget(Box::new(snap)), &mut d).unwrap();
+        assert_eq!(d.budget.roots(), &[g]);
+        h.undo(&mut d).unwrap();
+        assert!(d.budget.is_empty());
+        h.undo(&mut d).unwrap();
+        h.undo(&mut d).unwrap();
+        assert!(!d.versions.get(vid).unwrap().frozen);
+        h.undo(&mut d).unwrap();
+        assert!(d.versions.is_empty());
+        h.redo(&mut d).unwrap();
+        assert_eq!(d.versions.all()[0].id, vid, "rehacer conserva el identificador");
     }
 
     #[test]

@@ -17,11 +17,22 @@ pub mod error;
 pub mod money;
 pub mod project;
 pub mod resource;
+pub mod sheet;
+pub mod text;
+pub mod version;
 
 pub use budget::{
     Budget, BudgetNode, MAX_ID, NodeField, NodeId, NodeKind, NodeValue, PriceOrigin, RemovedSubtree, check_id,
 };
 pub use error::DomainError;
 pub use money::{MAX_ABS_VALUE, Money, ParseNumberError, Percent, Quantity, RoundingPolicy, RoundingStrategy};
-pub use project::{ContractInfo, FinancialSettings, Party, ProjectInfo, Responsible, TenderInfo, TenderKind, WorkType};
+pub use project::{
+    ContractInfo, DEFAULT_DIVISION_LABELS, Division, FinancialSettings, ImageFormat, Logo, MAX_DIVISIONS,
+    MAX_LOGO_BYTES, Party, ProjectInfo, Responsible, TenderInfo, TenderKind, WorkType,
+};
 pub use resource::{Resource, ResourceCatalog, ResourceId, ResourceKind};
+pub use sheet::{
+    BuiltinColumn, ColumnKey, ColumnSpec, CustomField, CustomFieldKind, FieldId, FieldValue, LevelStyle,
+    MAX_COLUMN_WIDTH, MIN_COLUMN_WIDTH, SheetSettings,
+};
+pub use version::{BudgetVersion, VERSION_DATE_FORMAT, VersionId, VersionKind, VersionList};

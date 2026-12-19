@@ -10,6 +10,26 @@ use crate::document::ProjectDocument;
 #[error("{0}")]
 pub struct StoreFailure(pub String);
 
+/// Estado del archivo tal como se leyó o se guardó por última vez: sirve de
+/// base para guardar solo lo que cambió.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SavedBase {
+    pub doc: ProjectDocument,
+    /// Marca que el almacén escribe en cada guardado. Si la del archivo no
+    /// coincide (otro programa lo cambió), se reescribe completo.
+    pub token: String,
+}
+
+/// Cómo se guardó una obra.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SaveReport {
+    /// `true` si solo se escribieron los cambios.
+    pub incremental: bool,
+    /// Renglones insertados, modificados o eliminados.
+    pub rows_written: usize,
+    pub token: String,
+}
+
 /// Persistencia de obras. Cada obra es un archivo independiente.
 pub trait ProjectStore {
     /// Escribe la obra completa en `path` (crea el archivo si no existe).
@@ -18,4 +38,23 @@ pub trait ProjectStore {
     fn load(&self, path: &Path) -> Result<ProjectDocument, StoreFailure>;
     /// Copia consistente de un archivo de obra (respaldo).
     fn backup(&self, source: &Path, destination: &Path) -> Result<(), StoreFailure>;
+
+    /// Guarda escribiendo solo lo que cambió respecto a `base`. La
+    /// implementación por omisión reescribe todo.
+    fn save_changes(
+        &self,
+        path: &Path,
+        base: Option<&SavedBase>,
+        doc: &ProjectDocument,
+    ) -> Result<SaveReport, StoreFailure> {
+        let _ = base;
+        self.save(path, doc)?;
+        Ok(SaveReport { incremental: false, rows_written: 0, token: String::new() })
+    }
+
+    /// Marca de guardado del archivo (si el almacén la maneja).
+    fn save_token(&self, path: &Path) -> Option<String> {
+        let _ = path;
+        None
+    }
 }

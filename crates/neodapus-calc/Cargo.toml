@@ -1,6 +1,6 @@
 [package]
 name = "neodapus-calc"
-description = "Motor de cálculo de NEODAPUS. En M1.0 solo importes, redondeo y totales jerárquicos."
+description = "Motor de cálculo de NEODAPUS. Importes, redondeo, totales jerárquicos y campos calculados."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,6 +11,7 @@ publish.workspace = true
 [dependencies]
 neodapus-domain.workspace = true
 rust_decimal.workspace = true
+thiserror.workspace = true
 
 [dev-dependencies]
 rust_decimal_macros.workspace = true

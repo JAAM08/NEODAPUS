@@ -14,10 +14,11 @@ pub struct Migration {
     pub sql: &'static str,
 }
 
-pub const MIGRATIONS: &[Migration] = &[Migration {
-    version: 1,
-    description: "Esquema inicial M1.0: obra, partes, responsables, niveles, presupuesto y recursos",
-    sql: r#"
+pub const MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 1,
+        description: "Esquema inicial M1.0: obra, partes, responsables, niveles, presupuesto y recursos",
+        sql: r#"
 CREATE TABLE app_meta (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -115,7 +116,99 @@ CREATE TABLE resource (
 );
 CREATE INDEX resource_kind_code ON resource (kind, code);
 "#,
-}];
+    },
+    Migration {
+        version: 2,
+        description: "M1.1: hoja configurable (columnas, campos personalizados, estilos por nivel), divisiones y \
+                      logotipos de la obra, y versiones del presupuesto",
+        sql: r#"
+CREATE TABLE division (
+    sort_index INTEGER PRIMARY KEY,
+    label      TEXT NOT NULL,
+    value      TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE logo (
+    role   TEXT PRIMARY KEY CHECK (role IN ('cliente', 'concursante')),
+    format TEXT NOT NULL CHECK (format IN ('png', 'jpeg')),
+    data   BLOB NOT NULL
+);
+
+CREATE TABLE custom_field (
+    id            INTEGER PRIMARY KEY,
+    sort_index    INTEGER NOT NULL,
+    name          TEXT NOT NULL,
+    kind          TEXT NOT NULL CHECK (kind IN ('texto', 'numero', 'formula')),
+    decimals      INTEGER NOT NULL DEFAULT 0,
+    expression    TEXT NOT NULL DEFAULT '',
+    sum_in_groups INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE sheet_column (
+    sort_index INTEGER PRIMARY KEY,
+    key        TEXT NOT NULL UNIQUE,
+    visible    INTEGER NOT NULL,
+    width      INTEGER
+);
+
+CREATE TABLE level_style (
+    depth      INTEGER PRIMARY KEY,
+    bold       INTEGER NOT NULL,
+    italic     INTEGER NOT NULL,
+    text_color TEXT,
+    fill_color TEXT
+);
+
+-- Valores de campos personalizados por elemento (los calculados no se guardan).
+CREATE TABLE node_value (
+    node_id  INTEGER NOT NULL REFERENCES budget_node (id),
+    field_id INTEGER NOT NULL,
+    kind     TEXT NOT NULL CHECK (kind IN ('texto', 'numero')),
+    value    TEXT NOT NULL,
+    PRIMARY KEY (node_id, field_id)
+);
+
+CREATE TABLE budget_version (
+    id                  INTEGER PRIMARY KEY,
+    sort_index          INTEGER NOT NULL,
+    kind                TEXT NOT NULL,
+    name                TEXT NOT NULL,
+    created             TEXT NOT NULL,
+    notes               TEXT NOT NULL DEFAULT '',
+    frozen              INTEGER NOT NULL DEFAULT 0,
+    quantity_decimals   INTEGER NOT NULL,
+    unit_price_decimals INTEGER NOT NULL,
+    amount_decimals     INTEGER NOT NULL,
+    rounding_strategy   TEXT NOT NULL
+);
+
+CREATE TABLE version_node (
+    version_id    INTEGER NOT NULL REFERENCES budget_version (id),
+    id            INTEGER NOT NULL,
+    parent_id     INTEGER,
+    sibling_index INTEGER NOT NULL,
+    kind          TEXT NOT NULL CHECK (kind IN ('agrupador', 'concepto')),
+    code          TEXT NOT NULL DEFAULT '',
+    description   TEXT NOT NULL DEFAULT '',
+    unit          TEXT NOT NULL DEFAULT '',
+    quantity      TEXT NOT NULL DEFAULT '0',
+    unit_price    TEXT NOT NULL DEFAULT '0',
+    price_origin  TEXT NOT NULL DEFAULT 'capturado',
+    notes         TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (version_id, id)
+);
+
+CREATE TABLE version_node_value (
+    version_id INTEGER NOT NULL REFERENCES budget_version (id),
+    node_id    INTEGER NOT NULL,
+    field_id   INTEGER NOT NULL,
+    kind       TEXT NOT NULL CHECK (kind IN ('texto', 'numero')),
+    value      TEXT NOT NULL,
+    PRIMARY KEY (version_id, node_id, field_id)
+);
+"#,
+    },
+];
 
 /// Versión de esquema más reciente que conoce esta compilación.
 pub fn latest_version() -> i32 {
@@ -155,7 +248,7 @@ mod tests {
     fn migrate_is_idempotent() {
         let mut c = Connection::open_in_memory().unwrap();
         let tx = c.transaction().unwrap();
-        assert_eq!(migrate(&tx).unwrap(), vec![1]);
+        assert_eq!(migrate(&tx).unwrap(), vec![1, 2]);
         assert!(migrate(&tx).unwrap().is_empty());
         tx.commit().unwrap();
         assert_eq!(current_version(&c).unwrap(), latest_version());
