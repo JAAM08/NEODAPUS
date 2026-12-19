@@ -7,7 +7,6 @@ use neodapus_app::{
     APP_DISPLAY_NAME, Command, DEVELOPMENT_STAGE, Effect, MessageLog, PROJECT_FILE_EXTENSION, Session, ViewId,
     budget_ops, clipboard,
 };
-use neodapus_domain::ProjectInfo;
 use neodapus_store::SqliteStore;
 
 use crate::actions::Action;
@@ -47,6 +46,12 @@ pub struct NeoApp {
     pub screenshot: Option<ScreenshotScript>,
     /// Vista con foco en el área central durante este cuadro.
     pub focused_view: Option<ViewId>,
+}
+
+/// Carpeta propuesta para obras nuevas: «NEODAPUS» dentro de la carpeta personal.
+pub fn default_projects_dir() -> PathBuf {
+    let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from);
+    home.unwrap_or_else(|| PathBuf::from(".")).join(APP_DISPLAY_NAME)
 }
 
 pub fn default_dock() -> DockState<ViewId> {
@@ -315,6 +320,9 @@ impl NeoApp {
                 | Action::Exit
                 | Action::Restore
                 | Action::OpenView(_)
+                | Action::ToggleProjectMenu
+                | Action::GeneralSettings
+                | Action::BrowseProject
                 | Action::FocusSearch
                 | Action::ToggleExplorer
                 | Action::ToggleContext
@@ -330,14 +338,27 @@ impl NeoApp {
             return;
         }
         match action {
-            Action::NewProject => self.dialogs.open_new_project(),
-            Action::OpenProjectDialog => {
+            Action::NewProject => {
+                let dir = self.prefs.default_dir.clone().unwrap_or_else(default_projects_dir);
+                self.dialogs.open_new_project(&dir);
+            }
+            Action::ToggleProjectMenu => self.dialogs.project_menu = !self.dialogs.project_menu,
+            Action::GeneralSettings => self.dialogs.settings = true,
+            Action::BrowseProject => {
                 if let Some(p) = rfd::FileDialog::new()
                     .set_title("Abrir obra")
                     .add_filter("Obra de NEODAPUS", &[PROJECT_FILE_EXTENSION])
                     .pick_file()
                 {
                     self.open_path(p);
+                }
+            }
+            Action::OpenProjectDialog => {
+                // Sin obras recientes se va directo al explorador de archivos.
+                if self.prefs.recent.is_empty() && self.screenshot.is_none() {
+                    self.queue.push(Action::BrowseProject);
+                } else {
+                    self.dialogs.open = Some(crate::dialogs::OpenDialog::default());
                 }
             }
             Action::OpenPath(p) => self.open_path(p),
@@ -398,14 +419,8 @@ impl NeoApp {
                 Err(e) => self.log.warn(format!("No se pudo leer el portapapeles ({e}). Use Ctrl+V sobre la hoja.")),
             },
             Action::SelectAll => {
-                if let Some(s) = self.session.as_ref() {
-                    let rows = budget_ops::visible_rows(
-                        &s.doc().budget,
-                        &self.views.budget.collapsed,
-                        &self.views.budget.filter,
-                    );
-                    self.views.budget.selection = rows.iter().map(|r| r.id).collect();
-                }
+                let rows = crate::views::budget::sheet_rows(self);
+                self.views.budget.selection = rows.iter().map(|r| r.id).collect();
             }
             Action::InsertGroup | Action::InsertConcept => {
                 self.open_view(ViewId::BudgetSheet);
@@ -475,6 +490,32 @@ impl NeoApp {
                 }
             }
             Action::ConfigureColumns => self.dialogs.columns = true,
+            Action::InsertGroupChild => {
+                self.open_view(ViewId::BudgetSheet);
+                let s = self.session.as_ref().expect("verificado");
+                let cmd = budget_ops::insert_group_child(&s.doc().budget, self.views.budget.active);
+                if let Some(eff) = self.execute(cmd)
+                    && let Some(id) = eff.created.first().copied()
+                {
+                    self.views.budget.select_only(id);
+                    crate::views::budget::start_edit(self, id, crate::state::BudgetColumn::Description);
+                }
+            }
+            Action::ShowLevel(n) => {
+                let s = self.session.as_ref().expect("verificado");
+                self.views.budget.collapsed = budget_ops::collapsed_for_level(&s.doc().budget, n);
+                self.views.budget.groups_only = false;
+                self.log.info(format!("Agrupadores visibles hasta el nivel {n}."));
+            }
+            Action::GroupsSummary => {
+                self.views.budget.groups_only = !self.views.budget.groups_only;
+                if self.views.budget.groups_only {
+                    self.views.budget.collapsed.clear();
+                }
+            }
+            Action::ToggleWrapRows => self.prefs.wrap_rows = !self.prefs.wrap_rows,
+            Action::ExplosionOptions => self.dialogs.explosion = true,
+            Action::ToggleUsagePanel => self.views.usage_panel = !self.views.usage_panel,
             Action::ShowBreakdown => {
                 self.prefs.show_context = true;
                 self.prefs.context_tab = ContextTab::Breakdown;
@@ -582,10 +623,29 @@ impl NeoApp {
         }
     }
 
-    fn create_project(&mut self, info: ProjectInfo) {
-        let name = info.name.clone();
-        self.replace_session(Session::new_project(info), None);
-        self.log.success(format!("Obra nueva «{name}». Use Guardar para elegir su archivo."));
+    fn create_project(&mut self, req: crate::dialogs::NewProjectRequest) {
+        let name = req.info.name.clone();
+        if let Some(dir) = req.path.parent()
+            && let Err(e) = std::fs::create_dir_all(dir)
+        {
+            self.log.error(format!("No se pudo crear la carpeta {}: {e}", dir.display()));
+            return;
+        }
+        let mut session = Session::new_project(req.info);
+        match session.save_as(&self.store, &req.path) {
+            Ok(_) => {
+                self.replace_session(session, Some(&req.path));
+                self.log.success(format!("Obra nueva «{name}» guardada en {}.", req.path.display()));
+                if req.show_params {
+                    self.dispatch_later(Action::ProjectParams);
+                }
+            }
+            Err(e) => self.log.error(format!("No se pudo crear la obra en {}: {e}", req.path.display())),
+        }
+    }
+
+    fn dispatch_later(&mut self, action: Action) {
+        self.queue.push(action);
     }
 
     fn window_title(&self) -> String {
@@ -618,6 +678,7 @@ impl NeoApp {
         fire(K::new(M::COMMAND | M::SHIFT, Key::S), Action::SaveAs, &mut q);
         fire(K::new(M::COMMAND, Key::S), Action::Save, &mut q);
         fire(K::new(M::COMMAND, Key::F), Action::FocusSearch, &mut q);
+        fire(K::new(M::NONE, Key::F5), Action::FocusSearch, &mut q);
         fire(K::new(M::NONE, Key::F7), Action::ToggleExplorer, &mut q);
         fire(K::new(M::NONE, Key::F8), Action::ToggleContext, &mut q);
         fire(K::new(M::COMMAND, Key::F1), Action::ToggleRibbon, &mut q);
@@ -629,6 +690,11 @@ impl NeoApp {
             fire(K::new(M::COMMAND, Key::Y), Action::Redo, &mut q);
             if self.active_view_is_budget() {
                 fire(K::new(M::COMMAND | M::SHIFT, Key::Insert), Action::InsertGroup, &mut q);
+                fire(K::new(M::COMMAND | M::SHIFT, Key::A), Action::InsertGroup, &mut q);
+                fire(K::new(M::COMMAND | M::SHIFT, Key::G), Action::InsertGroupChild, &mut q);
+                fire(K::new(M::SHIFT, Key::F2), Action::ShowBreakdown, &mut q);
+                fire(K::new(M::NONE, Key::F4), Action::OpenView(ViewId::BudgetAnalysis), &mut q);
+                fire(K::new(M::NONE, Key::F9), Action::Recalculate, &mut q);
                 fire(K::new(M::NONE, Key::Insert), Action::InsertConcept, &mut q);
                 fire(K::new(M::COMMAND, Key::G), Action::InsertGroup, &mut q);
                 fire(K::new(M::COMMAND, Key::Enter), Action::InsertConcept, &mut q);
@@ -687,8 +753,16 @@ impl eframe::App for NeoApp {
         for a in queued {
             self.dispatch(&ctx, a);
         }
-        if let Some(info) = self.dialogs.take_new_project() {
-            self.create_project(info);
+        if let Some(id) = self.views.budget.preview_menu {
+            crate::views::budget::preview_context_menu(self, &ctx, id, egui::pos2(560.0, 250.0));
+        }
+        if let Some(req) = self.dialogs.take_new_project() {
+            self.create_project(req);
+        }
+        match self.dialogs.take_open() {
+            Some(crate::dialogs::OpenRequest::Path(p)) => self.dispatch(&ctx, Action::OpenPath(p)),
+            Some(crate::dialogs::OpenRequest::Browse) => self.dispatch(&ctx, Action::BrowseProject),
+            None => {}
         }
         if let Some(info) = self.dialogs.take_project_params()
             && self.execute(Command::SetProjectInfo(Box::new(info))).is_some()

@@ -246,6 +246,31 @@ hoja de `BudgetColumn` (`state.rs`); las fichas del desglose de
 `shell/context.rs`; la cinta de `shell/ribbon.rs`. Cada cambio de
 organización se anota en la bitácora.
 
+### 3.9 Segundo ajuste a capturas de OPUS 27 (19/12/2026)
+
+Antonio envió 14 capturas más (inicio sin obra, menú Proyecto, abrir y crear
+obra, parámetros generales, menú contextual de la hoja, hojas apiladas,
+análisis de presupuesto, opciones y vista de explosión, editor de matriz bajo
+el concepto y catálogo con «matrices donde se usa»). Igual que en §3.8 se
+copió la organización; íconos, colores y textos son propios.
+
+| Elemento de la referencia | En NEODAPUS M1.0 | Estado |
+|---|---|---|
+| Menú «Proyecto» desplegable (crear, abrir, cerrar, copiar, respaldar y restaurar, eliminar, proteger, importar, exportar, imprimir, configuración, parámetros, ayuda, salir) | Botón «Proyecto» con la lista de comandos, íconos y atajos; lo que no existe aparece deshabilitado con su etapa | ✓ |
+| Pestañas fijas Inicio, Informes, Vista y pestañas de la vista activa | Inicio (Proyecto, Herramientas, Sistema, Configuración del proyecto), Informes, Vista; «Principal» y «Herramientas» cambian según la vista (hoja, catálogo, explosión, análisis) | ✓ |
+| Principal de la hoja: Ver, Portapapeles, Editar, Estructura, Buscar, Desplegar, Filtrar, Cálculo | Igual organización: Programación, Ajustar renglones a textos, Agregar elemento (concepto, agrupador, agrupador en siguiente nivel), Modificar, Desglosar, Primer nivel, Resumen de agrupadores, Todo, Nivel, Recalcular, Auditoría | ✓ (Cortar y filtros por columna en M1.1) |
+| Diálogo «Abrir proyecto» con recientes, filtro por columna y ficha de información | «Abrir obra»: recientes con ubicación y último acceso, filtros, ficha leída del archivo (obra, descripción, cliente, concursante, tipo, costo directo, fecha de costos) y «Buscar en el equipo» | ✓ |
+| Diálogo «Crear proyecto» con nombre, carpeta y casilla de abrir configuración | «Crear obra»: nombre, carpeta, casilla; la obra se guarda al crearla y abre sus parámetros | ✓ |
+| Parámetros generales con árbol Datos / Configuración / Estimaciones | Mismo árbol; «Obra» con fichas Información general, Fechas, Información adicional; «Cálculos» con decimales y factores de ajuste | ✓ (lo que depende de etapas futuras, deshabilitado) |
+| Menú contextual de la hoja con atajos | Mismos comandos y atajos (Insert, Ctrl+Mayús+A, Ctrl+Mayús+G, F2, Supr, Mayús+F2, F4, F9, F5) | ✓ |
+| Hojas apiladas | El área central ya permite arrastrar una pestaña para dividirla en dos hojas | ✓ |
+| Análisis de presupuesto por tipo de insumo y sobrecosto | Vista con todas las columnas; solo el PU total es real, el reparto muestra «—» | estructura ✓, reparto M1.3/M1.6 |
+| Opciones de la explosión de insumos | Diálogo con alcance, nivel, tipos a incluir y opciones de la obra; hoy se aplica qué tipos aparecen | ✓ parcial |
+| Editor de matriz bajo el concepto | Panel «Desglose» con fichas por tipo y columnas #, Clave, Descripción, Unidad, Cantidad, Rendimiento, Costo unitario, Total, Define rend. | estructura ✓, M1.3 |
+| Catálogo con costo base en dos monedas y «Matrices donde se usa» | Columnas Clave, Descripción, Unidad, Costo base, Costo base 2ª moneda, Costo unitario, Fecha, Familia; panel inferior de uso | estructura ✓, uso en M1.3 |
+| Explorador de reportes en árbol con barra de íconos | Árbol de carpetas de formatos con casillas y barra de íconos | estructura ✓, M1.8 |
+| Pestañas «Informe de auditoría / ejecución» y ubicación de la obra en la barra de estado | «Auditoría» y «Bitácora» abajo a la izquierda; nombre del archivo en la barra de estado | ✓ |
+
 ## 4. Proyectos
 
 ### 4.1 Inicio [M1.0 ✓]

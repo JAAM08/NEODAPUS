@@ -238,12 +238,142 @@ impl ScreenshotScript {
                 },
             },
             Step {
+                name: "14_menu_contextual_de_la_hoja",
+                size: Some([1600.0, 900.0]),
+                setup: |app, ctx, _c| {
+                    app.dialogs.shortcuts = false;
+                    if let Some(id) = find_concept(app, "02-004") {
+                        app.dispatch(ctx, Action::SelectNode(id));
+                        app.views.budget.preview_menu = Some(id);
+                    }
+                },
+            },
+            Step {
+                name: "15_resumen_de_agrupadores",
+                size: None,
+                setup: |app, ctx, c| {
+                    check(c, "Menú contextual de la hoja visible", app.views.budget.preview_menu.is_some());
+                    app.views.budget.preview_menu = None;
+                    app.dispatch(ctx, Action::GroupsSummary);
+                },
+            },
+            Step {
+                name: "16_hasta_el_nivel_2",
+                size: None,
+                setup: |app, ctx, c| {
+                    let rows = crate::views::budget::sheet_rows(app);
+                    check(
+                        c,
+                        "Resumen de agrupadores oculta los conceptos",
+                        app.views.budget.groups_only
+                            && !rows.is_empty()
+                            && rows.iter().all(|r| r.kind != neodapus_domain::NodeKind::Concept),
+                    );
+                    app.dispatch(ctx, Action::GroupsSummary);
+                    app.dispatch(ctx, Action::ShowLevel(2));
+                },
+            },
+            Step {
+                name: "17_analisis_de_presupuesto",
+                size: None,
+                setup: |app, ctx, c| {
+                    let rows = crate::views::budget::sheet_rows(app);
+                    check(
+                        c,
+                        "Desplegar hasta el nivel 2 muestra solo los dos primeros niveles",
+                        !app.views.budget.groups_only && !rows.is_empty() && rows.iter().all(|r| r.depth < 2),
+                    );
+                    app.dispatch(ctx, Action::ExpandAll);
+                    app.dispatch(ctx, Action::OpenView(ViewId::BudgetAnalysis));
+                },
+            },
+            Step {
+                name: "18_opciones_de_explosion",
+                size: None,
+                setup: |app, ctx, c| {
+                    check(
+                        c,
+                        "Vista de análisis de presupuesto abierta (F4)",
+                        app.dock.as_ref().and_then(|d| d.find_tab(&ViewId::BudgetAnalysis)).is_some(),
+                    );
+                    app.dispatch(ctx, Action::OpenView(ViewId::ResourceExplosion));
+                    app.dispatch(ctx, Action::ExplosionOptions);
+                },
+            },
+            Step {
+                name: "19_catalogo_y_matrices_donde_se_usa",
+                size: None,
+                setup: |app, ctx, c| {
+                    check(c, "Diálogo de opciones de la explosión abierto", app.dialogs.explosion);
+                    app.dialogs.explosion = false;
+                    app.dispatch(ctx, Action::OpenView(ViewId::Catalog(ResourceKind::Material)));
+                    app.dispatch(ctx, Action::ToggleUsagePanel);
+                    let first = app.session.as_ref().and_then(|s| {
+                        s.doc()
+                            .resources
+                            .of_kind(ResourceKind::Material)
+                            .min_by(|a, b| a.code.cmp(&b.code))
+                            .map(|r| r.id)
+                    });
+                    if let Some(id) = first {
+                        app.views.catalogs.entry(ResourceKind::Material).or_default().selection.insert(id);
+                    }
+                },
+            },
+            Step {
+                name: "20_parametros_calculos",
+                size: None,
+                setup: |app, _ctx, c| {
+                    check(c, "Panel «Matrices donde se usa» visible", app.views.usage_panel);
+                    if let Some(info) = app.session.as_ref().map(|s| s.doc().info.clone()) {
+                        app.dialogs.project =
+                            Some(crate::dialogs::ProjectDialog::new(info).at(crate::dialogs::ParamsPage::Calculation));
+                    }
+                },
+            },
+            Step {
+                name: "21_abrir_obra",
+                size: None,
+                setup: |app, ctx, c| {
+                    check(c, "Parámetros generales abiertos en «Cálculos»", app.dialogs.project.is_some());
+                    app.dialogs.project = None;
+                    // Obra de ejemplo guardada en una carpeta temporal para llenar la lista de recientes.
+                    let dir = std::env::temp_dir().join("neodapus-capturas");
+                    let _ = std::fs::create_dir_all(&dir);
+                    let path = dir.join(format!("Local comercial.{}", neodapus_app::PROJECT_FILE_EXTENSION));
+                    let _ = std::fs::remove_file(&path);
+                    let mut s = neodapus_app::Session::from_document(neodapus_app::demo::demo_document(), None);
+                    let saved = s.save_as(&app.store, &path).is_ok();
+                    check(c, "La obra de ejemplo se guarda en un archivo", saved);
+                    app.prefs.push_recent(path);
+                    app.dispatch(ctx, Action::OpenProjectDialog);
+                },
+            },
+            Step {
                 name: "13_inicio",
                 size: None,
                 setup: |app, ctx, c| {
-                    app.dialogs.shortcuts = false;
+                    check(c, "Diálogo «Abrir obra» con la obra reciente", app.dialogs.open.is_some());
+                    app.dialogs.open = None;
                     app.dispatch(ctx, Action::CloseProject);
                     check(c, "Cerrar obra sin cambios no pide confirmación", app.session.is_none());
+                },
+            },
+            Step {
+                name: "22_menu_proyecto",
+                size: None,
+                setup: |app, ctx, _c| {
+                    app.dispatch(ctx, Action::ToggleProjectMenu);
+                },
+            },
+            Step {
+                name: "23_crear_obra",
+                size: None,
+                setup: |app, ctx, c| {
+                    check(c, "Menú Proyecto abierto", app.dialogs.project_menu);
+                    app.dialogs.project_menu = false;
+                    app.dispatch(ctx, Action::NewProject);
+                    check(c, "Diálogo «Crear obra» abierto", app.dialogs.new_project.is_some());
                 },
             },
         ];

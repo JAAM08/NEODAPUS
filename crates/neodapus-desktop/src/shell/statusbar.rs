@@ -29,6 +29,7 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
         warns: usize,
         counts: String,
         direct: String,
+        file: Option<(String, String)>,
     }
     let info = app.session.as_ref().map(|s| {
         let chip = if s.doc().info.is_demo {
@@ -46,6 +47,9 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
             warns: s.issues().len() - errors,
             counts: format!("{} conceptos · {} agrupadores", t.concept_count, t.group_count),
             direct: format!("Costo directo {} {}", t.direct_cost.format(2), s.doc().info.financial.currency),
+            file: s.path().map(|p| {
+                (p.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default(), p.display().to_string())
+            }),
         }
     });
     let mut show_validation = false;
@@ -59,6 +63,26 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
                 ui,
                 |ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
+                    // Accesos fijos a los dos informes de la sesión.
+                    for (label, tip, is_validation) in [
+                        ("Auditoría", "Observaciones del presupuesto", true),
+                        ("Bitácora", "Mensajes de la sesión", false),
+                    ] {
+                        let r = ui.add(
+                            egui::Button::new(RichText::new(label).size(11.0).color(pal.text))
+                                .fill(pal.surface)
+                                .stroke(egui::Stroke::new(1.0, pal.border))
+                                .corner_radius(2),
+                        );
+                        if r.on_hover_text(tip).clicked() {
+                            if is_validation {
+                                show_validation = true;
+                            } else {
+                                show_messages = true;
+                            }
+                        }
+                    }
+                    ui.separator();
                     match &info {
                         None => {
                             ui.label(RichText::new("Sin obra abierta").color(pal.text_muted));
@@ -77,6 +101,15 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
                                 show_validation = true;
                             }
                             ui.label(RichText::new(&i.counts).color(pal.text_muted));
+                            match &i.file {
+                                Some((name, full)) => {
+                                    ui.label(RichText::new(format!("Archivo: {name}")).color(pal.text_muted))
+                                        .on_hover_text(full);
+                                }
+                                None => {
+                                    ui.label(RichText::new("Sin archivo").color(pal.text_muted));
+                                }
+                            }
                         }
                     }
                     if let Some((text, color)) = &last {
@@ -101,7 +134,11 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
             );
         });
     if show_validation {
-        app.queue.push(Action::ShowValidation);
+        if app.session.is_some() {
+            app.queue.push(Action::ShowValidation);
+        } else {
+            app.log.info("Abra una obra para ver su auditoría.");
+        }
     }
     if show_messages {
         app.queue.push(if app.session.is_some() {

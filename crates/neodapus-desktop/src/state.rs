@@ -147,6 +147,12 @@ pub struct Prefs {
     pub context_tab: ContextTab,
     pub hidden_columns: HashSet<BudgetColumn>,
     pub recent: Vec<PathBuf>,
+    /// Último acceso a cada obra reciente, ya formateado (dd/mm/aaaa hh:mm).
+    pub recent_access: HashMap<PathBuf, String>,
+    /// Carpeta donde se proponen las obras nuevas.
+    pub default_dir: Option<PathBuf>,
+    /// Conceptos en dos renglones («ajustar renglones a textos»).
+    pub wrap_rows: bool,
 }
 
 impl Default for Prefs {
@@ -160,6 +166,9 @@ impl Default for Prefs {
             context_tab: ContextTab::Breakdown,
             hidden_columns: [BudgetColumn::Origin].into(),
             recent: Vec::new(),
+            recent_access: HashMap::new(),
+            default_dir: None,
+            wrap_rows: true,
         }
     }
 }
@@ -169,8 +178,11 @@ impl Prefs {
 
     pub fn push_recent(&mut self, p: PathBuf) {
         self.recent.retain(|x| x != &p);
+        self.recent_access.insert(p.clone(), chrono::Local::now().format("%d/%m/%Y %H:%M").to_string());
         self.recent.insert(0, p);
         self.recent.truncate(Self::MAX_RECENT);
+        let keep: HashSet<PathBuf> = self.recent.iter().cloned().collect();
+        self.recent_access.retain(|k, _| keep.contains(k));
     }
 
     pub fn visible_columns(&self) -> Vec<BudgetColumn> {
@@ -197,6 +209,10 @@ pub struct BudgetViewState {
     pub collapsed: HashSet<NodeId>,
     pub editing: Option<CellEdit>,
     pub filter: String,
+    /// Solo para la corrida de capturas: muestra el menú contextual de este renglón.
+    pub preview_menu: Option<NodeId>,
+    /// «Resumen de agrupadores»: oculta los conceptos.
+    pub groups_only: bool,
     /// Pedir foco para el filtro en el siguiente cuadro.
     pub focus_filter: bool,
     pub scroll_to: Option<NodeId>,
@@ -232,22 +248,34 @@ pub enum CatalogColumn {
     Code,
     Description,
     Unit,
-    Family,
     Cost,
+    SecondaryCost,
+    UnitCost,
     Date,
+    Family,
 }
 
 impl CatalogColumn {
-    pub const ALL: [CatalogColumn; 6] =
-        [Self::Code, Self::Description, Self::Unit, Self::Family, Self::Cost, Self::Date];
+    pub const ALL: [CatalogColumn; 8] = [
+        Self::Code,
+        Self::Description,
+        Self::Unit,
+        Self::Cost,
+        Self::SecondaryCost,
+        Self::UnitCost,
+        Self::Date,
+        Self::Family,
+    ];
     pub fn label(self) -> &'static str {
         match self {
             Self::Code => "Clave",
             Self::Description => "Descripción",
             Self::Unit => "Unidad",
+            Self::Cost => "Costo base",
+            Self::SecondaryCost => "Costo base 2ª moneda",
+            Self::UnitCost => "Costo unitario",
+            Self::Date => "Fecha",
             Self::Family => "Familia",
-            Self::Cost => "Costo",
-            Self::Date => "Fecha de costo",
         }
     }
 }
@@ -266,6 +294,43 @@ impl Default for CatalogViewState {
     }
 }
 
+/// Hasta qué nivel se explotan los insumos (la explosión real llega en M1.3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum ExplodeDepth {
+    #[default]
+    Basic,
+    FirstLevel,
+    Composite,
+    CompositeFirstLevel,
+}
+
+impl ExplodeDepth {
+    pub const ALL: [ExplodeDepth; 4] = [Self::Basic, Self::FirstLevel, Self::Composite, Self::CompositeFirstLevel];
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Basic => "Insumos básicos",
+            Self::FirstLevel => "Primer nivel de composición",
+            Self::Composite => "Insumos compuestos",
+            Self::CompositeFirstLevel => "Compuestos en primer nivel",
+        }
+    }
+}
+
+/// Opciones con que se arma la explosión de insumos.
+#[derive(Clone, Debug)]
+pub struct ExplosionOptions {
+    /// Solo los conceptos seleccionados en la hoja (si no, todo el presupuesto).
+    pub selected_only: bool,
+    pub depth: ExplodeDepth,
+    pub include: HashSet<ResourceKind>,
+}
+
+impl Default for ExplosionOptions {
+    fn default() -> Self {
+        Self { selected_only: false, depth: ExplodeDepth::Basic, include: ResourceKind::ALL.into_iter().collect() }
+    }
+}
+
 /// Estado de todas las vistas.
 #[derive(Clone, Debug, Default)]
 pub struct ViewStates {
@@ -279,6 +344,9 @@ pub struct ViewStates {
     /// Nota en edición en el panel contextual: (elemento, texto).
     pub notes: Option<(NodeId, String)>,
     pub catalogs: HashMap<ResourceKind, CatalogViewState>,
+    pub explosion: ExplosionOptions,
+    /// Panel «Matrices donde se usa» bajo los catálogos.
+    pub usage_panel: bool,
 }
 
 #[cfg(test)]

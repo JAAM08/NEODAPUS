@@ -129,3 +129,17 @@ agrupada por tipo (sin cantidades hasta M1.3) y cinta de Presupuesto
 reagrupada. Detalle en UI_UX_M1.md §3.8 y bitácora D-014 y D-015.
 Verificación: fmt y clippy limpios, 60 pruebas, recorrido de interfaz 21/21.
 M1.1 sigue sin iniciar.
+
+## Adenda 2 (19/12/2026): segundo ajuste a capturas de OPUS 27
+
+Con 14 capturas más de Antonio se reorganizaron la cinta (menú Proyecto,
+Inicio, Informes, Vista y pestañas de la vista activa), los diálogos de abrir
+y crear obra, los parámetros generales (árbol Datos, Configuración,
+Estimaciones), el menú contextual de la hoja, y se agregaron el análisis de
+presupuesto, las opciones de explosión, el catálogo con «matrices donde se
+usa» y el explorador de reportes en árbol. Funciones nuevas que ya operan:
+agrupador en siguiente nivel, desplegar por nivel, resumen de agrupadores,
+ajustar renglones, recalcular (F9), configuración general y obras recientes
+con último acceso. Detalle en UI_UX_M1.md §3.9 y bitácora D-017 y D-018.
+Verificación: fmt y clippy limpios, 62 pruebas, recorrido de interfaz 32/32.
+M1.1 sigue sin iniciar.

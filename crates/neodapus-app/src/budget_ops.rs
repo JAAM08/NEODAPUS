@@ -131,6 +131,25 @@ pub fn insert_group(budget: &Budget, active: Option<NodeId>) -> Command {
     Command::Insert { parent, index, node: BudgetNode::group("", "Agrupador nuevo") }
 }
 
+/// Comando para insertar un agrupador nuevo un nivel abajo: queda como último
+/// hijo del agrupador activo. Si el activo es un concepto, se inserta dentro
+/// de su agrupador (mismo efecto que un agrupador hermano del concepto).
+pub fn insert_group_child(budget: &Budget, active: Option<NodeId>) -> Command {
+    let inside = active.and_then(|a| budget.get(a)).is_some_and(|n| n.is_group());
+    let (parent, index) = insertion_point(budget, active, inside);
+    Command::Insert { parent, index, node: BudgetNode::group("", "Agrupador nuevo") }
+}
+
+/// Agrupadores que hay que contraer para mostrar solo los primeros `level`
+/// niveles (1 = solo los agrupadores de la raíz).
+pub fn collapsed_for_level(budget: &Budget, level: usize) -> HashSet<NodeId> {
+    budget
+        .preorder()
+        .into_iter()
+        .filter(|id| budget.get(*id).is_some_and(|n| n.is_group()) && budget.depth(*id) + 1 >= level.max(1))
+        .collect()
+}
+
 /// Comando para eliminar la selección (un solo paso de deshacer).
 pub fn delete(budget: &Budget, selection: &BTreeSet<NodeId>) -> Option<Command> {
     let ids = top_level(budget, selection);
@@ -294,5 +313,20 @@ mod tests {
         ];
         let created = paste(&d.budget, Some(c1), nodes).unwrap().apply(&mut d).unwrap().1.created;
         assert_eq!(d.budget.children_of(Some(a)), &[c1, created[0], created[1], c2]);
+    }
+
+    #[test]
+    fn group_child_and_levels() {
+        let (mut d, a, c1, _c2, b) = doc();
+        let created = insert_group_child(&d.budget, Some(a)).apply(&mut d).unwrap().1.created;
+        let g = created[0];
+        assert_eq!(d.budget.get(g).unwrap().parent, Some(a), "queda dentro del agrupador activo");
+        assert_eq!(*d.budget.children_of(Some(a)).last().unwrap(), g);
+        // Nivel 1: se contraen los agrupadores de la raíz; nivel 2: solo los del segundo nivel.
+        let l1 = collapsed_for_level(&d.budget, 1);
+        assert!(l1.contains(&a) && l1.contains(&b) && l1.contains(&g));
+        let l2 = collapsed_for_level(&d.budget, 2);
+        assert!(!l2.contains(&a) && l2.contains(&g));
+        assert!(!l2.contains(&c1), "los conceptos nunca se contraen");
     }
 }

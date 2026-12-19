@@ -1,16 +1,39 @@
 //! Ventanas de diálogo del armazón: obra nueva, datos de la obra, columnas,
 //! confirmación de cambios sin guardar, atajos y «Acerca de».
 
+mod open;
 mod project;
 
 use egui::RichText;
 use neodapus_app::{APP_DISPLAY_NAME, APP_TECHNICAL_NAME, DEVELOPMENT_STAGE, PROJECT_FILE_EXTENSION};
-use neodapus_domain::{ProjectInfo, WorkType};
+use neodapus_domain::ProjectInfo;
 
 use crate::app::NeoApp;
 use crate::state::BudgetColumn;
 
-pub use project::ProjectDialog;
+pub use open::OpenDialog;
+pub use project::{ProjectDialog, Section as ParamsPage};
+
+/// Datos del diálogo «Crear obra».
+#[derive(Clone, Debug, Default)]
+pub struct NewProjectDraft {
+    pub name: String,
+    pub folder: String,
+    pub show_params: bool,
+}
+
+/// Resultado de «Crear obra»: datos, archivo destino y si se abren los parámetros.
+pub struct NewProjectRequest {
+    pub info: ProjectInfo,
+    pub path: std::path::PathBuf,
+    pub show_params: bool,
+}
+
+/// Lo que el usuario pidió en el diálogo «Abrir obra».
+pub enum OpenRequest {
+    Path(std::path::PathBuf),
+    Browse,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ConfirmAnswer {
@@ -21,8 +44,13 @@ pub enum ConfirmAnswer {
 
 #[derive(Default)]
 pub struct Dialogs {
-    new_project: Option<ProjectInfo>,
-    new_project_result: Option<ProjectInfo>,
+    pub new_project: Option<NewProjectDraft>,
+    new_project_result: Option<NewProjectRequest>,
+    pub open: Option<OpenDialog>,
+    open_result: Option<OpenRequest>,
+    pub project_menu: bool,
+    pub settings: bool,
+    pub explosion: bool,
     pub project: Option<ProjectDialog>,
     project_result: Option<ProjectInfo>,
     pub columns: bool,
@@ -33,13 +61,17 @@ pub struct Dialogs {
 }
 
 impl Dialogs {
-    pub fn open_new_project(&mut self) {
-        self.new_project = Some(ProjectInfo { name: String::new(), ..Default::default() });
+    pub fn open_new_project(&mut self, folder: &std::path::Path) {
+        self.new_project =
+            Some(NewProjectDraft { name: String::new(), folder: folder.display().to_string(), show_params: true });
+    }
+    pub fn take_open(&mut self) -> Option<OpenRequest> {
+        self.open_result.take()
     }
     pub fn open_project_params(&mut self, info: ProjectInfo) {
         self.project = Some(ProjectDialog::new(info));
     }
-    pub fn take_new_project(&mut self) -> Option<ProjectInfo> {
+    pub fn take_new_project(&mut self) -> Option<NewProjectRequest> {
         self.new_project_result.take()
     }
     pub fn take_project_params(&mut self) -> Option<ProjectInfo> {
@@ -52,6 +84,16 @@ impl Dialogs {
 
 pub fn show(app: &mut NeoApp, ctx: &egui::Context) {
     new_project(app, ctx);
+    if let Some(mut dlg) = app.dialogs.open.take() {
+        match dlg.show(ctx, &app.palette, &app.prefs.recent, &app.prefs.recent_access, &app.store) {
+            open::Outcome::Open => app.dialogs.open = Some(dlg),
+            open::Outcome::Accept(p) => app.dialogs.open_result = Some(OpenRequest::Path(p)),
+            open::Outcome::Browse => app.dialogs.open_result = Some(OpenRequest::Browse),
+            open::Outcome::Cancel => {}
+        }
+    }
+    settings(app, ctx);
+    explosion(app, ctx);
     if let Some(mut dlg) = app.dialogs.project.take() {
         match dlg.show(ctx, &app.palette) {
             project::Outcome::Open => app.dialogs.project = Some(dlg),
@@ -70,65 +112,257 @@ fn new_project(app: &mut NeoApp, ctx: &egui::Context) {
     let Some(draft) = app.dialogs.new_project.as_mut() else { return };
     let mut close = false;
     let mut accept = false;
+    let mut browse = false;
     egui::Modal::new(egui::Id::unique("new_project")).show(ctx, |ui| {
-        ui.set_width(440.0);
-        ui.heading("Nueva obra");
-        ui.label(
-            RichText::new("Los demás datos (cliente, licitación, finanzas) se capturan en «Datos de la obra».")
-                .small()
-                .color(pal.text_muted),
-        );
-        ui.add_space(6.0);
+        ui.set_width(520.0);
+        ui.heading("Crear obra");
+        ui.add_space(4.0);
         egui::Grid::new("np").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
-            ui.label("Nombre *");
+            ui.label("Nombre de la obra");
             let r = ui.add(
                 egui::TextEdit::singleline(&mut draft.name)
-                    .desired_width(300.0)
+                    .desired_width(360.0)
                     .hint_text("p. ej. Local comercial Irapuato"),
             );
-            if r.gained_focus() || ui.memory(|m| m.focused().is_none()) {
+            if ui.memory(|m| m.focused().is_none()) {
                 r.request_focus();
             }
             ui.end_row();
-            ui.label("Clave");
-            ui.add(egui::TextEdit::singleline(&mut draft.code).desired_width(160.0));
-            ui.end_row();
-            ui.label("Tipo de obra");
-            egui::ComboBox::from_id_salt("np_type").selected_text(draft.work_type.label()).show_ui(ui, |ui| {
-                for w in WorkType::ALL {
-                    ui.selectable_value(&mut draft.work_type, w, w.label());
+            ui.label("Crear en");
+            ui.horizontal(|ui| {
+                ui.add(egui::TextEdit::singleline(&mut draft.folder).desired_width(320.0));
+                if crate::widgets::tool_button(ui, &pal, crate::icons::Icon::Folder, true, "Elegir carpeta").clicked() {
+                    browse = true;
                 }
             });
             ui.end_row();
-            ui.label("Ciudad");
-            ui.add(egui::TextEdit::singleline(&mut draft.city).desired_width(200.0));
-            ui.end_row();
-            ui.label("Estado");
-            ui.add(egui::TextEdit::singleline(&mut draft.state).desired_width(200.0));
-            ui.end_row();
         });
-        ui.add_space(8.0);
-        let valid = !draft.name.trim().is_empty();
+        ui.checkbox(&mut draft.show_params, "Después de crear la obra, mostrar sus parámetros");
+        let name = draft.name.trim();
+        let file = std::path::Path::new(draft.folder.trim())
+            .join(format!("{}.{PROJECT_FILE_EXTENSION}", safe_file_name(name)));
+        let problem = if name.is_empty() {
+            Some("Escriba el nombre de la obra.".to_string())
+        } else if draft.folder.trim().is_empty() {
+            Some("Elija la carpeta donde se guardará.".to_string())
+        } else if file.exists() {
+            Some(format!("Ya existe {}.", file.display()))
+        } else {
+            None
+        };
+        ui.label(
+            RichText::new(match &problem {
+                Some(p) => p.clone(),
+                None => format!("Se guardará en {}", file.display()),
+            })
+            .small()
+            .color(if problem.is_some() { pal.warn } else { pal.text_muted }),
+        );
+        ui.add_space(6.0);
         ui.horizontal(|ui| {
-            if ui.add_enabled(valid, egui::Button::new("Crear obra")).clicked()
-                || (valid && ui.input(|i| i.key_pressed(egui::Key::Enter)))
-            {
-                accept = true;
-            }
-            if ui.button("Cancelar").clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-                close = true;
-            }
-            if !valid {
-                ui.label(RichText::new("El nombre es obligatorio.").small().color(pal.warn));
-            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.button("Cancelar").clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                    close = true;
+                }
+                let ok = problem.is_none();
+                if ui.add_enabled(ok, egui::Button::new(RichText::new("Aceptar").strong())).clicked()
+                    || (ok && ui.input(|i| i.key_pressed(egui::Key::Enter)))
+                {
+                    accept = true;
+                }
+            });
         });
     });
+    if browse
+        && let Some(dir) = rfd::FileDialog::new().set_title("Carpeta de la obra").pick_folder()
+        && let Some(d) = app.dialogs.new_project.as_mut()
+    {
+        d.folder = dir.display().to_string();
+    }
     if accept {
-        let mut info = app.dialogs.new_project.take().unwrap_or_default();
-        info.name = info.name.trim().to_string();
-        app.dialogs.new_project_result = Some(info);
+        let d = app.dialogs.new_project.take().unwrap_or_default();
+        let name = d.name.trim().to_string();
+        let path =
+            std::path::Path::new(d.folder.trim()).join(format!("{}.{PROJECT_FILE_EXTENSION}", safe_file_name(&name)));
+        let info = ProjectInfo { name, ..Default::default() };
+        app.dialogs.new_project_result = Some(NewProjectRequest { info, path, show_params: d.show_params });
     } else if close {
         app.dialogs.new_project = None;
+    }
+}
+
+/// Nombre de archivo seguro a partir del nombre de la obra.
+pub fn safe_file_name(name: &str) -> String {
+    let s: String =
+        name.chars().map(|c| if c.is_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.') { c } else { '_' }).collect();
+    let s = s.trim().trim_matches('.').to_string();
+    if s.is_empty() { "obra".into() } else { s }
+}
+
+/// Configuración general: preferencias de la aplicación (no de la obra).
+fn settings(app: &mut NeoApp, ctx: &egui::Context) {
+    if !app.dialogs.settings {
+        return;
+    }
+    let pal = app.palette;
+    let mut open = true;
+    let mut theme = app.prefs.theme;
+    egui::Window::new("Configuración general")
+        .open(&mut open)
+        .collapsible(false)
+        .resizable(false)
+        .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+        .show(ctx, |ui| {
+            ui.set_width(460.0);
+            crate::widgets::section(ui, &pal, "Apariencia");
+            ui.horizontal(|ui| {
+                ui.radio_value(&mut theme, crate::theme::ThemeMode::Light, "Tema claro");
+                ui.radio_value(&mut theme, crate::theme::ThemeMode::Dark, "Tema oscuro");
+            });
+            ui.checkbox(&mut app.prefs.wrap_rows, "Conceptos en dos renglones en la hoja de presupuesto");
+            let mut show_ribbon = !app.prefs.ribbon_collapsed;
+            if ui.checkbox(&mut show_ribbon, "Mostrar la cinta completa").changed() {
+                app.prefs.ribbon_collapsed = !show_ribbon;
+            }
+            crate::widgets::section(ui, &pal, "Obras");
+            ui.horizontal(|ui| {
+                ui.label("Carpeta para obras nuevas:");
+                let shown = app
+                    .prefs
+                    .default_dir
+                    .as_ref()
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_else(|| "(la carpeta personal)".into());
+                ui.add(egui::Label::new(RichText::new(shown).monospace()).truncate());
+            });
+            ui.horizontal(|ui| {
+                if ui.button("Cambiar carpeta…").clicked()
+                    && let Some(dir) = rfd::FileDialog::new().set_title("Carpeta para obras nuevas").pick_folder()
+                {
+                    app.prefs.default_dir = Some(dir);
+                }
+                if ui.button("Olvidar obras recientes").clicked() {
+                    app.prefs.recent.clear();
+                    app.prefs.recent_access.clear();
+                }
+            });
+            crate::widgets::section(ui, &pal, "Distribución");
+            if ui.button("Restablecer paneles y pestañas").clicked() {
+                app.queue.push(crate::actions::Action::ResetLayout);
+            }
+            ui.label(
+                RichText::new("Los cambios se aplican de inmediato y se recuerdan al cerrar el programa.")
+                    .small()
+                    .color(pal.text_muted),
+            );
+        });
+    if theme != app.prefs.theme {
+        app.queue.push(crate::actions::Action::ToggleTheme);
+    }
+    if !open {
+        app.dialogs.settings = false;
+    }
+}
+
+/// Opciones de la explosión de insumos. Lo que filtra hoy es qué tipos de
+/// insumo aparecen; el alcance y el nivel se aplican cuando existan matrices.
+fn explosion(app: &mut NeoApp, ctx: &egui::Context) {
+    if !app.dialogs.explosion {
+        return;
+    }
+    let pal = app.palette;
+    let mut open = true;
+    let mut accept = false;
+    let mut opts = app.views.explosion.clone();
+    let mut open_params_explosion = false;
+    egui::Window::new("Opciones de la explosión de insumos")
+        .id(egui::Id::unique("explosion_opts"))
+        .open(&mut open)
+        .collapsible(false)
+        .resizable(false)
+        .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+        .show(ctx, |ui| {
+            ui.set_width(380.0);
+            let draft = ui.data_mut(|d| d.get_temp_mut_or_insert_with(egui::Id::unique("explosion_draft"), || opts.clone()).clone());
+            opts = draft;
+            crate::widgets::section(ui, &pal, "Explotar");
+            ui.horizontal(|ui| {
+                ui.radio_value(&mut opts.selected_only, false, "Todo el presupuesto");
+                ui.radio_value(&mut opts.selected_only, true, "Solo los conceptos seleccionados");
+            });
+            crate::widgets::section(ui, &pal, "Hasta");
+            egui::Grid::new("explo_depth").num_columns(2).show(ui, |ui| {
+                for (i, d) in crate::state::ExplodeDepth::ALL.into_iter().enumerate() {
+                    ui.radio_value(&mut opts.depth, d, d.label());
+                    if i % 2 == 1 {
+                        ui.end_row();
+                    }
+                }
+            });
+            crate::widgets::section(ui, &pal, "Incluir insumos");
+            egui::Grid::new("explo_kinds").num_columns(3).show(ui, |ui| {
+                for (i, k) in neodapus_domain::ResourceKind::ALL.into_iter().enumerate() {
+                    let mut on = opts.include.contains(&k);
+                    if ui.checkbox(&mut on, k.catalog_label()).changed() {
+                        if on {
+                            opts.include.insert(k);
+                        } else {
+                            opts.include.remove(&k);
+                        }
+                    }
+                    if i % 3 == 2 {
+                        ui.end_row();
+                    }
+                }
+            });
+            ui.horizontal(|ui| {
+                if ui.button("Incluir todos").clicked() {
+                    opts.include = neodapus_domain::ResourceKind::ALL.into_iter().collect();
+                }
+                if ui.button("Excluir todos").clicked() {
+                    opts.include.clear();
+                }
+            });
+            crate::widgets::section(ui, &pal, "Opciones de la obra para la explosión y el programa de suministros");
+            ui.add_enabled(false, egui::Checkbox::new(&mut false, "Explotar los componentes de los costos horarios"))
+                .on_disabled_hover_text(crate::widgets::pending_tooltip(neodapus_app::Stage::M1_5, "Costo horario de equipo"));
+            ui.label(RichText::new("Tipo de ajuste").small());
+            ui.horizontal(|ui| {
+                ui.add_enabled(false, egui::RadioButton::new(true, "Sin ajuste"));
+                ui.add_enabled(false, egui::RadioButton::new(false, "Sobre los insumos de mayor importe"));
+            });
+            if ui.button("Cambiar configuración de la obra…").clicked() {
+                open_params_explosion = true;
+            }
+            ui.label(
+                RichText::new("Hoy se aplica qué tipos aparecen. El alcance y el nivel de composición se aplican cuando existan las matrices (M1.3).")
+                    .small()
+                    .color(pal.brand),
+            );
+            ui.data_mut(|d| d.insert_temp(egui::Id::unique("explosion_draft"), opts.clone()));
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button("Cancelar").clicked() {
+                        app.dialogs.explosion = false;
+                    }
+                    if ui.button(RichText::new("Aceptar").strong()).clicked() {
+                        accept = true;
+                    }
+                });
+            });
+        });
+    if open_params_explosion && let Some(info) = app.session.as_ref().map(|s| s.doc().info.clone()) {
+        app.dialogs.project = Some(ProjectDialog::new(info).at(ParamsPage::Explosion));
+    }
+    if accept {
+        app.views.explosion = opts;
+        app.dialogs.explosion = false;
+        app.queue.push(crate::actions::Action::OpenView(neodapus_app::ViewId::ResourceExplosion));
+    }
+    if !open || !app.dialogs.explosion {
+        app.dialogs.explosion = false;
+        ctx.data_mut(|d| d.remove::<crate::state::ExplosionOptions>(egui::Id::unique("explosion_draft")));
     }
 }
 
@@ -230,12 +464,16 @@ pub const SHORTCUTS: &[(&str, &str)] = &[
     ("Ctrl+O", "Abrir obra"),
     ("Ctrl+S", "Guardar"),
     ("Ctrl+Mayús+S", "Guardar como"),
-    ("Ctrl+P", "Datos de la obra"),
+    ("Ctrl+P", "Parámetros del proyecto"),
     ("Ctrl+Z", "Deshacer"),
     ("Ctrl+Y · Ctrl+Mayús+Z", "Rehacer"),
-    ("Ctrl+F", "Buscar en la obra"),
+    ("Ctrl+F · F5", "Buscar en la obra y sus catálogos"),
+    ("F4", "Análisis de presupuesto"),
+    ("F9", "Recalcular"),
+    ("Mayús+F2", "Desglose del concepto"),
     ("Insert · Ctrl+Enter", "Insertar concepto"),
-    ("Ctrl+G · Ctrl+Mayús+Insert", "Insertar agrupador"),
+    ("Ctrl+G · Ctrl+Mayús+A", "Insertar agrupador"),
+    ("Ctrl+Mayús+G", "Insertar agrupador en el siguiente nivel"),
     ("Supr", "Eliminar selección"),
     ("F2", "Editar descripción"),
     ("Enter", "Editar cantidad (en concepto) / aplicar edición"),
@@ -272,4 +510,17 @@ fn shortcuts(app: &mut NeoApp, ctx: &egui::Context) {
             });
         });
     app.dialogs.shortcuts = open;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::safe_file_name;
+
+    #[test]
+    fn file_names_are_safe() {
+        assert_eq!(safe_file_name("Local comercial Irapuato"), "Local comercial Irapuato");
+        assert_eq!(safe_file_name("Obra 1/2: etapa*A"), "Obra 1_2_ etapa_A");
+        assert_eq!(safe_file_name("..."), "obra");
+        assert_eq!(safe_file_name("  "), "obra");
+    }
 }

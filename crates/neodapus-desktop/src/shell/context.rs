@@ -333,6 +333,7 @@ fn breakdown(app: &mut NeoApp, ui: &mut egui::Ui) {
         .striped(true)
         .resizable(true)
         .auto_shrink([false, false])
+        .column(Column::exact(28.0))
         .column(Column::initial(80.0))
         .column(Column::remainder().at_least(200.0))
         .column(Column::initial(60.0))
@@ -342,7 +343,7 @@ fn breakdown(app: &mut NeoApp, ui: &mut egui::Ui) {
         .column(Column::initial(100.0))
         .column(Column::initial(90.0))
         .header(22.0, |mut h| {
-            for t in ["Clave", "Descripción", "Unidad", "Cantidad", "Rendimiento", "Costo unitario", "Total", "Define rend."] {
+            for t in ["#", "Clave", "Descripción", "Unidad", "Cantidad", "Rendimiento", "Costo unitario", "Total", "Define rend."] {
                 h.col(|ui| {
                     ui.label(RichText::new(t).strong().size(11.5).color(pal.text));
                 });
@@ -350,6 +351,7 @@ fn breakdown(app: &mut NeoApp, ui: &mut egui::Ui) {
         })
         .body(|mut body| {
             body.row(26.0, |mut row| {
+                row.col(|_ui| {});
                 row.col(|_ui| {});
                 row.col(|ui| {
                     ui.label(

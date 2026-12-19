@@ -22,9 +22,14 @@ enum Row<'a> {
 }
 
 /// Renglones agrupados por tipo, respetando grupos contraídos y filtro.
-fn build<'a>(items: &'a [Resource], filter: &str, collapsed: &std::collections::HashSet<ResourceKind>) -> Vec<Row<'a>> {
+fn build<'a>(
+    items: &'a [Resource],
+    filter: &str,
+    collapsed: &std::collections::HashSet<ResourceKind>,
+    kinds: &[ResourceKind],
+) -> Vec<Row<'a>> {
     let mut out = Vec::new();
-    for kind in ResourceKind::ALL {
+    for kind in kinds.iter().copied() {
         let mut list: Vec<&Resource> = items
             .iter()
             .filter(|r| r.kind == kind)
@@ -67,6 +72,14 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui, mode: Mode) {
         if ui.small_button("Contraer").clicked() {
             app.views.grouped_collapsed = ResourceKind::ALL.into_iter().collect();
         }
+        if mode == Mode::Explosion {
+            let excluded = ResourceKind::ALL.len() - app.views.explosion.include.len();
+            let label =
+                if excluded > 0 { format!("Opciones… ({excluded} tipo(s) excluidos)") } else { "Opciones…".into() };
+            if ui.small_button(label).clicked() {
+                app.queue.push(crate::actions::Action::ExplosionOptions);
+            }
+        }
     });
     if mode == Mode::Explosion {
         egui::Frame::new().fill(pal.pending_bg).inner_margin(egui::Margin::symmetric(8, 4)).corner_radius(3).show(ui, |ui| {
@@ -80,7 +93,11 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui, mode: Mode) {
         ui.label(RichText::new("Recursos de demostración: costos ficticios.").small().color(pal.warn));
     }
 
-    let rows = build(doc.resources.all(), &app.views.grouped_filter, &app.views.grouped_collapsed);
+    let kinds: Vec<ResourceKind> = match mode {
+        Mode::AllResources => ResourceKind::ALL.to_vec(),
+        Mode::Explosion => ResourceKind::ALL.into_iter().filter(|k| app.views.explosion.include.contains(k)).collect(),
+    };
+    let rows = build(doc.resources.all(), &app.views.grouped_filter, &app.views.grouped_collapsed, &kinds);
     let mut toggle: Option<ResourceKind> = None;
     let footer_h = if mode == Mode::Explosion { 64.0 } else { 0.0 };
     let table_h = (ui.available_height() - footer_h).max(80.0);
@@ -229,17 +246,23 @@ mod tests {
     fn groups_by_type_and_respects_collapse_and_filter() {
         let doc = neodapus_app::demo::demo_document();
         let items = doc.resources.all();
-        let all = build(items, "", &HashSet::new());
+        let kinds = ResourceKind::ALL;
+        let all = build(items, "", &HashSet::new(), &kinds);
         let groups = all.iter().filter(|r| matches!(r, Row::Group { .. })).count();
         assert_eq!(groups, ResourceKind::ALL.len());
         assert_eq!(all.len(), groups + items.len());
         let collapsed: HashSet<_> = ResourceKind::ALL.into_iter().collect();
-        assert_eq!(build(items, "", &collapsed).len(), groups);
-        let f = build(items, "cemento", &HashSet::new());
+        assert_eq!(build(items, "", &collapsed, &kinds).len(), groups);
+        let f = build(items, "cemento", &HashSet::new(), &kinds);
         assert_eq!(
             f.iter().filter(|r| matches!(r, Row::Group { .. })).count(),
             2,
             "solo los tipos con coincidencias (material y auxiliar)"
         );
+        let only_mat = build(items, "", &HashSet::new(), &[ResourceKind::Material]);
+        assert!(only_mat.iter().all(|r| match r {
+            Row::Group { kind, .. } => *kind == ResourceKind::Material,
+            Row::Item(x) => x.kind == ResourceKind::Material,
+        }));
     }
 }

@@ -20,6 +20,17 @@ Verificación automática de la interfaz M1.0
 [OK] Paneles recuperados
 [OK] Ventana compacta 1024×640 (medido 1024×640)
 [OK] Lista de atajos abierta (F1)
+[OK] Menú contextual de la hoja visible
+[OK] Resumen de agrupadores oculta los conceptos
+[OK] Desplegar hasta el nivel 2 muestra solo los dos primeros niveles
+[OK] Vista de análisis de presupuesto abierta (F4)
+[OK] Diálogo de opciones de la explosión abierto
+[OK] Panel «Matrices donde se usa» visible
+[OK] Parámetros generales abiertos en «Cálculos»
+[OK] La obra de ejemplo se guarda en un archivo
+[OK] Diálogo «Abrir obra» con la obra reciente
 [OK] Cerrar obra sin cambios no pide confirmación
+[OK] Menú Proyecto abierto
+[OK] Diálogo «Crear obra» abierto
 
-21 de 21 comprobaciones correctas.
+32 de 32 comprobaciones correctas.

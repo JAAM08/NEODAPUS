@@ -19,10 +19,21 @@ const CONCEPT_ROW_H: f32 = 36.0;
 /// Ancho mínimo de la hoja; por debajo aparece la barra de desplazamiento horizontal.
 const BUDGET_MIN_WIDTH: f32 = 900.0;
 
+/// Renglones visibles de la hoja: contraídos, filtro y «resumen de agrupadores».
+pub fn sheet_rows(app: &NeoApp) -> Vec<VisibleRow> {
+    let Some(session) = app.session.as_ref() else { return Vec::new() };
+    let st = &app.views.budget;
+    let mut rows = visible_rows(&session.doc().budget, &st.collapsed, &st.filter);
+    if st.groups_only {
+        rows.retain(|r| r.kind != neodapus_domain::NodeKind::Concept);
+    }
+    rows
+}
+
 pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
     let pal = app.palette;
     let Some(session) = app.session.as_ref() else { return };
-    let rows = visible_rows(&session.doc().budget, &app.views.budget.collapsed, &app.views.budget.filter);
+    let rows = sheet_rows(app);
     let empty = session.doc().budget.is_empty();
 
     // Barra propia de la vista.
@@ -278,9 +289,12 @@ fn table(app: &mut NeoApp, ui: &mut egui::Ui, rows: &[VisibleRow]) {
     let pal = app.palette;
     let cols = app.prefs.visible_columns();
     let scroll_idx = app.views.budget.scroll_to.take().and_then(|id| rows.iter().position(|r| r.id == id));
+    let wrap = app.prefs.wrap_rows;
     // Los conceptos ocupan dos renglones de texto; los agrupadores, uno.
-    let heights: Vec<f32> =
-        rows.iter().map(|r| if r.kind == neodapus_domain::NodeKind::Concept { CONCEPT_ROW_H } else { ROW_H }).collect();
+    let heights: Vec<f32> = rows
+        .iter()
+        .map(|r| if wrap && r.kind == neodapus_domain::NodeKind::Concept { CONCEPT_ROW_H } else { ROW_H })
+        .collect();
     // Desplazamiento solo vertical: `scroll_to_row` también movería la barra
     // horizontal que envuelve la tabla y escondería las primeras columnas.
     let scroll_offset = scroll_idx.map(|i| {
@@ -429,12 +443,10 @@ fn table(app: &mut NeoApp, ui: &mut egui::Ui, rows: &[VisibleRow]) {
                                     );
                                 } else {
                                     // Dos renglones visibles; el resto se recorta y se ve completo en la ayuda.
-                                    let resp = ui.add(
-                                        egui::Label::new(dim(RichText::new(&text).size(11.5).color(pal.text)))
-                                            .wrap()
-                                            .selectable(false),
-                                    );
-                                    if text.len() > 90 {
+                                    let label = egui::Label::new(dim(RichText::new(&text).size(11.5).color(pal.text)))
+                                        .selectable(false);
+                                    let resp = ui.add(if wrap { label.wrap() } else { label.truncate() });
+                                    if text.len() > if wrap { 90 } else { 50 } {
                                         resp.on_hover_text(text);
                                     }
                                 }
@@ -577,73 +589,71 @@ fn edit_cell(app: &mut NeoApp, ui: &mut egui::Ui) -> Option<EditOutcome> {
 }
 
 fn context_menu(app: &mut NeoApp, ui: &mut egui::Ui, id: NodeId) {
-    let is_group = app.session.as_ref().and_then(|s| s.doc().budget.get(id)).is_some_and(|n| n.is_group());
-    let q = &mut app.queue;
-    ui.set_min_width(220.0);
-    let item = |ui: &mut egui::Ui, text: &str, shortcut: &str| {
-        ui.add(egui::Button::new(text).shortcut_text(shortcut)).clicked()
+    use crate::icons::Icon as I;
+    use crate::widgets::{menu_future, menu_item};
+    use neodapus_app::{Stage, ViewId};
+    let pal = app.palette;
+    ui.set_min_width(330.0);
+    let mut act: Option<Action> = None;
+    let mut pick = |ui: &mut egui::Ui, g: I, label: &str, keys: &str, a: Action| {
+        if menu_item(ui, &pal, Some(g), label, keys, true) {
+            act = Some(a);
+        }
     };
-    if item(ui, "Editar descripción", "F2") {
-        q.push(Action::SelectNode(id));
-        start_edit(app, id, BudgetColumn::Description);
-        ui.close();
-        return;
-    }
-    let q = &mut app.queue;
+    pick(ui, I::AddRow, "Agregar elemento", "Insert", Action::InsertConcept);
+    pick(ui, I::AddGroup, "Agregar agrupador", "Ctrl+Mayús+A", Action::InsertGroup);
+    pick(ui, I::Indent, "Agregar agrupador en siguiente nivel", "Ctrl+Mayús+G", Action::InsertGroupChild);
+    pick(ui, I::Pencil, "Modificar", "F2", Action::EditActive);
+    pick(ui, I::Delete, "Eliminar", "Supr", Action::Delete);
+    pick(ui, I::Matrix, "Desglosar", "Mayús+F2", Action::ShowBreakdown);
+    menu_future(
+        ui,
+        &pal,
+        Some(I::Matrix),
+        "Desglosar en pestaña nueva",
+        Stage::M1_3,
+        "Matriz del concepto en otra pestaña",
+    );
+    menu_future(ui, &pal, Some(I::Gantt), "Reiniciar actividad", Stage::M1_7, "Quitar fechas y duración del programa");
+    menu_future(ui, &pal, Some(I::Close), "Desasociar matriz", Stage::M1_3, "Volver al precio unitario capturado");
     ui.separator();
-    if item(ui, "Insertar concepto", "Insert") {
-        q.push(Action::InsertConcept);
-        ui.close();
-    }
-    if item(ui, "Insertar agrupador", "Ctrl+G") {
-        q.push(Action::InsertGroup);
-        ui.close();
-    }
+    pick(ui, I::Chart, "Análisis", "F4", Action::OpenView(ViewId::BudgetAnalysis));
+    pick(ui, I::Refresh, "Recalcular", "F9", Action::Recalculate);
+    pick(ui, I::Search, "En catálogos", "F5", Action::FocusSearch);
     ui.separator();
-    if item(ui, "Copiar", "Ctrl+C") {
-        q.push(Action::Copy);
-        ui.close();
-    }
-    if item(ui, "Pegar", "Ctrl+V") {
-        q.push(Action::Paste);
-        ui.close();
-    }
-    if item(ui, "Eliminar", "Supr") {
-        q.push(Action::Delete);
-        ui.close();
-    }
+    menu_future(ui, &pal, Some(I::Family), "Cambiar familia", Stage::M1_2, "Familia y subfamilia del concepto");
+    menu_future(ui, &pal, Some(I::Cut), "Cortar", Stage::M1_1, "Cortar y pegar renglones");
+    pick(ui, I::Copy, "Copiar", "Ctrl+C", Action::Copy);
+    pick(ui, I::Paste, "Pegar", "Ctrl+V", Action::Paste);
+    pick(ui, I::Table, "Copiar con encabezados", "", Action::CopyWithHeaders);
     ui.separator();
-    ui.menu_button("Mover", |ui| {
-        for (t, k, a) in [
-            ("Subir", "Alt+↑", Action::MoveUp),
-            ("Bajar", "Alt+↓", Action::MoveDown),
-            ("Sangrar", "Alt+→", Action::Indent),
-            ("Desangrar", "Alt+←", Action::Outdent),
-        ] {
-            if ui.add(egui::Button::new(t).shortcut_text(k)).clicked() {
-                app.queue.push(a);
-                ui.close();
-            }
+    pick(ui, I::Up, "Subir", "Alt+Arriba", Action::MoveUp);
+    pick(ui, I::Down, "Bajar", "Alt+Abajo", Action::MoveDown);
+    pick(ui, I::Indent, "Sangrar", "Alt+Der.", Action::Indent);
+    pick(ui, I::Outdent, "Desangrar", "Alt+Izq.", Action::Outdent);
+    pick(ui, I::Columns, "Columnas…", "", Action::ConfigureColumns);
+    if let Some(a) = act {
+        // La acción se aplica al renglón del menú.
+        if !app.views.budget.selection.contains(&id) {
+            app.views.budget.select_only(id);
         }
-    });
-    if is_group {
-        if ui.button("Expandir todo").clicked() {
-            app.queue.push(Action::ExpandAll);
-            ui.close();
-        }
-        if ui.button("Contraer todo").clicked() {
-            app.queue.push(Action::CollapseAll);
-            ui.close();
-        }
+        app.views.budget.active = Some(id);
+        app.queue.push(a);
     }
-    ui.separator();
-    ui.add_enabled(false, egui::Button::new("Asignar matriz…")).on_disabled_hover_text("Disponible en M1.3");
-    ui.add_enabled(false, egui::Button::new("Números generadores…")).on_disabled_hover_text("Disponible en M1.9");
-    ui.add_enabled(false, egui::Button::new("Desglose del precio unitario"))
-        .on_disabled_hover_text("Disponible en M1.3");
-    ui.separator();
-    if ui.button("Columnas…").clicked() {
-        app.queue.push(Action::ConfigureColumns);
-        ui.close();
-    }
+}
+
+/// Muestra el menú contextual fijo junto a un renglón; solo lo usa la corrida
+/// automática de capturas, que no puede hacer clic derecho.
+pub fn preview_context_menu(app: &mut NeoApp, ctx: &egui::Context, id: NodeId, pos: egui::Pos2) {
+    egui::Area::new(egui::Id::unique("budget_menu_preview")).order(egui::Order::Foreground).fixed_pos(pos).show(
+        ctx,
+        |ui| {
+            egui::Frame::menu(ui.style()).show(ui, |ui| {
+                // Se dibuja con acciones desactivadas: la vista previa no debe ejecutar nada.
+                let queued = app.queue.len();
+                context_menu(app, ui, id);
+                app.queue.truncate(queued);
+            });
+        },
+    );
 }

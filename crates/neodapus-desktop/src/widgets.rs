@@ -11,7 +11,7 @@ use crate::theme::Palette;
 pub fn ribbon_button(ui: &mut Ui, pal: &Palette, glyph: Icon, label: &str, enabled: bool, tooltip: &str) -> Response {
     // El ancho crece con el texto para que ninguna palabra se corte.
     let text_w = ui.painter().layout_no_wrap(label.to_string(), egui::FontId::proportional(11.0), pal.text).size().x;
-    let size = Vec2::new((text_w + 10.0).max(56.0), 50.0);
+    let size = Vec2::new((text_w + 6.0).max(46.0), 50.0);
     let (rect, resp) = ui.allocate_exact_size(size, if enabled { Sense::click() } else { Sense::hover() });
     if ui.is_rect_visible(rect) {
         let hovered = enabled && resp.hovered();
@@ -49,7 +49,7 @@ pub fn ribbon_group(ui: &mut Ui, pal: &Palette, title: &str, add: impl FnOnce(&m
         });
     });
     let sep_height = 64.0;
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(9.0, sep_height), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(7.0, sep_height), Sense::hover());
     ui.painter().vline(rect.center().x, rect.y_range(), Stroke::new(1.0, pal.border));
 }
 
@@ -151,4 +151,72 @@ pub fn brand_mark(ui: &mut Ui, pal: &Palette) {
     let c = rect.center();
     p.circle_stroke(c, 5.5, Stroke::new(1.8, Color32::WHITE));
     p.line_segment([c + egui::vec2(-6.0, 6.0), c + egui::vec2(6.0, -6.0)], Stroke::new(1.8, pal.accent_soft));
+}
+
+/// Botón pequeño de la cinta (ícono a la izquierda y texto), para apilar tres
+/// en una columna como en los grupos compactos.
+pub fn small_ribbon_button(
+    ui: &mut Ui,
+    pal: &Palette,
+    glyph: Icon,
+    label: &str,
+    enabled: bool,
+    tooltip: &str,
+) -> Response {
+    let font = egui::FontId::proportional(11.0);
+    let text_w = ui.painter().layout_no_wrap(label.to_string(), font.clone(), pal.text).size().x;
+    let size = Vec2::new(text_w + 26.0, 16.0);
+    let (rect, resp) = ui.allocate_exact_size(size, if enabled { Sense::click() } else { Sense::hover() });
+    if ui.is_rect_visible(rect) {
+        if enabled && resp.hovered() {
+            ui.painter().rect(rect, CornerRadius::same(2), pal.accent_soft, Stroke::NONE, egui::StrokeKind::Inside);
+        }
+        let color = if enabled { pal.text } else { pal.text_muted.gamma_multiply(0.55) };
+        let icon_color = if enabled { pal.accent } else { color };
+        let ir = egui::Rect::from_center_size(rect.left_center() + egui::vec2(9.0, 0.0), egui::vec2(13.0, 13.0));
+        icons::paint(ui.painter(), ir, glyph, icon_color);
+        ui.painter().text(rect.left_center() + egui::vec2(20.0, 0.0), egui::Align2::LEFT_CENTER, label, font, color);
+    }
+    resp.on_hover_text(tooltip)
+}
+
+/// Renglón de menú con ícono, texto y atajo a la derecha. Devuelve `true` si
+/// se eligió. Sirve para el menú Proyecto y el menú contextual de la hoja.
+pub fn menu_item(ui: &mut Ui, pal: &Palette, glyph: Option<Icon>, label: &str, shortcut: &str, enabled: bool) -> bool {
+    let font = egui::FontId::proportional(12.5);
+    let small = egui::FontId::proportional(11.0);
+    let width = ui.available_width().max(250.0);
+    let (rect, resp) =
+        ui.allocate_exact_size(Vec2::new(width, 24.0), if enabled { Sense::click() } else { Sense::hover() });
+    if ui.is_rect_visible(rect) {
+        if enabled && resp.hovered() {
+            ui.painter().rect(rect, CornerRadius::same(3), pal.accent_soft, Stroke::NONE, egui::StrokeKind::Inside);
+        }
+        let color = if enabled { pal.text } else { pal.text_muted.gamma_multiply(0.6) };
+        if let Some(g) = glyph {
+            let ir = egui::Rect::from_center_size(rect.left_center() + egui::vec2(14.0, 0.0), egui::vec2(15.0, 15.0));
+            icons::paint(ui.painter(), ir, g, if enabled { pal.accent } else { color });
+        }
+        ui.painter().text(rect.left_center() + egui::vec2(32.0, 0.0), egui::Align2::LEFT_CENTER, label, font, color);
+        if !shortcut.is_empty() {
+            ui.painter().text(
+                rect.right_center() - egui::vec2(8.0, 0.0),
+                egui::Align2::RIGHT_CENTER,
+                shortcut,
+                small,
+                pal.text_muted,
+            );
+        }
+    }
+    let clicked = enabled && resp.clicked();
+    if clicked {
+        ui.close();
+    }
+    clicked
+}
+
+/// Renglón de menú deshabilitado que indica la etapa en que llegará.
+pub fn menu_future(ui: &mut Ui, pal: &Palette, glyph: Option<Icon>, label: &str, stage: Stage, what: &str) {
+    let r = ui.scope(|ui| menu_item(ui, pal, glyph, label, stage.code(), false)).response;
+    r.on_hover_text(pending_tooltip(stage, what));
 }

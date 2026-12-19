@@ -7,7 +7,6 @@ use neodapus_app::ViewId;
 use crate::actions::Action;
 use crate::app::NeoApp;
 use crate::state::RightPanel;
-use crate::widgets::section;
 
 const STRIP_W: f32 = 22.0;
 
@@ -87,15 +86,52 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
             ui.separator();
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| match panel {
                 RightPanel::Reports => {
-                    ui.label(RichText::new("Pendiente de M1.8 · Informes. Ningún reporte se genera todavía.").color(pal.brand).small());
-                    let mut last = "";
-                    for (group, name) in PLANNED_REPORTS {
-                        if *group != last {
-                            section(ui, &pal, group);
-                            last = group;
+                    // Barra de iconos: vista previa, imprimir, exportar, configurar.
+                    ui.horizontal(|ui| {
+                        for (g, tip) in [
+                            (crate::icons::Icon::Search, "Vista previa"),
+                            (crate::icons::Icon::Print, "Imprimir"),
+                            (crate::icons::Icon::Pdf, "Exportar a PDF"),
+                            (crate::icons::Icon::Excel, "Exportar a Excel"),
+                            (crate::icons::Icon::Settings, "Configurar formato"),
+                        ] {
+                            let _ = crate::widgets::tool_button(
+                                ui,
+                                &pal,
+                                g,
+                                false,
+                                &crate::widgets::pending_tooltip(neodapus_app::Stage::M1_8, tip),
+                            );
                         }
-                        ui.add_enabled(false, egui::Button::new(*name).frame(false)).on_disabled_hover_text("Disponible en M1.8 · Informes");
+                    });
+                    ui.label(RichText::new("Pendiente de M1.8 · Informes. Ningún reporte se genera todavía.").color(pal.brand).small());
+                    ui.separator();
+                    // Árbol de carpetas de formatos con casillas, como se elegirán para imprimir en lote.
+                    let mut groups: Vec<&str> = Vec::new();
+                    for (g, _) in PLANNED_REPORTS {
+                        if !groups.contains(g) {
+                            groups.push(g);
+                        }
                     }
+                    egui::CollapsingHeader::new(RichText::new("Formatos de NEODAPUS").strong())
+                        .id_salt("reports_root")
+                        .default_open(true)
+                        .show(ui, |ui| {
+                            for g in groups {
+                                egui::CollapsingHeader::new(g).id_salt(("reports_group", g)).default_open(g == "Presupuesto").show(
+                                    ui,
+                                    |ui| {
+                                        for (_, name) in PLANNED_REPORTS.iter().filter(|(gg, _)| *gg == g) {
+                                            ui.add_enabled(false, egui::Checkbox::new(&mut false, *name))
+                                                .on_disabled_hover_text("Disponible en M1.8 · Informes");
+                                        }
+                                    },
+                                );
+                            }
+                            egui::CollapsingHeader::new("Mis formatos").id_salt("reports_custom").show(ui, |ui| {
+                                ui.label(RichText::new("Formatos propios: M1.8").small().color(pal.text_muted));
+                            });
+                        });
                     ui.add_space(6.0);
                     if ui.add_enabled(app.session.is_some(), egui::Button::new("Abrir vista de informes")).clicked() {
                         app.queue.push(Action::OpenView(ViewId::ReportViewer));

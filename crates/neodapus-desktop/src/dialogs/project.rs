@@ -13,41 +13,67 @@ use rust_decimal::Decimal;
 
 use crate::theme::Palette;
 
+/// Páginas del diálogo, agrupadas como en el árbol de la izquierda.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Section {
-    General,
-    Client,
+    Project,
     Contractor,
-    Responsibles,
+    Client,
     Tender,
-    Contract,
     Financial,
     Calculation,
+    Explosion,
+    Currencies,
+    Machinery,
+    Levels,
+    Contract,
+    Agreement,
+    Signatures,
 }
 
+/// Grupos del árbol de páginas.
+const TREE: [(&str, &[Section]); 3] = [
+    ("Datos", &[Section::Project, Section::Contractor, Section::Client, Section::Tender]),
+    (
+        "Configuración",
+        &[
+            Section::Financial,
+            Section::Calculation,
+            Section::Explosion,
+            Section::Currencies,
+            Section::Machinery,
+            Section::Levels,
+        ],
+    ),
+    ("Estimaciones", &[Section::Contract, Section::Agreement, Section::Signatures]),
+];
+
 impl Section {
-    const ALL: [Section; 8] = [
-        Self::General,
-        Self::Client,
-        Self::Contractor,
-        Self::Responsibles,
-        Self::Tender,
-        Self::Contract,
-        Self::Financial,
-        Self::Calculation,
-    ];
     fn label(self) -> &'static str {
         match self {
-            Self::General => "Datos generales",
-            Self::Client => "Cliente",
+            Self::Project => "Obra",
             Self::Contractor => "Concursante",
-            Self::Responsibles => "Responsables",
+            Self::Client => "Cliente",
             Self::Tender => "Licitación",
-            Self::Contract => "Contrato",
-            Self::Financial => "Moneda e impuestos",
-            Self::Calculation => "Cálculo y redondeo",
+            Self::Financial => "Información financiera",
+            Self::Calculation => "Cálculos",
+            Self::Explosion => "Explosión y suministros",
+            Self::Currencies => "Monedas",
+            Self::Machinery => "Maquinaria y equipo",
+            Self::Levels => "Niveles de agrupación",
+            Self::Contract => "Datos del contrato",
+            Self::Agreement => "Convenios",
+            Self::Signatures => "Firmas",
         }
     }
+}
+
+/// Fichas de la página «Obra».
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ProjectTab {
+    General,
+    Dates,
+    Extra,
 }
 
 pub enum Outcome {
@@ -60,6 +86,7 @@ pub enum Outcome {
 pub struct ProjectDialog {
     draft: ProjectInfo,
     section: Section,
+    project_tab: ProjectTab,
     text: HashMap<&'static str, String>,
     errors: Vec<String>,
 }
@@ -84,7 +111,13 @@ impl ProjectDialog {
         text.insert("indicator", info.financial.indicator_rate.0.to_string());
         text.insert("fx", info.financial.exchange_rate.to_string());
         text.insert("levels", info.level_labels.join(", "));
-        Self { draft: info, section: Section::General, text, errors: Vec::new() }
+        Self { draft: info, section: Section::Project, project_tab: ProjectTab::General, text, errors: Vec::new() }
+    }
+
+    /// Abre el diálogo directamente en una página.
+    pub fn at(mut self, section: Section) -> Self {
+        self.section = section;
+        self
     }
 
     /// Convierte los textos en valores; acumula errores legibles.
@@ -149,28 +182,45 @@ impl ProjectDialog {
     pub fn show(&mut self, ctx: &egui::Context, pal: &Palette) -> Outcome {
         let mut outcome = Outcome::Open;
         let mut open = true;
-        egui::Window::new("Datos de la obra")
+        let title = format!("Parámetros generales de la obra [{}]", self.draft.name);
+        egui::Window::new(title)
+            .id(egui::Id::unique("project_params"))
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
-                let body = egui::vec2(700.0, (ctx.content_rect().height() - 220.0).clamp(220.0, 400.0));
+                let body = egui::vec2(760.0, (ctx.content_rect().height() - 220.0).clamp(240.0, 430.0));
                 ui.allocate_ui_with_layout(body, egui::Layout::left_to_right(egui::Align::Min), |ui| {
                     ui.set_min_size(body);
+                    // Árbol de páginas.
                     ui.vertical(|ui| {
-                        ui.set_width(170.0);
-                        for s in Section::ALL {
-                            if ui.selectable_label(self.section == s, s.label()).clicked() {
-                                self.section = s;
+                        ui.set_width(190.0);
+                        egui::ScrollArea::vertical().id_salt("pp_tree").max_height(body.y).show(ui, |ui| {
+                            for (group, pages) in TREE {
+                                egui::CollapsingHeader::new(RichText::new(group).strong())
+                                    .id_salt(("pp_group", group))
+                                    .default_open(true)
+                                    .show(ui, |ui| {
+                                        for s in pages.iter().copied() {
+                                            let sel = self.section == s;
+                                            let text =
+                                                RichText::new(s.label()).color(if sel { pal.brand } else { pal.text });
+                                            if ui.selectable_label(sel, text).clicked() {
+                                                self.section = s;
+                                            }
+                                        }
+                                    });
                             }
-                        }
+                        });
                     });
                     ui.separator();
                     ui.vertical(|ui| {
-                        ui.set_min_width(500.0);
+                        ui.set_min_width(540.0);
+                        crate::widgets::section(ui, pal, self.section.label());
                         egui::ScrollArea::vertical()
-                            .max_height(body.y)
+                            .id_salt("pp_body")
+                            .max_height(body.y - 24.0)
                             .auto_shrink([false, false])
                             .show(ui, |ui| self.section_ui(ui, pal));
                     });
@@ -180,20 +230,28 @@ impl ProjectDialog {
                     ui.label(RichText::new(format!("Error: {e}")).color(pal.error).small());
                 }
                 ui.horizontal(|ui| {
-                    if ui.button("Aceptar").clicked() {
-                        match self.build() {
-                            Ok(info) => outcome = Outcome::Accept(Box::new(info)),
-                            Err(e) => self.errors = e,
-                        }
-                    }
-                    if ui.button("Cancelar").clicked() {
-                        outcome = Outcome::Cancel;
-                    }
+                    let _ = ui.add_enabled(false, egui::Button::new("Importar parámetros")).on_disabled_hover_text(
+                        crate::widgets::pending_tooltip(
+                            neodapus_app::Stage::M1_1,
+                            "Copiar parámetros y campos de otra obra",
+                        ),
+                    );
                     ui.label(
-                        RichText::new("Los cambios se aplican como una sola acción y se pueden deshacer.")
+                        RichText::new("Se aplica como una sola acción y se puede deshacer.")
                             .small()
                             .color(pal.text_muted),
                     );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.button("Cancelar").clicked() {
+                            outcome = Outcome::Cancel;
+                        }
+                        if ui.button(RichText::new("Aceptar").strong()).clicked() {
+                            match self.build() {
+                                Ok(info) => outcome = Outcome::Accept(Box::new(info)),
+                                Err(e) => self.errors = e,
+                            }
+                        }
+                    });
                 });
             });
         if !open {
@@ -234,30 +292,69 @@ impl ProjectDialog {
         });
     }
 
+    fn pending(ui: &mut egui::Ui, pal: &Palette, stage: neodapus_app::Stage, text: &str) {
+        ui.label(RichText::new(format!("{text} Disponible en {} · {}.", stage.code(), stage.title())).color(pal.brand));
+    }
+
     fn section_ui(&mut self, ui: &mut egui::Ui, pal: &Palette) {
+        use neodapus_app::Stage;
         match self.section {
-            Section::General => {
-                egui::Grid::new("pg").num_columns(2).spacing([10.0, 5.0]).show(ui, |ui| {
-                    let d = &mut self.draft;
-                    Self::field(ui, "Nombre *", &mut d.name, 340.0);
-                    Self::field(ui, "Clave", &mut d.code, 160.0);
-                    Self::field(ui, "Descripción", &mut d.description, 340.0);
-                    Self::field(ui, "Ubicación", &mut d.location, 340.0);
-                    Self::field(ui, "Ciudad", &mut d.city, 200.0);
-                    Self::field(ui, "Estado", &mut d.state, 200.0);
-                    ui.label("Tipo de obra");
-                    egui::ComboBox::from_id_salt("pg_type").selected_text(d.work_type.label()).show_ui(ui, |ui| {
-                        for w in WorkType::ALL {
-                            ui.selectable_value(&mut d.work_type, w, w.label());
-                        }
-                    });
-                    ui.end_row();
+            Section::Project => {
+                ui.horizontal(|ui| {
+                    for (t, l) in [
+                        (ProjectTab::General, "Información general"),
+                        (ProjectTab::Dates, "Fechas"),
+                        (ProjectTab::Extra, "Información adicional"),
+                    ] {
+                        ui.selectable_value(&mut self.project_tab, t, l);
+                    }
                 });
-                egui::Grid::new("pg_dates").num_columns(2).spacing([10.0, 5.0]).show(ui, |ui| {
-                    self.text_field(ui, "Fecha de costos", "cost_date", "AAAA-MM-DD");
-                    self.text_field(ui, "Fecha de inicio", "start_date", "AAAA-MM-DD");
-                    self.text_field(ui, "Fecha de término", "end_date", "AAAA-MM-DD");
-                });
+                ui.separator();
+                match self.project_tab {
+                    ProjectTab::General => {
+                        egui::Grid::new("pg").num_columns(2).spacing([10.0, 5.0]).show(ui, |ui| {
+                            let d = &mut self.draft;
+                            Self::field(ui, "Obra *", &mut d.name, 400.0);
+                            ui.label("Descripción");
+                            ui.add(egui::TextEdit::multiline(&mut d.description).desired_width(400.0).desired_rows(3));
+                            ui.end_row();
+                            ui.label("Domicilio");
+                            ui.add(egui::TextEdit::multiline(&mut d.location).desired_width(400.0).desired_rows(2));
+                            ui.end_row();
+                            Self::field(ui, "Ciudad", &mut d.city, 240.0);
+                            Self::field(ui, "Estado", &mut d.state, 240.0);
+                        });
+                    }
+                    ProjectTab::Dates => {
+                        egui::Grid::new("pg_dates").num_columns(2).spacing([10.0, 5.0]).show(ui, |ui| {
+                            self.text_field(ui, "Fecha de costos", "cost_date", "AAAA-MM-DD");
+                            self.text_field(ui, "Fecha de inicio", "start_date", "AAAA-MM-DD");
+                            self.text_field(ui, "Fecha de término", "end_date", "AAAA-MM-DD");
+                        });
+                        ui.label(
+                            RichText::new("La fecha de costos es la referencia de los precios; inicio y término alimentan el programa de obra (M1.7).")
+                                .small()
+                                .color(pal.text_muted),
+                        );
+                    }
+                    ProjectTab::Extra => {
+                        egui::Grid::new("pg_extra").num_columns(2).spacing([10.0, 5.0]).show(ui, |ui| {
+                            let d = &mut self.draft;
+                            Self::field(ui, "Clave", &mut d.code, 160.0);
+                            ui.label("Tipo de obra");
+                            egui::ComboBox::from_id_salt("pg_type").selected_text(d.work_type.label()).show_ui(
+                                ui,
+                                |ui| {
+                                    for w in WorkType::ALL {
+                                        ui.selectable_value(&mut d.work_type, w, w.label());
+                                    }
+                                },
+                            );
+                            ui.end_row();
+                        });
+                        Self::pending(ui, pal, Stage::M1_1, "Campos personalizados de la obra.");
+                    }
+                }
                 if self.draft.is_demo {
                     ui.label(
                         RichText::new("Esta es la obra de demostración: sus datos son ficticios.")
@@ -274,36 +371,6 @@ impl ProjectDialog {
                         .color(pal.text_muted),
                 );
                 Self::party(ui, "pk", &mut self.draft.contractor, true);
-            }
-            Section::Responsibles => {
-                ui.label(
-                    RichText::new("Personas que firman los documentos (elaboró, revisó, autorizó…).")
-                        .small()
-                        .color(pal.text_muted),
-                );
-                let mut remove = None;
-                egui::Grid::new("pr").num_columns(4).spacing([8.0, 4.0]).show(ui, |ui| {
-                    ui.label(RichText::new("Función").strong());
-                    ui.label(RichText::new("Nombre").strong());
-                    ui.label(RichText::new("Cargo").strong());
-                    ui.label("");
-                    ui.end_row();
-                    for (i, r) in self.draft.responsibles.iter_mut().enumerate() {
-                        ui.add(egui::TextEdit::singleline(&mut r.role).desired_width(110.0));
-                        ui.add(egui::TextEdit::singleline(&mut r.name).desired_width(180.0));
-                        ui.add(egui::TextEdit::singleline(&mut r.position).desired_width(140.0));
-                        if ui.small_button("Quitar").clicked() {
-                            remove = Some(i);
-                        }
-                        ui.end_row();
-                    }
-                });
-                if let Some(i) = remove {
-                    self.draft.responsibles.remove(i);
-                }
-                if ui.button("Agregar responsable").clicked() {
-                    self.draft.responsibles.push(Responsible::default());
-                }
             }
             Section::Tender => {
                 egui::Grid::new("pt").num_columns(2).spacing([10.0, 5.0]).show(ui, |ui| {
@@ -348,10 +415,22 @@ impl ProjectDialog {
                     ui.add(egui::TextEdit::singleline(&mut self.draft.financial.indicator_name).desired_width(160.0));
                     ui.end_row();
                     self.text_field(ui, "Tasa del indicador (%)", "indicator", "0");
+                });
+                ui.label(
+                    RichText::new("La tasa del indicador se usa en el financiamiento (M1.6).")
+                        .small()
+                        .color(pal.text_muted),
+                );
+            }
+            Section::Currencies => {
+                egui::Grid::new("pmon").num_columns(2).spacing([10.0, 5.0]).show(ui, |ui| {
+                    ui.label("Moneda de la obra");
+                    ui.label(RichText::new(&self.draft.financial.currency).strong());
+                    ui.end_row();
                     let mut has2 = self.draft.financial.secondary_currency.is_some();
                     ui.label("Segunda moneda");
                     ui.horizontal(|ui| {
-                        if ui.checkbox(&mut has2, "").changed() {
+                        if ui.checkbox(&mut has2, "Usar").changed() {
                             self.draft.financial.secondary_currency = if has2 { Some("USD".into()) } else { None };
                         }
                         if let Some(c) = self.draft.financial.secondary_currency.as_mut() {
@@ -363,19 +442,45 @@ impl ProjectDialog {
                         self.text_field(ui, "Tipo de cambio", "fx", "1");
                     }
                 });
-                ui.label(RichText::new("El presupuesto en dos monedas se completa en M1.9.").small().color(pal.brand));
+                Self::pending(ui, pal, Stage::M1_9, "Precios y reportes en dos monedas.");
             }
             Section::Calculation => {
+                crate::widgets::section(ui, pal, "Parámetros generales");
+                ui.add_enabled(
+                    false,
+                    egui::Checkbox::new(&mut false, "Permitir capturar unidad y cantidad en los agrupadores"),
+                )
+                .on_disabled_hover_text(crate::widgets::pending_tooltip(
+                    Stage::M1_1,
+                    "Agrupadores con cantidad propia",
+                ));
+                ui.add_enabled(
+                    false,
+                    egui::Checkbox::new(&mut true, "Actualizar importes de conceptos y agrupadores al momento"),
+                )
+                .on_disabled_hover_text("Siempre activo en NEODAPUS.");
+                crate::widgets::section(ui, pal, "Número de decimales");
                 let r: &mut RoundingPolicy = &mut self.draft.rounding;
-                egui::Grid::new("pcalc").num_columns(2).spacing([10.0, 5.0]).show(ui, |ui| {
-                    ui.label("Decimales de cantidad");
+                egui::Grid::new("pcalc").num_columns(4).spacing([10.0, 5.0]).show(ui, |ui| {
+                    ui.label("Cantidades");
                     ui.add(egui::DragValue::new(&mut r.quantity_decimals).range(0..=RoundingPolicy::MAX_DECIMALS));
+                    ui.label("Cantidades en matrices");
+                    ui.add_enabled(false, egui::DragValue::new(&mut 6u32))
+                        .on_disabled_hover_text(crate::widgets::pending_tooltip(Stage::M1_3, "Decimales en matrices"));
                     ui.end_row();
-                    ui.label("Decimales de precio unitario");
+                    ui.label("Precios unitarios");
                     ui.add(egui::DragValue::new(&mut r.unit_price_decimals).range(0..=RoundingPolicy::MAX_DECIMALS));
+                    ui.label("Factores");
+                    ui.add_enabled(false, egui::DragValue::new(&mut 6u32)).on_disabled_hover_text(
+                        crate::widgets::pending_tooltip(Stage::M1_4, "Decimales de factores (FSR)"),
+                    );
                     ui.end_row();
-                    ui.label("Decimales de importe");
+                    ui.label("Importes");
                     ui.add(egui::DragValue::new(&mut r.amount_decimals).range(0..=RoundingPolicy::MAX_DECIMALS));
+                    ui.label("Factores de sobrecostos");
+                    ui.add_enabled(false, egui::DragValue::new(&mut 4u32)).on_disabled_hover_text(
+                        crate::widgets::pending_tooltip(Stage::M1_6, "Decimales de sobrecostos"),
+                    );
                     ui.end_row();
                     ui.label("Redondeo");
                     egui::ComboBox::from_id_salt("pcalc_s").selected_text(r.strategy.label()).show_ui(ui, |ui| {
@@ -385,25 +490,85 @@ impl ProjectDialog {
                     });
                     ui.end_row();
                 });
-                ui.add_space(4.0);
-                egui::Grid::new("pcalc2").num_columns(2).spacing([10.0, 5.0]).show(ui, |ui| {
-                    ui.label("Etiquetas de niveles");
-                    let v = self.text.entry("levels").or_default();
-                    ui.add(
-                        egui::TextEdit::singleline(v).desired_width(300.0).hint_text("Capítulo, Partida, Subpartida"),
-                    );
-                    ui.end_row();
-                });
                 ui.label(
                     RichText::new("Importe = cantidad redondeada × PU redondeado, redondeado a los decimales de importe. Los subtotales suman importes ya redondeados.")
                         .small()
                         .color(pal.text_muted),
                 );
-                ui.label(
-                    RichText::new("Parámetros de FSR, costo horario y sobrecostos: M1.4 a M1.6.")
-                        .small()
-                        .color(pal.brand),
+                crate::widgets::section(ui, pal, "Factores de ajuste de costos");
+                ui.add_enabled(
+                    false,
+                    egui::RadioButton::new(true, "Por presupuesto por ejecutar (LOPSRM, procedimiento I)"),
                 );
+                ui.add_enabled(
+                    false,
+                    egui::RadioButton::new(false, "Por explosión de insumos por ejecutar (LOPSRM, procedimiento II)"),
+                );
+                Self::pending(ui, pal, Stage::M2, "Ajuste de costos en control de obra.");
+            }
+            Section::Explosion => {
+                ui.add_enabled(
+                    false,
+                    egui::Checkbox::new(&mut false, "Explotar los componentes de los costos horarios"),
+                )
+                .on_disabled_hover_text(crate::widgets::pending_tooltip(Stage::M1_5, "Explosión de costos horarios"));
+                Self::pending(ui, pal, Stage::M1_3, "Opciones de explosión de insumos y programa de suministros.");
+            }
+            Section::Machinery => {
+                Self::pending(
+                    ui,
+                    pal,
+                    Stage::M1_5,
+                    "Parámetros de costo horario: vida económica, tasa de interés, seguros y combustibles.",
+                );
+            }
+            Section::Levels => {
+                egui::Grid::new("plev").num_columns(2).spacing([10.0, 5.0]).show(ui, |ui| {
+                    ui.label("Etiquetas de niveles");
+                    let v = self.text.entry("levels").or_default();
+                    ui.add(
+                        egui::TextEdit::singleline(v).desired_width(320.0).hint_text("Capítulo, Partida, Subpartida"),
+                    );
+                    ui.end_row();
+                });
+                ui.label(
+                    RichText::new("Nombre de cada nivel de agrupador en la hoja (columna Tipo), separados por coma.")
+                        .small()
+                        .color(pal.text_muted),
+                );
+            }
+            Section::Agreement => {
+                Self::pending(ui, pal, Stage::M2, "Convenios modificatorios del contrato.");
+            }
+            Section::Signatures => {
+                ui.label(
+                    RichText::new("Personas que firman los documentos (elaboró, revisó, autorizó…).")
+                        .small()
+                        .color(pal.text_muted),
+                );
+                let mut remove = None;
+                egui::Grid::new("pr").num_columns(4).spacing([8.0, 4.0]).show(ui, |ui| {
+                    ui.label(RichText::new("Función").strong());
+                    ui.label(RichText::new("Nombre").strong());
+                    ui.label(RichText::new("Cargo").strong());
+                    ui.label("");
+                    ui.end_row();
+                    for (i, r) in self.draft.responsibles.iter_mut().enumerate() {
+                        ui.add(egui::TextEdit::singleline(&mut r.role).desired_width(110.0));
+                        ui.add(egui::TextEdit::singleline(&mut r.name).desired_width(180.0));
+                        ui.add(egui::TextEdit::singleline(&mut r.position).desired_width(140.0));
+                        if ui.small_button("Quitar").clicked() {
+                            remove = Some(i);
+                        }
+                        ui.end_row();
+                    }
+                });
+                if let Some(i) = remove {
+                    self.draft.responsibles.remove(i);
+                }
+                if ui.button("Agregar responsable").clicked() {
+                    self.draft.responsibles.push(Responsible::default());
+                }
             }
         }
     }

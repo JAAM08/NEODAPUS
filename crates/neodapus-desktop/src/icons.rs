@@ -81,6 +81,14 @@ pub enum Icon {
     ChevronUp,
     Dot,
     Project,
+    Filter,
+    Cut,
+    Help,
+    Exit,
+    Lock,
+    Wrap,
+    Levels,
+    Folder,
 }
 
 /// Mapea coordenadas normalizadas (0..1) al rectángulo del ícono.
@@ -528,6 +536,46 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
             pen.closed(&[(0.1, 0.9), (0.1, 0.44), (0.5, 0.14), (0.9, 0.44), (0.9, 0.9)]);
             pen.rect(0.4, 0.6, 0.6, 0.9);
         }
+        Icon::Filter => {
+            pen.closed(&[(0.1, 0.16), (0.9, 0.16), (0.58, 0.52), (0.58, 0.86), (0.42, 0.76), (0.42, 0.52)]);
+        }
+        Icon::Cut => {
+            pen.circle(0.28, 0.76, 0.14);
+            pen.circle(0.72, 0.76, 0.14);
+            pen.line(&[(0.36, 0.64), (0.78, 0.1)]);
+            pen.line(&[(0.64, 0.64), (0.22, 0.1)]);
+        }
+        Icon::Help => {
+            pen.circle(0.5, 0.5, 0.4);
+            pen.text(0.5, 0.52, "?", 0.62);
+        }
+        Icon::Exit => {
+            pen.line(&[(0.56, 0.12), (0.16, 0.12), (0.16, 0.88), (0.56, 0.88)]);
+            pen.line(&[(0.4, 0.5), (0.92, 0.5)]);
+            pen.arrow_head((0.92, 0.5), (1.0, 0.0), 0.16);
+        }
+        Icon::Lock => {
+            pen.rect(0.2, 0.46, 0.8, 0.88);
+            let pts = pen.arc(0.5, 0.46, 0.2, PI, PI * 2.0);
+            pen.line(&pts);
+        }
+        Icon::Wrap => {
+            pen.line(&[(0.1, 0.22), (0.9, 0.22)]);
+            pen.line(&[(0.1, 0.5), (0.78, 0.5)]);
+            let pts = pen.arc(0.78, 0.64, 0.14, -PI / 2.0, PI / 2.0);
+            pen.line(&pts);
+            pen.line(&[(0.78, 0.78), (0.5, 0.78)]);
+            pen.arrow_head((0.5, 0.78), (-1.0, 0.0), 0.12);
+            pen.line(&[(0.1, 0.78), (0.32, 0.78)]);
+        }
+        Icon::Levels => {
+            pen.line(&[(0.1, 0.2), (0.5, 0.2)]);
+            pen.line(&[(0.3, 0.45), (0.7, 0.45)]);
+            pen.line(&[(0.5, 0.7), (0.9, 0.7)]);
+            pen.line(&[(0.18, 0.2), (0.18, 0.45), (0.3, 0.45)]);
+            pen.line(&[(0.38, 0.45), (0.38, 0.7), (0.5, 0.7)]);
+        }
+        Icon::Folder => pen.folder(),
     }
     let _ = vec2;
 }
