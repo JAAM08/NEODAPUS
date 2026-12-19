@@ -442,7 +442,7 @@ fn about(app: &mut NeoApp, ctx: &egui::Context) {
         ui.set_width(460.0);
         ui.label(RichText::new(format!("{APP_DISPLAY_NAME} · etapa {DEVELOPMENT_STAGE} · versión {}", env!("CARGO_PKG_VERSION"))).strong());
         ui.label(format!(
-            "Nombre comercial y nombre técnico («{APP_TECHNICAL_NAME}») provisionales. Archivo de obra: SQLite con extensión .{PROJECT_FILE_EXTENSION}."
+            "Nombre técnico: «{APP_TECHNICAL_NAME}». Archivo de obra: SQLite con extensión .{PROJECT_FILE_EXTENSION}. El logo y la paleta siguen en revisión."
         ));
         ui.add_space(4.0);
         ui.label("Licencia GPL-3.0-or-later. JADIT — JADA Ingeniería Integral.");

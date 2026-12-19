@@ -1,7 +1,8 @@
 # Integración continua de NEODAPUS.
 # En cada cambio: formato, compilación, Clippy sin advertencias y pruebas en
-# Linux, y compilación con pruebas en Windows (la plataforma de uso). El
-# ejecutable de Windows queda como artefacto descargable de cada corrida.
+# Linux; el recorrido automático de la interfaz en una pantalla virtual; y
+# compilación con pruebas en Windows (la plataforma de uso). El ejecutable de
+# Windows y las capturas del recorrido quedan como artefactos de cada corrida.
 name: CI
 
 on:
@@ -35,6 +36,30 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Pruebas
         run: cargo test --workspace --locked
+
+  interfaz:
+    name: Recorrido de la interfaz (Linux, pantalla virtual)
+    runs-on: ubuntu-latest
+    needs: linux
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Pantalla virtual y OpenGL por software
+        run: sudo apt-get update && sudo apt-get install -y xvfb libxkbcommon-x11-0 libgl1-mesa-dri
+      - name: Compilación
+        run: cargo build -p neodapus-desktop --locked
+      - name: Recorrido (falla si alguna comprobación falla o no termina)
+        run: |
+          mkdir -p capturas
+          timeout 600 xvfb-run -a -s "-screen 0 1920x1080x24" target/debug/neodapus --screenshot capturas
+          cat capturas/verificacion.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: capturas-del-recorrido
+          path: capturas/
+          if-no-files-found: warn
 
   windows:
     name: Compilación y pruebas (Windows)

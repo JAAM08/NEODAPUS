@@ -16,6 +16,10 @@ use crate::actions::Action;
 use crate::app::NeoApp;
 use crate::state::{BudgetColumn, ContextTab};
 
+/// Resultado del recorrido para el código de salida del programa:
+/// 0 = aún no termina, 1 = todo correcto, 2 = hubo fallas.
+pub static OUTCOME: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
 type Setup = fn(&mut NeoApp, &egui::Context, &mut Vec<(String, bool)>);
 
 struct Step {
@@ -464,6 +468,7 @@ impl ScreenshotScript {
             }
         }
         report.push_str(&format!("\n{ok} de {} comprobaciones correctas.\n", self.checks.len()));
+        OUTCOME.store(if ok == self.checks.len() { 1 } else { 2 }, Ordering::SeqCst);
         print!("{report}");
         if let Err(e) = std::fs::write(self.dir.join("verificacion.txt"), report) {
             eprintln!("no se pudo escribir el reporte: {e}");

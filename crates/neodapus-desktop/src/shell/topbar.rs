@@ -19,8 +19,10 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
                 ui.visuals_mut().override_text_color = Some(pal.titlebar_fg);
                 brand_mark(ui, &pal);
                 ui.label(RichText::new(APP_DISPLAY_NAME).strong().size(14.0).color(pal.titlebar_fg));
-                ui.label(RichText::new(DEVELOPMENT_STAGE).size(10.0).color(pal.titlebar_muted))
-                    .on_hover_text("Nombre y versión provisionales. Etapa de desarrollo M1.0.");
+                ui.label(RichText::new(DEVELOPMENT_STAGE).size(10.0).color(pal.titlebar_muted)).on_hover_text(format!(
+                    "Etapa de desarrollo {DEVELOPMENT_STAGE}, versión {}.",
+                    env!("CARGO_PKG_VERSION")
+                ));
                 ui.separator();
 
                 let has = app.has_project();

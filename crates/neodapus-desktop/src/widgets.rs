@@ -143,7 +143,7 @@ pub fn status_chip(ui: &mut Ui, text: &str, fg: Color32, bg: Color32) -> Respons
         .response
 }
 
-/// Marca provisional de la aplicación, dibujada (no es un recurso gráfico externo).
+/// Logo de la aplicación (provisional, en revisión), dibujado en código; no es un recurso gráfico externo.
 pub fn brand_mark(ui: &mut Ui, pal: &Palette) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(20.0, 20.0), Sense::hover());
     let p = ui.painter();

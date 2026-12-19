@@ -74,5 +74,22 @@ fn main() -> eframe::Result<()> {
         persist_window: opts.screenshot_dir.is_none(),
         ..Default::default()
     };
-    eframe::run_native(APP_TECHNICAL_NAME, native, Box::new(move |cc| Ok(Box::new(NeoApp::new(cc, opts)))))
+    let screenshot = opts.screenshot_dir.is_some();
+    let result =
+        eframe::run_native(APP_TECHNICAL_NAME, native, Box::new(move |cc| Ok(Box::new(NeoApp::new(cc, opts)))));
+    // En el recorrido automático, el código de salida dice si pasó (lo usa la CI).
+    if screenshot {
+        match screenshot::OUTCOME.load(std::sync::atomic::Ordering::SeqCst) {
+            1 => {}
+            2 => {
+                eprintln!("el recorrido de la interfaz tuvo comprobaciones fallidas");
+                std::process::exit(1);
+            }
+            _ => {
+                eprintln!("el recorrido de la interfaz no terminó");
+                std::process::exit(1);
+            }
+        }
+    }
+    result
 }

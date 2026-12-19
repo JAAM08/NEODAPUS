@@ -252,8 +252,15 @@ impl SqliteStore {
             .ok_or_else(|| StoreFailure("el archivo no contiene datos de obra".into()))?;
         let t = |k: usize| raw.texts[k].clone().unwrap_or_default();
         let opt = |k: usize| raw.texts[k].clone();
-        let to_u32 =
-            |v: i64, field: &str| u32::try_from(v).map_err(|_| StoreFailure(format!("valor inválido en {field}")));
+        // Decimales: enteros entre 0 y el máximo que admite el redondeo.
+        let to_u32 = |v: i64, field: &str| {
+            u32::try_from(v).ok().filter(|d| *d <= RoundingPolicy::MAX_DECIMALS).ok_or_else(|| {
+                StoreFailure(format!(
+                    "valor inválido en {field} ({v}); debe estar entre 0 y {}",
+                    RoundingPolicy::MAX_DECIMALS
+                ))
+            })
+        };
 
         let mut level_labels = Vec::new();
         {
@@ -352,6 +359,7 @@ impl SqliteStore {
             for m in mapped {
                 let (id, parent, idx, kind, [code, description, unit], qty, pu, origin, notes) =
                     m.map_err(fail("lectura del presupuesto"))?;
+                let code_for_error = if code.is_empty() { format!("#{id}") } else { format!("«{code}»") };
                 let kind = NodeKind::from_key(&kind)
                     .ok_or_else(|| StoreFailure(format!("tipo de elemento desconocido «{kind}»")))?;
                 let mut node = match kind {
@@ -366,9 +374,15 @@ impl SqliteStore {
                 };
                 node.id = NodeId(id as u64);
                 node.parent = parent.map(|p| NodeId(p as u64));
-                node.price_origin = PriceOrigin::from_key(&origin).unwrap_or_default();
+                node.price_origin = PriceOrigin::from_key(&origin).ok_or_else(|| {
+                    StoreFailure(format!(
+                        "origen del precio unitario desconocido «{origin}» en el elemento {code_for_error}"
+                    ))
+                })?;
                 node.notes = notes;
-                rows.push((node, idx.max(0) as usize));
+                let idx = usize::try_from(idx)
+                    .map_err(|_| StoreFailure(format!("posición inválida ({idx}) en el elemento {code_for_error}")))?;
+                rows.push((node, idx));
             }
         }
         let budget = Budget::from_rows(rows).map_err(|e| StoreFailure(format!("presupuesto inconsistente: {e}")))?;
@@ -554,5 +568,34 @@ mod tests {
         SqliteStore.save(&path, &demo_document()).unwrap();
         Connection::open(&path).unwrap().execute("UPDATE project SET rounding_strategy = 'magia'", []).unwrap();
         assert!(SqliteStore.load(&path).unwrap_err().0.contains("redondeo"));
+    }
+
+    #[test]
+    fn unknown_price_origin_is_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("origen.neodapus");
+        SqliteStore.save(&path, &demo_document()).unwrap();
+        Connection::open(&path)
+            .unwrap()
+            .execute("UPDATE budget_node SET price_origin = 'adivinado' WHERE kind = 'concepto'", [])
+            .unwrap();
+        let err = SqliteStore.load(&path).unwrap_err();
+        assert!(err.0.contains("origen del precio unitario") && err.0.contains("adivinado"), "{err}");
+    }
+
+    #[test]
+    fn decimals_above_maximum_are_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("decimales.neodapus");
+        for (column, value) in [("quantity_decimals", 9), ("unit_price_decimals", 40), ("amount_decimals", -1)] {
+            SqliteStore.save(&path, &demo_document()).unwrap();
+            Connection::open(&path).unwrap().execute(&format!("UPDATE project SET {column} = {value}"), []).unwrap();
+            let err = SqliteStore.load(&path).unwrap_err();
+            assert!(err.0.contains("entre 0 y 8"), "{column}: {err}");
+        }
+        // El máximo permitido sí se abre.
+        SqliteStore.save(&path, &demo_document()).unwrap();
+        Connection::open(&path).unwrap().execute("UPDATE project SET quantity_decimals = 8", []).unwrap();
+        assert_eq!(SqliteStore.load(&path).unwrap().info.rounding.quantity_decimals, 8);
     }
 }

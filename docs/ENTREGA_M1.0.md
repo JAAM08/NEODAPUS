@@ -169,3 +169,18 @@ Se atendieron los cinco hallazgos de la revisión de Antonio:
 Verificación: fmt y Clippy con advertencias como errores limpios, 71 pruebas,
 recorrido de interfaz 32/32. M1.1 sigue sin iniciar.
 
+## Adenda 4 (19/12/2026): segunda ronda de revisión
+
+1. **Origen del PU al abrir:** aplicaba (`unwrap_or_default()`); un valor
+   desconocido ahora es error con el elemento y el valor. Igual una posición
+   negativa, que antes se ajustaba a 0 sin avisar.
+2. **Decimales al abrir:** aplicaba; fuera de 0 a 8 es error con el campo.
+3. **«Provisional» en Acerca de:** aplicaba, también en la ayuda de la versión
+   en la barra superior. El logo, la paleta y los íconos siguen marcados como
+   en revisión porque sí lo están.
+4. **Recorrido visual en la CI:** el programa ahora sale con código de error
+   si el recorrido falla, y la CI lo corre en Linux con pantalla virtual y
+   guarda las capturas.
+
+Verificación: fmt y Clippy limpios, 73 pruebas, recorrido de interfaz 32/32.
+
