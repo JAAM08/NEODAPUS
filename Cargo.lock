@@ -1509,12 +1509,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "neoopus-app"
+name = "neodapus-app"
 version = "0.1.0-m1.0"
 dependencies = [
  "chrono",
- "neoopus-calc",
- "neoopus-domain",
+ "neodapus-calc",
+ "neodapus-domain",
  "rust_decimal",
  "rust_decimal_macros",
  "serde",
@@ -1523,16 +1523,16 @@ dependencies = [
 ]
 
 [[package]]
-name = "neoopus-calc"
+name = "neodapus-calc"
 version = "0.1.0-m1.0"
 dependencies = [
- "neoopus-domain",
+ "neodapus-domain",
  "rust_decimal",
  "rust_decimal_macros",
 ]
 
 [[package]]
-name = "neoopus-desktop"
+name = "neodapus-desktop"
 version = "0.1.0-m1.0"
 dependencies = [
  "arboard",
@@ -1542,10 +1542,10 @@ dependencies = [
  "egui_dock",
  "egui_extras",
  "image",
- "neoopus-app",
- "neoopus-calc",
- "neoopus-domain",
- "neoopus-store",
+ "neodapus-app",
+ "neodapus-calc",
+ "neodapus-domain",
+ "neodapus-store",
  "rfd",
  "rust_decimal",
  "serde",
@@ -1554,7 +1554,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "neoopus-domain"
+name = "neodapus-domain"
 version = "0.1.0-m1.0"
 dependencies = [
  "chrono",
@@ -1565,12 +1565,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "neoopus-store"
+name = "neodapus-store"
 version = "0.1.0-m1.0"
 dependencies = [
  "chrono",
- "neoopus-app",
- "neoopus-domain",
+ "neodapus-app",
+ "neodapus-domain",
  "rusqlite",
  "rust_decimal",
  "rust_decimal_macros",

@@ -3,8 +3,8 @@
 **/*.rs.bk
 
 # Obras de prueba y respaldos locales (no se versionan)
-*.neoobra
-*.neoobra-journal
+*.neodapus
+*.neodapus-journal
 *.sqlite-journal
 
 # Sistema operativo y editores

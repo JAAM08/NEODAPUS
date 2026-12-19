@@ -1,0 +1,25 @@
+[package]
+name = "neodapus-store"
+description = "Persistencia SQLite de NEODAPUS: un archivo por obra, con migraciones versionadas."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+neodapus-domain.workspace = true
+neodapus-app.workspace = true
+rust_decimal.workspace = true
+chrono.workspace = true
+rusqlite = { workspace = true, features = ["bundled", "backup"] }
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+rust_decimal_macros.workspace = true
+
+[lints]
+workspace = true

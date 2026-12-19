@@ -1,4 +1,4 @@
-# neoøpus (nombre provisional)
+# NEODAPUS
 
 Programa de escritorio de presupuestos de obra, análisis de precios unitarios
 y programación para México. Rust + egui. Licencia GPL-3.0-or-later.
@@ -20,12 +20,12 @@ y programación para México. Rust + egui. Licencia GPL-3.0-or-later.
 ## Ejecutar
 
 ```
-cargo run --release -p neoopus-desktop                # abre la aplicación
-cargo run --release -p neoopus-desktop -- --demo      # abre la obra de demostración (datos ficticios)
-cargo run --release -p neoopus-desktop -- obra.neoobra
+cargo run --release -p neodapus-desktop                # abre la aplicación
+cargo run --release -p neodapus-desktop -- --demo      # abre la obra de demostración (datos ficticios)
+cargo run --release -p neodapus-desktop -- obra.neodapus
 ```
 
-El ejecutable queda en `target/release/neoopus` (`neoopus.exe` en Windows).
+El ejecutable queda en `target/release/neodapus` (`neodapus.exe` en Windows).
 
 Opciones: `--demo`, `--reset-layout` (restablece paneles), `--screenshot
 <carpeta>` (recorrido automático: ejecuta acciones reales, verifica su efecto,
@@ -33,8 +33,8 @@ guarda capturas y `verificacion.txt`).
 
 ### En Windows sin Git
 1. Instalar Rust desde https://rustup.rs (opción predeterminada).
-2. Descargar la carpeta `neoopus` del proyecto.
-3. En PowerShell, dentro de la carpeta: `cargo run --release -p neoopus-desktop -- --demo`.
+2. Descargar la carpeta `neodapus` del proyecto.
+3. En PowerShell, dentro de la carpeta: `cargo run --release -p neodapus-desktop -- --demo`.
 
 ## Verificar
 
@@ -49,11 +49,11 @@ cargo clippy --workspace --all-targets
 
 | Carpeta | Contenido |
 |---------|-----------|
-| `crates/neoopus-domain` | Entidades y reglas (sin interfaz ni archivos) |
-| `crates/neoopus-calc` | Motor de cálculo (en M1.0: importes y totales) |
-| `crates/neoopus-app` | Casos de uso, comandos, deshacer/rehacer, validaciones, vistas |
-| `crates/neoopus-store` | Archivo de obra SQLite con migraciones |
-| `crates/neoopus-desktop` | Aplicación de escritorio |
+| `crates/neodapus-domain` | Entidades y reglas (sin interfaz ni archivos) |
+| `crates/neodapus-calc` | Motor de cálculo (en M1.0: importes y totales) |
+| `crates/neodapus-app` | Casos de uso, comandos, deshacer/rehacer, validaciones, vistas |
+| `crates/neodapus-store` | Archivo de obra SQLite con migraciones |
+| `crates/neodapus-desktop` | Aplicación de escritorio |
 | `docs/` | Arquitectura, diseño de interfaz de M1, roadmap, bitácora, capturas |
 
 ## Sala limpia

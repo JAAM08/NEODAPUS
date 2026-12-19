@@ -1,0 +1,78 @@
+//! Punto de entrada de la aplicación de escritorio.
+//!
+//! Uso: `neodapus [archivo.neodapus] [--demo] [--reset-layout] [--screenshot <carpeta>]`
+
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod actions;
+mod app;
+mod dialogs;
+mod icons;
+mod screenshot;
+mod shell;
+mod state;
+mod theme;
+mod views;
+mod widgets;
+
+use std::path::PathBuf;
+
+use app::{NeoApp, StartupOptions};
+use neodapus_app::{APP_DISPLAY_NAME, APP_TECHNICAL_NAME};
+
+fn parse_args() -> Result<StartupOptions, String> {
+    let mut opts = StartupOptions::default();
+    let mut args = std::env::args().skip(1);
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "--demo" => opts.demo = true,
+            "--reset-layout" => opts.reset_layout = true,
+            "--screenshot" => {
+                let dir = args.next().ok_or("--screenshot requiere una carpeta")?;
+                opts.screenshot_dir = Some(PathBuf::from(dir));
+            }
+            "-h" | "--help" => {
+                println!(
+                    "{APP_DISPLAY_NAME} — uso: {APP_TECHNICAL_NAME} [archivo] [--demo] [--reset-layout] [--screenshot <carpeta>]"
+                );
+                std::process::exit(0);
+            }
+            other if other.starts_with('-') => return Err(format!("opción desconocida: {other}")),
+            path => opts.open = Some(PathBuf::from(path)),
+        }
+    }
+    Ok(opts)
+}
+
+fn main() -> eframe::Result<()> {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "warn,neodapus=info".into()),
+        )
+        .with_target(false)
+        .init();
+
+    let opts = match parse_args() {
+        Ok(o) => o,
+        Err(e) => {
+            eprintln!("{e}");
+            std::process::exit(2);
+        }
+    };
+    if let Some(dir) = &opts.screenshot_dir
+        && let Err(e) = std::fs::create_dir_all(dir)
+    {
+        eprintln!("no se pudo crear {}: {e}", dir.display());
+        std::process::exit(2);
+    }
+
+    let native = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title(APP_DISPLAY_NAME)
+            .with_inner_size([1440.0, 860.0])
+            .with_min_inner_size([960.0, 600.0]),
+        persist_window: opts.screenshot_dir.is_none(),
+        ..Default::default()
+    };
+    eframe::run_native(APP_TECHNICAL_NAME, native, Box::new(move |cc| Ok(Box::new(NeoApp::new(cc, opts)))))
+}

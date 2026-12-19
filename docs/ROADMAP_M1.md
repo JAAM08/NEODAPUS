@@ -31,8 +31,9 @@ errores ni advertencias; la aplicación abre; navegación, paneles, vistas,
 tablas y controles funcionan (recorrido automático `--screenshot`); probada
 en 1600×900, 1366×768, 1280×720 y 1024×640.
 
-**Falta para aprobar:** revisión de Antonio en Windows (ver README), decisión
-de nombre técnico y extensión, revisión de la paleta e íconos provisionales.
+**Falta para aprobar:** revisión de Antonio en Windows (ver README) y
+revisión de la paleta, el logo y los íconos provisionales. El nombre quedó
+decidido: NEODAPUS, técnico `neodapus`, extensión `.neodapus`.
 
 ## M1.1 · Obra y hoja de presupuesto
 - Hoja: arrastrar y soltar, edición masiva (por %, sustituir texto),
@@ -83,7 +84,7 @@ Calendario, Gantt con barras editables, dependencias, ruta crítica,
 programas de suministros. Alimenta el financiamiento de M1.6.
 
 ## M1.8 · Informes
-Crate `neoopus-reports`: Typst (PDF), `rust_xlsxwriter` (Excel), Word;
+Crate `neodapus-reports`: Typst (PDF), `rust_xlsxwriter` (Excel), Word;
 explorador, plantillas, encabezados y pies, vista preliminar. Primeros tres
 formatos por definir con Antonio.
 
@@ -95,7 +96,7 @@ importación/exportación (`calamine`).
 ## Cierre de M1
 Presupuesto real completo del Mini Súper (44 conceptos) al centavo, con
 reportes; auditoría de sala limpia (bitácora); decisión sobre el servidor
-MCP (crate `neoopus-mcp`, SDK `rmcp`).
+MCP (crate `neodapus-mcp`, SDK `rmcp`).
 
 ## Dependencias futuras verificadas (18/12/2026)
 

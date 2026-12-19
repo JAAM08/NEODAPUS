@@ -1,0 +1,298 @@
+//! Operaciones de edición de la hoja de presupuesto expresadas como comandos.
+//!
+//! La interfaz solo decide *qué* pidió el usuario (sangrar, subir, pegar…);
+//! aquí se decide *cómo* se traduce en comandos del dominio, y se prueba sin
+//! interfaz gráfica.
+
+use std::collections::{BTreeSet, HashSet};
+
+use neodapus_domain::{Budget, BudgetNode, NodeId, NodeKind};
+
+use crate::command::Command;
+use crate::search::matches;
+
+/// Renglón visible de la hoja de presupuesto.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VisibleRow {
+    pub id: NodeId,
+    pub depth: usize,
+    pub kind: NodeKind,
+    pub has_children: bool,
+    /// El renglón coincide con el filtro (los ancestros se muestran como contexto).
+    pub is_match: bool,
+}
+
+/// Renglones visibles según agrupadores contraídos y un filtro de texto.
+/// Con filtro, se muestran las coincidencias y sus ancestros, ignorando el
+/// contraído para que ninguna coincidencia quede oculta.
+pub fn visible_rows(budget: &Budget, collapsed: &HashSet<NodeId>, filter: &str) -> Vec<VisibleRow> {
+    let filter = filter.trim();
+    let mut out = Vec::new();
+    if filter.is_empty() {
+        fn walk(b: &Budget, ids: &[NodeId], depth: usize, collapsed: &HashSet<NodeId>, out: &mut Vec<VisibleRow>) {
+            for id in ids {
+                let Some(n) = b.get(*id) else { continue };
+                out.push(VisibleRow {
+                    id: *id,
+                    depth,
+                    kind: n.kind,
+                    has_children: !n.children().is_empty(),
+                    is_match: true,
+                });
+                if n.is_group() && !collapsed.contains(id) {
+                    walk(b, n.children(), depth + 1, collapsed, out);
+                }
+            }
+        }
+        walk(budget, budget.roots(), 0, collapsed, &mut out);
+        return out;
+    }
+    let mut keep: HashSet<NodeId> = HashSet::new();
+    let mut hits: HashSet<NodeId> = HashSet::new();
+    for id in budget.preorder() {
+        let n = budget.get(id).expect("preorden consistente");
+        if matches(filter, &format!("{} {} {}", n.code, n.description, n.unit)) {
+            hits.insert(id);
+            let mut cur = Some(id);
+            while let Some(c) = cur {
+                if !keep.insert(c) {
+                    break;
+                }
+                cur = budget.get(c).and_then(|x| x.parent);
+            }
+        }
+    }
+    for id in budget.preorder() {
+        if keep.contains(&id) {
+            let n = budget.get(id).expect("existe");
+            out.push(VisibleRow {
+                id,
+                depth: budget.depth(id),
+                kind: n.kind,
+                has_children: !n.children().is_empty(),
+                is_match: hits.contains(&id),
+            });
+        }
+    }
+    out
+}
+
+/// Quita de la selección los elementos cuyo ancestro también está seleccionado
+/// y la ordena en preorden.
+pub fn top_level(budget: &Budget, selection: &BTreeSet<NodeId>) -> Vec<NodeId> {
+    budget
+        .preorder()
+        .into_iter()
+        .filter(|id| selection.contains(id))
+        .filter(|id| {
+            let mut cur = budget.get(*id).and_then(|n| n.parent);
+            while let Some(p) = cur {
+                if selection.contains(&p) {
+                    return false;
+                }
+                cur = budget.get(p).and_then(|n| n.parent);
+            }
+            true
+        })
+        .collect()
+}
+
+/// Dónde insertar un elemento nuevo respecto al elemento activo:
+/// - sin activo: al final del presupuesto;
+/// - activo agrupador: como último hijo del agrupador (`inside = true`) o
+///   después de él como hermano;
+/// - activo concepto: después de él, en su mismo agrupador.
+pub fn insertion_point(budget: &Budget, active: Option<NodeId>, inside: bool) -> (Option<NodeId>, Option<usize>) {
+    let Some(a) = active.and_then(|a| budget.get(a)) else {
+        return (None, None);
+    };
+    if a.is_group() && inside {
+        return (Some(a.id), None);
+    }
+    let idx = budget.index_in_parent(a.id).map(|i| i + 1);
+    (a.parent, idx)
+}
+
+/// Comando para insertar un concepto nuevo. Un concepto no puede quedar en la
+/// raíz si hay agrupadores; se coloca dentro del agrupador activo.
+pub fn insert_concept(budget: &Budget, active: Option<NodeId>) -> Command {
+    let inside = active.and_then(|a| budget.get(a)).is_some_and(|n| n.is_group());
+    let (parent, index) = insertion_point(budget, active, inside);
+    Command::Insert {
+        parent,
+        index,
+        node: BudgetNode::concept("", "Concepto nuevo", "", Default::default(), Default::default()),
+    }
+}
+
+/// Comando para insertar un agrupador nuevo como hermano del activo.
+pub fn insert_group(budget: &Budget, active: Option<NodeId>) -> Command {
+    let (parent, index) = insertion_point(budget, active, false);
+    Command::Insert { parent, index, node: BudgetNode::group("", "Agrupador nuevo") }
+}
+
+/// Comando para eliminar la selección (un solo paso de deshacer).
+pub fn delete(budget: &Budget, selection: &BTreeSet<NodeId>) -> Option<Command> {
+    let ids = top_level(budget, selection);
+    if ids.is_empty() {
+        return None;
+    }
+    Some(Command::Batch {
+        label: format!("Eliminar {} elemento(s)", ids.len()),
+        commands: ids.into_iter().map(|id| Command::Remove { id }).collect(),
+    })
+}
+
+/// Sube (`delta = -1`) o baja (`delta = 1`) un elemento entre sus hermanos.
+pub fn shift(budget: &Budget, id: NodeId, delta: isize) -> Option<Command> {
+    let n = budget.get(id)?;
+    let idx = budget.index_in_parent(id)? as isize;
+    let len = budget.children_of(n.parent).len() as isize;
+    let target = idx + delta;
+    if target < 0 || target >= len {
+        return None;
+    }
+    Some(Command::Move { id, parent: n.parent, index: target as usize })
+}
+
+/// Sangrar: el elemento pasa a ser el último hijo del agrupador hermano anterior.
+pub fn indent(budget: &Budget, id: NodeId) -> Option<Command> {
+    let n = budget.get(id)?;
+    let idx = budget.index_in_parent(id)?;
+    if idx == 0 {
+        return None;
+    }
+    let prev = budget.children_of(n.parent)[idx - 1];
+    let prev_node = budget.get(prev)?;
+    if !prev_node.is_group() {
+        return None;
+    }
+    Some(Command::Move { id, parent: Some(prev), index: prev_node.children().len() })
+}
+
+/// Desangrar: el elemento sale de su agrupador y queda justo después de él.
+pub fn outdent(budget: &Budget, id: NodeId) -> Option<Command> {
+    let n = budget.get(id)?;
+    let parent = n.parent?;
+    let grand = budget.get(parent)?.parent;
+    let pidx = budget.index_in_parent(parent)?;
+    Some(Command::Move { id, parent: grand, index: pidx + 1 })
+}
+
+/// Comando para pegar elementos interpretados del portapapeles. Los agrupadores
+/// pegados reciben los conceptos que les siguen.
+pub fn paste(budget: &Budget, active: Option<NodeId>, nodes: Vec<BudgetNode>) -> Option<Command> {
+    if nodes.is_empty() {
+        return None;
+    }
+    // Se pegan como hermanos después del activo; si el activo es agrupador, dentro.
+    let inside = active.and_then(|a| budget.get(a)).is_some_and(|n| n.is_group());
+    let (parent, index) = insertion_point(budget, active, inside);
+    let mut index = index.unwrap_or_else(|| budget.children_of(parent).len());
+    let count = nodes.len();
+    let commands = nodes
+        .into_iter()
+        .map(|node| {
+            let c = Command::Insert { parent, index: Some(index), node };
+            index += 1;
+            c
+        })
+        .collect();
+    Some(Command::Batch { label: format!("Pegar {count} renglón(es)"), commands })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::document::ProjectDocument;
+    use crate::history::History;
+    use neodapus_domain::{Money, Quantity};
+
+    fn doc() -> (ProjectDocument, NodeId, NodeId, NodeId, NodeId) {
+        let mut d = ProjectDocument::default();
+        let a = d.budget.insert(None, None, BudgetNode::group("01", "Preliminares")).unwrap();
+        let c1 = d
+            .budget
+            .insert(Some(a), None, BudgetNode::concept("01.1", "Trazo", "m2", Quantity::ZERO, Money::ZERO))
+            .unwrap();
+        let c2 = d
+            .budget
+            .insert(Some(a), None, BudgetNode::concept("01.2", "Excavación", "m3", Quantity::ZERO, Money::ZERO))
+            .unwrap();
+        let b = d.budget.insert(None, None, BudgetNode::group("02", "Albañilería")).unwrap();
+        (d, a, c1, c2, b)
+    }
+
+    #[test]
+    fn collapse_and_filter() {
+        let (d, a, c1, c2, b) = doc();
+        let all = visible_rows(&d.budget, &HashSet::new(), "");
+        assert_eq!(all.iter().map(|r| r.id).collect::<Vec<_>>(), vec![a, c1, c2, b]);
+        let collapsed: HashSet<_> = [a].into();
+        assert_eq!(visible_rows(&d.budget, &collapsed, "").len(), 2);
+        let f = visible_rows(&d.budget, &collapsed, "excavacion");
+        assert_eq!(f.iter().map(|r| r.id).collect::<Vec<_>>(), vec![a, c2]);
+        assert!(!f[0].is_match && f[1].is_match);
+    }
+
+    #[test]
+    fn indent_outdent_shift_roundtrip() {
+        let (mut d, a, c1, c2, b) = doc();
+        let mut h = History::new();
+        // Bajar c1 → [c2, c1]
+        h.execute(shift(&d.budget, c1, 1).unwrap(), &mut d).unwrap();
+        assert_eq!(d.budget.children_of(Some(a)), &[c2, c1]);
+        assert!(shift(&d.budget, c1, 1).is_none(), "ya es el último");
+        // Desangrar c1 → queda después de a en la raíz
+        h.execute(outdent(&d.budget, c1).unwrap(), &mut d).unwrap();
+        assert_eq!(d.budget.roots(), &[a, c1, b]);
+        // Sangrar c1 → vuelve a ser último hijo de a
+        h.execute(indent(&d.budget, c1).unwrap(), &mut d).unwrap();
+        assert_eq!(d.budget.children_of(Some(a)), &[c2, c1]);
+        assert!(indent(&d.budget, c2).is_none(), "no hay hermano anterior");
+        assert!(outdent(&d.budget, a).is_none(), "la raíz no se desangra");
+        h.undo(&mut d).unwrap();
+        h.undo(&mut d).unwrap();
+        h.undo(&mut d).unwrap();
+        assert_eq!(d.budget.children_of(Some(a)), &[c1, c2]);
+    }
+
+    #[test]
+    fn insert_positions() {
+        let (mut d, a, c1, _, b) = doc();
+        let cmd = insert_concept(&d.budget, Some(c1));
+        let id = cmd.apply(&mut d).unwrap().1.created[0];
+        assert_eq!(d.budget.index_in_parent(id), Some(1));
+        let id = insert_concept(&d.budget, Some(b)).apply(&mut d).unwrap().1.created[0];
+        assert_eq!(d.budget.get(id).unwrap().parent, Some(b));
+        let g = insert_group(&d.budget, Some(a)).apply(&mut d).unwrap().1.created[0];
+        assert_eq!(d.budget.roots()[1], g);
+        let g2 = insert_group(&d.budget, None).apply(&mut d).unwrap().1.created[0];
+        assert_eq!(*d.budget.roots().last().unwrap(), g2);
+    }
+
+    #[test]
+    fn delete_uses_top_level_only_and_undoes_in_one_step() {
+        let (mut d, a, c1, _, _) = doc();
+        let before = d.clone();
+        let sel: BTreeSet<_> = [a, c1].into();
+        assert_eq!(top_level(&d.budget, &sel), vec![a]);
+        let mut h = History::new();
+        h.execute(delete(&d.budget, &sel).unwrap(), &mut d).unwrap();
+        assert_eq!(d.budget.len(), 1);
+        h.undo(&mut d).unwrap();
+        assert_eq!(d, before);
+        assert!(delete(&d.budget, &BTreeSet::new()).is_none());
+    }
+
+    #[test]
+    fn paste_inserts_in_order_after_active() {
+        let (mut d, a, c1, c2, _) = doc();
+        let nodes = vec![
+            BudgetNode::concept("X", "x", "m", Quantity::ZERO, Money::ZERO),
+            BudgetNode::concept("Y", "y", "m", Quantity::ZERO, Money::ZERO),
+        ];
+        let created = paste(&d.budget, Some(c1), nodes).unwrap().apply(&mut d).unwrap().1.created;
+        assert_eq!(d.budget.children_of(Some(a)), &[c1, created[0], created[1], c2]);
+    }
+}

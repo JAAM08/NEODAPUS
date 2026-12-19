@@ -1,6 +1,6 @@
 # Diseño de interfaz y experiencia de usuario: M1 (Presupuesto programable)
 
-Versión del documento: M1.0 · 18 de diciembre de 2026 · nombre del producto provisional.
+Versión del documento: M1.0 · 18 de diciembre de 2026 · producto NEODAPUS (antes neoøpus).
 
 Este documento define **todas** las pantallas de M1, aunque la mayoría se
 implemente en etapas posteriores (ver `ROADMAP_M1.md`). Cada pantalla indica su
@@ -27,7 +27,7 @@ Sólo se encontró una fuente pública y oficial de la versión 27: el folleto d
 novedades. No se localizaron manuales, ayudas ni videos oficiales de la 27 con
 pantallas del Módulo 1. Por eso:
 
-| Función | OPUS 16 (manual) | OPUS 27 (folleto) | Decisión para neoøpus |
+| Función | OPUS 16 (manual) | OPUS 27 (folleto) | Decisión para NEODAPUS |
 |---------|------------------|-------------------|------------------------|
 | Cinta de opciones por pestañas, barra de acceso rápido | Documentado | No mencionado (no hay evidencia de cambio) | Se adopta la organización por pestañas de tarea |
 | Exploradores de vistas, reportes y matrices paramétricas | Documentado | No mencionado | Se adoptan como pestañas del explorador lateral |
@@ -101,7 +101,7 @@ Relaciones principales entre vistas:
 ## 3. Ventana principal [M1.0 · implementada]
 
 ```
-┌─[▣ neoøpus M1.0]│[nuevo][abrir][guardar][deshacer][rehacer]│ Obra activa · sin guardar ───[Buscar en la obra (Ctrl+F)][◧][⬓][◐]┐ ← barra superior (grafito)
+┌─[▣ NEODAPUS M1.0]│[nuevo][abrir][guardar][deshacer][rehacer]│ Obra activa · sin guardar ───[Buscar en la obra (Ctrl+F)][◧][⬓][◐]┐ ← barra superior (grafito)
 ├──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
 │ Proyecto  Presupuesto  Insumos  Análisis  Programación  Sobrecostos  Informes  Herramientas                        [⌃] │ ← pestañas de la cinta
 │ ┌Insertar────────────┐┌Estructura─────────────────────────────┐┌Portapapeles┐┌Vista──────────────┐┌Análisis────────────┐ │
@@ -207,7 +207,7 @@ insumos) como referencia de **organización**. Se copió la disposición y el
 flujo; los íconos, colores, textos y dibujos siguen siendo propios. Lo que no
 existe todavía muestra su estructura con aviso de etapa y sin cifras.
 
-| Elemento de la referencia | En neoøpus M1.0 | Estado |
+| Elemento de la referencia | En NEODAPUS M1.0 | Estado |
 |---|---|---|
 | Explorador en árbol: obra → Propuesta / Insumos / Ejecución | Árbol: obra → Propuesta, Insumos (con conteos), Análisis, Herramientas, Ejecución (M2, atenuada) | ✓ |
 | Hoja con columnas #, Tipo, Partida, Concepto, Unidad, Cantidad, PU, Importe, % | Mismas columnas; el total va en el encabezado «Importe»; conceptos en dos renglones; agrupadores con fondo, flecha y carpeta | ✓ |
@@ -221,7 +221,7 @@ existe todavía muestra su estructura con aviso de etapa y sin cifras.
 Wireframe de la ventana después del ajuste:
 
 ```
-┌ neoøpus M1.0 │ obra                        [Buscar en la obra]  ◧ ▭ ◐ ┐
+┌ NEODAPUS M1.0 │ obra                        [Buscar en la obra]  ◧ ▭ ◐ ┐
 │ Proyecto  Presupuesto  Insumos  Análisis  Programación ...            │
 │ [Portapapeles][Editar][Buscar][Filtrar][Estructura][Cálculo][Análisis]│
 ├────────────────┬──────────────────────────────────────────────────┬──┤
@@ -241,7 +241,7 @@ Wireframe de la ventana después del ajuste:
 ```
 
 Para seguir ajustando con nuevas capturas: el árbol sale de `ExplorerGroup`
-y `ViewId::info()` (crate `neoopus-app`, `views.rs`); las columnas de la
+y `ViewId::info()` (crate `neodapus-app`, `views.rs`); las columnas de la
 hoja de `BudgetColumn` (`state.rs`); las fichas del desglose de
 `shell/context.rs`; la cinta de `shell/ribbon.rs`. Cada cambio de
 organización se anota en la bitácora.
@@ -251,7 +251,7 @@ organización se anota en la bitácora.
 ### 4.1 Inicio [M1.0 ✓]
 ```
 ┌ Inicio ─────────────────────────────────────────────────────────────────────┐
-│ ▣ neoøpus · Presupuesto programable                                        │
+│ ▣ NEODAPUS · Presupuesto programable                                        │
 │ Etapa M1.0: aplicación base…                                                │
 │ COMENZAR                              │ ESTADO DEL DESARROLLO DE M1          │
 │ [ Nueva obra…                     ]   │ [M1.0] Aplicación base               │
@@ -259,7 +259,7 @@ organización se anota en la bitácora.
 │ [ Abrir obra de demostración      ]   │ [M1.2] Catálogos de recursos         │
 │ [ Restaurar respaldo…             ]   │ …                                    │
 │ OBRAS RECIENTES                       │ [M1.9] Herramientas de productividad │
-│ obra.neoobra · C:\Obras\…             │                                      │
+│ obra.neodapus · C:\Obras\…             │                                      │
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
 Estados: sin recientes («Aún no hay obras recientes»); reciente que ya no
@@ -272,7 +272,7 @@ nombre. Enter crea, Esc cancela. La obra nueva no tiene archivo: el primer
 Guardar pide la ubicación.
 
 ### 4.3 Abrir, guardar, guardar como, cerrar, duplicar [M1.0 ✓]
-- Abrir: diálogo del sistema filtrado a `.neoobra`. Errores con causa: «no es
+- Abrir: diálogo del sistema filtrado a `.neodapus`. Errores con causa: «no es
   una obra», «versión más reciente del programa», «valor decimal inválido en
   cantidad», «presupuesto inconsistente».
 - Guardar (Ctrl+S); Guardar como (Ctrl+Mayús+S) también **duplica** la obra.

@@ -5,22 +5,22 @@ avanzó a M1.1).
 
 ## 1. Estructura de carpetas creada
 Proyecto creado desde cero en la carpeta compartida del proyecto,
-`neoopus/` (la carpeta estaba vacía salvo los archivos de referencia). Git
+`neodapus/` (la carpeta estaba vacía salvo los archivos de referencia). Git
 local inicializado en la rama `main`, sin remoto.
 
 ```
-neoopus/
+neodapus/
 ├── Cargo.toml · Cargo.lock · rustfmt.toml · .gitignore · LICENSE (GPL-3.0) · README.md
 ├── docs/  ARCHITECTURE.md · UI_UX_M1.md · ROADMAP_M1.md · BITACORA.md · ENTREGA_M1.0.md · capturas/
 └── crates/
-    ├── neoopus-domain/   dominio y modelos
-    ├── neoopus-calc/     motor de cálculo (M1.0: importes y totales)
-    ├── neoopus-app/      servicios, comandos, deshacer/rehacer, validaciones, vistas
-    ├── neoopus-store/    archivo de obra SQLite con migraciones
-    └── neoopus-desktop/  aplicación egui → ejecutable `neoopus`
+    ├── neodapus-domain/   dominio y modelos
+    ├── neodapus-calc/     motor de cálculo (M1.0: importes y totales)
+    ├── neodapus-app/      servicios, comandos, deshacer/rehacer, validaciones, vistas
+    ├── neodapus-store/    archivo de obra SQLite con migraciones
+    └── neodapus-desktop/  aplicación egui → ejecutable `neodapus`
 ```
-Nombre técnico provisional `neoopus`; extensión de obra provisional `.neoobra`.
-Ambos están centralizados en `crates/neoopus-app/src/lib.rs`.
+Nombre del producto NEODAPUS (antes neoøpus); nombre técnico `neodapus`; extensión de obra `.neodapus`.
+Ambos están centralizados en `crates/neodapus-app/src/lib.rs`.
 
 ## 2. Arquitectura implementada
 Ver `docs/ARCHITECTURE.md`. Resumen: dominio y cálculo puros (sin egui ni
@@ -51,11 +51,11 @@ datos de la obra, vista pendiente, validaciones, explorador de vistas,
 paneles ocultos 1280×720, compacto 1024×640, atajos, inicio.
 
 ## 6. Archivos principales
-`crates/neoopus-desktop/src/app.rs` (estado y despachador),
+`crates/neodapus-desktop/src/app.rs` (estado y despachador),
 `shell/*.rs` (armazón), `views/budget.rs` (hoja de presupuesto),
-`crates/neoopus-app/src/{command,history,session,budget_ops,views}.rs`,
-`crates/neoopus-domain/src/{budget,money,project}.rs`,
-`crates/neoopus-store/src/{sqlite,migrations}.rs`.
+`crates/neodapus-app/src/{command,history,session,budget_ops,views}.rs`,
+`crates/neodapus-domain/src/{budget,money,project}.rs`,
+`crates/neodapus-store/src/{sqlite,migrations}.rs`.
 
 ## 7. Resultado de compilación y pruebas
 | Comando | Resultado |
@@ -106,10 +106,10 @@ Limitaciones conocidas de M1.0:
 
 ## 10. Instrucciones para ejecutar
 Ver `README.md`. En Windows: instalar Rust (rustup), abrir PowerShell en la
-carpeta `neoopus` y ejecutar `cargo run --release -p neoopus-desktop -- --demo`.
+carpeta `neodapus` y ejecutar `cargo run --release -p neodapus-desktop -- --demo`.
 
 ## 11. Recomendación para comenzar M1.1
-1. Decidir nombre técnico y extensión de archivo (hoy `neoopus` y `.neoobra`).
+1. Decidir nombre técnico y extensión de archivo (hoy `neodapus` y `.neodapus`).
 2. Empezar por la prueba de cierre: capturar el catálogo de 44 conceptos del
    Mini Súper con sus PU capturados y comprobar el costo directo de
    $408,430.61 al centavo. Eso valida el criterio de redondeo (D-007) antes

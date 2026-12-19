@@ -1,9 +1,9 @@
-# Arquitectura de neoøpus (M1.0)
+# Arquitectura de NEODAPUS (M1.0)
 
-> Nombre comercial y nombre técnico **provisionales**. El nombre visible está en
-> `neoopus_app::APP_DISPLAY_NAME`; el técnico (`neoopus`) en los nombres de
-> crates y del ejecutable; la extensión de archivo (`.neoobra`) en
-> `neoopus_app::PROJECT_FILE_EXTENSION`. Cambiarlos es un cambio mecánico
+> Nombre del producto: **NEODAPUS** (decidido por Antonio el 19/12/2026). El nombre visible está en
+> `neodapus_app::APP_DISPLAY_NAME`; el técnico (`neodapus`) en los nombres de
+> crates y del ejecutable; la extensión de archivo (`.neodapus`) en
+> `neodapus_app::PROJECT_FILE_EXTENSION`. Cambiarlos es un cambio mecánico
 > (ver «Cómo renombrar» al final).
 
 ## 1. Objetivos de la arquitectura
@@ -25,7 +25,7 @@
 ## 2. Estructura del workspace
 
 ```
-neoopus/
+neodapus/
 ├── Cargo.toml            workspace (edición 2024, resolver 3, versiones fijadas)
 ├── Cargo.lock            versiones exactas (se versiona)
 ├── README.md
@@ -37,11 +37,11 @@ neoopus/
 │   ├── BITACORA.md       decisiones con su fuente (evidencia de sala limpia)
 │   └── capturas/         capturas generadas por el recorrido automático
 └── crates/
-    ├── neoopus-domain/   1. dominio y modelos
-    ├── neoopus-calc/     2. motor de cálculo
-    ├── neoopus-app/      3. servicios y casos de uso
-    ├── neoopus-store/    4. persistencia (SQLite)
-    └── neoopus-desktop/  5. interfaz de escritorio (egui/eframe) → binario `neoopus`
+    ├── neodapus-domain/   1. dominio y modelos
+    ├── neodapus-calc/     2. motor de cálculo
+    ├── neodapus-app/      3. servicios y casos de uso
+    ├── neodapus-store/    4. persistencia (SQLite)
+    └── neodapus-desktop/  5. interfaz de escritorio (egui/eframe) → binario `neodapus`
 ```
 
 Integraciones futuras (6) se agregarán como crates propios cuando su etapa lo
@@ -49,16 +49,16 @@ requiera, para no crear crates vacíos:
 
 | Crate futuro       | Etapa | Contenido                                                     |
 |--------------------|-------|---------------------------------------------------------------|
-| `neoopus-reports`  | M1.8  | Plantillas Typst → PDF; Excel con `rust_xlsxwriter`; Word     |
-| `neoopus-io`       | M1.9  | Importación/exportación (Excel con `calamine`, CSV, tabuladores) |
-| `neoopus-mcp`      | por decidir | Servidor MCP sobre `neoopus-app` (mismos casos de uso que la UI) |
-| `neoopus-control`  | M2    | Estimaciones y control de obra, referido al documento de M1   |
+| `neodapus-reports`  | M1.8  | Plantillas Typst → PDF; Excel con `rust_xlsxwriter`; Word     |
+| `neodapus-io`       | M1.9  | Importación/exportación (Excel con `calamine`, CSV, tabuladores) |
+| `neodapus-mcp`      | por decidir | Servidor MCP sobre `neodapus-app` (mismos casos de uso que la UI) |
+| `neodapus-control`  | M2    | Estimaciones y control de obra, referido al documento de M1   |
 
 ### Grafo de dependencias
 
 ```
                  ┌──────────────────┐
-                 │ neoopus-desktop  │  egui, eframe, egui_extras, egui_dock, rfd
+                 │ neodapus-desktop  │  egui, eframe, egui_extras, egui_dock, rfd
                  └──┬──────┬─────┬──┘
                     │      │     │
           ┌─────────▼┐ ┌───▼─────▼──────┐
@@ -80,7 +80,7 @@ depende de `egui`; sólo `store` depende de `rusqlite`.
 
 ## 3. Responsabilidades
 
-### 3.1 `neoopus-domain` — dominio y modelos
+### 3.1 `neodapus-domain` — dominio y modelos
 - Tipos de valor: `Money`, `Quantity`, `Percent` (envuelven `Decimal`),
   `RoundingPolicy` y `RoundingStrategy`. Formato contable mexicano.
 - Obra: `ProjectInfo` (datos generales, cliente y concursante con RFC, CMIC y
@@ -95,7 +95,7 @@ depende de `egui`; sólo `store` depende de `rusqlite`.
   obra, herramienta, equipo, auxiliares, matrices, fletes, trabajos).
 - Errores: `DomainError` (invariantes violadas).
 
-### 3.2 `neoopus-calc` — motor de cálculo
+### 3.2 `neodapus-calc` — motor de cálculo
 - M1.0: `concept_amount` y `BudgetTotals` (importes por concepto, totales por
   agrupador, costo directo, participación porcentual) con la política de
   redondeo de la obra. Criterio propio documentado (bitácora D-007).
@@ -104,7 +104,7 @@ depende de `egui`; sólo `store` depende de `rusqlite`.
   (M1.6, arts. 185, 211, 214, 219, 220), `schedule` (M1.7).
   Cada fórmula citará su artículo o se marcará como criterio propio.
 
-### 3.3 `neoopus-app` — servicios y casos de uso
+### 3.3 `neodapus-app` — servicios y casos de uso
 - `ProjectDocument`: todo lo que se guarda de una obra.
 - `Command`: enumeración serializable de modificaciones. `apply` devuelve el
   **comando inverso** y un `Effect` (elementos creados/eliminados). `Batch`
@@ -127,7 +127,7 @@ depende de `egui`; sólo `store` depende de `rusqlite`.
 - `messages`: bitácora de la sesión (también se envía a `tracing`).
 - `demo`: obra de demostración **marcada como tal** (`is_demo`).
 
-### 3.4 `neoopus-store` — persistencia
+### 3.4 `neodapus-store` — persistencia
 - `SqliteStore` implementa `ProjectStore` (guardar, abrir, respaldar).
 - `PRAGMA application_id = 0x4E454F31` identifica archivos de obra; se rechaza
   cualquier otro SQLite.
@@ -139,7 +139,7 @@ depende de `egui`; sólo `store` depende de `rusqlite`.
   el puerto.
 - Respaldo con la API de respaldo en línea de SQLite.
 
-### 3.5 `neoopus-desktop` — interfaz
+### 3.5 `neodapus-desktop` — interfaz
 - `app.rs`: `NeoApp` (estado de la ventana) y **despachador único** de
   `Action`. Botones, menús, atajos y el recorrido automático solo encolan
   acciones; se ejecutan al final del cuadro. No hay lógica de negocio aquí.
@@ -185,7 +185,7 @@ La UI **lee** la sesión para dibujar y **escribe** solo mediante comandos.
 
 | Estado | Dónde vive | Persistencia |
 |--------|-----------|--------------|
-| Datos de la obra | `Session::doc` | archivo `.neoobra` |
+| Datos de la obra | `Session::doc` | archivo `.neodapus` |
 | Historial | `Session::history` | solo la sesión |
 | Totales y validaciones | `Session` (derivados, se recalculan) | no se guardan |
 | Selección, contraídos, edición | `ViewStates` | solo la sesión |
@@ -239,7 +239,7 @@ de M1.
   búsqueda, operaciones de la hoja, registro de vistas, persistencia (ida y
   vuelta sin pérdida, decimales como texto, archivos ajenos o futuros,
   respaldo, datos corruptos), lógica de diálogos y de catálogos.
-- Recorrido automático de la interfaz (`neoopus --screenshot docs/capturas`):
+- Recorrido automático de la interfaz (`neodapus --screenshot docs/capturas`):
   ejecuta acciones reales, verifica su efecto y genera `verificacion.txt`.
 
 ## 10. Preparado para M2 y siguientes
@@ -251,10 +251,10 @@ de M1.
 - M2 tendrá su propio crate de dominio/servicios que referencia la versión de
   contrato del presupuesto de M1.
 
-## 11. Cómo renombrar (cuando se decida el nombre)
+## 11. Cómo renombrar (ya se hizo de neoopus a neodapus el 19/12/2026)
 
 1. Cambiar `APP_DISPLAY_NAME`, `APP_TECHNICAL_NAME` y
-   `PROJECT_FILE_EXTENSION` en `crates/neoopus-app/src/lib.rs`.
-2. Renombrar carpetas y `name` de los crates `neoopus-*` y el `[[bin]]`.
-3. Buscar y reemplazar `neoopus_` en los `use` (cambio mecánico).
+   `PROJECT_FILE_EXTENSION` en `crates/neodapus-app/src/lib.rs`.
+2. Renombrar carpetas y `name` de los crates `neodapus-*` y el `[[bin]]`.
+3. Buscar y reemplazar `neodapus_` en los `use` (cambio mecánico).
 4. `application_id` puede mantenerse para seguir abriendo obras ya creadas.
