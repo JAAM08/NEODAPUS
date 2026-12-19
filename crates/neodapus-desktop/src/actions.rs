@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use neodapus_app::ViewId;
-use neodapus_domain::NodeId;
+use neodapus_domain::{ColumnKey, NodeId};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
@@ -66,6 +66,25 @@ pub enum Action {
     Recalculate,
     ShowValidation,
     SelectNode(NodeId),
+    // Hoja (M1.1)
+    /// Cortar la selección: al pegar dentro de la hoja se mueve.
+    Cut,
+    /// Agrupar la selección en un agrupador nuevo.
+    GroupSelection,
+    /// Edición masiva por porcentaje.
+    MassEdit,
+    /// Buscar y reemplazar texto (Ctrl+H).
+    FindReplace,
+    /// Numerar o renumerar claves.
+    Renumber,
+    /// Filtrar por una columna (abre el editor de filtros).
+    FilterColumn(Option<ColumnKey>),
+    /// Quitar todos los filtros por columna.
+    ClearColumnFilters,
+    /// Desglose del concepto activo en una pestaña propia.
+    BreakdownTab,
+    /// Pegar con el asistente de columnas.
+    PasteWizard,
     // Navegación y entorno
     OpenView(ViewId),
     FocusSearch,

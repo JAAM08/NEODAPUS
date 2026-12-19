@@ -577,8 +577,7 @@ mod tests {
     #[test]
     fn scale_rounds_and_skips() {
         let (mut d, ids) = doc();
-        let mut r = RoundingPolicy::default();
-        r.unit_price_decimals = 2;
+        let r = RoundingPolicy { unit_price_decimals: 2, ..Default::default() };
         // +10 % al PU de todo el presupuesto.
         let edit = scale(&d.budget, &BTreeSet::new(), ScaleField::UnitPrice, Percent(dec!(10)), &r).unwrap();
         assert_eq!(edit.changed, 4);

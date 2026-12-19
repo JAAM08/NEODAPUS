@@ -3,13 +3,13 @@
 
 mod open;
 mod project;
+pub mod sheet;
 
 use egui::RichText;
 use neodapus_app::{APP_DISPLAY_NAME, APP_TECHNICAL_NAME, DEVELOPMENT_STAGE, PROJECT_FILE_EXTENSION};
 use neodapus_domain::ProjectInfo;
 
 use crate::app::NeoApp;
-use crate::state::BudgetColumn;
 
 pub use open::OpenDialog;
 pub use project::{ProjectDialog, Section as ParamsPage};
@@ -53,7 +53,7 @@ pub struct Dialogs {
     pub explosion: bool,
     pub project: Option<ProjectDialog>,
     project_result: Option<ProjectInfo>,
-    pub columns: bool,
+    pub sheet: sheet::SheetDialogs,
     pub about: bool,
     pub shortcuts: bool,
     pub confirm_open: bool,
@@ -101,7 +101,7 @@ pub fn show(app: &mut NeoApp, ctx: &egui::Context) {
             project::Outcome::Cancel => {}
         }
     }
-    columns(app, ctx);
+    sheet::show(app, ctx);
     confirm(app, ctx);
     about(app, ctx);
     shortcuts(app, ctx);
@@ -364,43 +364,6 @@ fn explosion(app: &mut NeoApp, ctx: &egui::Context) {
         app.dialogs.explosion = false;
         ctx.data_mut(|d| d.remove::<crate::state::ExplosionOptions>(egui::Id::unique("explosion_draft")));
     }
-}
-
-fn columns(app: &mut NeoApp, ctx: &egui::Context) {
-    if !app.dialogs.columns {
-        return;
-    }
-    let mut open = true;
-    egui::Window::new("Columnas de la hoja de presupuesto")
-        .open(&mut open)
-        .collapsible(false)
-        .resizable(false)
-        .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-        .show(ctx, |ui| {
-            ui.label(
-                RichText::new("Marque las columnas visibles. El orden y el ancho se ajustan en la hoja.")
-                    .small()
-                    .color(app.palette.text_muted),
-            );
-            for c in BudgetColumn::ALL {
-                let mut visible = !app.prefs.hidden_columns.contains(&c);
-                if ui.add_enabled(c.can_hide(), egui::Checkbox::new(&mut visible, c.label())).changed() {
-                    if visible {
-                        app.prefs.hidden_columns.remove(&c);
-                    } else {
-                        app.prefs.hidden_columns.insert(c);
-                    }
-                }
-            }
-            ui.separator();
-            ui.horizontal(|ui| {
-                if ui.button("Restablecer").clicked() {
-                    app.prefs.hidden_columns = crate::state::Prefs::default().hidden_columns;
-                }
-                ui.label(RichText::new("Campos personalizados y calculados: M1.1").small().color(app.palette.brand));
-            });
-        });
-    app.dialogs.columns = open;
 }
 
 fn confirm(app: &mut NeoApp, ctx: &egui::Context) {

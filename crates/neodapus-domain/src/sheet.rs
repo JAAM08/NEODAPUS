@@ -254,6 +254,12 @@ pub enum ColumnKey {
     Custom(FieldId),
 }
 
+impl From<BuiltinColumn> for ColumnKey {
+    fn from(b: BuiltinColumn) -> Self {
+        Self::Builtin(b)
+    }
+}
+
 impl ColumnKey {
     /// Clave con que se guarda: `p:<clave>` o `c:<id>`.
     pub fn storage_key(self) -> String {
@@ -491,8 +497,10 @@ mod tests {
 
     #[test]
     fn level_style_falls_back_to_last() {
-        let mut s = SheetSettings::default();
-        s.level_styles = vec![LevelStyle::default(), LevelStyle { italic: true, ..Default::default() }];
+        let s = SheetSettings {
+            level_styles: vec![LevelStyle::default(), LevelStyle { italic: true, ..Default::default() }],
+            ..Default::default()
+        };
         assert!(s.level_style(5).italic);
         assert!(!s.level_style(0).italic);
     }

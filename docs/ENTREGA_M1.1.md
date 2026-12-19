@@ -1,0 +1,58 @@
+# Entrega M1.1 · Obra y hoja de presupuesto (19/12/2026)
+
+## 1. Resultado
+
+Todo el alcance de M1.1 del roadmap está hecho, más lo que quedó de M1.0
+(Desglosar en pestaña nueva, Agrupar, Cortar y filtros por columna).
+**Falta la prueba de cierre** con los 44 conceptos del Mini Súper Gas La
+Última Estación: sus cantidades y precios unitarios de costo directo no están
+en los archivos del proyecto, y no se inventan cifras.
+
+## 2. Funcionalidades implementadas
+
+| Área | Qué hace | Dónde |
+|------|----------|-------|
+| Arrastrar y soltar | Asa en la columna Tipo; mueve el renglón o toda la selección (aun no contigua) antes, después o dentro de un agrupador; deshacer regresa a la posición exacta | `app::edit_ops::move_nodes` |
+| Cortar / Pegar | Ctrl+X marca la selección; pegar la mueve | `views/budget.rs`, `app.rs` |
+| Agrupar | Mete la selección en un agrupador nuevo, en el lugar del primero | `edit_ops::group_selection`, comandos `Wrap`/`Unwrap` |
+| Edición masiva | ±% sobre cantidad o PU (−100 % a +10 000 %), redondeo de la obra; PU de matriz omitidos | `edit_ops::scale` |
+| Buscar y reemplazar | Clave, descripción, unidad, notas; sin acentos ni mayúsculas, palabra completa, solo en la selección; respeta la mayúscula inicial | `domain::text`, `edit_ops::find/replace` |
+| Numerar claves | Jerárquica (01, 01.01, 01.01.001), prefijo, separador, dígitos por nivel, contadores separados, solo en selección | `edit_ops::renumber` |
+| Filtros por columna | 10 condiciones (contiene, igual, mayor, entre…) que se suman | `app::filters` |
+| Estilos por nivel | Negritas, cursiva, color de texto y fondo por nivel de agrupador | `domain::sheet::LevelStyle` |
+| Columnas | Orden, visibilidad y ancho guardados con la obra | `domain::sheet::SheetSettings` |
+| Campos personalizados | Texto, número o calculado con fórmula; importar de otra obra | `calc::formula`, `calc::custom`, `app::fields` |
+| Pegar con asistente | Texto de otro formato: el usuario dice qué es cada columna (reconoce encabezados comunes) | `app::clipboard::guess_mapping/parse_mapped` |
+| Versiones | Concurso, contrato, actualización; congelar; comparar; restaurar | `domain::version`, `app::versions` |
+| Desglose en pestaña | Ficha del concepto en su propia pestaña | `views/breakdown.rs` |
+| Datos de la obra | Divisiones del cliente (hasta 6) y logotipos PNG/JPEG | `domain::project` |
+| Obras en carpeta | Búsqueda en carpeta y subcarpetas, abrir, respaldo de varias obras verificado | `app::library` |
+| Guardado incremental | Solo escribe lo que cambió; completo si el archivo cambió por fuera | `store::incremental` |
+
+Decisiones nuevas en la bitácora: D-027 a D-035.
+
+## 3. Compilación y pruebas
+
+- `cargo fmt --all -- --check`: limpio.
+- `cargo clippy --workspace --all-targets -- -D warnings`: sin advertencias.
+- `cargo test --workspace`: 136 pruebas, todas pasan (dominio 40, cálculo 12,
+  servicios 47, persistencia 25, escritorio 12). Destacan: la propiedad de
+  arrastrar y soltar en todas las combinaciones de un árbol pequeño, y 300
+  cambios al azar guardados de forma incremental comparados con un guardado
+  completo.
+- Recorrido automático de la interfaz: **62 de 62** comprobaciones (pasos
+  24 a 38 nuevos). Capturas en `docs/capturas`.
+
+## 4. Lo que no se pudo verificar
+
+- **Prueba de cierre de los 44 conceptos:** sin datos (ver punto 1).
+- **Windows:** el código compila igual; la CI de Windows corre en cuanto se
+  suba al repositorio.
+- El arrastre con el ratón se verificó llamando a la misma función que usa la
+  interfaz al soltar; el gesto en sí no se puede simular en el recorrido.
+
+## 5. Para empezar M1.2
+
+Catálogos de recursos (captura y edición en los 8 catálogos, familias,
+historial de precios, «matrices donde se usa»). La hoja ya tiene la
+infraestructura de columnas y campos que M1.2 reutiliza en los catálogos.

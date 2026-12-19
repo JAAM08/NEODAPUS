@@ -3,10 +3,13 @@
 Programa de escritorio de presupuestos de obra, análisis de precios unitarios
 y programación para México. Rust + egui. Licencia GPL-3.0-or-later.
 
-> **Etapa actual: M1.0 (aplicación base).** Ya funcionan el armazón de la
-> ventana, la hoja de presupuesto con precio unitario capturado a mano,
-> catálogos de consulta, datos de la obra, guardar/abrir en SQLite, respaldos
-> y deshacer/rehacer. Las matrices, el salario real, el costo horario, los
+> **Etapa actual: M1.1 (obra y hoja de presupuesto).** Ya funcionan el
+> armazón de la ventana, la hoja de presupuesto con precio unitario capturado
+> a mano (arrastrar y soltar, edición masiva, buscar y reemplazar, numerar
+> claves, agrupar, filtros por columna, columnas y estilos configurables,
+> campos personalizados con fórmulas), versiones del presupuesto, datos de la
+> obra con divisiones y logotipos, obras en carpeta y respaldo de varias obras,
+> guardado incremental en SQLite y deshacer/rehacer. Las matrices, el salario real, el costo horario, los
 > sobrecostos, el programa de obra y los informes llegan en etapas
 > posteriores (ver `docs/ROADMAP_M1.md`); sus vistas existen y lo indican.
 
@@ -47,7 +50,7 @@ cargo clippy --workspace --all-targets
 
 Cada cambio que llega a GitHub pasa por el flujo `.github/workflows/ci.yml`:
 formato, compilación, Clippy sin advertencias y pruebas en Linux; el
-recorrido automático de la interfaz (32 comprobaciones) en una pantalla
+recorrido automático de la interfaz (62 comprobaciones) en una pantalla
 virtual; y pruebas y compilación en Windows. El ejecutable de Windows y las
 capturas del recorrido se descargan desde la pestaña Actions del repositorio
 (artefactos `neodapus-windows` y `capturas-del-recorrido`).
@@ -67,7 +70,7 @@ le siguen. Los números se leen con validación estricta: `1,234.50` sí;
 | Carpeta | Contenido |
 |---------|-----------|
 | `crates/neodapus-domain` | Entidades y reglas (sin interfaz ni archivos) |
-| `crates/neodapus-calc` | Motor de cálculo (en M1.0: importes y totales) |
+| `crates/neodapus-calc` | Motor de cálculo (importes, totales y fórmulas de campos calculados) |
 | `crates/neodapus-app` | Casos de uso, comandos, deshacer/rehacer, validaciones, vistas |
 | `crates/neodapus-store` | Archivo de obra SQLite con migraciones |
 | `crates/neodapus-desktop` | Aplicación de escritorio |

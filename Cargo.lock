@@ -1510,7 +1510,7 @@ dependencies = [
 
 [[package]]
 name = "neodapus-app"
-version = "0.1.0-m1.0"
+version = "0.1.0-m1.1"
 dependencies = [
  "chrono",
  "neodapus-calc",
@@ -1524,7 +1524,7 @@ dependencies = [
 
 [[package]]
 name = "neodapus-calc"
-version = "0.1.0-m1.0"
+version = "0.1.0-m1.1"
 dependencies = [
  "neodapus-domain",
  "rust_decimal",
@@ -1534,7 +1534,7 @@ dependencies = [
 
 [[package]]
 name = "neodapus-desktop"
-version = "0.1.0-m1.0"
+version = "0.1.0-m1.1"
 dependencies = [
  "arboard",
  "chrono",
@@ -1556,7 +1556,7 @@ dependencies = [
 
 [[package]]
 name = "neodapus-domain"
-version = "0.1.0-m1.0"
+version = "0.1.0-m1.1"
 dependencies = [
  "chrono",
  "rust_decimal",
@@ -1567,7 +1567,7 @@ dependencies = [
 
 [[package]]
 name = "neodapus-store"
-version = "0.1.0-m1.0"
+version = "0.1.0-m1.1"
 dependencies = [
  "chrono",
  "neodapus-app",

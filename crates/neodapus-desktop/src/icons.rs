@@ -89,6 +89,7 @@ pub enum Icon {
     Wrap,
     Levels,
     Folder,
+    Grip,
 }
 
 /// Mapea coordenadas normalizadas (0..1) al rectángulo del ícono.
@@ -576,6 +577,15 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
             pen.line(&[(0.38, 0.45), (0.38, 0.7), (0.5, 0.7)]);
         }
         Icon::Folder => pen.folder(),
+        Icon::Grip => {
+            // Asa de arrastre: dos columnas de tres puntos.
+            let rad = (rect.width() * 0.07).max(1.0);
+            for x in [0.38, 0.62] {
+                for y in [0.25, 0.5, 0.75] {
+                    painter.circle_filled(pen.at(x, y), rad, color);
+                }
+            }
+        }
     }
     let _ = vec2;
 }

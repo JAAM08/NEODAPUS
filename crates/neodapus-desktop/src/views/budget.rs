@@ -4,14 +4,24 @@ use std::str::FromStr;
 
 use egui::{Align, Key, Layout, Modifiers, RichText, Sense};
 use egui_extras::{Column, TableBuilder};
-use neodapus_app::budget_ops::{VisibleRow, visible_rows};
+use neodapus_app::budget_ops::VisibleRow;
+use neodapus_app::edit_ops::DropTarget;
+use neodapus_app::filters::{cell_value, visible_rows_filtered};
 use neodapus_app::{Command, ViewId};
-use neodapus_domain::{Money, NodeField, NodeId, NodeValue, Quantity};
+use neodapus_domain::{
+    ColumnKey, ColumnSpec, CustomFieldKind, FieldValue, Money, NodeField, NodeId, NodeValue, Quantity,
+    money::group_thousands,
+};
 
 use crate::actions::Action;
 use crate::app::NeoApp;
 use crate::icons::Icon;
-use crate::state::{BudgetColumn, CellEdit};
+use crate::state::{BudgetColumn, CellEdit, ColumnExt, DropZone};
+
+/// Lo que se arrastra en la hoja: el renglón tomado (si está seleccionado,
+/// viaja toda la selección).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DragRows(pub NodeId);
 
 const ROW_H: f32 = 22.0;
 /// Altura de un concepto: dos renglones de descripción.
@@ -23,7 +33,13 @@ const BUDGET_MIN_WIDTH: f32 = 900.0;
 pub fn sheet_rows(app: &NeoApp) -> Vec<VisibleRow> {
     let Some(session) = app.session.as_ref() else { return Vec::new() };
     let st = &app.views.budget;
-    let mut rows = visible_rows(&session.doc().budget, &st.collapsed, &st.filter);
+    let doc = session.doc();
+    let totals = session.totals();
+    let custom = session.custom_values();
+    let mut rows = visible_rows_filtered(&doc.budget, &st.collapsed, &st.filter, &st.column_filters, |id, col| {
+        let node = doc.budget.get(id).expect("renglón existente");
+        cell_value(node, col, &doc.sheet, totals.amount(id).0, |f| custom.get(id, f).and_then(|r| r.clone().ok()))
+    });
     if st.groups_only {
         rows.retain(|r| r.kind != neodapus_domain::NodeKind::Concept);
     }
@@ -60,12 +76,15 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
         |ui| {
             ui.add(
                 egui::Label::new(
-                    RichText::new("PU capturado a mano · las matrices llegan en M1.3").small().color(pal.brand),
+                    RichText::new("PU capturado a mano · arrastre el asa de la columna Tipo para mover renglones")
+                        .small()
+                        .color(pal.brand),
                 )
                 .truncate(),
             );
         },
     );
+    filter_chips(app, ui);
     ui.add_space(2.0);
 
     // El teclado se atiende también con la hoja vacía: Ctrl+V debe poder pegar.
@@ -84,6 +103,71 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
         ui.set_min_width(BUDGET_MIN_WIDTH);
         table(app, ui, &rows);
     });
+}
+
+/// Filtros por columna activos y renglones cortados, con su botón para quitarlos.
+fn filter_chips(app: &mut NeoApp, ui: &mut egui::Ui) {
+    let pal = app.palette;
+    let Some(session) = app.session.as_ref() else { return };
+    let sheet = &session.doc().sheet;
+    let labels: Vec<String> = app
+        .views
+        .budget
+        .column_filters
+        .iter()
+        .map(|f| format!("{} {} {}", column_label(sheet, f.column), f.op.label(), f.value.trim()))
+        .collect();
+    let cut = app.views.budget.cut.as_ref().map(|(ids, _)| ids.len());
+    if labels.is_empty() && cut.is_none() {
+        return;
+    }
+    let mut remove: Option<usize> = None;
+    let mut clear_cut = false;
+    ui.horizontal_wrapped(|ui| {
+        crate::icons::icon(ui, Icon::Filter, 13.0, pal.accent);
+        for (i, l) in labels.iter().enumerate() {
+            ui.label(RichText::new(l).small().color(pal.text));
+            if crate::widgets::tool_button(ui, &pal, Icon::Close, true, "Quitar este filtro").clicked() {
+                remove = Some(i);
+            }
+        }
+        if !labels.is_empty() && ui.small_button("Quitar filtros").clicked() {
+            app.queue.push(Action::ClearColumnFilters);
+        }
+        if let Some(n) = cut {
+            ui.separator();
+            crate::icons::icon(ui, Icon::Cut, 13.0, pal.brand);
+            ui.label(
+                RichText::new(format!("{n} renglón(es) cortados: seleccione el destino y pegue (Ctrl+V)"))
+                    .small()
+                    .color(pal.brand),
+            );
+            if crate::widgets::tool_button(ui, &pal, Icon::Close, true, "Cancelar el corte").clicked() {
+                clear_cut = true;
+            }
+        }
+    });
+    if let Some(i) = remove {
+        app.views.budget.column_filters.remove(i);
+    }
+    if clear_cut {
+        app.views.budget.cut = None;
+    }
+}
+
+/// Encabezado de una columna (propia o personalizada).
+pub fn column_label(sheet: &neodapus_domain::SheetSettings, key: ColumnKey) -> String {
+    match key {
+        ColumnKey::Builtin(b) => b.label().to_string(),
+        ColumnKey::Custom(f) => sheet.field(f).map_or_else(|| "?".into(), |f| f.name.clone()),
+    }
+}
+
+fn is_numeric_column(sheet: &neodapus_domain::SheetSettings, key: ColumnKey) -> bool {
+    match key {
+        ColumnKey::Builtin(b) => b.is_numeric(),
+        ColumnKey::Custom(f) => sheet.field(f).is_some_and(|f| f.kind.is_numeric()),
+    }
 }
 
 fn empty_state(app: &mut NeoApp, ui: &mut egui::Ui) {
@@ -157,6 +241,7 @@ fn keyboard(app: &mut NeoApp, ui: &mut egui::Ui, rows: &[VisibleRow]) {
     for e in events {
         match e {
             egui::Event::Copy => app.queue.push(Action::Copy),
+            egui::Event::Cut => app.queue.push(Action::Cut),
             egui::Event::Paste(text) => {
                 app.paste_text(&text);
                 return;
@@ -234,10 +319,28 @@ fn keyboard(app: &mut NeoApp, ui: &mut egui::Ui, rows: &[VisibleRow]) {
     }
 }
 
-fn cell_text(app: &NeoApp, id: NodeId, col: BudgetColumn) -> String {
+fn cell_text(app: &NeoApp, id: NodeId, key: ColumnKey) -> String {
     let Some(s) = app.session.as_ref() else { return String::new() };
     let Some(n) = s.doc().budget.get(id) else { return String::new() };
     let r = s.doc().info.rounding;
+    let col = match key {
+        ColumnKey::Builtin(b) => b,
+        ColumnKey::Custom(fid) => {
+            let Some(f) = s.doc().sheet.field(fid) else { return String::new() };
+            return match &f.kind {
+                CustomFieldKind::Text | CustomFieldKind::Number { .. } => match n.extra.get(&fid) {
+                    Some(FieldValue::Text(t)) => t.clone(),
+                    Some(FieldValue::Number(v)) => group_thousands(*v, f.kind.decimals()),
+                    None => String::new(),
+                },
+                CustomFieldKind::Formula { decimals, .. } => match s.custom_values().get(id, fid) {
+                    Some(Ok(v)) => group_thousands(*v, *decimals),
+                    Some(Err(_)) => "#ERROR".into(),
+                    None => String::new(),
+                },
+            };
+        }
+    };
     match col {
         BudgetColumn::Code => n.code.clone(),
         BudgetColumn::Description => n.description.clone(),
@@ -251,27 +354,35 @@ fn cell_text(app: &NeoApp, id: NodeId, col: BudgetColumn) -> String {
     }
 }
 
-fn editable(app: &NeoApp, id: NodeId, col: BudgetColumn) -> bool {
-    let kind = app.session.as_ref().and_then(|s| s.doc().budget.get(id)).map(|n| n.kind);
-    match (col.field(), kind) {
-        (Some(f), Some(k)) => f.applies_to(k),
-        _ => false,
+/// Mensaje de error de un campo calculado (para la ayuda emergente).
+fn formula_error(app: &NeoApp, id: NodeId, key: ColumnKey) -> Option<String> {
+    let ColumnKey::Custom(fid) = key else { return None };
+    app.session.as_ref()?.custom_values().get(id, fid)?.clone().err()
+}
+
+fn editable(app: &NeoApp, id: NodeId, key: ColumnKey) -> bool {
+    let Some(s) = app.session.as_ref() else { return false };
+    let Some(n) = s.doc().budget.get(id) else { return false };
+    match key {
+        ColumnKey::Builtin(b) => b.field().is_some_and(|f| f.applies_to(n.kind)),
+        ColumnKey::Custom(fid) => s.doc().sheet.field(fid).is_some_and(|f| f.kind.is_capturable()),
     }
 }
 
-pub fn start_edit(app: &mut NeoApp, id: NodeId, col: BudgetColumn) {
+pub fn start_edit(app: &mut NeoApp, id: NodeId, col: impl Into<ColumnKey>) {
+    let col = col.into();
     if !editable(app, id, col) {
         return;
     }
-    let buffer = match col {
-        BudgetColumn::Quantity | BudgetColumn::UnitPrice => {
-            let n = app.session.as_ref().and_then(|s| s.doc().budget.get(id));
-            match (col, n) {
-                (BudgetColumn::Quantity, Some(n)) => n.quantity.0.normalize().to_string(),
-                (BudgetColumn::UnitPrice, Some(n)) => n.unit_price.0.normalize().to_string(),
-                _ => String::new(),
-            }
-        }
+    let n = app.session.as_ref().and_then(|s| s.doc().budget.get(id));
+    let buffer = match (col, n) {
+        (ColumnKey::Builtin(BudgetColumn::Quantity), Some(n)) => n.quantity.0.normalize().to_string(),
+        (ColumnKey::Builtin(BudgetColumn::UnitPrice), Some(n)) => n.unit_price.0.normalize().to_string(),
+        (ColumnKey::Custom(fid), Some(n)) => match n.extra.get(&fid) {
+            Some(FieldValue::Number(v)) => v.normalize().to_string(),
+            Some(FieldValue::Text(t)) => t.clone(),
+            None => String::new(),
+        },
         _ => cell_text(app, id, col),
     };
     app.views.budget.select_only(id);
@@ -281,7 +392,23 @@ pub fn start_edit(app: &mut NeoApp, id: NodeId, col: BudgetColumn) {
 /// Intenta aplicar la edición; devuelve `true` si terminó (aplicada o sin cambios).
 fn commit_edit(app: &mut NeoApp) -> bool {
     let Some(edit) = app.views.budget.editing.clone() else { return true };
-    let Some(field) = edit.column.field() else { return true };
+    if let ColumnKey::Custom(fid) = edit.column {
+        let Some(s) = app.session.as_ref() else { return true };
+        let cmd = match neodapus_app::fields::set_value(&s.doc().sheet, edit.id, fid, &edit.buffer) {
+            Ok(c) => c,
+            Err(e) => return fail(app, &e.to_string()),
+        };
+        let current = s.doc().budget.get(edit.id).and_then(|n| n.extra.get(&fid).cloned());
+        app.views.budget.editing = None;
+        if let Command::SetExtra { value, .. } = &cmd
+            && *value != current
+        {
+            app.execute(cmd);
+        }
+        return true;
+    }
+    let ColumnKey::Builtin(builtin) = edit.column else { return true };
+    let Some(field) = builtin.field() else { return true };
     let value = match field {
         NodeField::Quantity => match Quantity::from_str(edit.buffer.trim()) {
             Ok(q) if !q.is_negative() => NodeValue::Quantity(q),
@@ -311,17 +438,19 @@ fn fail(app: &mut NeoApp, msg: &str) -> bool {
     false
 }
 
-fn next_editable(app: &NeoApp, id: NodeId, from: BudgetColumn, backwards: bool) -> Option<BudgetColumn> {
-    let cols = app.prefs.visible_columns();
+fn next_editable(app: &NeoApp, id: NodeId, from: ColumnKey, backwards: bool) -> Option<ColumnKey> {
+    let cols: Vec<ColumnKey> = app.session.as_ref()?.doc().sheet.visible_columns().iter().map(|c| c.key).collect();
     let idx = cols.iter().position(|c| *c == from)?;
-    let order: Vec<BudgetColumn> =
+    let order: Vec<ColumnKey> =
         if backwards { cols[..idx].iter().rev().copied().collect() } else { cols[idx + 1..].to_vec() };
     order.into_iter().find(|c| editable(app, id, *c))
 }
 
 fn table(app: &mut NeoApp, ui: &mut egui::Ui, rows: &[VisibleRow]) {
     let pal = app.palette;
-    let cols = app.prefs.visible_columns();
+    let Some(session) = app.session.as_ref() else { return };
+    let sheet = session.doc().sheet.clone();
+    let cols: Vec<ColumnSpec> = sheet.visible_columns();
     let scroll_idx = app.views.budget.scroll_to.take().and_then(|id| rows.iter().position(|r| r.id == id));
     let wrap = app.prefs.wrap_rows;
     // Los conceptos ocupan dos renglones de texto; los agrupadores, uno.
@@ -345,18 +474,39 @@ fn table(app: &mut NeoApp, ui: &mut egui::Ui, rows: &[VisibleRow]) {
         heights[..first].iter().map(|h| h + spacing).sum::<f32>()
     });
 
+    // El estado de la tabla (anchos) depende de la configuración guardada en la
+    // obra: si cambia, la tabla vuelve a tomar los anchos guardados.
+    let layout_salt = {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        for c in &cols {
+            c.key.storage_key().hash(&mut h);
+            c.width.hash(&mut h);
+        }
+        h.finish()
+    };
+    let requested: Vec<f32> = cols
+        .iter()
+        .map(|c| {
+            c.width.map(f32::from).unwrap_or(match c.key {
+                ColumnKey::Builtin(b) => b.width_px(),
+                ColumnKey::Custom(_) => 100.0,
+            })
+        })
+        .collect();
+    let dragging = egui::DragAndDrop::has_payload_of_type::<DragRows>(ui.ctx());
     let mut builder = TableBuilder::new(ui)
-        .id_salt("budget_table")
+        .id_salt(("budget_table", layout_salt))
         .striped(false)
         .resizable(true)
         .sense(Sense::click())
         .cell_layout(Layout::left_to_right(Align::Center))
         .auto_shrink([false, false]);
-    for c in &cols {
-        let col = if *c == BudgetColumn::Description {
+    for (c, w) in cols.iter().zip(&requested) {
+        let col = if c.key == ColumnKey::Builtin(BudgetColumn::Description) {
             Column::remainder().at_least(200.0).clip(true)
         } else {
-            Column::initial(c.default_width()).at_least(40.0).clip(true)
+            Column::initial(*w).at_least(f32::from(neodapus_domain::MIN_COLUMN_WIDTH)).clip(true)
         };
         builder = builder.column(col);
     }
@@ -366,25 +516,34 @@ fn table(app: &mut NeoApp, ui: &mut egui::Ui, rows: &[VisibleRow]) {
 
     // Acciones diferidas (no se puede mutar la sesión mientras se dibuja).
     let mut clicked: Option<(NodeId, Modifiers)> = None;
-    let mut double: Option<(NodeId, BudgetColumn)> = None;
+    let mut double: Option<(NodeId, ColumnKey)> = None;
     let mut toggle: Option<NodeId> = None;
     let mut edit_result: Option<EditOutcome> = None;
     let mut context_target: Option<NodeId> = None;
+    let mut dropped: Option<(NodeId, NodeId, DropZone)> = None;
+    let mut hint: Option<(NodeId, DropZone)> = None;
+    let mut header_widths: Vec<f32> = Vec::with_capacity(cols.len());
+    let mut header_menu: Option<Action> = None;
 
-    let level_labels: Vec<String> = app.session.as_ref().map(|s| s.doc().info.level_labels.clone()).unwrap_or_default();
-    let direct_cost = app.session.as_ref().map(|s| s.totals().direct_cost.format(2)).unwrap_or_default();
+    let level_labels: Vec<String> = session.doc().info.level_labels.clone();
+    let direct_cost = session.totals().direct_cost.format(2);
+    let filtered: Vec<ColumnKey> = app.views.budget.column_filters.iter().map(|f| f.column).collect();
+    let current_hint = app.views.budget.drop_hint;
 
     builder
         .header(24.0, |mut header| {
             for c in &cols {
-                header.col(|ui| {
-                    let label = if *c == BudgetColumn::Amount {
+                let (rect, resp) = header.col(|ui| {
+                    let mut label = if c.key == ColumnKey::Builtin(BudgetColumn::Amount) {
                         format!("Importe {direct_cost}")
                     } else {
-                        c.label().to_string()
+                        column_label(&sheet, c.key)
                     };
+                    if filtered.contains(&c.key) {
+                        label = format!("{label} (filtrada)");
+                    }
                     let text = RichText::new(label).strong().size(11.5).color(pal.text);
-                    if c.is_numeric() {
+                    if is_numeric_column(&sheet, c.key) {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             ui.add(egui::Label::new(text).truncate())
                         });
@@ -392,6 +551,23 @@ fn table(app: &mut NeoApp, ui: &mut egui::Ui, rows: &[VisibleRow]) {
                         ui.with_layout(Layout::centered_and_justified(egui::Direction::LeftToRight), |ui| {
                             ui.add(egui::Label::new(text).truncate())
                         });
+                    }
+                });
+                header_widths.push(rect.width());
+                let key = c.key;
+                resp.context_menu(|ui| {
+                    ui.set_min_width(220.0);
+                    if ui.button("Filtrar por esta columna…").clicked() {
+                        header_menu = Some(Action::FilterColumn(Some(key)));
+                        ui.close();
+                    }
+                    if filtered.contains(&key) && ui.button("Quitar filtros").clicked() {
+                        header_menu = Some(Action::ClearColumnFilters);
+                        ui.close();
+                    }
+                    if ui.button("Configurar columnas…").clicked() {
+                        header_menu = Some(Action::ConfigureColumns);
+                        ui.close();
                     }
                 });
             }
@@ -402,31 +578,50 @@ fn table(app: &mut NeoApp, ui: &mut egui::Ui, rows: &[VisibleRow]) {
                 let r = rows[index];
                 let is_group = r.kind == neodapus_domain::NodeKind::Group;
                 let selected = app.views.budget.selection.contains(&r.id);
+                let style = sheet.level_style(r.depth);
+                let fill = if is_group {
+                    style.fill_color.map(|[r, g, b]| egui::Color32::from_rgb(r, g, b)).unwrap_or(pal.group_row(r.depth))
+                } else {
+                    egui::Color32::TRANSPARENT
+                };
+                let group_text = style.text_color.map(|[r, g, b]| egui::Color32::from_rgb(r, g, b));
                 row.set_selected(selected);
                 for c in &cols {
                     let (_rect, resp) = row.col(|ui| {
                         if is_group && !selected {
-                            ui.painter().rect_filled(
-                                ui.max_rect().expand2(egui::vec2(4.0, 1.0)),
-                                0.0,
-                                pal.group_row(r.depth),
-                            );
+                            ui.painter().rect_filled(ui.max_rect().expand2(egui::vec2(4.0, 1.0)), 0.0, fill);
                         }
                         let editing_here =
-                            app.views.budget.editing.as_ref().is_some_and(|e| e.id == r.id && e.column == *c);
+                            app.views.budget.editing.as_ref().is_some_and(|e| e.id == r.id && e.column == c.key);
                         if editing_here {
                             edit_result = edit_cell(app, ui);
                             return;
                         }
                         let dim = |rt: RichText| if r.is_match { rt } else { rt.color(pal.text_muted) };
-                        match c {
-                            BudgetColumn::RowNumber => {
+                        let group_style = |rt: RichText| {
+                            let mut rt = rt.color(group_text.unwrap_or(pal.text));
+                            if style.bold {
+                                rt = rt.strong();
+                            }
+                            if style.italic {
+                                rt = rt.italics();
+                            }
+                            rt
+                        };
+                        match c.key {
+                            ColumnKey::Builtin(BudgetColumn::RowNumber) => {
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                     ui.label(RichText::new((index + 1).to_string()).size(11.0).color(pal.text_muted));
                                 });
                             }
-                            BudgetColumn::Kind => {
+                            ColumnKey::Builtin(BudgetColumn::Kind) => {
                                 ui.spacing_mut().item_spacing.x = 3.0;
+                                // Asa para arrastrar el renglón (y la selección, si es parte de ella).
+                                ui.dnd_drag_source(egui::Id::unique(("drag_row", r.id)), DragRows(r.id), |ui| {
+                                    crate::icons::icon(ui, crate::icons::Icon::Grip, 12.0, pal.text_muted);
+                                })
+                                .response
+                                .on_hover_text("Arrastre para mover el renglón (o la selección)");
                                 ui.add_space(r.depth as f32 * 12.0);
                                 if is_group {
                                     let collapsed = app.views.budget.collapsed.contains(&r.id);
@@ -453,7 +648,7 @@ fn table(app: &mut NeoApp, ui: &mut egui::Ui, rows: &[VisibleRow]) {
                                     let lvl =
                                         level_labels.get(r.depth).or(level_labels.last()).cloned().unwrap_or_default();
                                     ui.add(
-                                        egui::Label::new(dim(RichText::new(lvl).strong().color(pal.text)))
+                                        egui::Label::new(dim(group_style(RichText::new(lvl))))
                                             .truncate()
                                             .selectable(false),
                                     );
@@ -467,11 +662,11 @@ fn table(app: &mut NeoApp, ui: &mut egui::Ui, rows: &[VisibleRow]) {
                                     );
                                 }
                             }
-                            BudgetColumn::Description => {
-                                let text = cell_text(app, r.id, *c);
+                            ColumnKey::Builtin(BudgetColumn::Description) => {
+                                let text = cell_text(app, r.id, c.key);
                                 if is_group {
                                     ui.add(
-                                        egui::Label::new(dim(RichText::new(text).strong().color(pal.text)))
+                                        egui::Label::new(dim(group_style(RichText::new(text))))
                                             .truncate()
                                             .selectable(false),
                                     );
@@ -485,32 +680,42 @@ fn table(app: &mut NeoApp, ui: &mut egui::Ui, rows: &[VisibleRow]) {
                                     }
                                 }
                             }
-                            _ => {
-                                let text = cell_text(app, r.id, *c);
+                            key => {
+                                let text = cell_text(app, r.id, key);
+                                let error = formula_error(app, r.id, key);
                                 let mut rt = RichText::new(text);
                                 if is_group {
-                                    rt = rt.strong().color(if *c == BudgetColumn::Code && r.depth == 0 {
-                                        pal.brand
-                                    } else {
-                                        pal.text
-                                    });
+                                    rt = group_style(rt);
+                                    if key == ColumnKey::Builtin(BudgetColumn::Code)
+                                        && r.depth == 0
+                                        && group_text.is_none()
+                                    {
+                                        rt = rt.color(pal.brand);
+                                    }
                                 }
                                 rt = dim(rt);
-                                if *c == BudgetColumn::Origin {
+                                if key == ColumnKey::Builtin(BudgetColumn::Origin) {
                                     rt = rt.small().color(pal.text_muted);
                                 }
-                                if c.is_numeric() {
+                                if error.is_some() {
+                                    rt = rt.color(pal.error);
+                                }
+                                let resp = if is_numeric_column(&sheet, key) {
                                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                        ui.add(egui::Label::new(rt.monospace()).truncate().selectable(false));
-                                    });
+                                        ui.add(egui::Label::new(rt.monospace()).truncate().selectable(false))
+                                    })
+                                    .inner
                                 } else {
-                                    ui.add(egui::Label::new(rt).truncate().selectable(false));
+                                    ui.add(egui::Label::new(rt).truncate().selectable(false))
+                                };
+                                if let Some(e) = error {
+                                    resp.on_hover_text(e);
                                 }
                             }
                         }
                     });
                     if resp.double_clicked() {
-                        double = Some((r.id, *c));
+                        double = Some((r.id, c.key));
                     } else if resp.clicked() {
                         clicked = Some((r.id, resp.ctx.input(|i| i.modifiers)));
                     }
@@ -518,9 +723,70 @@ fn table(app: &mut NeoApp, ui: &mut egui::Ui, rows: &[VisibleRow]) {
                         context_target = Some(r.id);
                     }
                 }
-                row.response().context_menu(|ui| context_menu(app, ui, r.id));
+                let resp = row.response();
+                // Soltar renglones arrastrados: antes, dentro (agrupador) o después.
+                if dragging
+                    && let Some(pos) = resp.ctx.pointer_interact_pos()
+                    && resp.rect.contains(pos)
+                {
+                    let t = (pos.y - resp.rect.top()) / resp.rect.height().max(1.0);
+                    let zone = DropZone::from_fraction(t, is_group);
+                    hint = Some((r.id, zone));
+                    if let Some(p) = resp.dnd_release_payload::<DragRows>() {
+                        dropped = Some((p.0, r.id, zone));
+                    }
+                }
+                if current_hint.is_some_and(|(id, _)| id == r.id) {
+                    let zone = current_hint.map(|(_, z)| z).unwrap_or(DropZone::After);
+                    let rect = resp.rect;
+                    let stroke = egui::Stroke::new(2.0, pal.accent);
+                    match zone {
+                        DropZone::Before => {
+                            resp.ctx.debug_painter().hline(rect.x_range(), rect.top(), stroke);
+                        }
+                        DropZone::After => {
+                            resp.ctx.debug_painter().hline(rect.x_range(), rect.bottom(), stroke);
+                        }
+                        DropZone::Inside => {
+                            resp.ctx.debug_painter().rect_stroke(rect, 2.0, stroke, egui::StrokeKind::Inside);
+                        }
+                    }
+                }
+                resp.context_menu(|ui| context_menu(app, ui, r.id));
             });
         });
+    app.views.budget.drop_hint = if dragging { hint } else { None };
+    if let Some(a) = header_menu {
+        app.queue.push(a);
+    }
+
+    // Anchos: al soltar el borde de una columna se guarda el ancho nuevo con la obra.
+    let pointer_down = ui.input(|i| i.pointer.any_down());
+    let released = ui.input(|i| i.pointer.any_released());
+    let st = &mut app.views.budget;
+    if pointer_down && st.width_baseline.is_none() {
+        st.width_baseline = Some(header_widths.clone());
+    } else if released
+        && let Some(base) = st.width_baseline.take()
+        && base.len() == header_widths.len()
+    {
+        let mut new_sheet = sheet.clone();
+        let mut changed = false;
+        for ((c, (old, new)), req) in cols.iter().zip(base.iter().zip(&header_widths)).zip(&requested) {
+            if c.key == ColumnKey::Builtin(BudgetColumn::Description) || (new - old).abs() < 1.5 {
+                continue;
+            }
+            if let Some(Command::SetSheet(s)) = neodapus_app::fields::set_width(&new_sheet, c.key, req + (new - old)) {
+                new_sheet = *s;
+                changed = true;
+            }
+        }
+        if changed {
+            app.execute(Command::SetSheet(Box::new(new_sheet)));
+        }
+    } else if !pointer_down {
+        st.width_baseline = None;
+    }
 
     // Aplicar resultados de la edición.
     match edit_result {
@@ -538,6 +804,9 @@ fn table(app: &mut NeoApp, ui: &mut egui::Ui, rows: &[VisibleRow]) {
         Some(EditOutcome::Cancel) => app.views.budget.editing = None,
         None => {}
     }
+    if let Some((dragged, onto, zone)) = dropped {
+        drop_rows(app, dragged, onto, zone);
+    }
     if let Some(id) = toggle {
         let c = &mut app.views.budget.collapsed;
         if !c.remove(&id) {
@@ -552,8 +821,10 @@ fn table(app: &mut NeoApp, ui: &mut egui::Ui, rows: &[VisibleRow]) {
     if let Some((id, col)) = double {
         if editable(app, id, col) {
             start_edit(app, id, col);
-        } else if col == BudgetColumn::Amount || col == BudgetColumn::Share {
+        } else if matches!(col, ColumnKey::Builtin(BudgetColumn::Amount | BudgetColumn::Share)) {
             app.log.info("El importe se calcula: cantidad × precio unitario.");
+        } else if matches!(col, ColumnKey::Custom(_)) {
+            app.log.info("Ese campo se calcula con su fórmula (Herramientas › Campos).");
         }
     } else if let Some((id, mods)) = clicked {
         if app.views.budget.editing.is_some() {
@@ -580,6 +851,37 @@ fn table(app: &mut NeoApp, ui: &mut egui::Ui, rows: &[VisibleRow]) {
     }
 }
 
+/// Mueve lo arrastrado: la selección completa si el renglón tomado es parte
+/// de ella; si no, solo ese renglón.
+pub fn drop_rows(app: &mut NeoApp, dragged: NodeId, onto: NodeId, zone: DropZone) {
+    let Some(s) = app.session.as_ref() else { return };
+    let sel = if app.views.budget.selection.contains(&dragged) {
+        app.views.budget.selection.clone()
+    } else {
+        [dragged].into()
+    };
+    let target = match zone {
+        DropZone::Before => DropTarget::Before(onto),
+        DropZone::After => DropTarget::After(onto),
+        DropZone::Inside => DropTarget::Inside(onto),
+    };
+    match neodapus_app::edit_ops::move_nodes(&s.doc().budget, &sel, target) {
+        Ok(Some(cmd)) => {
+            let label = cmd.label();
+            if app.execute(cmd).is_some() {
+                app.views.budget.selection = sel;
+                app.views.budget.active = Some(dragged);
+                if zone == DropZone::Inside {
+                    app.views.budget.collapsed.remove(&onto);
+                }
+                app.log.info(format!("{label}. Ctrl+Z para deshacer."));
+            }
+        }
+        Ok(None) => {}
+        Err(e) => app.log.warn(format!("No se puede mover ahí: {e}")),
+    }
+}
+
 enum EditOutcome {
     Commit,
     CommitAndMove { backwards: bool },
@@ -589,7 +891,7 @@ enum EditOutcome {
 fn edit_cell(app: &mut NeoApp, ui: &mut egui::Ui) -> Option<EditOutcome> {
     let pal = app.palette;
     let edit = app.views.budget.editing.as_mut()?;
-    let numeric = edit.column.is_numeric();
+    let numeric = app.session.as_ref().is_some_and(|s| is_numeric_column(&s.doc().sheet, edit.column));
     let mut te = egui::TextEdit::singleline(&mut edit.buffer)
         .desired_width(f32::INFINITY)
         .id(egui::Id::unique("budget_cell_edit"));
@@ -640,14 +942,7 @@ fn context_menu(app: &mut NeoApp, ui: &mut egui::Ui, id: NodeId) {
     pick(ui, I::Pencil, "Modificar", "F2", Action::EditActive);
     pick(ui, I::Delete, "Eliminar", "Supr", Action::Delete);
     pick(ui, I::Matrix, "Desglosar", "Mayús+F2", Action::ShowBreakdown);
-    menu_future(
-        ui,
-        &pal,
-        Some(I::Matrix),
-        "Desglosar en pestaña nueva",
-        Stage::M1_3,
-        "Matriz del concepto en otra pestaña",
-    );
+    pick(ui, I::Matrix, "Desglosar en pestaña nueva", "Ctrl+Mayús+F2", Action::BreakdownTab);
     menu_future(ui, &pal, Some(I::Gantt), "Reiniciar actividad", Stage::M1_7, "Quitar fechas y duración del programa");
     menu_future(ui, &pal, Some(I::Close), "Desasociar matriz", Stage::M1_3, "Volver al precio unitario capturado");
     ui.separator();
@@ -656,15 +951,22 @@ fn context_menu(app: &mut NeoApp, ui: &mut egui::Ui, id: NodeId) {
     pick(ui, I::Search, "En catálogos", "F5", Action::FocusSearch);
     ui.separator();
     menu_future(ui, &pal, Some(I::Family), "Cambiar familia", Stage::M1_2, "Familia y subfamilia del concepto");
-    menu_future(ui, &pal, Some(I::Cut), "Cortar", Stage::M1_1, "Cortar y pegar renglones");
+    pick(ui, I::Cut, "Cortar", "Ctrl+X", Action::Cut);
     pick(ui, I::Copy, "Copiar", "Ctrl+C", Action::Copy);
     pick(ui, I::Paste, "Pegar", "Ctrl+V", Action::Paste);
     pick(ui, I::Table, "Copiar con encabezados", "", Action::CopyWithHeaders);
+    pick(ui, I::Import, "Pegar con asistente…", "", Action::PasteWizard);
+    ui.separator();
+    pick(ui, I::AddGroup, "Agrupar selección…", "Ctrl+Mayús+J", Action::GroupSelection);
+    pick(ui, I::Percent, "Edición masiva…", "", Action::MassEdit);
+    pick(ui, I::Search, "Buscar y reemplazar…", "Ctrl+H", Action::FindReplace);
+    pick(ui, I::Levels, "Numerar claves…", "", Action::Renumber);
     ui.separator();
     pick(ui, I::Up, "Subir", "Alt+Arriba", Action::MoveUp);
     pick(ui, I::Down, "Bajar", "Alt+Abajo", Action::MoveDown);
     pick(ui, I::Indent, "Sangrar", "Alt+Der.", Action::Indent);
     pick(ui, I::Outdent, "Desangrar", "Alt+Izq.", Action::Outdent);
+    pick(ui, I::Filter, "Filtrar por columna…", "", Action::FilterColumn(None));
     pick(ui, I::Columns, "Columnas…", "", Action::ConfigureColumns);
     if let Some(a) = act {
         // La acción se aplica al renglón del menú.

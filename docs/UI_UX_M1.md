@@ -629,7 +629,7 @@ logotipos); vista preliminar con configuración de página; salida a PDF,
 Excel y **Word** (Word verificado en OPUS 27). Primeros tres formatos a
 definir con Antonio.
 
-## 12. Atajos de teclado (vigentes en M1.0)
+## 12. Atajos de teclado (vigentes en M1.1)
 
 | Atajo | Acción |
 |-------|--------|
@@ -648,7 +648,10 @@ definir con Antonio.
 | ← → | Contraer / expandir agrupador |
 | Alt+↑ / Alt+↓ | Subir / bajar |
 | Alt+→ / Alt+← | Sangrar / desangrar |
-| Ctrl+C / Ctrl+V | Copiar / pegar renglones (formato Excel) |
+| Ctrl+C / Ctrl+X / Ctrl+V | Copiar / cortar / pegar renglones (formato Excel; otro formato abre el asistente) |
+| Ctrl+H | Buscar y reemplazar |
+| Ctrl+Mayús+J | Agrupar la selección |
+| Ctrl+Mayús+F2 | Desglosar en pestaña nueva |
 | Ctrl+A | Seleccionar todo lo visible |
 | F7 / F8 | Explorador / panel contextual |
 | Ctrl+F1 | Contraer la cinta |
@@ -693,3 +696,25 @@ La cinta reservará una pestaña «Control» (estimaciones, avances, Kanban,
 indicadores) que sólo aparece cuando el módulo M2 esté presente; la hoja de
 presupuesto mostrará la versión de contrato congelada como base de M2. M1 no
 cambia para ello.
+
+## 16. Lo que agregó M1.1 (19/12/2026)
+
+- **Hoja:** asa de arrastre en la columna Tipo (soltar arriba, abajo o en la
+  mitad de un agrupador para meterlo), Cortar/Pegar, Agrupar, Edición masiva
+  por porcentaje, Buscar y reemplazar, Numerar claves, filtros por columna
+  (menú del encabezado o cinta «Filtrar · Por columna»; chips con «Quitar
+  filtros»), estilos por nivel en los agrupadores.
+- **Columnas y estilos** (cinta «Hoja · Columnas»): orden con flechas,
+  visibilidad, ancho en puntos; el ancho también se guarda al arrastrar el
+  borde del encabezado.
+- **Campos personalizados** (vista propia): texto, número o calculado con
+  fórmula; importar campos de otra obra.
+- **Versiones del presupuesto** (vista propia): guardar de concurso, contrato
+  o actualización; congelar, renombrar, comparar, restaurar y eliminar.
+- **Desglose en pestaña** del concepto activo.
+- **Obras en carpeta** (Inicio y Herramientas): búsqueda en carpeta y
+  subcarpetas con filtro, abrir y respaldar varias obras.
+- **Datos de la obra:** divisiones del cliente y logotipos del cliente y del
+  concursante.
+
+Capturas 24 a 38 en `docs/capturas`.

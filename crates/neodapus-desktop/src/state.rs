@@ -4,89 +4,23 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 
-use neodapus_domain::{NodeField, NodeId, ResourceId, ResourceKind};
+use neodapus_app::filters::ColumnFilter;
+use neodapus_domain::{ColumnKey, NodeId, ResourceId, ResourceKind, VersionId};
 use serde::{Deserialize, Serialize};
 
 use crate::theme::ThemeMode;
 
-/// Columnas de la hoja de presupuesto.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum BudgetColumn {
-    RowNumber,
-    Kind,
-    Code,
-    Description,
-    Unit,
-    Quantity,
-    UnitPrice,
-    Amount,
-    Share,
-    Origin,
+/// Columnas propias de la hoja (definidas en el dominio; se guardan con la obra).
+pub use neodapus_domain::BuiltinColumn as BudgetColumn;
+
+/// Extensiones de interfaz para las columnas propias.
+pub trait ColumnExt {
+    fn width_px(self) -> f32;
 }
 
-impl BudgetColumn {
-    pub const ALL: [BudgetColumn; 10] = [
-        Self::RowNumber,
-        Self::Kind,
-        Self::Code,
-        Self::Description,
-        Self::Unit,
-        Self::Quantity,
-        Self::UnitPrice,
-        Self::Amount,
-        Self::Share,
-        Self::Origin,
-    ];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::RowNumber => "#",
-            Self::Kind => "Tipo",
-            Self::Code => "Partida",
-            Self::Description => "Concepto",
-            Self::Unit => "Unidad",
-            Self::Quantity => "Cantidad",
-            Self::UnitPrice => "PU",
-            Self::Amount => "Importe",
-            Self::Share => "%",
-            Self::Origin => "Origen del PU",
-        }
-    }
-
-    /// Campo editable que corresponde a la columna, si lo hay.
-    pub fn field(self) -> Option<NodeField> {
-        match self {
-            Self::Code => Some(NodeField::Code),
-            Self::Description => Some(NodeField::Description),
-            Self::Unit => Some(NodeField::Unit),
-            Self::Quantity => Some(NodeField::Quantity),
-            Self::UnitPrice => Some(NodeField::UnitPrice),
-            _ => None,
-        }
-    }
-
-    pub fn default_width(self) -> f32 {
-        match self {
-            Self::RowNumber => 34.0,
-            Self::Kind => 128.0,
-            Self::Code => 74.0,
-            Self::Description => 400.0,
-            Self::Unit => 50.0,
-            Self::Quantity => 88.0,
-            Self::UnitPrice => 100.0,
-            Self::Amount => 128.0,
-            Self::Share => 60.0,
-            Self::Origin => 92.0,
-        }
-    }
-
-    pub fn is_numeric(self) -> bool {
-        matches!(self, Self::Quantity | Self::UnitPrice | Self::Amount | Self::Share | Self::RowNumber)
-    }
-
-    /// La descripción no se puede ocultar: es el ancla de la hoja.
-    pub fn can_hide(self) -> bool {
-        !matches!(self, Self::Description)
+impl ColumnExt for BudgetColumn {
+    fn width_px(self) -> f32 {
+        f32::from(self.default_width())
     }
 }
 
@@ -145,7 +79,6 @@ pub struct Prefs {
     pub ribbon_collapsed: bool,
     pub right_panel: Option<RightPanel>,
     pub context_tab: ContextTab,
-    pub hidden_columns: HashSet<BudgetColumn>,
     pub recent: Vec<PathBuf>,
     /// Último acceso a cada obra reciente, ya formateado (dd/mm/aaaa hh:mm).
     pub recent_access: HashMap<PathBuf, String>,
@@ -164,7 +97,6 @@ impl Default for Prefs {
             ribbon_collapsed: false,
             right_panel: None,
             context_tab: ContextTab::Breakdown,
-            hidden_columns: [BudgetColumn::Origin].into(),
             recent: Vec::new(),
             recent_access: HashMap::new(),
             default_dir: None,
@@ -184,17 +116,13 @@ impl Prefs {
         let keep: HashSet<PathBuf> = self.recent.iter().cloned().collect();
         self.recent_access.retain(|k, _| keep.contains(k));
     }
-
-    pub fn visible_columns(&self) -> Vec<BudgetColumn> {
-        BudgetColumn::ALL.into_iter().filter(|c| !self.hidden_columns.contains(c)).collect()
-    }
 }
 
 /// Celda en edición.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CellEdit {
     pub id: NodeId,
-    pub column: BudgetColumn,
+    pub column: ColumnKey,
     pub buffer: String,
     pub error: Option<String>,
     pub request_focus: bool,
@@ -216,6 +144,42 @@ pub struct BudgetViewState {
     /// Pedir foco para el filtro en el siguiente cuadro.
     pub focus_filter: bool,
     pub scroll_to: Option<NodeId>,
+    /// Filtros por columna (se combinan con «y»).
+    pub column_filters: Vec<ColumnFilter>,
+    /// Renglones cortados: se mueven al pegar. Se guarda también el texto que
+    /// se puso en el portapapeles para reconocerlo.
+    pub cut: Option<(BTreeSet<NodeId>, String)>,
+    /// Anchos medidos de las columnas al empezar a arrastrar un borde.
+    pub width_baseline: Option<Vec<f32>>,
+    /// Renglón sobre el que se arrastra y en qué parte (para la guía visual).
+    pub drop_hint: Option<(NodeId, DropZone)>,
+}
+
+/// Parte del renglón donde se soltaría lo que se arrastra.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DropZone {
+    Before,
+    Inside,
+    After,
+}
+
+impl DropZone {
+    /// Zona según la posición vertical relativa (0 = borde superior, 1 = inferior).
+    pub fn from_fraction(t: f32, is_group: bool) -> Self {
+        if is_group {
+            if t < 0.3 {
+                Self::Before
+            } else if t > 0.7 {
+                Self::After
+            } else {
+                Self::Inside
+            }
+        } else if t < 0.5 {
+            Self::Before
+        } else {
+            Self::After
+        }
+    }
 }
 
 impl BudgetViewState {
@@ -347,6 +311,95 @@ pub struct ViewStates {
     pub explosion: ExplosionOptions,
     /// Panel «Matrices donde se usa» bajo los catálogos.
     pub usage_panel: bool,
+    pub versions: VersionsViewState,
+    pub library: LibraryViewState,
+    pub fields: FieldsViewState,
+}
+
+/// Estado de la vista de versiones.
+#[derive(Clone, Debug, Default)]
+pub struct VersionsViewState {
+    pub selected: Option<VersionId>,
+    /// Pide confirmación para congelar o restaurar.
+    pub confirm: Option<VersionConfirm>,
+    pub rename: Option<(VersionId, String, String)>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VersionConfirm {
+    Freeze(VersionId),
+    Restore(VersionId),
+    Delete(VersionId),
+}
+
+/// Estado de «Obras en carpeta».
+#[derive(Clone, Debug, Default)]
+pub struct LibraryViewState {
+    pub folder: String,
+    pub recursive: bool,
+    pub query: String,
+    pub scan: Option<neodapus_app::library::FolderScan>,
+    pub selected: BTreeSet<PathBuf>,
+    pub dest: String,
+    pub last_backup: Vec<neodapus_app::library::BackupOutcome>,
+    pub error: Option<String>,
+}
+
+/// Formulario de campo personalizado.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FieldDraft {
+    /// `None` = campo nuevo.
+    pub editing: Option<neodapus_domain::FieldId>,
+    pub name: String,
+    /// 0 = texto, 1 = número, 2 = fórmula.
+    pub kind: u8,
+    pub decimals: u32,
+    pub expression: String,
+    pub sum_in_groups: bool,
+}
+
+impl Default for FieldDraft {
+    fn default() -> Self {
+        Self {
+            editing: None,
+            name: String::new(),
+            kind: 1,
+            decimals: 2,
+            expression: String::new(),
+            sum_in_groups: true,
+        }
+    }
+}
+
+impl FieldDraft {
+    pub fn kind(&self) -> neodapus_domain::CustomFieldKind {
+        use neodapus_domain::CustomFieldKind as K;
+        match self.kind {
+            0 => K::Text,
+            1 => K::Number { decimals: self.decimals },
+            _ => K::Formula {
+                expression: self.expression.trim().to_string(),
+                decimals: self.decimals,
+                sum_in_groups: self.sum_in_groups,
+            },
+        }
+    }
+    pub fn from_field(f: &neodapus_domain::CustomField) -> Self {
+        use neodapus_domain::CustomFieldKind as K;
+        let (kind, decimals, expression, sum) = match &f.kind {
+            K::Text => (0, 0, String::new(), false),
+            K::Number { decimals } => (1, *decimals, String::new(), false),
+            K::Formula { expression, decimals, sum_in_groups } => (2, *decimals, expression.clone(), *sum_in_groups),
+        };
+        Self { editing: Some(f.id), name: f.name.clone(), kind, decimals, expression, sum_in_groups: sum }
+    }
+}
+
+/// Estado de la vista de campos personalizados.
+#[derive(Clone, Debug, Default)]
+pub struct FieldsViewState {
+    pub draft: FieldDraft,
+    pub import_report: Vec<String>,
 }
 
 #[cfg(test)]
@@ -366,13 +419,34 @@ mod tests {
     }
 
     #[test]
-    fn description_column_always_visible() {
-        let mut p = Prefs::default();
-        p.hidden_columns.insert(BudgetColumn::Code);
-        let v = p.visible_columns();
-        assert!(v.contains(&BudgetColumn::Description));
-        assert!(!v.contains(&BudgetColumn::Code));
+    fn description_column_cannot_be_hidden() {
         assert!(!BudgetColumn::Description.can_hide());
+        assert!(BudgetColumn::Code.width_px() > 0.0);
+    }
+
+    #[test]
+    fn drop_zones() {
+        assert_eq!(DropZone::from_fraction(0.1, true), DropZone::Before);
+        assert_eq!(DropZone::from_fraction(0.5, true), DropZone::Inside);
+        assert_eq!(DropZone::from_fraction(0.9, true), DropZone::After);
+        assert_eq!(DropZone::from_fraction(0.5, false), DropZone::After);
+        assert_eq!(DropZone::from_fraction(0.2, false), DropZone::Before);
+    }
+
+    #[test]
+    fn field_draft_roundtrip() {
+        let f = neodapus_domain::CustomField {
+            id: neodapus_domain::FieldId(3),
+            name: "Total".into(),
+            kind: neodapus_domain::CustomFieldKind::Formula {
+                expression: "cantidad*2".into(),
+                decimals: 1,
+                sum_in_groups: false,
+            },
+        };
+        let d = FieldDraft::from_field(&f);
+        assert_eq!(d.kind(), f.kind);
+        assert_eq!(d.editing, Some(f.id));
     }
 
     #[test]

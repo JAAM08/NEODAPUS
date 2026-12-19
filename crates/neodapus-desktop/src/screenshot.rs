@@ -95,7 +95,7 @@ impl ScreenshotScript {
                     check(
                         c,
                         "Edición en celda abierta en la columna Cantidad",
-                        app.views.budget.editing.as_ref().is_some_and(|e| e.column == BudgetColumn::Quantity),
+                        app.views.budget.editing.as_ref().is_some_and(|e| e.column == BudgetColumn::Quantity.into()),
                     );
                     app.views.budget.editing = None;
                     let before = app.session.as_ref().map(|s| s.doc().budget.len()).unwrap_or(0);
@@ -380,6 +380,21 @@ impl ScreenshotScript {
                     check(c, "Diálogo «Crear obra» abierto", app.dialogs.new_project.is_some());
                 },
             },
+            Step { name: "24_hoja_campos_y_estilos", size: Some([1600.0, 900.0]), setup: m11::fields_and_styles },
+            Step { name: "25_arrastrar_y_soltar", size: None, setup: m11::drag_and_drop },
+            Step { name: "26_edicion_masiva", size: None, setup: m11::mass_edit_dialog },
+            Step { name: "27_buscar_y_reemplazar", size: None, setup: m11::find_dialog },
+            Step { name: "28_numerar_claves", size: None, setup: m11::renumber_dialog },
+            Step { name: "29_agrupar", size: None, setup: m11::group_dialog },
+            Step { name: "30_filtro_por_columna", size: None, setup: m11::column_filter },
+            Step { name: "31_columnas_y_estilos", size: None, setup: m11::columns_dialog },
+            Step { name: "32_campos_personalizados", size: None, setup: m11::fields_view },
+            Step { name: "33_versiones", size: None, setup: m11::versions_view },
+            Step { name: "34_pegar_con_asistente", size: None, setup: m11::paste_wizard },
+            Step { name: "35_desglose_en_pestana", size: None, setup: m11::breakdown_tab },
+            Step { name: "36_obras_en_carpeta", size: None, setup: m11::library },
+            Step { name: "37_divisiones_y_logotipo", size: None, setup: m11::divisions },
+            Step { name: "38_guardado_incremental", size: None, setup: m11::incremental_save },
         ];
         Self {
             dir,
@@ -459,7 +474,7 @@ impl ScreenshotScript {
 
     fn finish(&mut self) {
         self.finished = true;
-        let mut report = String::from("Verificación automática de la interfaz M1.0\n\n");
+        let mut report = String::from("Verificación automática de la interfaz M1.1\n\n");
         let mut ok = 0;
         for (what, pass) in &self.checks {
             report.push_str(&format!("[{}] {what}\n", if *pass { "OK" } else { "FALLA" }));
@@ -473,5 +488,400 @@ impl ScreenshotScript {
         if let Err(e) = std::fs::write(self.dir.join("verificacion.txt"), report) {
             eprintln!("no se pudo escribir el reporte: {e}");
         }
+    }
+}
+
+/// Pasos del recorrido para lo que agrega M1.1. Cada paso comprueba lo que
+/// hizo y deja preparada la pantalla que se captura.
+mod m11 {
+    use neodapus_app::edit_ops;
+    use neodapus_app::filters::{ColumnFilter, FilterOp};
+    use neodapus_domain::{
+        BuiltinColumn, ColumnKey, CustomFieldKind, FieldValue, LevelStyle, NodeField, NodeValue, Quantity, VersionKind,
+    };
+    use rust_decimal::Decimal;
+
+    use super::{check, find_concept};
+    use crate::actions::Action;
+    use crate::app::NeoApp;
+    use crate::state::DropZone;
+
+    type C = Vec<(String, bool)>;
+
+    fn dir() -> std::path::PathBuf {
+        let d = std::env::temp_dir().join("neodapus-capturas");
+        let _ = std::fs::create_dir_all(&d);
+        d
+    }
+
+    fn pu(app: &NeoApp, code: &str) -> Option<Decimal> {
+        let id = find_concept(app, code)?;
+        Some(app.session.as_ref()?.doc().budget.get(id)?.unit_price.0)
+    }
+
+    pub fn fields_and_styles(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+        app.dialogs.new_project = None;
+        app.dispatch(ctx, Action::OpenDemo);
+        let Some(s) = app.session.as_ref() else { return check(c, "Obra de demostración abierta", false) };
+        let sheet = s.doc().sheet.clone();
+        let (cmd, peso) =
+            neodapus_app::fields::add_field(&sheet, "Peso kg", CustomFieldKind::Number { decimals: 2 }).expect("campo");
+        app.execute(cmd);
+        let sheet = app.session.as_ref().expect("obra").doc().sheet.clone();
+        let (cmd, total) = neodapus_app::fields::add_field(
+            &sheet,
+            "Peso total",
+            CustomFieldKind::Formula { expression: "cantidad * [Peso kg]".into(), decimals: 2, sum_in_groups: true },
+        )
+        .expect("campo");
+        app.execute(cmd);
+        let mut sheet = app.session.as_ref().expect("obra").doc().sheet.clone();
+        sheet.level_styles = vec![
+            LevelStyle { bold: true, italic: false, text_color: Some([0x8E, 0x2A, 0xAE]), fill_color: None },
+            LevelStyle { bold: true, italic: true, text_color: None, fill_color: None },
+        ];
+        app.execute(neodapus_app::Command::SetSheet(Box::new(sheet)));
+        let id = find_concept(app, "02-004").expect("concepto");
+        let sheet = app.session.as_ref().expect("obra").doc().sheet.clone();
+        app.execute(neodapus_app::fields::set_value(&sheet, id, peso, "120.5").expect("valor"));
+        let s = app.session.as_ref().expect("obra");
+        let n = s.doc().budget.get(id).expect("concepto");
+        let expected = (n.quantity.0 * Decimal::new(1205, 1)).round_dp(2);
+        check(c, "Campos personalizados agregados (número y fórmula)", s.doc().sheet.fields.len() == 2);
+        check(
+            c,
+            "El campo calculado vale cantidad × peso en el concepto 02-004",
+            s.custom_values().get(id, total) == Some(&Ok(expected)),
+        );
+        check(c, "Estilos por nivel guardados en la obra", s.doc().sheet.level_styles.len() == 2);
+        app.dispatch(ctx, Action::SelectNode(id));
+    }
+
+    pub fn drag_and_drop(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+        let (a, b) = (find_concept(app, "01-001").expect("01-001"), find_concept(app, "01-002").expect("01-002"));
+        app.views.budget.select_only(b);
+        crate::views::budget::drop_rows(app, b, a, DropZone::Before);
+        let s = app.session.as_ref().expect("obra");
+        let parent = s.doc().budget.get(a).and_then(|n| n.parent);
+        check(
+            c,
+            "Arrastrar y soltar 01-002 antes de 01-001",
+            s.doc().budget.children_of(parent).iter().position(|x| *x == b) == Some(0),
+        );
+        app.views.budget.drop_hint = Some((a, DropZone::Before));
+    }
+
+    pub fn mass_edit_dialog(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+        app.views.budget.drop_hint = None;
+        let before = pu(app, "02-004");
+        let cap = app.session.as_ref().and_then(|s| {
+            s.doc().budget.roots().iter().copied().find(|r| s.doc().budget.get(*r).is_some_and(|n| n.code == "02"))
+        });
+        if let Some(cap) = cap {
+            app.views.budget.select_only(cap);
+        }
+        app.dispatch(ctx, Action::MassEdit);
+        let mut d = app.dialogs.sheet.mass.take().expect("diálogo");
+        d.percent = "10".into();
+        let applied = crate::dialogs::sheet::apply_mass(app, &mut d);
+        check(c, "Edición masiva +10 % al PU del capítulo 02", applied);
+        check(
+            c,
+            "PU de 02-004 redondeado tras +10 %",
+            before.map(|b| (b * Decimal::new(11, 1)).round_dp(2)) == pu(app, "02-004"),
+        );
+        app.dispatch(ctx, Action::MassEdit);
+        if let Some(d) = app.dialogs.sheet.mass.as_mut() {
+            d.percent = "-3.5".into();
+        }
+    }
+
+    pub fn find_dialog(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+        app.dialogs.sheet.mass = None;
+        app.dispatch(ctx, Action::FindReplace);
+        let s = app.session.as_ref().expect("obra");
+        let opts = neodapus_domain::text::MatchOptions::default();
+        let hits = edit_ops::find(&s.doc().budget, &Default::default(), "concreto", &edit_ops::TEXT_FIELDS[..2], opts);
+        let (cmd, n) =
+            edit_ops::replace(&s.doc().budget, &hits, "concreto", "concreto hidráulico", opts).expect("reemplazo");
+        let applied = cmd.and_then(|cmd| app.execute(cmd)).is_some();
+        check(c, "Reemplazar «concreto» en descripciones", applied && n > 0);
+        let s = app.session.as_ref().expect("obra");
+        let again = edit_ops::find(
+            &s.doc().budget,
+            &Default::default(),
+            "concreto hidráulico",
+            &[NodeField::Description],
+            opts,
+        );
+        check(c, "Las coincidencias quedan reemplazadas", again.len() == hits.len());
+        if let Some(d) = app.dialogs.sheet.find.as_mut() {
+            d.needle = "hidráulico".into();
+            d.replacement = "hidráulico".into();
+            d.hits = again;
+        }
+    }
+
+    pub fn renumber_dialog(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+        app.dialogs.sheet.find = None;
+        app.dispatch(ctx, Action::Renumber);
+        let mut d = app.dialogs.sheet.renumber.take().expect("diálogo");
+        let applied = crate::dialogs::sheet::apply_renumber(app, &mut d);
+        let s = app.session.as_ref().expect("obra");
+        let b = &s.doc().budget;
+        let first = b.roots()[0];
+        let child = b.children_of(Some(first))[0];
+        check(
+            c,
+            "Numeración jerárquica de claves",
+            applied && b.get(first).unwrap().code == "01" && b.get(child).unwrap().code == "01.01",
+        );
+        // Se deshace para que los pasos siguientes encuentren las claves de la demostración.
+        app.dispatch(ctx, Action::Undo);
+        check(c, "Deshacer la numeración regresa las claves", find_concept(app, "02-004").is_some());
+        app.dispatch(ctx, Action::Renumber);
+        if let Some(d) = app.dialogs.sheet.renumber.as_mut() {
+            d.scheme.prefix = "E-".into();
+        }
+    }
+
+    pub fn group_dialog(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+        app.dialogs.sheet.renumber = None;
+        let s = app.session.as_ref().expect("obra");
+        let b = &s.doc().budget;
+        let cap3 = b.roots()[2];
+        let kids: Vec<_> = b.children_of(Some(cap3)).iter().take(2).copied().collect();
+        app.views.budget.selection = kids.iter().copied().collect();
+        let cmd = edit_ops::group_selection(b, &app.views.budget.selection, "Muros y aplanados").expect("agrupar");
+        let ok = app.execute(cmd).is_some();
+        let s = app.session.as_ref().expect("obra");
+        let g = s.doc().budget.children_of(Some(cap3))[0];
+        check(
+            c,
+            "Agrupar dos conceptos en un agrupador nuevo",
+            ok && s.doc().budget.children_of(Some(g)) == kids.as_slice(),
+        );
+        app.dispatch(ctx, Action::Undo);
+        let s = app.session.as_ref().expect("obra");
+        check(
+            c,
+            "Deshacer el agrupado deja los conceptos donde estaban",
+            s.doc().budget.children_of(Some(cap3))[..2] == kids[..],
+        );
+        app.views.budget.selection = kids.into_iter().collect();
+        app.dispatch(ctx, Action::GroupSelection);
+        if let Some(d) = app.dialogs.sheet.group.as_mut() {
+            d.description = "Muros y aplanados".into();
+        }
+    }
+
+    pub fn column_filter(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+        app.dialogs.sheet.group = None;
+        app.views.budget.column_filters = vec![ColumnFilter {
+            column: ColumnKey::Builtin(BuiltinColumn::UnitPrice),
+            op: FilterOp::Greater,
+            value: "1,000".into(),
+        }];
+        let rows = crate::views::budget::sheet_rows(app);
+        let s = app.session.as_ref().expect("obra");
+        let ok = rows
+            .iter()
+            .filter(|r| r.is_match)
+            .all(|r| s.doc().budget.get(r.id).is_some_and(|n| !n.is_group() && n.unit_price.0 > Decimal::from(1000)));
+        check(
+            c,
+            "Filtro por columna: solo PU mayores a $1,000 (y sus agrupadores)",
+            ok && rows.iter().any(|r| r.is_match),
+        );
+        app.dispatch(ctx, Action::FilterColumn(Some(ColumnKey::Builtin(BuiltinColumn::Unit))));
+    }
+
+    pub fn columns_dialog(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+        check(c, "Editor de filtro por columna abierto", app.dialogs.sheet.filter.is_some());
+        app.dialogs.sheet.filter = None;
+        app.views.budget.column_filters.clear();
+        app.dispatch(ctx, Action::ConfigureColumns);
+        let mut d = app.dialogs.sheet.columns.take().expect("diálogo");
+        d.sheet.columns.swap(2, 3);
+        d.sheet.columns[2].width = Some(90);
+        let ok = app.execute(neodapus_app::Command::SetSheet(Box::new(d.sheet.clone()))).is_some();
+        let s = app.session.as_ref().expect("obra");
+        check(c, "Orden y ancho de columnas guardados con la obra", ok && s.doc().sheet.columns[2].width == Some(90));
+        app.dispatch(ctx, Action::ConfigureColumns);
+    }
+
+    pub fn fields_view(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+        app.dialogs.sheet.columns = None;
+        app.dispatch(ctx, Action::OpenView(neodapus_app::ViewId::CustomFields));
+        check(
+            c,
+            "Vista de campos personalizados abierta",
+            app.dock.as_ref().and_then(|d| d.find_tab(&neodapus_app::ViewId::CustomFields)).is_some(),
+        );
+        app.views.fields.draft = crate::state::FieldDraft {
+            name: "Costo por kg".into(),
+            kind: 2,
+            expression: "importe / [Peso kg]".into(),
+            ..Default::default()
+        };
+    }
+
+    pub fn versions_view(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+        let s = app.session.as_ref().expect("obra");
+        let now = chrono::NaiveDate::from_ymd_opt(2027, 1, 15).and_then(|d| d.and_hms_opt(10, 0, 0)).expect("fecha");
+        let cmd = neodapus_app::versions::snapshot(s.doc(), VersionKind::Contract, "Contrato firmado", "", now)
+            .expect("versión");
+        app.execute(cmd);
+        let vid = app.session.as_ref().expect("obra").doc().versions.all()[0].id;
+        app.execute(neodapus_app::Command::FreezeVersion { id: vid, frozen: true });
+        let id = find_concept(app, "03-002").or_else(|| find_concept(app, "02.03")).expect("concepto");
+        let first_concept = app.session.as_ref().expect("obra").doc().budget.concepts()[0].id;
+        let target = if app.session.as_ref().expect("obra").doc().budget.get(id).is_some_and(|n| !n.is_group()) {
+            id
+        } else {
+            first_concept
+        };
+        app.execute(neodapus_app::Command::SetField {
+            id: target,
+            field: NodeField::Quantity,
+            value: NodeValue::Quantity(Quantity(Decimal::from(400))),
+        });
+        let s = app.session.as_ref().expect("obra");
+        let diff = neodapus_app::versions::compare(s.doc(), s.totals(), vid).expect("comparar");
+        check(
+            c,
+            "Versión de contrato congelada y base de M2",
+            s.doc().versions.contract_base().is_some_and(|v| v.id == vid),
+        );
+        check(c, "La comparación detecta el concepto modificado", diff.changed == vec![target]);
+        check(
+            c,
+            "Una versión congelada no se puede eliminar",
+            app.session.as_ref().is_some_and(|s| {
+                let mut d = s.doc().clone();
+                neodapus_app::Command::DeleteVersion { id: vid }.apply(&mut d).is_err()
+            }),
+        );
+        app.views.versions.selected = Some(vid);
+        app.dispatch(ctx, Action::OpenView(neodapus_app::ViewId::BudgetVersions));
+    }
+
+    pub fn paste_wizard(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+        app.dispatch(ctx, Action::OpenView(neodapus_app::ViewId::BudgetSheet));
+        let text = "Descripción\tPrecio\tCant.\tU\tClave\tProveedor\n\
+                    Registro eléctrico 40x40\t$1,850.00\t4\tpza\t04-007\tElektron\n\
+                    Tubo galvanizado 2\"\t$412.30\t36\tm\t04-008\tElektron";
+        let id = find_concept(app, "04-006")
+            .unwrap_or_else(|| app.session.as_ref().expect("obra").doc().budget.concepts()[0].id);
+        app.views.budget.select_only(id);
+        app.paste_text(text);
+        check(c, "Texto con columnas ajenas abre el asistente", app.dialogs.sheet.paste.is_some());
+        let s = app.session.as_ref().expect("obra");
+        if let Some(w) = app.dialogs.sheet.paste.as_ref() {
+            let p = neodapus_app::clipboard::parse_mapped(&w.text, &w.mapping, &s.doc().sheet);
+            check(
+                c,
+                "El asistente reconoce las columnas por su encabezado",
+                p.nodes.len() == 2 && p.rejected.is_empty(),
+            );
+        }
+    }
+
+    pub fn breakdown_tab(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+        if let Some(w) = app.dialogs.sheet.paste.take() {
+            let sheet = app.session.as_ref().expect("obra").doc().sheet.clone();
+            let parsed = neodapus_app::clipboard::parse_mapped(&w.text, &w.mapping, &sheet);
+            let before = app.session.as_ref().expect("obra").doc().budget.len();
+            app.paste_parsed(parsed);
+            check(
+                c,
+                "Pegar con asistente agrega los renglones",
+                app.session.as_ref().expect("obra").doc().budget.len() == before + 2,
+            );
+        }
+        let id = find_concept(app, "04-007").or_else(|| find_concept(app, "02-004")).expect("concepto");
+        app.views.budget.select_only(id);
+        app.dispatch(ctx, Action::BreakdownTab);
+        check(
+            c,
+            "Desglose del concepto en pestaña propia",
+            app.dock.as_ref().and_then(|d| d.find_tab(&neodapus_app::ViewId::ConceptBreakdown(id))).is_some(),
+        );
+    }
+
+    pub fn library(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+        let root = dir().join("obras");
+        let _ = std::fs::remove_dir_all(&root);
+        let sub = root.join("2027");
+        let dest = root.join("respaldos");
+        let ok = std::fs::create_dir_all(&sub).is_ok() && std::fs::create_dir_all(&dest).is_ok();
+        let ext = neodapus_app::PROJECT_FILE_EXTENSION;
+        let mut doc = neodapus_app::demo::demo_document();
+        let saved_a =
+            neodapus_app::ProjectStore::save(&app.store, &root.join(format!("Local comercial.{ext}")), &doc).is_ok();
+        doc.info.name = "Bodega Silao (datos ficticios)".into();
+        doc.info.code = "DEMO-002".into();
+        let saved_b = neodapus_app::ProjectStore::save(&app.store, &sub.join(format!("Bodega.{ext}")), &doc).is_ok();
+        check(c, "Obras de prueba guardadas en carpetas", ok && saved_a && saved_b);
+        app.views.library.folder = root.display().to_string();
+        app.views.library.recursive = true;
+        crate::views::library::search_now(app);
+        let found = app.views.library.scan.as_ref().map(|s| s.found.len()).unwrap_or(0);
+        check(c, "Búsqueda de obras en carpeta y subcarpetas", found == 2);
+        app.views.library.selected = app
+            .views
+            .library
+            .scan
+            .as_ref()
+            .map(|s| s.found.iter().map(|p| p.path.clone()).collect())
+            .unwrap_or_default();
+        app.views.library.dest = dest.display().to_string();
+        crate::views::library::backup_now(app);
+        let lb = &app.views.library.last_backup;
+        check(c, "Respaldo de varias obras verificado", lb.len() == 2 && lb.iter().all(|o| o.result.is_ok()));
+        app.dispatch(ctx, Action::OpenView(neodapus_app::ViewId::ProjectLibrary));
+    }
+
+    pub fn divisions(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+        let mut info = app.session.as_ref().expect("obra").doc().info.clone();
+        info.divisions = vec![
+            neodapus_domain::Division {
+                label: "Dependencia".into(),
+                value: "Dependencia de ejemplo (ficticia)".into(),
+            },
+            neodapus_domain::Division { label: "Dirección".into(), value: "Dirección de obras".into() },
+        ];
+        let png = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0].to_vec();
+        info.client_logo = neodapus_domain::Logo::from_bytes(png).ok();
+        let ok = app.execute(neodapus_app::Command::SetProjectInfo(Box::new(info.clone()))).is_some();
+        check(c, "Divisiones y logotipo del cliente guardados en la obra", ok);
+        app.dialogs.project = Some(crate::dialogs::ProjectDialog::new(info).at(crate::dialogs::ParamsPage::Client));
+        let _ = ctx;
+    }
+
+    pub fn incremental_save(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+        app.dialogs.project = None;
+        app.dispatch(ctx, Action::OpenView(neodapus_app::ViewId::BudgetSheet));
+        let path = dir().join(format!("Obra M1.1.{}", neodapus_app::PROJECT_FILE_EXTENSION));
+        let _ = std::fs::remove_file(&path);
+        let store = app.store;
+        let Some(s) = app.session.as_mut() else { return };
+        let first = s.save_as(&store, &path).is_ok() && s.last_save().is_some_and(|r| !r.incremental);
+        check(c, "Primer guardado completo", first);
+        let id = s.doc().budget.concepts()[1].id;
+        let _ = s.execute(neodapus_app::Command::SetExtra {
+            id,
+            field: s.doc().sheet.fields[0].id,
+            value: Some(FieldValue::Number(Decimal::from(7))),
+        });
+        let second = s.save(&store).is_ok();
+        let report = s.last_save().cloned();
+        check(
+            c,
+            "Segundo guardado incremental (solo lo que cambió)",
+            second && report.as_ref().is_some_and(|r| r.incremental && r.rows_written <= 2),
+        );
+        let back = neodapus_app::ProjectStore::load(&store, &path).map(|d| &d == s.doc()).unwrap_or(false);
+        check(c, "La obra guardada en dos pasos se vuelve a abrir idéntica", back);
     }
 }

@@ -1,4 +1,4 @@
-Verificación automática de la interfaz M1.0
+Verificación automática de la interfaz M1.1
 
 [OK] La obra de demostración se abrió al iniciar
 [OK] Selección del concepto 02-004 desde la navegación
@@ -32,5 +32,35 @@ Verificación automática de la interfaz M1.0
 [OK] Cerrar obra sin cambios no pide confirmación
 [OK] Menú Proyecto abierto
 [OK] Diálogo «Crear obra» abierto
+[OK] Campos personalizados agregados (número y fórmula)
+[OK] El campo calculado vale cantidad × peso en el concepto 02-004
+[OK] Estilos por nivel guardados en la obra
+[OK] Arrastrar y soltar 01-002 antes de 01-001
+[OK] Edición masiva +10 % al PU del capítulo 02
+[OK] PU de 02-004 redondeado tras +10 %
+[OK] Reemplazar «concreto» en descripciones
+[OK] Las coincidencias quedan reemplazadas
+[OK] Numeración jerárquica de claves
+[OK] Deshacer la numeración regresa las claves
+[OK] Agrupar dos conceptos en un agrupador nuevo
+[OK] Deshacer el agrupado deja los conceptos donde estaban
+[OK] Filtro por columna: solo PU mayores a $1,000 (y sus agrupadores)
+[OK] Editor de filtro por columna abierto
+[OK] Orden y ancho de columnas guardados con la obra
+[OK] Vista de campos personalizados abierta
+[OK] Versión de contrato congelada y base de M2
+[OK] La comparación detecta el concepto modificado
+[OK] Una versión congelada no se puede eliminar
+[OK] Texto con columnas ajenas abre el asistente
+[OK] El asistente reconoce las columnas por su encabezado
+[OK] Pegar con asistente agrega los renglones
+[OK] Desglose del concepto en pestaña propia
+[OK] Obras de prueba guardadas en carpetas
+[OK] Búsqueda de obras en carpeta y subcarpetas
+[OK] Respaldo de varias obras verificado
+[OK] Divisiones y logotipo del cliente guardados en la obra
+[OK] Primer guardado completo
+[OK] Segundo guardado incremental (solo lo que cambió)
+[OK] La obra guardada en dos pasos se vuelve a abrir idéntica
 
-32 de 32 comprobaciones correctas.
+62 de 62 comprobaciones correctas.

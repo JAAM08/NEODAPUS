@@ -160,6 +160,13 @@ impl NeoApp {
     fn after_change(&mut self, effect: &Effect) {
         let Some(session) = self.session.as_ref() else { return };
         let budget = &session.doc().budget;
+        // Pestañas de desglose de elementos que ya no existen.
+        if let Some(d) = self.dock.as_mut() {
+            d.retain_tabs(|v| !matches!(v, ViewId::ConceptBreakdown(id) if !budget.contains(*id)));
+        }
+        if self.views.budget.cut.as_ref().is_some_and(|(ids, _)| ids.iter().any(|id| !budget.contains(*id))) {
+            self.views.budget.cut = None;
+        }
         let st = &mut self.views.budget;
         st.prune(|id| budget.contains(id));
         if let Some(first) = effect.created.first() {
@@ -436,7 +443,7 @@ impl NeoApp {
                 {
                     self.views.budget.editing = Some(crate::state::CellEdit {
                         id: *id,
-                        column: crate::state::BudgetColumn::Description,
+                        column: crate::state::BudgetColumn::Description.into(),
                         buffer: self
                             .session
                             .as_ref()
@@ -489,7 +496,46 @@ impl NeoApp {
                         b.preorder().into_iter().filter(|id| b.get(*id).is_some_and(|n| n.is_group())).collect();
                 }
             }
-            Action::ConfigureColumns => self.dialogs.columns = true,
+            Action::ConfigureColumns => {
+                let sheet = self.session.as_ref().expect("verificado").doc().sheet.clone();
+                self.dialogs.sheet.columns = Some(crate::dialogs::sheet::ColumnsDraft { sheet, error: None });
+            }
+            Action::Cut => self.cut_selection(ctx),
+            Action::GroupSelection => {
+                if self.views.budget.selection.is_empty() {
+                    self.log.info("Seleccione los renglones que desea agrupar.");
+                } else {
+                    self.dialogs.sheet.group = Some(Default::default());
+                }
+            }
+            Action::MassEdit => self.dialogs.sheet.open_mass(),
+            Action::FindReplace => {
+                self.open_view(ViewId::BudgetSheet);
+                self.dialogs.sheet.open_find();
+            }
+            Action::Renumber => self.dialogs.sheet.open_renumber(),
+            Action::FilterColumn(col) => {
+                let column =
+                    col.unwrap_or(neodapus_domain::ColumnKey::Builtin(crate::state::BudgetColumn::Description));
+                self.dialogs.sheet.filter = Some(crate::dialogs::sheet::FilterDraft {
+                    column,
+                    op: neodapus_app::filters::FilterOp::Contains,
+                    value: String::new(),
+                    error: None,
+                });
+            }
+            Action::ClearColumnFilters => {
+                self.views.budget.column_filters.clear();
+                self.log.info("Filtros por columna quitados.");
+            }
+            Action::BreakdownTab => match self.views.budget.active {
+                Some(id) => self.open_view(ViewId::ConceptBreakdown(id)),
+                None => self.log.info("Seleccione un concepto para desglosarlo."),
+            },
+            Action::PasteWizard => match arboard::Clipboard::new().and_then(|mut c| c.get_text()) {
+                Ok(text) => self.open_paste_wizard(text),
+                Err(e) => self.log.warn(format!("No se pudo leer el portapapeles ({e}).")),
+            },
             Action::InsertGroupChild => {
                 self.open_view(ViewId::BudgetSheet);
                 let s = self.session.as_ref().expect("verificado");
@@ -607,8 +653,71 @@ impl NeoApp {
         self.log.info(format!("{} renglón(es) copiados{extra} como texto tabulado (compatible con Excel).", ids.len()));
     }
 
+    /// Corta la selección: la copia al portapapeles y la marca para moverla
+    /// al pegar dentro de la hoja.
+    pub fn cut_selection(&mut self, ctx: &egui::Context) {
+        let Some(s) = self.session.as_ref() else { return };
+        let ids = budget_ops::top_level(&s.doc().budget, &self.views.budget.selection);
+        if ids.is_empty() {
+            self.log.info("Seleccione renglones para cortar.");
+            return;
+        }
+        let b = &s.doc().budget;
+        let sel = &self.views.budget.selection;
+        let all = clipboard::expand_selection(b, |id| sel.contains(&id));
+        let totals = s.totals();
+        let text = clipboard::to_tsv(b, &all, |id| totals.amount(id), false);
+        ctx.copy_text(text.clone());
+        self.views.budget.cut = Some((ids.iter().copied().collect(), text));
+        self.log.info(format!("{} renglón(es) cortados: seleccione el destino y pegue (Ctrl+V).", ids.len()));
+    }
+
+    /// Abre el asistente de columnas con el texto dado.
+    pub fn open_paste_wizard(&mut self, text: String) {
+        let Some(s) = self.session.as_ref() else { return };
+        if text.trim().is_empty() {
+            self.log.info("El portapapeles está vacío.");
+            return;
+        }
+        let mapping = clipboard::guess_mapping(&text, &s.doc().sheet);
+        self.dialogs.sheet.paste = Some(crate::dialogs::sheet::PasteWizard { text, mapping });
+    }
+
     pub fn paste_text(&mut self, text: &str) {
-        let parsed = clipboard::parse_tsv(text);
+        // Pegar lo que se cortó en esta hoja: se mueve en lugar de duplicarse.
+        if let Some((ids, cut_text)) = self.views.budget.cut.clone()
+            && cut_text.trim() == text.trim()
+        {
+            let Some(s) = self.session.as_ref() else { return };
+            let b = &s.doc().budget;
+            let target = match self.views.budget.active.and_then(|a| b.get(a)) {
+                Some(n) if n.is_group() && !ids.contains(&n.id) => neodapus_app::edit_ops::DropTarget::Inside(n.id),
+                Some(n) => neodapus_app::edit_ops::DropTarget::After(n.id),
+                None => neodapus_app::edit_ops::DropTarget::End,
+            };
+            match neodapus_app::edit_ops::move_nodes(b, &ids, target) {
+                Ok(Some(cmd)) => {
+                    if self.execute(cmd).is_some() {
+                        self.views.budget.selection = ids;
+                        self.views.budget.cut = None;
+                        self.log.success("Renglones movidos. Ctrl+Z para deshacer.");
+                    }
+                }
+                Ok(None) => self.views.budget.cut = None,
+                Err(e) => self.log.warn(format!("No se pueden pegar ahí: {e}")),
+            }
+            return;
+        }
+        // Texto con columnas que no se reconocen: se abre el asistente.
+        if !clipboard::is_native_format(text) {
+            self.open_paste_wizard(text.to_string());
+            return;
+        }
+        self.paste_parsed(clipboard::parse_tsv(text));
+    }
+
+    /// Inserta renglones ya interpretados (pegado directo o del asistente).
+    pub fn paste_parsed(&mut self, parsed: clipboard::ParsedPaste) {
         for (line, why) in &parsed.rejected {
             self.log.warn(format!("Pegar: renglón {line} ignorado ({why})."));
         }
@@ -697,7 +806,9 @@ impl NeoApp {
                 fire(K::new(M::COMMAND | M::SHIFT, Key::Insert), Action::InsertGroup, &mut q);
                 fire(K::new(M::COMMAND | M::SHIFT, Key::A), Action::InsertGroup, &mut q);
                 fire(K::new(M::COMMAND | M::SHIFT, Key::G), Action::InsertGroupChild, &mut q);
-                fire(K::new(M::SHIFT, Key::F2), Action::ShowBreakdown, &mut q);
+                if !ctx.input(|i| i.modifiers.command) {
+                    fire(K::new(M::SHIFT, Key::F2), Action::ShowBreakdown, &mut q);
+                }
                 fire(K::new(M::NONE, Key::F4), Action::OpenView(ViewId::BudgetAnalysis), &mut q);
                 fire(K::new(M::NONE, Key::F9), Action::Recalculate, &mut q);
                 fire(K::new(M::NONE, Key::Insert), Action::InsertConcept, &mut q);
@@ -709,6 +820,9 @@ impl NeoApp {
                 fire(K::new(M::ALT, Key::ArrowRight), Action::Indent, &mut q);
                 fire(K::new(M::ALT, Key::ArrowLeft), Action::Outdent, &mut q);
                 fire(K::new(M::COMMAND, Key::A), Action::SelectAll, &mut q);
+                fire(K::new(M::COMMAND, Key::H), Action::FindReplace, &mut q);
+                fire(K::new(M::COMMAND | M::SHIFT, Key::J), Action::GroupSelection, &mut q);
+                fire(K::new(M::COMMAND | M::SHIFT, Key::F2), Action::BreakdownTab, &mut q);
             }
         }
         self.queue.extend(q);

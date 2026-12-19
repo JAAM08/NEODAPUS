@@ -89,6 +89,7 @@ pub struct ProjectDialog {
     project_tab: ProjectTab,
     text: HashMap<&'static str, String>,
     errors: Vec<String>,
+    logo_error: Option<String>,
 }
 
 fn d2s(d: Option<NaiveDate>) -> String {
@@ -111,7 +112,14 @@ impl ProjectDialog {
         text.insert("indicator", info.financial.indicator_rate.0.to_string());
         text.insert("fx", info.financial.exchange_rate.to_string());
         text.insert("levels", info.level_labels.join(", "));
-        Self { draft: info, section: Section::Project, project_tab: ProjectTab::General, text, errors: Vec::new() }
+        Self {
+            draft: info,
+            section: Section::Project,
+            project_tab: ProjectTab::General,
+            text,
+            errors: Vec::new(),
+            logo_error: None,
+        }
     }
 
     /// Abre el diálogo directamente en una página.
@@ -300,6 +308,68 @@ impl ProjectDialog {
         });
     }
 
+    /// Divisiones administrativas del cliente (aparecen en los encabezados de reportes).
+    fn divisions(ui: &mut egui::Ui, pal: &Palette, list: &mut Vec<neodapus_domain::Division>) {
+        let mut remove = None;
+        for (i, d) in list.iter_mut().enumerate() {
+            ui.horizontal(|ui| {
+                ui.add_sized([140.0, 20.0], egui::TextEdit::singleline(&mut d.label).hint_text("Nivel"));
+                ui.add_sized([300.0, 20.0], egui::TextEdit::singleline(&mut d.value).hint_text("Nombre"));
+                if ui.small_button("Quitar").clicked() {
+                    remove = Some(i);
+                }
+            });
+        }
+        if let Some(i) = remove {
+            list.remove(i);
+        }
+        if list.len() < neodapus_domain::MAX_DIVISIONS && ui.small_button("Agregar división").clicked() {
+            let label = neodapus_domain::DEFAULT_DIVISION_LABELS.get(list.len()).copied().unwrap_or("División");
+            list.push(neodapus_domain::Division { label: label.into(), value: String::new() });
+        }
+        ui.label(
+            RichText::new("De la más general a la más particular (dependencia, dirección, departamento…).")
+                .small()
+                .color(pal.text_muted),
+        );
+    }
+
+    /// Logotipo guardado dentro de la obra.
+    fn logo(ui: &mut egui::Ui, pal: &Palette, logo: &mut Option<neodapus_domain::Logo>, error: &mut Option<String>) {
+        ui.horizontal(|ui| {
+            match logo {
+                Some(l) => {
+                    let n = l.bytes.len();
+                    let size = if n < 1024 { format!("{n} bytes") } else { format!("{} KB", n.div_ceil(1024)) };
+                    ui.label(format!("{} · {size}", l.format.key().to_uppercase()));
+                }
+                None => {
+                    ui.label(RichText::new("Sin logotipo").color(pal.text_muted));
+                }
+            }
+            if ui.button("Elegir imagen…").clicked()
+                && let Some(p) = rfd::FileDialog::new()
+                    .set_title("Logotipo (PNG o JPEG, máximo 1 MB)")
+                    .add_filter("Imagen", &["png", "jpg", "jpeg"])
+                    .pick_file()
+            {
+                match std::fs::read(&p).map_err(|e| e.to_string()).and_then(neodapus_domain::Logo::from_bytes) {
+                    Ok(l) => {
+                        *logo = Some(l);
+                        *error = None;
+                    }
+                    Err(e) => *error = Some(format!("No se pudo usar {}: {e}", p.display())),
+                }
+            }
+            if logo.is_some() && ui.small_button("Quitar").clicked() {
+                *logo = None;
+            }
+        });
+        if let Some(e) = error {
+            ui.colored_label(pal.error, e.as_str());
+        }
+    }
+
     fn pending(ui: &mut egui::Ui, pal: &Palette, stage: neodapus_app::Stage, text: &str) {
         ui.label(RichText::new(format!("{text} Disponible en {} · {}.", stage.code(), stage.title())).color(pal.brand));
     }
@@ -371,7 +441,15 @@ impl ProjectDialog {
                     );
                 }
             }
-            Section::Client => Self::party(ui, "pc", &mut self.draft.client, false),
+            Section::Client => {
+                Self::party(ui, "pc", &mut self.draft.client, false);
+                ui.add_space(6.0);
+                crate::widgets::section(ui, pal, "Divisiones (dependencia)");
+                Self::divisions(ui, pal, &mut self.draft.divisions);
+                ui.add_space(6.0);
+                crate::widgets::section(ui, pal, "Logotipo del cliente");
+                Self::logo(ui, pal, &mut self.draft.client_logo, &mut self.logo_error);
+            }
             Section::Contractor => {
                 ui.label(
                     RichText::new("Datos del concursante o contratista que elabora la propuesta.")
@@ -379,6 +457,9 @@ impl ProjectDialog {
                         .color(pal.text_muted),
                 );
                 Self::party(ui, "pk", &mut self.draft.contractor, true);
+                ui.add_space(6.0);
+                crate::widgets::section(ui, pal, "Logotipo del concursante");
+                Self::logo(ui, pal, &mut self.draft.contractor_logo, &mut self.logo_error);
             }
             Section::Tender => {
                 egui::Grid::new("pt").num_columns(2).spacing([10.0, 5.0]).show(ui, |ui| {

@@ -93,12 +93,23 @@ depende de `egui`; sólo `store` depende de `rusqlite`.
   almacenamiento (`from_rows`, que valida huérfanos, duplicados y ciclos).
 - Recursos: `ResourceCatalog`, `Resource`, `ResourceKind` (materiales, mano de
   obra, herramienta, equipo, auxiliares, matrices, fletes, trabajos).
+- Hoja (M1.1, `sheet`): `SheetSettings` (columnas con orden, visibilidad y
+  ancho; campos personalizados `CustomField`; estilos por nivel), `ColumnKey`
+  (columna del programa o campo), `FieldValue`; cada `BudgetNode` guarda sus
+  valores de campos en `extra`.
+- Versiones (M1.1, `version`): `VersionList` y `BudgetVersion` (tipo, fecha,
+  congelada, presupuesto y redondeo copiados).
+- Texto (M1.1, `text`): comparación sin mayúsculas ni acentos, buscar y
+  reemplazar con palabra completa.
 - Errores: `DomainError` (invariantes violadas).
 
 ### 3.2 `neodapus-calc` — motor de cálculo
 - M1.0: `concept_amount` y `BudgetTotals` (importes por concepto, totales por
   agrupador, costo directo, participación porcentual) con la política de
   redondeo de la obra. Criterio propio documentado (bitácora D-007).
+- M1.1: `formula` (analizador y evaluador de fórmulas con decimales exactos,
+  bitácora D-031) y `custom` (`CustomValues`: valores de los campos
+  calculados por renglón y por agrupador, con sus errores).
 - Etapas siguientes agregan módulos: `matrix` (M1.3), `labor` (M1.4, FSR,
   RLOPSRM arts. 190–191), `equipment` (M1.5, arts. 194–206 y 210), `overhead`
   (M1.6, arts. 185, 211, 214, 219, 220), `schedule` (M1.7).
@@ -126,6 +137,12 @@ depende de `egui`; sólo `store` depende de `rusqlite`.
   a partir de este registro y así no puede «olvidar» marcar una vista pendiente.
 - `messages`: bitácora de la sesión (también se envía a `tracing`).
 - `demo`: obra de demostración **marcada como tal** (`is_demo`).
+- M1.1: `edit_ops` (arrastrar y soltar, agrupar, edición masiva, buscar y
+  reemplazar, numerar claves), `filters` (filtros por columna), `fields`
+  (crear, cambiar, capturar e importar campos), `versions` (guardar,
+  restaurar y comparar versiones), `library` (obras en carpeta y respaldo de
+  varias obras). El puerto `ProjectStore` gana `save_changes` y `save_token`
+  para el guardado incremental; `Session` recuerda la base del último guardado.
 
 ### 3.4 `neodapus-store` — persistencia
 - `SqliteStore` implementa `ProjectStore` (guardar, abrir, respaldar).
@@ -134,9 +151,11 @@ depende de `egui`; sólo `store` depende de `rusqlite`.
 - `PRAGMA user_version` = versión de esquema; `migrations::MIGRATIONS` se
   aplica en transacción. Un archivo de una versión **más reciente** se rechaza
   con un mensaje claro.
-- Guardar es atómico (una transacción). M1.0 reescribe el documento completo;
-  cuando existan matrices (M1.3) se pasará a escritura incremental sin cambiar
-  el puerto.
+- Guardar es atómico (una transacción). Desde M1.1 es **incremental**
+  (`incremental.rs`): se compara la obra con la del último guardado y se
+  escribe solo lo que cambió; si el archivo cambió por fuera (marca
+  `save_token` distinta) o se migró, se reescribe completo. Una prueba aplica
+  300 cambios al azar y compara el resultado con un guardado completo.
 - Respaldo con la API de respaldo en línea de SQLite.
 
 ### 3.5 `neodapus-desktop` — interfaz
@@ -206,7 +225,7 @@ La UI **lee** la sesión para dibujar y **escribe** solo mediante comandos.
 - Las vistas que requieren obra se cierran al cerrar la obra y no se restauran
   sin obra.
 
-## 7. Persistencia: esquema v1
+## 7. Persistencia: esquema v2
 
 | Tabla | Contenido |
 |-------|-----------|
@@ -217,6 +236,22 @@ La UI **lee** la sesión para dibujar y **escribe** solo mediante comandos.
 | `level_label` | etiquetas de nivel (Capítulo, Partida, Subpartida…) |
 | `budget_node` | árbol: `id`, `parent_id` (FK), `sibling_index`, `kind`, clave, descripción, unidad, `quantity` y `unit_price` como TEXTO decimal, `price_origin`, notas |
 | `resource` | recursos por tipo con costo TEXTO decimal y fecha |
+
+Migración 2 (M1.1):
+
+| Tabla | Contenido |
+|-------|-----------|
+| `division` | divisiones del cliente en orden (etiqueta y nombre) |
+| `logo` | logotipos del cliente y del concursante (formato y bytes) |
+| `custom_field` | campos personalizados (tipo, decimales, fórmula) |
+| `sheet_column` | orden, visibilidad y ancho de las columnas |
+| `level_style` | estilo de agrupador por nivel |
+| `node_value` | valor de un campo en un renglón (FK a `budget_node`) |
+| `budget_version`, `version_node`, `version_node_value` | versiones guardadas con su árbol y sus valores |
+
+`app_meta` guarda además `save_token` y los contadores `next_node_id`,
+`next_field_id` y `next_version_id`. Un archivo de M1.0 se abre con la hoja
+por omisión y se actualiza a la versión 2 al guardarlo.
 
 Reglas de evolución: nunca se edita una migración publicada; cada etapa agrega
 la suya. M2 agregará tablas propias referidas a `budget_node.id` sin alterar las

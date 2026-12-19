@@ -19,6 +19,10 @@ impl TabViewer for Viewer<'_> {
 
     fn title(&mut self, tab: &mut ViewId) -> egui::WidgetText {
         let info = tab.info();
+        if let ViewId::ConceptBreakdown(id) = *tab {
+            let code = self.app.session.as_ref().and_then(|s| s.doc().budget.get(id)).map(|n| n.code.clone());
+            return format!("Desglose {}", code.filter(|c| !c.is_empty()).unwrap_or_else(|| id.to_string())).into();
+        }
         if tab.has_working_content() || matches!(*tab, ViewId::ResourceExplosion | ViewId::BudgetAnalysis) {
             info.title.into()
         } else {
@@ -40,6 +44,10 @@ impl TabViewer for Viewer<'_> {
                 crate::views::grouped::show(app, ui, crate::views::grouped::Mode::Explosion)
             }
             ViewId::Messages => crate::views::messages::show(app, ui),
+            ViewId::BudgetVersions if app.session.is_some() => crate::views::versions::show(app, ui),
+            ViewId::ConceptBreakdown(id) if app.session.is_some() => crate::views::breakdown::show(app, ui, id),
+            ViewId::CustomFields if app.session.is_some() => crate::views::fields::show(app, ui),
+            ViewId::ProjectLibrary => crate::views::library::show(app, ui),
             v if v.needs_project() && app.session.is_none() => {
                 ui.label(RichText::new("Abra una obra para usar esta vista.").color(app.palette.text_muted));
             }

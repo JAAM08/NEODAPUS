@@ -7,8 +7,8 @@ cuando M1 se cierre.
 
 | Etapa | Nombre | Estado |
 |-------|--------|--------|
-| M1.0 | Aplicación base | Entregada, pendiente de aprobación |
-| M1.1 | Obra y hoja de presupuesto | Siguiente |
+| M1.0 | Aplicación base | Aprobada (19/12/2026) |
+| M1.1 | Obra y hoja de presupuesto | Entregada sin la prueba de cierre (faltan los datos de los 44 conceptos) |
 | M1.2 | Catálogos de recursos | — |
 | M1.3 | Matrices y análisis de precios unitarios | — |
 | M1.4 | Mano de obra: salario real y cuadrillas | — |
@@ -49,6 +49,11 @@ decidido: NEODAPUS, técnico `neodapus`, extensión `.neodapus`.
 - **Prueba de cierre:** capturar a mano el catálogo de 44 conceptos del Mini
   Súper Gas La Última Estación con cantidades y PU capturados; costo directo
   igual al del proyecto 400 ($408,430.61) al centavo.
+
+**Estado (19/12/2026):** todo el alcance está hecho y verificado (ver
+`docs/ENTREGA_M1.1.md`). Falta la prueba de cierre: los 44 conceptos con su
+cantidad y su PU de costo directo no están en los archivos del proyecto, así
+que no se capturaron; no se inventan cifras.
 
 ## M1.2 · Catálogos de recursos
 Captura, edición y eliminación segura en los 8 catálogos; familias y

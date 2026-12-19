@@ -76,16 +76,38 @@ pub fn replace_all(hay: &str, needle: &str, replacement: &str, opts: MatchOption
     let mut i = 0;
     for start in &hits {
         out.extend(&h[i..*start]);
-        out.push_str(replacement);
+        push_matching_case(&mut out, replacement, h[*start], opts.exact_case);
         i = start + len;
     }
     out.extend(&h[i..]);
     (out, hits.len())
 }
 
+/// Sin distinguir mayúsculas, el reemplazo toma la mayúscula inicial del texto
+/// encontrado: «Concreto» con «concreto hidráulico» da «Concreto hidráulico».
+fn push_matching_case(out: &mut String, replacement: &str, first_found: char, exact_case: bool) {
+    let mut chars = replacement.chars();
+    match chars.next() {
+        Some(c) if !exact_case && first_found.is_uppercase() && c.is_lowercase() => {
+            out.extend(c.to_uppercase());
+            out.push_str(chars.as_str());
+        }
+        _ => out.push_str(replacement),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn replace_keeps_initial_capital() {
+        let o = MatchOptions::default();
+        assert_eq!(replace_all("Concreto y concreto", "concreto", "acero", o).0, "Acero y acero");
+        let exact = MatchOptions { exact_case: true, ..o };
+        assert_eq!(replace_all("Concreto y concreto", "concreto", "acero", exact).0, "Concreto y acero");
+        assert_eq!(replace_all("CONCRETO", "concreto", "Acero", o).0, "Acero");
+    }
 
     #[test]
     fn fold_keeps_length() {

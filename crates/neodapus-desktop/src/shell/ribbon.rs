@@ -330,6 +330,7 @@ fn home(c: &mut Ctx<'_>, ui: &mut egui::Ui) {
                 &pending_tooltip(Stage::M1_9, "Importar de Excel u otras obras"),
             );
         });
+        c.view(ui, Icon::Folder, "Obras en\ncarpeta", ViewId::ProjectLibrary);
     });
     ribbon_group(ui, &pal, "Sistema", |ui| {
         c.act(
@@ -427,8 +428,15 @@ fn clipboard(c: &mut Ctx<'_>, ui: &mut egui::Ui, budget: bool) {
             );
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 1.0;
-                c.small(ui, Icon::Cut, "Cortar", None, &pending_tooltip(Stage::M1_1, "Cortar y pegar renglones"));
+                c.small(ui, Icon::Cut, "Cortar", Some(Action::Cut), "Cortar renglones para moverlos al pegar (Ctrl+X)");
                 c.small(ui, Icon::Paste, "Pegar", Some(Action::Paste), "Pegar renglones desde Excel (Ctrl+V)");
+                c.small(
+                    ui,
+                    Icon::Import,
+                    "Pegar con asistente",
+                    Some(Action::PasteWizard),
+                    "Pegar indicando qué es cada columna del texto copiado",
+                );
                 c.small(ui, Icon::Check, "Seleccionar todo", Some(Action::SelectAll), "Seleccionar todo (Ctrl+A)");
             });
         } else {
@@ -483,12 +491,13 @@ fn principal(c: &mut Ctx<'_>, ui: &mut egui::Ui, kind: ViewKind, wrap: bool, gro
                     true,
                     "Desglose del concepto en el panel inferior (Mayús+F2)",
                 );
-                c.future(
+                c.act(
                     ui,
                     Icon::Matrix,
                     "Desglosar en\npestaña nueva",
-                    Stage::M1_3,
-                    "Abrir la matriz del concepto en otra pestaña",
+                    Action::BreakdownTab,
+                    true,
+                    "Abrir el desglose del renglón activo en su propia pestaña (Ctrl+Mayús+F2)",
                 );
                 c.act(ui, Icon::Delete, "Eliminar", Action::Delete, true, "Eliminar la selección (Supr)");
                 c.act(ui, Icon::Undo, "Deshacer", Action::Undo, true, "Deshacer el último cambio (Ctrl+Z)");
@@ -513,6 +522,25 @@ fn principal(c: &mut Ctx<'_>, ui: &mut egui::Ui, kind: ViewKind, wrap: bool, gro
                     }
                 });
             });
+            ribbon_group(ui, &pal, "Edición masiva", |ui| {
+                c.act(
+                    ui,
+                    Icon::AddGroup,
+                    "Agrupar",
+                    Action::GroupSelection,
+                    true,
+                    "Poner la selección dentro de un agrupador nuevo (Ctrl+Mayús+J)",
+                );
+                c.act(
+                    ui,
+                    Icon::Percent,
+                    "Por\nporcentaje",
+                    Action::MassEdit,
+                    true,
+                    "Cambiar cantidades o precios en %",
+                );
+                c.act(ui, Icon::Levels, "Numerar\nclaves", Action::Renumber, true, "Numerar o renumerar las claves");
+            });
             ribbon_group(ui, &pal, "Buscar", |ui| {
                 c.act(
                     ui,
@@ -522,7 +550,14 @@ fn principal(c: &mut Ctx<'_>, ui: &mut egui::Ui, kind: ViewKind, wrap: bool, gro
                     false,
                     "Buscar en presupuesto y catálogos (F5 o Ctrl+F)",
                 );
-                c.act(ui, Icon::Columns, "En vista", Action::FocusFilter, true, "Filtrar la hoja por texto");
+                c.act(
+                    ui,
+                    Icon::Pencil,
+                    "Buscar y\nreemplazar",
+                    Action::FindReplace,
+                    true,
+                    "Buscar y reemplazar texto en claves, descripciones, unidades y notas (Ctrl+H)",
+                );
             });
             ribbon_group(ui, &pal, "Desplegar", |ui| {
                 c.act(
@@ -555,8 +590,34 @@ fn principal(c: &mut Ctx<'_>, ui: &mut egui::Ui, kind: ViewKind, wrap: bool, gro
             });
             ribbon_group(ui, &pal, "Filtrar", |ui| {
                 c.act(ui, Icon::Filter, "Global", Action::FocusFilter, true, "Filtrar todos los renglones por texto");
-                c.future(ui, Icon::Filter, "Por columna", Stage::M1_1, "Filtrar por el valor de una columna");
-                c.future(ui, Icon::Formula, "Editor", Stage::M1_1, "Filtros combinados con condiciones");
+                c.act(
+                    ui,
+                    Icon::Filter,
+                    "Por columna",
+                    Action::FilterColumn(None),
+                    true,
+                    "Filtrar por el valor de una columna; los filtros se combinan",
+                );
+                c.act(
+                    ui,
+                    Icon::Close,
+                    "Quitar\nfiltros",
+                    Action::ClearColumnFilters,
+                    true,
+                    "Quitar los filtros por columna",
+                );
+            });
+            ribbon_group(ui, &pal, "Hoja", |ui| {
+                c.act(
+                    ui,
+                    Icon::Columns,
+                    "Columnas",
+                    Action::ConfigureColumns,
+                    true,
+                    "Orden, anchos y estilos por nivel",
+                );
+                c.view(ui, Icon::Formula, "Campos", ViewId::CustomFields);
+                c.view(ui, Icon::Report, "Versiones", ViewId::BudgetVersions);
             });
             ribbon_group(ui, &pal, "Cálculo", |ui| {
                 c.act(
@@ -673,12 +734,7 @@ fn tools(c: &mut Ctx<'_>, ui: &mut egui::Ui, _kind: ViewKind) {
         c.view(ui, Icon::Currency, "Dos\nmonedas", ViewId::TwoCurrencies);
         c.view(ui, Icon::Refresh, "Actualizar\nprecios", ViewId::PriceUpdate);
         c.view(ui, Icon::Formula, "Campos", ViewId::CustomFields);
-        c.future(
-            ui,
-            Icon::Percent,
-            "Edición\nmasiva",
-            Stage::M1_1,
-            "Cambiar cantidades o precios de varios renglones a la vez",
-        );
+        c.act(ui, Icon::Percent, "Edición\nmasiva", Action::MassEdit, true, "Cambiar cantidades o precios en %");
+        c.view(ui, Icon::Folder, "Obras en\ncarpeta", ViewId::ProjectLibrary);
     });
 }
