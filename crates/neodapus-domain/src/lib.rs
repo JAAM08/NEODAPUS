@@ -20,6 +20,6 @@ pub mod resource;
 
 pub use budget::{Budget, BudgetNode, NodeField, NodeId, NodeKind, NodeValue, PriceOrigin, RemovedSubtree};
 pub use error::DomainError;
-pub use money::{Money, Percent, Quantity, RoundingPolicy, RoundingStrategy};
+pub use money::{Money, ParseNumberError, Percent, Quantity, RoundingPolicy, RoundingStrategy};
 pub use project::{ContractInfo, FinancialSettings, Party, ProjectInfo, Responsible, TenderInfo, TenderKind, WorkType};
 pub use resource::{Resource, ResourceCatalog, ResourceId, ResourceKind};

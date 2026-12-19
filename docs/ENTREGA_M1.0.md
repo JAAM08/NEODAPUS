@@ -143,3 +143,29 @@ ajustar renglones, recalcular (F9), configuración general y obras recientes
 con último acceso. Detalle en UI_UX_M1.md §3.9 y bitácora D-017 y D-018.
 Verificación: fmt y clippy limpios, 62 pruebas, recorrido de interfaz 32/32.
 M1.1 sigue sin iniciar.
+
+## Adenda 3 (19/12/2026): estabilización de M1.0
+
+Se atendieron los cinco hallazgos de la revisión de Antonio:
+
+1. **Pegado con jerarquía:** el texto copiado incluye «Nivel» y el pegado
+   recrea el árbol en un solo paso que se deshace completo. Prueba de copiar
+   y pegar un presupuesto de cuatro niveles, y de pegar una partida dentro de
+   otro capítulo.
+2. **Teclado con hoja vacía:** la función `keyboard()` ya no se llamaba con
+   la hoja vacía (quien la llama salía antes), pero calculaba `rows.len() - 1`
+   sin protección. Ahora el movimiento lo calcula `nav_target()`, que no
+   indexa si no hay renglones; con pruebas. Además, Ctrl+V pega en una obra
+   vacía.
+3. **Números estrictos:** `Money`, `Quantity` y `Percent` tienen su propia
+   lectura; se rechazan `50%` como importe, `1,2,3`, `12,34`, `1 234`, etc.
+   También en los datos de la obra (impuesto, indicador, anticipo, tipo de
+   cambio).
+4. **Fechas al abrir:** una fecha guardada ilegible da un error con el campo y
+   el valor. Lo mismo para criterio de redondeo y tipo de licitación
+   desconocidos, que antes tomaban un valor por omisión.
+5. **Integración continua:** `.github/workflows/ci.yml` (Linux y Windows).
+
+Verificación: fmt y Clippy con advertencias como errores limpios, 71 pruebas,
+recorrido de interfaz 32/32. M1.1 sigue sin iniciar.
+

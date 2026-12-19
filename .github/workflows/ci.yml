@@ -1,0 +1,54 @@
+# Integración continua de NEODAPUS.
+# En cada cambio: formato, compilación, Clippy sin advertencias y pruebas en
+# Linux, y compilación con pruebas en Windows (la plataforma de uso). El
+# ejecutable de Windows queda como artefacto descargable de cada corrida.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+
+jobs:
+  linux:
+    name: Formato, Clippy y pruebas (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Formato
+        run: cargo fmt --all -- --check
+      - name: Compilación
+        run: cargo check --workspace --all-targets --locked
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Pruebas
+        run: cargo test --workspace --locked
+
+  windows:
+    name: Compilación y pruebas (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Pruebas
+        run: cargo test --workspace --locked
+      - name: Ejecutable de escritorio
+        run: cargo build --release -p neodapus-desktop --locked
+      - uses: actions/upload-artifact@v4
+        with:
+          name: neodapus-windows
+          path: target/release/neodapus.exe
+          if-no-files-found: error

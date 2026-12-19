@@ -133,9 +133,17 @@ impl ProjectDialog {
                 .map_err(|_| errs.push(format!("{label}: use el formato AAAA-MM-DD.")))
                 .ok()
         };
-        let dec = |k: &str, label: &str, errs: &mut Vec<String>| -> Option<Decimal> {
-            let s = self.text.get(k).map(|s| s.trim().replace(['%', ','], "")).unwrap_or_default();
-            Decimal::from_str(&s).map_err(|_| errs.push(format!("{label}: número no válido."))).ok()
+        // Porcentajes y tipo de cambio con la misma lectura estricta del resto del programa.
+        let pct = |k: &str, label: &str, errs: &mut Vec<String>| -> Option<Decimal> {
+            let s = self.text.get(k).map(|s| s.as_str()).unwrap_or("");
+            Percent::from_str(s).map(|p| p.0).map_err(|e| errs.push(format!("{label}: {}.", e.reason))).ok()
+        };
+        let num = |k: &str, label: &str, errs: &mut Vec<String>| -> Option<Decimal> {
+            let s = self.text.get(k).map(|s| s.as_str()).unwrap_or("");
+            neodapus_domain::Quantity::from_str(s)
+                .map(|q| q.0)
+                .map_err(|e| errs.push(format!("{label}: {}.", e.reason)))
+                .ok()
         };
         info.cost_date = date("cost_date", "Fecha de costos", &mut errs);
         info.start_date = date("start_date", "Fecha de inicio", &mut errs);
@@ -145,16 +153,16 @@ impl ProjectDialog {
         info.contract.signing_date = date("contract_sign", "Firma", &mut errs);
         info.contract.start_date = date("contract_start", "Inicio del contrato", &mut errs);
         info.contract.end_date = date("contract_end", "Término del contrato", &mut errs);
-        if let Some(v) = dec("advance", "Anticipo", &mut errs) {
+        if let Some(v) = pct("advance", "Anticipo", &mut errs) {
             info.contract.advance_percent = Percent(v);
         }
-        if let Some(v) = dec("tax", "Tasa de impuesto", &mut errs) {
+        if let Some(v) = pct("tax", "Tasa de impuesto", &mut errs) {
             info.financial.tax_rate = Percent(v);
         }
-        if let Some(v) = dec("indicator", "Tasa del indicador", &mut errs) {
+        if let Some(v) = pct("indicator", "Tasa del indicador", &mut errs) {
             info.financial.indicator_rate = Percent(v);
         }
-        if let Some(v) = dec("fx", "Tipo de cambio", &mut errs) {
+        if let Some(v) = num("fx", "Tipo de cambio", &mut errs) {
             if v <= Decimal::ZERO {
                 errs.push("Tipo de cambio: debe ser mayor que cero.".into());
             }
@@ -592,6 +600,9 @@ mod tests {
         assert_eq!(info.start_date, NaiveDate::from_ymd_opt(2027, 1, 10));
         assert_eq!(info.financial.tax_rate.0, Decimal::from(16));
         assert_eq!(info.level_labels.len(), 2);
+        // Separadores mal colocados ya no se aceptan en silencio.
+        d.text.insert("tax", "1,6".into());
+        assert!(d.build().unwrap_err().iter().any(|e| e.starts_with("Tasa de impuesto")));
     }
 
     #[test]

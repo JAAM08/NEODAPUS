@@ -45,6 +45,21 @@ cargo test --workspace
 cargo clippy --workspace --all-targets
 ```
 
+Cada cambio que llega a GitHub pasa por el flujo `.github/workflows/ci.yml`:
+formato, compilación, Clippy sin advertencias y pruebas en Linux, y pruebas y
+compilación en Windows. El ejecutable de Windows de cada corrida se descarga
+desde la pestaña Actions del repositorio (artefacto `neodapus-windows`).
+
+## Copiar y pegar con Excel
+
+La hoja copia en texto tabulado con las columnas `Nivel, Clave, Descripción,
+Unidad, Cantidad, P. unitario, Importe`. «Nivel» guarda la jerarquía: al
+pegar, cada concepto vuelve a su agrupador. Copiar un agrupador copia todo su
+contenido. También se pegan hojas de cinco columnas (`Clave, Descripción,
+Unidad, Cantidad, P. unitario`); ahí cada agrupador recibe los conceptos que
+le siguen. Los números se leen con validación estricta: `1,234.50` sí;
+`1,2,3`, `12,34` o `50%` en un precio se rechazan con el motivo.
+
 ## Estructura
 
 | Carpeta | Contenido |

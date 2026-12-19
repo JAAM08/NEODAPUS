@@ -593,7 +593,9 @@ impl NeoApp {
     pub fn copy_selection(&mut self, ctx: &egui::Context, with_header: bool) {
         let Some(s) = self.session.as_ref() else { return };
         let b = &s.doc().budget;
-        let ids: Vec<_> = b.preorder().into_iter().filter(|id| self.views.budget.selection.contains(id)).collect();
+        // Un agrupador seleccionado se copia con todo su contenido, aunque esté contraído.
+        let sel = &self.views.budget.selection;
+        let ids = clipboard::expand_selection(b, |id| sel.contains(&id));
         if ids.is_empty() {
             self.log.info("Seleccione renglones para copiar.");
             return;
@@ -610,6 +612,9 @@ impl NeoApp {
         for (line, why) in &parsed.rejected {
             self.log.warn(format!("Pegar: renglón {line} ignorado ({why})."));
         }
+        for (line, what) in &parsed.notes {
+            self.log.info(format!("Pegar: renglón {line}, {what} para conservar una estructura válida."));
+        }
         let Some(s) = self.session.as_ref() else { return };
         match budget_ops::paste(&s.doc().budget, self.views.budget.active, parsed.nodes) {
             Some(cmd) => {
@@ -619,7 +624,7 @@ impl NeoApp {
                     self.log.success(label);
                 }
             }
-            None => self.log.info("El portapapeles no contiene renglones reconocibles (Clave, Descripción, Unidad, Cantidad, P. unitario)."),
+            None => self.log.info("El portapapeles no contiene renglones reconocibles ([Nivel,] Clave, Descripción, Unidad, Cantidad, P. unitario)."),
         }
     }
 

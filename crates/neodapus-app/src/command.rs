@@ -16,6 +16,10 @@ pub enum Command {
     SetField { id: NodeId, field: NodeField, value: NodeValue },
     /// Inserta un elemento nuevo.
     Insert { parent: Option<NodeId>, index: Option<usize>, node: BudgetNode },
+    /// Inserta varios elementos conservando su jerarquía. Cada elemento trae su
+    /// profundidad relativa (0 = junto a `parent`); los de mayor profundidad
+    /// quedan dentro del agrupador anterior. Lo usa el pegado.
+    InsertTree { parent: Option<NodeId>, index: Option<usize>, nodes: Vec<(BudgetNode, usize)> },
     /// Elimina un elemento y todo lo que contiene.
     Remove { id: NodeId },
     /// Restaura un subárbol eliminado (inverso de `Remove`).
@@ -56,6 +60,7 @@ impl Command {
                     "Insertar concepto".into()
                 }
             }
+            Command::InsertTree { nodes, .. } => format!("Pegar {} renglón(es)", nodes.len()),
             Command::Remove { .. } => "Eliminar".into(),
             Command::Restore(_) => "Restaurar".into(),
             Command::Move { .. } => "Mover".into(),
@@ -76,6 +81,60 @@ impl Command {
             Command::Insert { parent, index, node } => {
                 let id = budget.insert(parent, index, node)?;
                 (Command::Remove { id }, Effect { created: vec![id], removed: vec![] })
+            }
+            Command::InsertTree { parent, index, nodes } => {
+                let count = nodes.len();
+                // Pila de agrupadores abiertos: stack[d] es el padre de la profundidad d + 1.
+                let mut stack: Vec<NodeId> = Vec::new();
+                let mut tops: Vec<NodeId> = Vec::new();
+                let mut created: Vec<NodeId> = Vec::new();
+                let mut next_index = index;
+                let mut failure: Option<AppError> = None;
+                for (node, depth) in nodes {
+                    if depth > stack.len() {
+                        failure = Some(AppError::Invalid(format!(
+                            "el renglón «{}» no tiene un agrupador que lo contenga",
+                            node.description
+                        )));
+                        break;
+                    }
+                    stack.truncate(depth);
+                    let is_group = node.is_group();
+                    let result = if depth == 0 {
+                        let r = budget.insert(parent, next_index, node);
+                        next_index = next_index.map(|i| i + 1);
+                        r
+                    } else {
+                        budget.insert(Some(stack[depth - 1]), None, node)
+                    };
+                    match result {
+                        Ok(id) => {
+                            if depth == 0 {
+                                tops.push(id);
+                            }
+                            created.push(id);
+                            if is_group {
+                                stack.push(id);
+                            }
+                        }
+                        Err(e) => {
+                            failure = Some(e.into());
+                            break;
+                        }
+                    }
+                }
+                if let Some(e) = failure {
+                    // Atómico: se retira lo que alcanzó a insertarse.
+                    for id in tops.into_iter().rev() {
+                        let _ = budget.remove_subtree(id);
+                    }
+                    return Err(e);
+                }
+                let inverse = Command::Batch {
+                    label: format!("Pegar {count} renglón(es)"),
+                    commands: tops.into_iter().rev().map(|id| Command::Remove { id }).collect(),
+                };
+                (inverse, Effect { created, removed: vec![] })
             }
             Command::Remove { id } => {
                 let removed = budget.remove_subtree(id)?;

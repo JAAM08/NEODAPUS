@@ -68,6 +68,8 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
     );
     ui.add_space(2.0);
 
+    // El teclado se atiende también con la hoja vacía: Ctrl+V debe poder pegar.
+    keyboard(app, ui, &rows);
     if empty {
         empty_state(app, ui);
         return;
@@ -77,7 +79,6 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
         return;
     }
 
-    keyboard(app, ui, &rows);
     // Desplazamiento horizontal: en ventanas angostas ninguna columna se pierde.
     egui::ScrollArea::horizontal().id_salt("budget_hscroll").auto_shrink([false, false]).show(ui, |ui| {
         ui.set_min_width(BUDGET_MIN_WIDTH);
@@ -111,6 +112,35 @@ fn empty_state(app: &mut NeoApp, ui: &mut egui::Ui) {
         });
     });
 }
+
+/// Movimiento del renglón activo con el teclado.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Nav {
+    Down,
+    Up,
+    First,
+    Last,
+    PageDown,
+    PageUp,
+}
+
+/// Renglón al que se llega con un movimiento. `None` si no hay renglones:
+/// así una hoja vacía (o filtrada sin resultados) nunca indexa fuera de rango.
+pub fn nav_target(len: usize, pos: Option<usize>, nav: Nav) -> Option<usize> {
+    let last = len.checked_sub(1)?;
+    let pos = pos.map(|p| p.min(last));
+    Some(match nav {
+        Nav::Down => pos.map_or(0, |p| (p + 1).min(last)),
+        Nav::Up => pos.map_or(0, |p| p.saturating_sub(1)),
+        Nav::First => 0,
+        Nav::Last => last,
+        Nav::PageDown => pos.map_or(0, |p| (p + PAGE).min(last)),
+        Nav::PageUp => pos.map_or(0, |p| p.saturating_sub(PAGE)),
+    })
+}
+
+/// Renglones que avanza Re Pág / Av Pág.
+const PAGE: usize = 20;
 
 fn keyboard(app: &mut NeoApp, ui: &mut egui::Ui, rows: &[VisibleRow]) {
     if app.focused_view != Some(ViewId::BudgetSheet) || app.views.budget.editing.is_some() {
@@ -146,21 +176,22 @@ fn keyboard(app: &mut NeoApp, ui: &mut egui::Ui, rows: &[VisibleRow]) {
                     }
                     st.scroll_to = Some(id);
                 };
+                let nav = match key {
+                    Key::ArrowDown => Some(Nav::Down),
+                    Key::ArrowUp => Some(Nav::Up),
+                    Key::Home if modifiers.command => Some(Nav::First),
+                    Key::End if modifiers.command => Some(Nav::Last),
+                    Key::PageDown => Some(Nav::PageDown),
+                    Key::PageUp => Some(Nav::PageUp),
+                    _ => None,
+                };
+                if let Some(nav) = nav {
+                    if let Some(i) = nav_target(rows.len(), pos, nav) {
+                        move_to(st, i, modifiers.shift);
+                    }
+                    continue;
+                }
                 match key {
-                    Key::ArrowDown => {
-                        let i = pos.map(|p| (p + 1).min(rows.len() - 1)).unwrap_or(0);
-                        move_to(st, i, modifiers.shift);
-                    }
-                    Key::ArrowUp => {
-                        let i = pos.map(|p| p.saturating_sub(1)).unwrap_or(0);
-                        move_to(st, i, modifiers.shift);
-                    }
-                    Key::Home if modifiers.command => move_to(st, 0, modifiers.shift),
-                    Key::End if modifiers.command => move_to(st, rows.len() - 1, modifiers.shift),
-                    Key::PageDown => {
-                        move_to(st, pos.map(|p| (p + 20).min(rows.len() - 1)).unwrap_or(0), modifiers.shift)
-                    }
-                    Key::PageUp => move_to(st, pos.map(|p| p.saturating_sub(20)).unwrap_or(0), modifiers.shift),
                     Key::ArrowRight if modifiers == Modifiers::NONE => {
                         if let Some(id) = st.active {
                             st.collapsed.remove(&id);
@@ -252,11 +283,11 @@ fn commit_edit(app: &mut NeoApp) -> bool {
         NodeField::Quantity => match Quantity::from_str(edit.buffer.trim()) {
             Ok(q) if !q.is_negative() => NodeValue::Quantity(q),
             Ok(_) => return fail(app, "La cantidad no puede ser negativa."),
-            Err(_) => return fail(app, "Cantidad no válida. Use números, por ejemplo 12.5"),
+            Err(e) => return fail(app, &format!("Cantidad no válida: {}. Ejemplo: 1,250.5", e.reason)),
         },
         NodeField::UnitPrice => match Money::from_str(edit.buffer.trim()) {
             Ok(m) => NodeValue::Money(m),
-            Err(_) => return fail(app, "Precio no válido. Use números, por ejemplo 1250.00"),
+            Err(e) => return fail(app, &format!("Precio no válido: {}. Ejemplo: $1,250.00", e.reason)),
         },
         NodeField::Code | NodeField::Unit => NodeValue::Text(edit.buffer.trim().to_string()),
         _ => NodeValue::Text(edit.buffer.clone()),
@@ -656,4 +687,38 @@ pub fn preview_context_menu(app: &mut NeoApp, ctx: &egui::Context, id: NodeId, p
             });
         },
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ALL: [Nav; 6] = [Nav::Down, Nav::Up, Nav::First, Nav::Last, Nav::PageDown, Nav::PageUp];
+
+    #[test]
+    fn navigation_on_empty_sheet_never_moves() {
+        for nav in ALL {
+            assert_eq!(nav_target(0, None, nav), None);
+            // Un activo «colgado» de una vista anterior tampoco provoca un índice inválido.
+            assert_eq!(nav_target(0, Some(5), nav), None);
+        }
+    }
+
+    #[test]
+    fn navigation_stays_in_range() {
+        assert_eq!(nav_target(1, Some(0), Nav::Down), Some(0));
+        assert_eq!(nav_target(1, Some(0), Nav::Up), Some(0));
+        assert_eq!(nav_target(30, Some(25), Nav::PageDown), Some(29));
+        assert_eq!(nav_target(30, Some(5), Nav::PageUp), Some(0));
+        assert_eq!(nav_target(30, None, Nav::Down), Some(0));
+        assert_eq!(nav_target(30, Some(99), Nav::Up), Some(28), "posición fuera de rango se acota");
+        for len in 1..5 {
+            for nav in ALL {
+                for pos in [None, Some(0), Some(len - 1), Some(len + 3)] {
+                    let t = nav_target(len, pos, nav).unwrap();
+                    assert!(t < len);
+                }
+            }
+        }
+    }
 }

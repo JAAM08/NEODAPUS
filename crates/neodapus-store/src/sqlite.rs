@@ -28,8 +28,16 @@ fn date_to_sql(d: Option<NaiveDate>) -> Option<String> {
     d.map(|d| d.format("%Y-%m-%d").to_string())
 }
 
-fn date_from_sql(s: Option<String>) -> Option<NaiveDate> {
-    s.and_then(|s| NaiveDate::parse_from_str(&s, "%Y-%m-%d").ok())
+/// Lee una fecha guardada. Una fecha que no se puede interpretar es un error
+/// (no se descarta en silencio): el archivo está dañado o lo editó otro programa.
+fn date_from_sql(s: Option<String>, field: &str) -> Result<Option<NaiveDate>, StoreFailure> {
+    match s {
+        None => Ok(None),
+        Some(s) if s.trim().is_empty() => Ok(None),
+        Some(s) => NaiveDate::parse_from_str(s.trim(), "%Y-%m-%d")
+            .map(Some)
+            .map_err(|_| StoreFailure(format!("fecha inválida en {field} («{s}»); se esperaba el formato AAAA-MM-DD"))),
+    }
 }
 
 fn dec_from_sql(s: &str, field: &str) -> Result<Decimal, StoreFailure> {
@@ -276,9 +284,9 @@ impl SqliteStore {
             state: t(5),
             work_type: WorkType::from_key(&t(6))
                 .ok_or_else(|| StoreFailure(format!("tipo de obra desconocido «{}»", t(6))))?,
-            cost_date: date_from_sql(opt(7)),
-            start_date: date_from_sql(opt(8)),
-            end_date: date_from_sql(opt(9)),
+            cost_date: date_from_sql(opt(7), "fecha de costos")?,
+            start_date: date_from_sql(opt(8), "fecha de inicio")?,
+            end_date: date_from_sql(opt(9), "fecha de término")?,
             financial: FinancialSettings {
                 currency: t(10),
                 secondary_currency: opt(11),
@@ -292,21 +300,23 @@ impl SqliteStore {
                 quantity_decimals: to_u32(raw.ints[0], "decimales de cantidad")?,
                 unit_price_decimals: to_u32(raw.ints[1], "decimales de precio")?,
                 amount_decimals: to_u32(raw.ints[2], "decimales de importe")?,
-                strategy: RoundingStrategy::from_key(&t(17)).unwrap_or_default(),
+                strategy: RoundingStrategy::from_key(&t(17))
+                    .ok_or_else(|| StoreFailure(format!("criterio de redondeo desconocido «{}»", t(17))))?,
             },
             tender: TenderInfo {
-                kind: TenderKind::from_key(&t(18)).unwrap_or_default(),
+                kind: TenderKind::from_key(&t(18))
+                    .ok_or_else(|| StoreFailure(format!("tipo de licitación desconocido «{}»", t(18))))?,
                 number: t(19),
                 call_number: t(20),
                 description: t(21),
-                publication_date: date_from_sql(opt(22)),
-                opening_date: date_from_sql(opt(23)),
+                publication_date: date_from_sql(opt(22), "publicación de la licitación")?,
+                opening_date: date_from_sql(opt(23), "apertura de propuestas")?,
             },
             contract: ContractInfo {
                 number: t(24),
-                signing_date: date_from_sql(opt(25)),
-                start_date: date_from_sql(opt(26)),
-                end_date: date_from_sql(opt(27)),
+                signing_date: date_from_sql(opt(25), "firma del contrato")?,
+                start_date: date_from_sql(opt(26), "inicio del contrato")?,
+                end_date: date_from_sql(opt(27), "término del contrato")?,
                 advance_percent: Percent(dec_from_sql(&t(28), "anticipo")?),
             },
             client: Self::read_party(conn, "cliente")?,
@@ -396,7 +406,7 @@ impl SqliteStore {
                     unit,
                     family,
                     cost: Money(dec_from_sql(&cost, "costo de recurso")?),
-                    cost_date: date_from_sql(date),
+                    cost_date: date_from_sql(date, "fecha de costo de recurso")?,
                 });
             }
         }
@@ -521,5 +531,28 @@ mod tests {
             .unwrap();
         let err = SqliteStore.load(&path).unwrap_err();
         assert!(err.0.contains("cantidad"), "{err}");
+    }
+
+    #[test]
+    fn corrupted_date_gives_clear_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("fecha.neodapus");
+        SqliteStore.save(&path, &demo_document()).unwrap();
+        Connection::open(&path).unwrap().execute("UPDATE project SET cost_date = '2026-02-31'", []).unwrap();
+        let err = SqliteStore.load(&path).unwrap_err();
+        assert!(err.0.contains("fecha de costos") && err.0.contains("2026-02-31"), "{err}");
+        // Una fecha de recurso dañada también se informa.
+        SqliteStore.save(&path, &demo_document()).unwrap();
+        Connection::open(&path).unwrap().execute("UPDATE resource SET cost_date = 'ayer'", []).unwrap();
+        assert!(SqliteStore.load(&path).unwrap_err().0.contains("fecha de costo de recurso"));
+    }
+
+    #[test]
+    fn unknown_rounding_strategy_is_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("redondeo.neodapus");
+        SqliteStore.save(&path, &demo_document()).unwrap();
+        Connection::open(&path).unwrap().execute("UPDATE project SET rounding_strategy = 'magia'", []).unwrap();
+        assert!(SqliteStore.load(&path).unwrap_err().0.contains("redondeo"));
     }
 }

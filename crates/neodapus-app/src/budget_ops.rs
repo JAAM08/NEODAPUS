@@ -198,26 +198,16 @@ pub fn outdent(budget: &Budget, id: NodeId) -> Option<Command> {
     Some(Command::Move { id, parent: grand, index: pidx + 1 })
 }
 
-/// Comando para pegar elementos interpretados del portapapeles. Los agrupadores
-/// pegados reciben los conceptos que les siguen.
-pub fn paste(budget: &Budget, active: Option<NodeId>, nodes: Vec<BudgetNode>) -> Option<Command> {
+/// Comando para pegar elementos interpretados del portapapeles, conservando
+/// su jerarquía (profundidad relativa de cada uno).
+pub fn paste(budget: &Budget, active: Option<NodeId>, nodes: Vec<(BudgetNode, usize)>) -> Option<Command> {
     if nodes.is_empty() {
         return None;
     }
-    // Se pegan como hermanos después del activo; si el activo es agrupador, dentro.
+    // Se pegan después del activo; si el activo es agrupador, dentro de él.
     let inside = active.and_then(|a| budget.get(a)).is_some_and(|n| n.is_group());
     let (parent, index) = insertion_point(budget, active, inside);
-    let mut index = index.unwrap_or_else(|| budget.children_of(parent).len());
-    let count = nodes.len();
-    let commands = nodes
-        .into_iter()
-        .map(|node| {
-            let c = Command::Insert { parent, index: Some(index), node };
-            index += 1;
-            c
-        })
-        .collect();
-    Some(Command::Batch { label: format!("Pegar {count} renglón(es)"), commands })
+    Some(Command::InsertTree { parent, index, nodes })
 }
 
 #[cfg(test)]
@@ -308,8 +298,8 @@ mod tests {
     fn paste_inserts_in_order_after_active() {
         let (mut d, a, c1, c2, _) = doc();
         let nodes = vec![
-            BudgetNode::concept("X", "x", "m", Quantity::ZERO, Money::ZERO),
-            BudgetNode::concept("Y", "y", "m", Quantity::ZERO, Money::ZERO),
+            (BudgetNode::concept("X", "x", "m", Quantity::ZERO, Money::ZERO), 0),
+            (BudgetNode::concept("Y", "y", "m", Quantity::ZERO, Money::ZERO), 0),
         ];
         let created = paste(&d.budget, Some(c1), nodes).unwrap().apply(&mut d).unwrap().1.created;
         assert_eq!(d.budget.children_of(Some(a)), &[c1, created[0], created[1], c2]);
@@ -328,5 +318,81 @@ mod tests {
         let l2 = collapsed_for_level(&d.budget, 2);
         assert!(!l2.contains(&a) && l2.contains(&g));
         assert!(!l2.contains(&c1), "los conceptos nunca se contraen");
+    }
+
+    /// Estructura como (clave, clave del padre) en orden, para comparar presupuestos.
+    fn shape(b: &Budget) -> Vec<(String, Option<String>)> {
+        b.preorder()
+            .into_iter()
+            .map(|id| {
+                let n = b.get(id).unwrap();
+                (n.code.clone(), n.parent.and_then(|p| b.get(p)).map(|p| p.code.clone()))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn copy_and_paste_keeps_multilevel_hierarchy() {
+        use crate::clipboard::{expand_selection, parse_tsv, to_tsv};
+        // Presupuesto de tres niveles: capítulo > partida > subpartida > conceptos.
+        let mut src = ProjectDocument::default();
+        let b = &mut src.budget;
+        let cap = b.insert(None, None, BudgetNode::group("01", "Cimentación")).unwrap();
+        let par = b.insert(Some(cap), None, BudgetNode::group("01.01", "Zapatas")).unwrap();
+        let sub = b.insert(Some(par), None, BudgetNode::group("01.01.01", "Aisladas")).unwrap();
+        let q = Quantity(rust_decimal::Decimal::new(125, 1));
+        let p = Money(rust_decimal::Decimal::new(48700, 2));
+        b.insert(Some(sub), None, BudgetNode::concept("C1", "Zapata Z-1", "m3", q, p)).unwrap();
+        b.insert(Some(sub), None, BudgetNode::concept("C2", "Zapata Z-2", "m3", q, p)).unwrap();
+        b.insert(Some(par), None, BudgetNode::concept("C3", "Dado", "pza", q, p)).unwrap();
+        b.insert(Some(cap), None, BudgetNode::concept("C4", "Plantilla", "m2", q, p)).unwrap();
+        let cap2 = b.insert(None, None, BudgetNode::group("02", "Albañilería")).unwrap();
+        b.insert(Some(cap2), None, BudgetNode::concept("C5", "Muro", "m2", q, p)).unwrap();
+
+        // Se selecciona solo los dos capítulos: se copian con todo su contenido.
+        let ids = expand_selection(&src.budget, |id| id == cap || id == cap2);
+        assert_eq!(ids.len(), src.budget.len());
+        let tsv = to_tsv(&src.budget, &ids, |_| Money::ZERO, true);
+        let parsed = parse_tsv(&tsv);
+        assert!(parsed.rejected.is_empty() && parsed.notes.is_empty(), "{parsed:?}");
+
+        // Se pega en una obra vacía y queda idéntica en estructura y datos.
+        let mut dst = ProjectDocument::default();
+        let mut h = History::default();
+        h.execute(paste(&dst.budget, None, parsed.nodes).unwrap(), &mut dst).unwrap();
+        assert_eq!(shape(&dst.budget), shape(&src.budget));
+        let c1 = dst.budget.preorder().into_iter().find(|id| dst.budget.get(*id).unwrap().code == "C1").unwrap();
+        assert_eq!(dst.budget.get(c1).unwrap().quantity, q);
+        assert_eq!(dst.budget.get(c1).unwrap().unit_price, p);
+
+        // Deshacer deja la obra vacía y rehacer la recupera completa.
+        h.undo(&mut dst).unwrap();
+        assert!(dst.budget.is_empty());
+        h.redo(&mut dst).unwrap();
+        assert_eq!(shape(&dst.budget), shape(&src.budget));
+
+        // Pegar una partida (con sus hijos) dentro de otro capítulo conserva su interior.
+        let ids = expand_selection(&src.budget, |id| id == par);
+        let parsed = parse_tsv(&to_tsv(&src.budget, &ids, |_| Money::ZERO, false));
+        let mut d2 = src.clone();
+        let created = paste(&d2.budget, Some(cap2), parsed.nodes).unwrap().apply(&mut d2).unwrap().1.created;
+        let new_par = d2.budget.get(created[0]).unwrap();
+        assert_eq!((new_par.code.as_str(), new_par.parent), ("01.01", Some(cap2)));
+        assert_eq!(new_par.children().len(), 2, "la subpartida y el dado quedan dentro");
+    }
+
+    #[test]
+    fn insert_tree_is_atomic_on_bad_structure() {
+        let (mut d, _a, _c1, _c2, _b) = doc();
+        let before = d.clone();
+        // Un concepto no puede contener a otro: la profundidad 1 no tiene agrupador.
+        let nodes = vec![
+            (BudgetNode::concept("X", "x", "m", Quantity::ZERO, Money::ZERO), 0),
+            (BudgetNode::concept("Y", "y", "m", Quantity::ZERO, Money::ZERO), 1),
+        ];
+        assert!(paste(&d.budget, None, nodes).unwrap().apply(&mut d).is_err());
+        // Mismo contenido (solo avanza el contador interno de identificadores).
+        assert_eq!(shape(&d.budget), shape(&before.budget));
+        assert_eq!(d.budget.len(), before.budget.len());
     }
 }

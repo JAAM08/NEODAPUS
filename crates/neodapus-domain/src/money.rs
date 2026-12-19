@@ -12,8 +12,113 @@ use std::str::FromStr;
 use rust_decimal::{Decimal, RoundingStrategy as DecStrategy};
 use serde::{Deserialize, Serialize};
 
+/// Error al leer un número capturado por el usuario o pegado de una hoja.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ParseNumberError {
+    pub input: String,
+    pub reason: &'static str,
+}
+
+impl fmt::Display for ParseNumberError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "«{}»: {}", self.input, self.reason)
+    }
+}
+
+impl std::error::Error for ParseNumberError {}
+
+/// Símbolo que admite cada tipo numérico al leerlo.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Symbol {
+    /// `$` al inicio (importes).
+    Currency,
+    /// Ningún símbolo (cantidades).
+    Plain,
+    /// `%` al final (porcentajes).
+    Percent,
+}
+
+/// Lee un número con validación estricta. Admite signo, separador de miles
+/// con coma solo en grupos de tres (`1,234,567.50`) y el símbolo propio de
+/// cada tipo (`$` en importes, `%` en porcentajes). Rechaza todo lo demás en
+/// vez de descartarlo, para que una captura mal escrita no se convierta en
+/// otro valor sin aviso.
+fn parse_strict(input: &str, symbol: Symbol) -> Result<Decimal, ParseNumberError> {
+    let err = |reason| ParseNumberError { input: input.to_string(), reason };
+    let mut s = input.trim();
+    if s.is_empty() {
+        return Err(err("está vacío"));
+    }
+    if symbol == Symbol::Percent
+        && let Some(rest) = s.strip_suffix('%')
+    {
+        s = rest.trim_end();
+    }
+    // Prefijo: un signo menos y, en importes, un signo de pesos, en cualquier orden.
+    let mut negative = false;
+    let mut currency = false;
+    loop {
+        if let Some(rest) = s.strip_prefix('-') {
+            if negative {
+                return Err(err("tiene más de un signo"));
+            }
+            negative = true;
+            s = rest.trim_start();
+        } else if let Some(rest) = s.strip_prefix('$') {
+            if symbol != Symbol::Currency {
+                return Err(err("el signo $ solo se admite en importes"));
+            }
+            if currency {
+                return Err(err("tiene más de un signo $"));
+            }
+            currency = true;
+            s = rest.trim_start();
+        } else {
+            break;
+        }
+    }
+    if s.contains('%') {
+        return Err(err(if symbol == Symbol::Percent {
+            "el signo % va solo al final"
+        } else {
+            "el signo % solo se admite en porcentajes"
+        }));
+    }
+    if s.contains('$') {
+        return Err(err("el signo $ va solo al inicio"));
+    }
+    let (int_part, frac_part) = match s.split_once('.') {
+        Some((i, f)) => (i, Some(f)),
+        None => (s, None),
+    };
+    if let Some(f) = frac_part
+        && (f.is_empty() || !f.chars().all(|c| c.is_ascii_digit()))
+    {
+        return Err(err("los decimales deben ser solo dígitos"));
+    }
+    if int_part.is_empty() && frac_part.is_none() {
+        return Err(err("no tiene dígitos"));
+    }
+    if int_part.contains(',') {
+        let groups: Vec<&str> = int_part.split(',').collect();
+        let first_ok = (1..=3).contains(&groups[0].len());
+        let rest_ok = groups[1..].iter().all(|g| g.len() == 3);
+        if !first_ok || !rest_ok || groups.iter().any(|g| !g.chars().all(|c| c.is_ascii_digit())) {
+            return Err(err("el separador de miles debe separar grupos de tres dígitos (1,234.50)"));
+        }
+    } else if !int_part.chars().all(|c| c.is_ascii_digit()) {
+        return Err(err("contiene caracteres que no son número"));
+    }
+    let digits: String = int_part.chars().filter(|c| *c != ',').collect();
+    let text = match frac_part {
+        Some(f) => format!("{}{}.{f}", if negative { "-" } else { "" }, if digits.is_empty() { "0" } else { &digits }),
+        None => format!("{}{digits}", if negative { "-" } else { "" }),
+    };
+    Decimal::from_str(&text).map_err(|_| err("está fuera del rango que se puede guardar"))
+}
+
 macro_rules! decimal_newtype {
-    ($(#[$m:meta])* $name:ident) => {
+    ($(#[$m:meta])* $name:ident, $symbol:expr) => {
         $(#[$m])*
         #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
         #[serde(transparent)]
@@ -32,11 +137,10 @@ macro_rules! decimal_newtype {
         }
 
         impl FromStr for $name {
-            type Err = rust_decimal::Error;
-            /// Acepta separador de miles con coma (`1,234.50`) y espacios.
+            type Err = ParseNumberError;
+            /// Lectura estricta; ver [`parse_strict`].
             fn from_str(s: &str) -> Result<Self, Self::Err> {
-                let clean: String = s.chars().filter(|c| !matches!(c, ',' | ' ' | '$' | '%')).collect();
-                Decimal::from_str(&clean).map(Self)
+                parse_strict(s, $symbol).map(Self)
             }
         }
 
@@ -51,15 +155,18 @@ macro_rules! decimal_newtype {
 
 decimal_newtype!(
     /// Importe en la moneda de la obra.
-    Money
+    Money,
+    Symbol::Currency
 );
 decimal_newtype!(
     /// Cantidad de obra o de recurso, en la unidad que corresponda.
-    Quantity
+    Quantity,
+    Symbol::Plain
 );
 decimal_newtype!(
     /// Porcentaje expresado en puntos (16 = 16 %).
-    Percent
+    Percent,
+    Symbol::Percent
 );
 
 impl Mul<Quantity> for Money {
@@ -224,6 +331,31 @@ mod tests {
         assert_eq!("$1,234.50".parse::<Money>().unwrap().0, dec!(1234.50));
         assert_eq!("16 %".parse::<Percent>().unwrap().0, dec!(16));
         assert!("abc".parse::<Money>().is_err());
+    }
+
+    #[test]
+    fn parse_is_strict_per_type() {
+        // Formatos válidos, incluidos los que produce el propio programa.
+        assert_eq!("1,234,567.891".parse::<Quantity>().unwrap().0, dec!(1234567.891));
+        assert_eq!("-$5".parse::<Money>().unwrap().0, dec!(-5));
+        assert_eq!("$-1,000.00".parse::<Money>().unwrap().0, dec!(-1000.00));
+        assert_eq!(Money(dec!(-1234.5)).format(2).parse::<Money>().unwrap().0, dec!(-1234.50));
+        assert_eq!(" 16 % ".parse::<Percent>().unwrap().0, dec!(16));
+        assert_eq!("0.5".parse::<Quantity>().unwrap().0, dec!(0.5));
+        assert_eq!(".5".parse::<Quantity>().unwrap().0, dec!(0.5));
+        // Símbolos en el tipo equivocado.
+        assert!("50%".parse::<Money>().is_err(), "un porcentaje no es un importe");
+        assert!("50%".parse::<Quantity>().is_err());
+        assert!("$5".parse::<Quantity>().is_err());
+        assert!("$5".parse::<Percent>().is_err());
+        // Separadores mal colocados y basura.
+        for bad in
+            ["1,2,3", "12,34", "1,2345", ",123", "1 234", "1.2.3", "5.", "--5", "$$5", "5$", "abc", "1e3", "", "  "]
+        {
+            assert!(bad.parse::<Money>().is_err(), "debió rechazar «{bad}»");
+        }
+        let e = "1,2,3".parse::<Money>().unwrap_err();
+        assert!(e.to_string().contains("grupos de tres"), "{e}");
     }
 
     #[test]
