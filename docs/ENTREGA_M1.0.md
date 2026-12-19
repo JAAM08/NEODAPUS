@@ -184,3 +184,17 @@ recorrido de interfaz 32/32. M1.1 sigue sin iniciar.
 
 Verificación: fmt y Clippy limpios, 73 pruebas, recorrido de interfaz 32/32.
 
+## Adenda 5 (19/12/2026): identificadores y partes de la obra
+
+1. **Identificadores al abrir:** aplicaba (`as u64` en elementos, padres y
+   recursos). Ahora un identificador cero, negativo o mayor que `i64::MAX − 1`
+   es error con el elemento o recurso; el dominio repite la comprobación en
+   `Budget::from_rows` y `ResourceCatalog::from_items` (que además rechaza
+   recursos repetidos). Al guardar, la conversión a entero con signo se
+   comprueba. Los contadores devuelven error en lugar de desbordarse. De paso:
+   `Budget::default()` y `ResourceCatalog::default()` empezaban en 0; ahora
+   empiezan en 1, como `new()` (la aplicación ya usaba `new()`).
+2. **Cliente o concursante faltante:** aplicaba (`unwrap_or_default()`). Ahora
+   es error con la parte que falta.
+
+Verificación: fmt y Clippy limpios, 79 pruebas, recorrido de interfaz 32/32.

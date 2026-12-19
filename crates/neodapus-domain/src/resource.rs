@@ -6,6 +6,8 @@
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 
+use crate::budget::{MAX_ID, check_id};
+use crate::error::DomainError;
 use crate::money::Money;
 
 /// Identificador estable de un recurso dentro de una obra.
@@ -105,10 +107,17 @@ pub struct Resource {
 }
 
 /// Catálogo de recursos de la obra.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ResourceCatalog {
     items: Vec<Resource>,
     next_id: u64,
+}
+
+// Igual que en `Budget`: el contador empieza en 1, nunca en 0.
+impl Default for ResourceCatalog {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl ResourceCatalog {
@@ -116,18 +125,30 @@ impl ResourceCatalog {
         Self { items: Vec::new(), next_id: 1 }
     }
 
-    /// Reconstruye el catálogo desde almacenamiento.
-    pub fn from_items(items: Vec<Resource>) -> Self {
+    /// Reconstruye el catálogo desde almacenamiento. Rechaza identificadores
+    /// fuera de rango o repetidos.
+    pub fn from_items(items: Vec<Resource>) -> Result<Self, DomainError> {
+        let mut seen = std::collections::BTreeSet::new();
+        for r in &items {
+            check_id("recurso", r.id.0)?;
+            if !seen.insert(r.id) {
+                return Err(DomainError::DuplicateResource(r.id));
+            }
+        }
+        // `check_id` garantiza que el máximo + 1 no se desborda.
         let next_id = items.iter().map(|r| r.id.0).max().unwrap_or(0) + 1;
-        Self { items, next_id }
+        Ok(Self { items, next_id })
     }
 
-    pub fn add(&mut self, mut r: Resource) -> ResourceId {
+    pub fn add(&mut self, mut r: Resource) -> Result<ResourceId, DomainError> {
+        if self.next_id > MAX_ID {
+            return Err(DomainError::IdsExhausted("recursos"));
+        }
         let id = ResourceId(self.next_id);
         self.next_id += 1;
         r.id = id;
         self.items.push(r);
-        id
+        Ok(id)
     }
 
     pub fn get(&self, id: ResourceId) -> Option<&Resource> {
@@ -175,13 +196,26 @@ mod tests {
     #[test]
     fn ids_are_unique_and_survive_reload() {
         let mut c = ResourceCatalog::new();
-        let a = c.add(res(ResourceKind::Material, "A"));
-        let b = c.add(res(ResourceKind::Labor, "B"));
+        let a = c.add(res(ResourceKind::Material, "A")).unwrap();
+        let b = c.add(res(ResourceKind::Labor, "B")).unwrap();
         assert_ne!(a, b);
-        let mut reloaded = ResourceCatalog::from_items(c.all().to_vec());
-        let d = reloaded.add(res(ResourceKind::Material, "D"));
+        let mut reloaded = ResourceCatalog::from_items(c.all().to_vec()).unwrap();
+        let d = reloaded.add(res(ResourceKind::Material, "D")).unwrap();
         assert!(d.0 > b.0);
         assert_eq!(reloaded.count_of(ResourceKind::Material), 2);
+    }
+
+    #[test]
+    fn from_items_rejects_bad_ids() {
+        let with_id = |id: u64| Resource { id: ResourceId(id), ..res(ResourceKind::Material, "A") };
+        for id in [0, MAX_ID + 1, u64::MAX] {
+            let err = ResourceCatalog::from_items(vec![with_id(id)]).unwrap_err();
+            assert!(matches!(err, DomainError::InvalidId { .. }), "{id}: {err}");
+        }
+        let err = ResourceCatalog::from_items(vec![with_id(4), with_id(4)]).unwrap_err();
+        assert_eq!(err, DomainError::DuplicateResource(ResourceId(4)));
+        let mut full = ResourceCatalog::from_items(vec![with_id(MAX_ID)]).unwrap();
+        assert_eq!(full.add(res(ResourceKind::Labor, "B")), Err(DomainError::IdsExhausted("recursos")));
     }
 
     #[test]

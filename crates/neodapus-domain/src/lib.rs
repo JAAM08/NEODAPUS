@@ -18,7 +18,9 @@ pub mod money;
 pub mod project;
 pub mod resource;
 
-pub use budget::{Budget, BudgetNode, NodeField, NodeId, NodeKind, NodeValue, PriceOrigin, RemovedSubtree};
+pub use budget::{
+    Budget, BudgetNode, MAX_ID, NodeField, NodeId, NodeKind, NodeValue, PriceOrigin, RemovedSubtree, check_id,
+};
 pub use error::DomainError;
 pub use money::{Money, ParseNumberError, Percent, Quantity, RoundingPolicy, RoundingStrategy};
 pub use project::{ContractInfo, FinancialSettings, Party, ProjectInfo, Responsible, TenderInfo, TenderKind, WorkType};

@@ -16,6 +16,16 @@ use serde::{Deserialize, Serialize};
 use crate::error::DomainError;
 use crate::money::{Money, Quantity};
 
+/// Identificador más alto permitido para elementos y recursos. Se deja un
+/// margen bajo `i64::MAX` para que el siguiente identificador libre también
+/// quepa en un entero con signo de SQLite.
+pub const MAX_ID: u64 = i64::MAX as u64 - 1;
+
+/// Comprueba que un identificador leído de almacenamiento sea válido.
+pub fn check_id(what: &'static str, id: u64) -> Result<(), DomainError> {
+    if (1..=MAX_ID).contains(&id) { Ok(()) } else { Err(DomainError::InvalidId { what, id }) }
+}
+
 /// Identificador estable de un elemento del presupuesto.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct NodeId(pub u64);
@@ -199,11 +209,19 @@ pub struct RemovedSubtree {
 }
 
 /// Presupuesto de la obra.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Budget {
     nodes: BTreeMap<NodeId, BudgetNode>,
     roots: Vec<NodeId>,
     next_id: u64,
+}
+
+// `Default` manual: un `derive` dejaría el contador en 0 y el primer
+// elemento tendría identificador 0, que no es válido al abrir la obra.
+impl Default for Budget {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl Budget {
@@ -331,6 +349,9 @@ impl Budget {
         if index > len {
             return Err(DomainError::IndexOutOfRange { index, len });
         }
+        if self.next_id > MAX_ID {
+            return Err(DomainError::IdsExhausted("elementos del presupuesto"));
+        }
         let id = NodeId(self.next_id);
         self.next_id += 1;
         node.id = id;
@@ -369,6 +390,7 @@ impl Budget {
         };
         let root_id = root.id;
         for n in &removed.nodes {
+            check_id("elemento del presupuesto", n.id.0)?;
             if self.nodes.contains_key(&n.id) {
                 return Err(DomainError::DuplicateNode(n.id));
             }
@@ -462,6 +484,10 @@ impl Budget {
         let mut b = Budget::new();
         let mut placement: BTreeMap<Option<NodeId>, Vec<(usize, NodeId)>> = BTreeMap::new();
         for (mut n, pos) in rows {
+            check_id("elemento del presupuesto", n.id.0)?;
+            if let Some(p) = n.parent {
+                check_id("padre de elemento del presupuesto", p.0)?;
+            }
             if b.nodes.contains_key(&n.id) {
                 return Err(DomainError::DuplicateNode(n.id));
             }
@@ -577,5 +603,44 @@ mod tests {
         n.id = NodeId(5);
         n.parent = Some(NodeId(99));
         assert!(Budget::from_rows(vec![(n, 0)]).is_err());
+    }
+
+    #[test]
+    fn from_rows_rejects_ids_out_of_range() {
+        for (id, parent) in [(0, None), (MAX_ID + 1, None), (u64::MAX, None), (3, Some(0)), (3, Some(u64::MAX))] {
+            let mut n = BudgetNode::group("x", "x");
+            n.id = NodeId(id);
+            n.parent = parent.map(NodeId);
+            let err = Budget::from_rows(vec![(n, 0)]).unwrap_err();
+            assert!(matches!(err, DomainError::InvalidId { .. }), "{id}/{parent:?}: {err}");
+        }
+    }
+
+    #[test]
+    fn default_budget_starts_ids_at_one() {
+        let mut b = Budget::default();
+        assert_eq!(b.insert(None, None, BudgetNode::group("x", "x")).unwrap(), NodeId(1));
+        let mut c = crate::ResourceCatalog::default();
+        let r = crate::Resource {
+            id: crate::ResourceId(0),
+            kind: crate::ResourceKind::Material,
+            code: "A".into(),
+            description: String::new(),
+            unit: String::new(),
+            family: String::new(),
+            cost: crate::Money::ZERO,
+            cost_date: None,
+        };
+        assert_eq!(c.add(r).unwrap(), crate::ResourceId(1));
+    }
+
+    #[test]
+    fn insert_stops_when_ids_run_out() {
+        let mut top = BudgetNode::group("x", "x");
+        top.id = NodeId(MAX_ID);
+        let mut b = Budget::from_rows(vec![(top, 0)]).unwrap();
+        let err = b.insert(None, None, BudgetNode::group("y", "y")).unwrap_err();
+        assert_eq!(err, DomainError::IdsExhausted("elementos del presupuesto"));
+        assert_eq!(b.preorder().len(), 1);
     }
 }

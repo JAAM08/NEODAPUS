@@ -218,7 +218,8 @@ pub fn demo_document() -> ProjectDocument {
             family: family.into(),
             cost: Money(d(cost)),
             cost_date: NaiveDate::from_ymd_opt(2026, 12, 1),
-        });
+        })
+        .expect("el catálogo de demostración tiene pocos recursos");
     };
     use ResourceKind as K;
     add(K::Material, "MAT-001", "Cemento gris CPC 30R en saco de 50 kg", "ton", "Cementantes", "3950.00");

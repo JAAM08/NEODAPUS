@@ -6,7 +6,7 @@ use std::str::FromStr;
 use chrono::NaiveDate;
 use neodapus_app::{ProjectDocument, ProjectStore, StoreFailure};
 use neodapus_domain::{
-    Budget, BudgetNode, ContractInfo, FinancialSettings, Money, NodeId, NodeKind, Party, Percent, PriceOrigin,
+    Budget, BudgetNode, ContractInfo, FinancialSettings, MAX_ID, Money, NodeId, NodeKind, Party, Percent, PriceOrigin,
     ProjectInfo, Quantity, Resource, ResourceCatalog, ResourceId, ResourceKind, Responsible, RoundingPolicy,
     RoundingStrategy, TenderInfo, TenderKind, WorkType,
 };
@@ -22,6 +22,19 @@ pub struct SqliteStore;
 
 fn fail(context: &str) -> impl Fn(rusqlite::Error) -> StoreFailure + '_ {
     move |e| StoreFailure(format!("{context}: {e}"))
+}
+
+/// Convierte un identificador entero de SQLite (con signo) a uno del dominio.
+/// Rechaza ceros, negativos y valores por encima de [`MAX_ID`].
+fn id_from_sql(v: i64, what: &str) -> Result<u64, StoreFailure> {
+    u64::try_from(v).ok().filter(|id| (1..=MAX_ID).contains(id)).ok_or_else(|| {
+        StoreFailure(format!("identificador inválido ({v}) en {what}: debe ser un entero entre 1 y {MAX_ID}"))
+    })
+}
+
+/// Convierte un identificador del dominio al entero con signo de SQLite.
+fn id_to_sql(id: u64) -> rusqlite::Result<i64> {
+    i64::try_from(id).map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
 }
 
 fn date_to_sql(d: Option<NaiveDate>) -> Option<String> {
@@ -164,8 +177,8 @@ impl SqliteStore {
             let n = doc.budget.get(id).expect("preorden consistente");
             let idx = doc.budget.index_in_parent(id).unwrap_or(0);
             stmt.execute(params![
-                n.id.0 as i64,
-                n.parent.map(|p| p.0 as i64),
+                id_to_sql(n.id.0)?,
+                n.parent.map(|p| id_to_sql(p.0)).transpose()?,
                 idx as i64,
                 n.kind.key(),
                 n.code,
@@ -183,7 +196,7 @@ impl SqliteStore {
         )?;
         for r in doc.resources.all() {
             stmt.execute(params![
-                r.id.0 as i64,
+                id_to_sql(r.id.0)?,
                 r.kind.key(),
                 r.code,
                 r.description,
@@ -219,8 +232,12 @@ impl SqliteStore {
             },
         )
         .optional()
-        .map_err(fail("lectura de partes"))
-        .map(Option::unwrap_or_default)
+        .map_err(fail("lectura de partes"))?
+        .ok_or_else(|| {
+            StoreFailure(format!(
+                "falta el registro del {role} en la obra; el archivo está incompleto o fue modificado fuera de NEODAPUS"
+            ))
+        })
     }
 
     fn read(conn: &Connection) -> Result<ProjectDocument, StoreFailure> {
@@ -372,8 +389,10 @@ impl SqliteStore {
                         Money(dec_from_sql(&pu, "precio unitario")?),
                     ),
                 };
-                node.id = NodeId(id as u64);
-                node.parent = parent.map(|p| NodeId(p as u64));
+                node.id = NodeId(id_from_sql(id, &format!("el elemento {code_for_error}"))?);
+                node.parent = parent
+                    .map(|p| id_from_sql(p, &format!("el padre del elemento {code_for_error}")).map(NodeId))
+                    .transpose()?;
                 node.price_origin = PriceOrigin::from_key(&origin).ok_or_else(|| {
                     StoreFailure(format!(
                         "origen del precio unitario desconocido «{origin}» en el elemento {code_for_error}"
@@ -411,8 +430,9 @@ impl SqliteStore {
             for m in mapped {
                 let (id, kind, [code, description, unit, family], cost, date) =
                     m.map_err(fail("lectura de recursos"))?;
+                let label = if code.is_empty() { format!("#{id}") } else { format!("«{code}»") };
                 items.push(Resource {
-                    id: ResourceId(id as u64),
+                    id: ResourceId(id_from_sql(id, &format!("el recurso {label}"))?),
                     kind: ResourceKind::from_key(&kind)
                         .ok_or_else(|| StoreFailure(format!("tipo de recurso desconocido «{kind}»")))?,
                     code,
@@ -424,7 +444,9 @@ impl SqliteStore {
                 });
             }
         }
-        Ok(ProjectDocument { info, budget, resources: ResourceCatalog::from_items(items) })
+        let resources = ResourceCatalog::from_items(items)
+            .map_err(|e| StoreFailure(format!("catálogo de recursos inconsistente: {e}")))?;
+        Ok(ProjectDocument { info, budget, resources })
     }
 }
 
@@ -581,6 +603,44 @@ mod tests {
             .unwrap();
         let err = SqliteStore.load(&path).unwrap_err();
         assert!(err.0.contains("origen del precio unitario") && err.0.contains("adivinado"), "{err}");
+    }
+
+    #[test]
+    fn invalid_ids_are_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ids.neodapus");
+        let cases = [
+            ("UPDATE budget_node SET id = -7 WHERE parent_id IS NULL AND sibling_index = 0", "(-7)"),
+            ("UPDATE budget_node SET id = 0 WHERE parent_id IS NULL AND sibling_index = 0", "(0)"),
+            ("UPDATE budget_node SET parent_id = -1 WHERE parent_id IS NOT NULL", "padre del elemento"),
+            (
+                "UPDATE budget_node SET id = 9223372036854775807 WHERE parent_id IS NULL AND sibling_index = 0",
+                "(9223372036854775807)",
+            ),
+            ("UPDATE resource SET id = -3 WHERE id = (SELECT MIN(id) FROM resource)", "el recurso"),
+        ];
+        for (sql, expected) in cases {
+            SqliteStore.save(&path, &demo_document()).unwrap();
+            let conn = Connection::open(&path).unwrap();
+            // Sin llaves foráneas para poder simular un archivo dañado.
+            conn.pragma_update(None, "foreign_keys", false).unwrap();
+            conn.execute(sql, []).unwrap();
+            drop(conn);
+            let err = SqliteStore.load(&path).unwrap_err();
+            assert!(err.0.contains("identificador inválido") && err.0.contains(expected), "{sql}: {err}");
+        }
+    }
+
+    #[test]
+    fn missing_party_is_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("partes.neodapus");
+        for role in ["cliente", "concursante"] {
+            SqliteStore.save(&path, &demo_document()).unwrap();
+            Connection::open(&path).unwrap().execute("DELETE FROM party WHERE role = ?1", [role]).unwrap();
+            let err = SqliteStore.load(&path).unwrap_err();
+            assert!(err.0.contains(&format!("falta el registro del {role}")), "{role}: {err}");
+        }
     }
 
     #[test]
