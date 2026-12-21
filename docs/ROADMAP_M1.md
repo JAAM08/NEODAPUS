@@ -60,8 +60,9 @@ respaldo en .zip y agrupadores con unidad y cantidad (D-041 a D-044).
 Auditoría final (21/12/2026): cantidad de agrupador sin capturar ≠ cero
 (esquema 4), restauración .zip en una sola operación, eliminar probado con su
 confirmación, versiones que restauran sus parámetros de cálculo (D-045 a
-D-049). **No aprobada todavía:** espera la revisión de Antonio y el precio
-definitivo de la luminaria IL-01 para cerrar la prueba del Mini Súper.
+D-049); CI en verde en Linux y Windows. **No aprobada todavía:** espera la
+revisión de Antonio y el precio definitivo de la luminaria IL-01 para cerrar
+la prueba del Mini Súper.
 
 ## M1.2 · Catálogos de recursos
 Captura, edición y eliminación segura en los 8 catálogos; familias y

@@ -120,11 +120,16 @@ publicadas (1 a 3) no cambiaron.
 | 3. Restauración .zip segura y sin operaciones parciales | CORREGIDO |
 | 4. Eliminar probado con su confirmación real | CORREGIDO (el selector de archivos es un diálogo del sistema; la prueba entrega la ruta) |
 | 5. Pruebas de lógica, persistencia e interfaz | VERIFICADO (local) |
-| 6. Todo pasa en Linux y Windows | PENDIENTE: corre en la CI al subir |
-| 7. Sin advertencias ni fallos escondidos | CORREGIDO en local; PENDIENTE confirmar los avisos en la CI |
+| 6. Todo pasa en Linux y Windows | VERIFICADO: CI de `fdfe001` en verde en los 4 trabajos (Windows: 158 pruebas, prueba de uso del .exe 99/99, recorrido 62/62) |
+| 7. Sin advertencias ni fallos escondidos | CORREGIDO: la CI ya no muestra avisos de Node 20 ni errores X11 |
 | 8. Mini Súper con el precio definitivo de la luminaria | PENDIENTE: precio de IL-01 |
 | 9. Documentación y evidencias al día | CORREGIDO |
 | 10. Nada de M1.2 | VERIFICADO |
 
-**M1.1 no está aprobada:** faltan la CI de esta versión y el precio
-definitivo de la luminaria.
+**M1.1 no está aprobada:** falta el precio definitivo de la luminaria IL-01
+y la revisión de Antonio.
+
+CI: la primera corrida (`edf1374`) falló en Windows por una prueba que
+esperaba el nombre exacto «(2)»; en Windows, al no distinguir mayúsculas,
+la copia quedó como «(3)» sin sobrescribir nada. Se corrigió la prueba
+(`fdfe001`) y la corrida siguiente pasó completa.
