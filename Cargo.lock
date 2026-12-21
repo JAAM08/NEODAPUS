@@ -1549,6 +1549,7 @@ dependencies = [
  "neodapus-store",
  "rfd",
  "rust_decimal",
+ "rust_decimal_macros",
  "serde",
  "tracing",
  "tracing-subscriber",

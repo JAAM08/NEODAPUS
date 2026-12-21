@@ -330,6 +330,17 @@ impl ProjectInfo {
         if f.exchange_rate <= Decimal::ZERO || f.exchange_rate.abs() >= crate::money::MAX_ABS_VALUE {
             out.push("El tipo de cambio debe ser mayor que cero.".into());
         }
+        let too_precise = [
+            ("La tasa de impuesto", f.tax_rate.0),
+            ("El anticipo", self.contract.advance_percent.0),
+            ("El indicador económico", f.indicator_rate.0),
+            ("El tipo de cambio", f.exchange_rate),
+        ];
+        for (what, v) in too_precise {
+            if !crate::money::fits_decimals(v) {
+                out.push(format!("{what} tiene más de {} decimales.", crate::money::MAX_INPUT_DECIMALS));
+            }
+        }
         if let (Some(a), Some(b)) = (self.start_date, self.end_date)
             && b < a
         {

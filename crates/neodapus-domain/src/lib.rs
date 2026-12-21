@@ -25,7 +25,10 @@ pub use budget::{
     Budget, BudgetNode, MAX_ID, NodeField, NodeId, NodeKind, NodeValue, PriceOrigin, RemovedSubtree, check_id,
 };
 pub use error::DomainError;
-pub use money::{MAX_ABS_VALUE, Money, ParseNumberError, Percent, Quantity, RoundingPolicy, RoundingStrategy};
+pub use money::{
+    MAX_ABS_VALUE, MAX_INPUT_DECIMALS, Money, ParseNumberError, Percent, Quantity, RoundingPolicy, RoundingStrategy,
+    fits_decimals,
+};
 pub use project::{
     ContractInfo, DEFAULT_DIVISION_LABELS, Division, FinancialSettings, ImageFormat, Logo, MAX_DIVISIONS,
     MAX_LOGO_BYTES, Party, ProjectInfo, Responsible, TenderInfo, TenderKind, WorkType,

@@ -8,7 +8,7 @@ cuando M1 se cierre.
 | Etapa | Nombre | Estado |
 |-------|--------|--------|
 | M1.0 | Aplicación base | Aprobada (19/12/2026) |
-| M1.1 | Obra y hoja de presupuesto | Entregada sin la prueba de cierre (faltan los datos de los 44 conceptos) |
+| M1.1 | Obra y hoja de presupuesto | Entregada; prueba de cierre cuadrada (provisional por un precio) |
 | M1.2 | Catálogos de recursos | — |
 | M1.3 | Matrices y análisis de precios unitarios | — |
 | M1.4 | Mano de obra: salario real y cuadrillas | — |
@@ -51,9 +51,10 @@ decidido: NEODAPUS, técnico `neodapus`, extensión `.neodapus`.
   igual al del proyecto 400 ($408,430.61) al centavo.
 
 **Estado (19/12/2026):** todo el alcance está hecho y verificado (ver
-`docs/ENTREGA_M1.1.md`). Falta la prueba de cierre: los 44 conceptos con su
-cantidad y su PU de costo directo no están en los archivos del proyecto, así
-que no se capturaron; no se inventan cifras.
+`docs/ENTREGA_M1.1.md`). Prueba de cierre (21/12/2026): se hizo con la
+cotización final que mandó Antonio (47 conceptos, no 44) y cuadra al centavo;
+queda provisional hasta tener el precio definitivo de la luminaria. Los datos
+del cliente están fuera del repositorio (bitácora D-040).
 
 ## M1.2 · Catálogos de recursos
 Captura, edición y eliminación segura en los 8 catálogos; familias y

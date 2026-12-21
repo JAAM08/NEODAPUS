@@ -4,9 +4,10 @@
 
 Todo el alcance de M1.1 del roadmap está hecho, más lo que quedó de M1.0
 (Desglosar en pestaña nueva, Agrupar, Cortar y filtros por columna).
-**Falta la prueba de cierre** con los 44 conceptos del Mini Súper Gas La
-Última Estación: sus cantidades y precios unitarios de costo directo no están
-en los archivos del proyecto, y no se inventan cifras.
+La prueba de cierre se hizo el 21/12/2026 con la cotización final del Mini
+Súper que mandó Antonio (47 conceptos; ver `ENTREGA_M1.0.md`, adenda 7, y
+bitácora D-040): cuadra al centavo, con el precio de la luminaria todavía
+provisional.
 
 ## 2. Funcionalidades implementadas
 
@@ -45,7 +46,7 @@ Decisiones nuevas en la bitácora: D-027 a D-035.
 
 ## 4. Lo que no se pudo verificar
 
-- **Prueba de cierre de los 44 conceptos:** sin datos (ver punto 1).
+- **Prueba de cierre:** cuadra; queda provisional hasta tener el precio definitivo de la luminaria.
 - **Windows:** el código compila igual; la CI de Windows corre en cuanto se
   suba al repositorio.
 - El arrastre con el ratón se verificó llamando a la misma función que usa la

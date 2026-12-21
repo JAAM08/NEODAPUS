@@ -32,8 +32,15 @@ impl std::error::Error for ParseNumberError {}
 /// holgura en el rango de `Decimal` y los cálculos no se desbordan.
 pub const MAX_ABS_VALUE: Decimal = Decimal::from_parts(3_567_587_328, 232, 0, false, 0);
 
-/// Máximo de cifras decimales que se aceptan al capturar un número.
+/// Máximo de cifras decimales que se aceptan al capturar un número y al abrir
+/// una obra.
 pub const MAX_INPUT_DECIMALS: usize = 12;
+
+/// `true` si el número no pasa de [`MAX_INPUT_DECIMALS`] cifras decimales
+/// (cuentan también los ceros a la derecha que trae el valor guardado).
+pub fn fits_decimals(value: Decimal) -> bool {
+    value.scale() as usize <= MAX_INPUT_DECIMALS
+}
 
 /// Símbolo que admite cada tipo numérico al leerlo.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -148,6 +155,8 @@ macro_rules! decimal_newtype {
             /// `true` si el valor está dentro del rango que admite el programa
             /// (valor absoluto menor que [`MAX_ABS_VALUE`]).
             pub fn in_range(self) -> bool { self.0.abs() < MAX_ABS_VALUE }
+            /// `true` si no pasa de [`MAX_INPUT_DECIMALS`] cifras decimales.
+            pub fn fits_decimals(self) -> bool { fits_decimals(self.0) }
             /// Redondea a `decimals` cifras con la estrategia indicada.
             pub fn round(self, decimals: u32, strategy: RoundingStrategy) -> Self {
                 Self(self.0.round_dp_with_strategy(decimals, strategy.into()))

@@ -235,3 +235,23 @@ que no son obras), historial y punto guardado, lotes atómicos, índices de la
 hoja y confirmación de cambios sin guardar al cerrar.
 
 Verificación: fmt y Clippy limpios, 87 pruebas, recorrido de interfaz 32/32.
+
+## Adenda 7 (21/12/2026): cierre de M1.0
+
+Antonio pidió cerrar M1.0 con tres tareas antes de seguir.
+
+1. **Integridad:** los 12 decimales se validan también al abrir (D-036) y
+   hay prueba de recuperación de SQLite con un corte real a mitad del
+   guardado, archivo dañado, archivo cortado y respaldo (D-037).
+2. **Windows:** nueva prueba de uso del ejecutable (`--prueba-de-uso`):
+   crear obra, capturar con el teclado, pegar desde el portapapeles un
+   bloque como lo copia Excel, Ctrl+Z, Ctrl+Y, Ctrl+S, cerrar, abrir,
+   respaldar y abrir el respaldo (32 comprobaciones). Corre en la CI con el
+   .exe de Windows. Encontró y corrigió dos fallas: las celdas de Excel con
+   varias líneas se partían (D-038) y Insert no hacía nada al abrir una obra
+   hasta hacer clic en la hoja (D-039). Lo que sigue siendo manual: los
+   diálogos de archivo de Windows y el pegado con Ctrl+V desde Excel abierto.
+3. **Aceptación:** los 47 conceptos de la cotización final del Mini Súper
+   cuadran al centavo con el costo directo esperado, con el precio de la
+   luminaria todavía provisional (D-040). Los datos del cliente y sus
+   cifras quedan fuera del repositorio.

@@ -1,0 +1,36 @@
+Prueba de uso de NEODAPUS
+
+[OK] Carpeta de trabajo de la prueba
+[OK] Crear obra: la obra queda abierta y vacía
+[OK] Crear obra: el archivo existe en disco y se puede abrir
+[OK] Crear obra: la hoja de presupuesto queda al frente
+[OK] Teclado: Insert agrega un concepto
+[OK] Teclado: F2 y escribir capturan la descripción
+[OK] Teclado: Mayús+Tab llega a la clave
+[OK] Teclado: Tab avanza a la unidad
+[OK] Teclado: «12,5» se rechaza y «12.5» se acepta
+[OK] Teclado: precio con $ y miles, Enter confirma
+[OK] Teclado: importe 12.5 × $1,250.40 = $15,630.00
+[OK] Teclado: la edición terminó
+[OK] Pegar: el portapapeles del sistema acepta el bloque de Excel
+[OK] Pegar desde Excel: tres conceptos más
+[OK] Pegar desde Excel: la celda con salto de línea llega completa
+[OK] Pegar desde Excel: costo directo $30,773.98
+[OK] Ctrl+Z deshace el pegado completo (un solo paso)
+[OK] Ctrl+Z: el costo directo regresa a $15,630.00
+[OK] Ctrl+Y rehace el pegado
+[OK] Ctrl+Y: costo directo $30,773.98
+[OK] Hay cambios sin guardar (título con *)
+[OK] Ctrl+S guarda: ya no hay cambios pendientes
+[OK] Ctrl+S: lo guardado en disco es idéntico a lo que se ve
+[OK] Cerrar: no queda obra abierta
+[OK] Cerrar: se muestra la pantalla de inicio
+[OK] Abrir: la obra vuelve idéntica a la guardada
+[OK] Abrir: costo directo $30,773.98
+[OK] Abrir: sin cambios pendientes ni historial
+[OK] Respaldar: se crea la copia
+[OK] Respaldar: la copia se abre igual a la obra
+[OK] Abrir el respaldo: misma obra, mismo costo directo
+[OK] Archivos de la prueba en la carpeta temporal
+
+32 de 32 comprobaciones correctas.

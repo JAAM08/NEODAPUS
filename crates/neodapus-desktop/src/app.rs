@@ -24,6 +24,8 @@ pub struct StartupOptions {
     pub open: Option<PathBuf>,
     pub demo: bool,
     pub screenshot_dir: Option<PathBuf>,
+    /// Con `screenshot_dir`: corre la prueba de uso en vez del recorrido.
+    pub usage_test: bool,
     pub reset_layout: bool,
 }
 
@@ -46,6 +48,9 @@ pub struct NeoApp {
     pub screenshot: Option<ScreenshotScript>,
     /// Vista con foco en el área central durante este cuadro.
     pub focused_view: Option<ViewId>,
+    /// Eventos de teclado que la prueba de uso entrega a egui, uno por
+    /// cuadro (`None` = un cuadro sin eventos).
+    pub injected: std::collections::VecDeque<Option<egui::Event>>,
 }
 
 /// Carpeta propuesta para obras nuevas: «NEODAPUS» dentro de la carpeta personal.
@@ -91,13 +96,16 @@ impl NeoApp {
             confirm_discard: None,
             allow_close: false,
             last_title: String::new(),
-            screenshot: opts.screenshot_dir.map(ScreenshotScript::new),
+            screenshot: opts
+                .screenshot_dir
+                .map(|d| if opts.usage_test { ScreenshotScript::usage(d) } else { ScreenshotScript::new(d) }),
             focused_view: None,
+            injected: Default::default(),
         };
         app.log.info(format!("{APP_DISPLAY_NAME} {DEVELOPMENT_STAGE} iniciado."));
         if let Some(p) = opts.open {
             app.queue.push(Action::OpenPath(p));
-        } else if opts.demo || app.screenshot.is_some() {
+        } else if opts.demo || app.screenshot.as_ref().is_some_and(|s| s.opens_demo) {
             app.queue.push(Action::OpenDemo);
         }
         app
@@ -119,10 +127,15 @@ impl NeoApp {
             return;
         }
         let dock = self.dock.get_or_insert_with(default_dock);
+        if dock.find_tab(&view).is_none() {
+            dock.push_to_first_leaf(view);
+        }
+        // La vista abierta queda al frente y con el foco del teclado: así,
+        // por ejemplo, Insert agrega un concepto en cuanto se abre la obra,
+        // sin tener que hacer clic en la hoja primero.
         if let Some(path) = dock.find_tab(&view) {
             let _ = dock.set_active_tab(path);
-        } else {
-            dock.push_to_first_leaf(view);
+            dock.set_focused_node_and_surface(path.node_path());
         }
     }
 
@@ -256,10 +269,10 @@ impl NeoApp {
     }
 
     fn backup(&mut self) {
-        let Some(src) = self.session.as_ref().and_then(|s| s.path().map(Path::to_path_buf)) else {
+        if self.session.as_ref().and_then(|s| s.path()).is_none() {
             self.log.warn("Guarde la obra en un archivo antes de respaldarla.");
             return;
-        };
+        }
         if self.is_dirty() {
             self.log.warn("El respaldo copia la última versión guardada; hay cambios sin guardar que no se incluirán.");
         }
@@ -272,9 +285,25 @@ impl NeoApp {
         else {
             return;
         };
-        match neodapus_app::ProjectStore::backup(&self.store, &src, &dest) {
-            Ok(()) => self.log.success(format!("Respaldo creado: {}", dest.display())),
-            Err(e) => self.log.error(format!("No se pudo respaldar: {e}")),
+        self.backup_to(&dest);
+    }
+
+    /// Respalda la obra abierta en `dest` (lo que hace «Respaldar» después de
+    /// elegir el archivo). Devuelve `true` si se creó el respaldo.
+    pub fn backup_to(&mut self, dest: &Path) -> bool {
+        let Some(src) = self.session.as_ref().and_then(|s| s.path().map(Path::to_path_buf)) else {
+            self.log.warn("Guarde la obra en un archivo antes de respaldarla.");
+            return false;
+        };
+        match neodapus_app::ProjectStore::backup(&self.store, &src, dest) {
+            Ok(()) => {
+                self.log.success(format!("Respaldo creado: {}", dest.display()));
+                true
+            }
+            Err(e) => {
+                self.log.error(format!("No se pudo respaldar: {e}"));
+                false
+            }
         }
     }
 
@@ -737,7 +766,7 @@ impl NeoApp {
         }
     }
 
-    fn create_project(&mut self, req: crate::dialogs::NewProjectRequest) {
+    pub fn create_project(&mut self, req: crate::dialogs::NewProjectRequest) {
         let name = req.info.name.clone();
         if let Some(dir) = req.path.parent()
             && let Err(e) = std::fs::create_dir_all(dir)
@@ -834,6 +863,17 @@ impl NeoApp {
 }
 
 impl eframe::App for NeoApp {
+    /// La prueba de uso entrega aquí sus teclas, como si las escribiera una
+    /// persona: pasan por la misma entrada de egui que el teclado real.
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        if let Some(next) = self.injected.pop_front() {
+            if let Some(event) = next {
+                raw_input.events.push(event);
+            }
+            raw_input.focused = true;
+        }
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.palette = Palette::for_mode(self.prefs.theme);

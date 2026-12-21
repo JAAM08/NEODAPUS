@@ -1,8 +1,9 @@
 # Integración continua de NEODAPUS.
 # En cada cambio: formato, compilación, Clippy sin advertencias y pruebas en
 # Linux; el recorrido automático de la interfaz en una pantalla virtual; y
-# compilación con pruebas en Windows (la plataforma de uso). El ejecutable de
-# Windows y las capturas del recorrido quedan como artefactos de cada corrida.
+# compilación con pruebas en Windows (la plataforma de uso), donde además el
+# .exe corre la prueba de uso y el recorrido. El ejecutable de Windows y las
+# capturas quedan como artefactos de cada corrida.
 name: CI
 
 on:
@@ -54,6 +55,11 @@ jobs:
           mkdir -p capturas
           timeout 600 xvfb-run -a -s "-screen 0 1920x1080x24" target/debug/neodapus --screenshot capturas
           cat capturas/verificacion.txt
+      - name: Prueba de uso (teclado, portapapeles, archivo)
+        run: |
+          mkdir -p capturas/prueba-de-uso
+          timeout 600 xvfb-run -a -s "-screen 0 1920x1080x24" target/debug/neodapus --prueba-de-uso capturas/prueba-de-uso
+          cat capturas/prueba-de-uso/verificacion.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -77,3 +83,46 @@ jobs:
           name: neodapus-windows
           path: target/release/neodapus.exe
           if-no-files-found: error
+      # El runner de Windows no tiene tarjeta de video: su OpenGL de sistema
+      # es 1.1 y la ventana no abre. Mesa (OpenGL por software, paquete de
+      # MSYS2 que ya viene en el runner) se copia junto a una copia del .exe
+      # solo para estas pruebas; el ejecutable publicado no cambia.
+      - name: OpenGL por software para probar el .exe
+        shell: pwsh
+        run: |
+          C:\msys64\usr\bin\pacman.exe -Sy --noconfirm --needed mingw-w64-x86_64-mesa
+          $gl = Get-ChildItem C:\msys64\mingw64\bin -Filter opengl32.dll | Select-Object -First 1
+          if (-not $gl) { throw "MSYS2 no instaló opengl32.dll" }
+          New-Item -ItemType Directory -Force prueba-exe | Out-Null
+          Copy-Item target\release\neodapus.exe prueba-exe\
+          Copy-Item $gl.FullName prueba-exe\
+          Get-ChildItem C:\msys64\mingw64\bin -Filter "libgallium*.dll" | Copy-Item -Destination prueba-exe\
+      - name: Prueba de uso con el .exe (crear, teclado, pegar de Excel, deshacer, rehacer, guardar, cerrar, abrir, respaldar)
+        shell: pwsh
+        env:
+          GALLIUM_DRIVER: llvmpipe
+        run: |
+          $env:PATH = "C:\msys64\mingw64\bin;$env:PATH"
+          New-Item -ItemType Directory -Force prueba-de-uso | Out-Null
+          $p = Start-Process prueba-exe\neodapus.exe -ArgumentList "--prueba-de-uso", "prueba-de-uso" -Wait -PassThru
+          Get-Content prueba-de-uso\verificacion.txt -ErrorAction SilentlyContinue
+          if ($p.ExitCode -ne 0) { throw "la prueba de uso terminó con código $($p.ExitCode)" }
+      - name: Recorrido de la interfaz con el .exe
+        if: always()
+        shell: pwsh
+        env:
+          GALLIUM_DRIVER: llvmpipe
+        run: |
+          $env:PATH = "C:\msys64\mingw64\bin;$env:PATH"
+          New-Item -ItemType Directory -Force capturas-windows | Out-Null
+          $p = Start-Process prueba-exe\neodapus.exe -ArgumentList "--screenshot", "capturas-windows" -Wait -PassThru
+          Get-Content capturas-windows\verificacion.txt -ErrorAction SilentlyContinue
+          if ($p.ExitCode -ne 0) { throw "el recorrido terminó con código $($p.ExitCode)" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pruebas-windows
+          path: |
+            prueba-de-uso/
+            capturas-windows/
+          if-no-files-found: warn

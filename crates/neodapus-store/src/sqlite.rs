@@ -51,7 +51,32 @@ fn new_token() -> String {
 pub struct SqliteStore;
 
 pub(crate) fn fail(context: &str) -> impl Fn(rusqlite::Error) -> StoreFailure + '_ {
-    move |e| StoreFailure(format!("{context}: {e}"))
+    move |e| match e.sqlite_error_code() {
+        Some(rusqlite::ErrorCode::DatabaseCorrupt) | Some(rusqlite::ErrorCode::NotADatabase) => StoreFailure(format!(
+            "{context}: el archivo está dañado o no es una base de datos válida ({e}). Abra un respaldo de la obra"
+        )),
+        _ => StoreFailure(format!("{context}: {e}")),
+    }
+}
+
+/// Revisión rápida de la estructura del archivo (`PRAGMA quick_check`): un
+/// archivo dañado se rechaza con un mensaje claro en vez de leerse a medias.
+fn check_integrity(conn: &Connection) -> Result<(), StoreFailure> {
+    let mut stmt = conn.prepare("PRAGMA quick_check(5)").map_err(fail("revisión del archivo"))?;
+    let rows: Vec<String> = stmt
+        .query_map([], |r| r.get::<_, String>(0))
+        .map_err(fail("revisión del archivo"))?
+        .collect::<Result<_, _>>()
+        .map_err(fail("revisión del archivo"))?;
+    if rows.len() == 1 && rows[0] == "ok" {
+        Ok(())
+    } else {
+        // El detalle técnico va a la bitácora; el mensaje queda legible.
+        tracing::warn!("revisión del archivo: {}", rows.join(" | "));
+        Err(StoreFailure(
+            "el archivo está dañado: su estructura interna no es válida. Abra un respaldo de la obra".into(),
+        ))
+    }
 }
 
 /// Convierte un identificador entero de SQLite (con signo) a uno del dominio.
@@ -83,8 +108,25 @@ fn date_from_sql(s: Option<String>, field: &str) -> Result<Option<NaiveDate>, St
     }
 }
 
+/// Lee un decimal guardado como texto. Solo se acepta la forma que escribe el
+/// programa (`-123.45`: signo opcional, dígitos y punto decimal) con máximo
+/// 12 decimales; cualquier otra cosa (exponentes, guiones bajos, espacios,
+/// más decimales) es un error que nombra el campo, nunca un valor redondeado.
 pub(crate) fn dec_from_sql(s: &str, field: &str) -> Result<Decimal, StoreFailure> {
-    Decimal::from_str(s).map_err(|e| StoreFailure(format!("valor decimal inválido en {field} («{s}»): {e}")))
+    let invalid = |why: &str| StoreFailure(format!("valor decimal inválido en {field} («{s}»): {why}"));
+    let body = s.strip_prefix('-').unwrap_or(s);
+    let (int, frac) = match body.split_once('.') {
+        Some((i, f)) => (i, Some(f)),
+        None => (body, None),
+    };
+    let digits = |t: &str| !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit());
+    if !digits(int) || frac.is_some_and(|f| !digits(f)) {
+        return Err(invalid("no tiene la forma de un número decimal"));
+    }
+    if frac.is_some_and(|f| f.len() > neodapus_domain::MAX_INPUT_DECIMALS) {
+        return Err(invalid(&format!("tiene más de {} decimales", neodapus_domain::MAX_INPUT_DECIMALS)));
+    }
+    Decimal::from_str(s).map_err(|e| invalid(&e.to_string()))
 }
 
 impl SqliteStore {
@@ -137,7 +179,7 @@ impl SqliteStore {
     }
 
     /// Escribe la obra completa (vacía antes todas las tablas). Devuelve los renglones escritos.
-    fn write(tx: &Transaction<'_>, doc: &ProjectDocument, token: &str) -> rusqlite::Result<usize> {
+    pub(crate) fn write(tx: &Transaction<'_>, doc: &ProjectDocument, token: &str) -> rusqlite::Result<usize> {
         for t in TABLES {
             tx.execute(&format!("DELETE FROM {t}"), [])?;
         }
@@ -593,6 +635,7 @@ impl ProjectStore for SqliteStore {
         // archivo, y funciona aunque esté en una carpeta sin permiso de escritura.
         let conn = Self::open_for_reading(path)?;
         Self::check_identity(&conn)?;
+        check_integrity(&conn)?;
         if current_version(&conn).map_err(fail("lectura"))? >= latest_version() {
             return Self::read(&conn);
         }
@@ -804,6 +847,43 @@ mod tests {
             let err = SqliteStore.load(&path).unwrap_err();
             assert!(err.0.contains(&format!("falta el registro del {role}")), "{role}: {err}");
         }
+    }
+
+    #[test]
+    fn stored_values_with_more_than_12_decimals_are_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("doce.neodapus");
+        // 13 decimales en cada columna decimal que se guarda: siempre es error al abrir.
+        for (sql, field) in [
+            ("UPDATE budget_node SET quantity = '1.0000000000001' WHERE kind = 'concepto'", "cantidad"),
+            ("UPDATE budget_node SET unit_price = '2.1234567890123' WHERE kind = 'concepto'", "precio"),
+            ("UPDATE resource SET cost = '3.0000000000000'", "costo"),
+            ("UPDATE project SET tax_rate = '16.0000000000001'", "impuesto"),
+            ("UPDATE project SET exchange_rate = '1.0000000000001'", "cambio"),
+        ] {
+            SqliteStore.save(&path, &demo_document()).unwrap();
+            Connection::open(&path).unwrap().execute(sql, []).unwrap();
+            let err = SqliteStore.load(&path).unwrap_err();
+            assert!(err.0.contains("más de 12 decimales"), "{field}: {err}");
+        }
+        // Formas que `Decimal` aceptaría pero el programa nunca escribe.
+        for bad in ["1_000", " 5", "5 ", "+5", "1e3", ".5", "5.", "--5", ""] {
+            SqliteStore.save(&path, &demo_document()).unwrap();
+            Connection::open(&path)
+                .unwrap()
+                .execute("UPDATE budget_node SET quantity = ?1 WHERE kind = 'concepto'", [bad])
+                .unwrap();
+            let err = SqliteStore.load(&path).unwrap_err();
+            assert!(err.0.contains("no tiene la forma"), "«{bad}»: {err}");
+        }
+        // Exactamente 12 decimales sí se abre, y se conserva tal cual.
+        SqliteStore.save(&path, &demo_document()).unwrap();
+        Connection::open(&path)
+            .unwrap()
+            .execute("UPDATE budget_node SET quantity = '1.123456789012' WHERE id = (SELECT MIN(id) FROM budget_node WHERE kind = 'concepto')", [])
+            .unwrap();
+        let doc = SqliteStore.load(&path).unwrap();
+        assert!(doc.budget.concepts().iter().any(|n| n.quantity.0.to_string() == "1.123456789012"));
     }
 
     #[test]

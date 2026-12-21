@@ -29,6 +29,7 @@ egui_dock.workspace = true
 rfd.workspace = true
 image.workspace = true
 arboard.workspace = true
+rust_decimal_macros.workspace = true
 
 [lints]
 workspace = true

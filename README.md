@@ -32,7 +32,12 @@ El ejecutable queda en `target/release/neodapus` (`neodapus.exe` en Windows).
 
 Opciones: `--demo`, `--reset-layout` (restablece paneles), `--screenshot
 <carpeta>` (recorrido automático: ejecuta acciones reales, verifica su efecto,
-guarda capturas y `verificacion.txt`).
+guarda capturas y `verificacion.txt`), `--prueba-de-uso <carpeta>` (crea una
+obra, captura con el teclado, pega desde el portapapeles como Excel, deshace,
+rehace, guarda, cierra, abre y respalda; termina con código 1 si algo falla).
+
+Prueba de aceptación con un caso real (datos fuera del repositorio):
+`NEODAPUS_ACEPTACION=<carpeta> cargo test -p neodapus-store --test aceptacion_presupuesto -- --ignored --nocapture`.
 
 ### En Windows sin Git
 1. Instalar Rust desde https://rustup.rs (opción predeterminada).
@@ -50,10 +55,11 @@ cargo clippy --workspace --all-targets
 
 Cada cambio que llega a GitHub pasa por el flujo `.github/workflows/ci.yml`:
 formato, compilación, Clippy sin advertencias y pruebas en Linux; el
-recorrido automático de la interfaz (62 comprobaciones) en una pantalla
-virtual; y pruebas y compilación en Windows. El ejecutable de Windows y las
+recorrido automático de la interfaz (62 comprobaciones) y la prueba de uso
+(32) en una pantalla virtual; y en Windows pruebas, compilación y las mismas
+dos pruebas con el `.exe`. El ejecutable de Windows y las
 capturas del recorrido se descargan desde la pestaña Actions del repositorio
-(artefactos `neodapus-windows` y `capturas-del-recorrido`).
+(artefactos `neodapus-windows`, `capturas-del-recorrido` y `pruebas-windows`).
 
 ## Copiar y pegar con Excel
 

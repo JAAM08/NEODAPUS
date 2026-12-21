@@ -1,6 +1,6 @@
 //! Punto de entrada de la aplicación de escritorio.
 //!
-//! Uso: `neodapus [archivo.neodapus] [--demo] [--reset-layout] [--screenshot <carpeta>]`
+//! Uso: `neodapus [archivo.neodapus] [--demo] [--reset-layout] [--screenshot <carpeta>] [--prueba-de-uso <carpeta>]`
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -12,6 +12,7 @@ mod screenshot;
 mod shell;
 mod state;
 mod theme;
+mod usage;
 mod views;
 mod widgets;
 
@@ -31,9 +32,14 @@ fn parse_args() -> Result<StartupOptions, String> {
                 let dir = args.next().ok_or("--screenshot requiere una carpeta")?;
                 opts.screenshot_dir = Some(PathBuf::from(dir));
             }
+            "--prueba-de-uso" => {
+                let dir = args.next().ok_or("--prueba-de-uso requiere una carpeta")?;
+                opts.screenshot_dir = Some(PathBuf::from(dir));
+                opts.usage_test = true;
+            }
             "-h" | "--help" => {
                 println!(
-                    "{APP_DISPLAY_NAME} — uso: {APP_TECHNICAL_NAME} [archivo] [--demo] [--reset-layout] [--screenshot <carpeta>]"
+                    "{APP_DISPLAY_NAME} — uso: {APP_TECHNICAL_NAME} [archivo] [--demo] [--reset-layout] [--screenshot <carpeta>] [--prueba-de-uso <carpeta>]"
                 );
                 std::process::exit(0);
             }
@@ -82,11 +88,11 @@ fn main() -> eframe::Result<()> {
         match screenshot::OUTCOME.load(std::sync::atomic::Ordering::SeqCst) {
             1 => {}
             2 => {
-                eprintln!("el recorrido de la interfaz tuvo comprobaciones fallidas");
+                eprintln!("la prueba automática tuvo comprobaciones fallidas");
                 std::process::exit(1);
             }
             _ => {
-                eprintln!("el recorrido de la interfaz no terminó");
+                eprintln!("la prueba automática no terminó");
                 std::process::exit(1);
             }
         }

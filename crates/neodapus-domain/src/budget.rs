@@ -135,6 +135,12 @@ impl BudgetNode {
         if !self.unit_price.in_range() {
             return bad("P. unitario", "está fuera de rango");
         }
+        if !self.quantity.fits_decimals() {
+            return bad("Cantidad", "tiene más de 12 decimales");
+        }
+        if !self.unit_price.fits_decimals() {
+            return bad("P. unitario", "tiene más de 12 decimales");
+        }
         for v in self.extra.values() {
             check_extra(v).map_err(|reason| DomainError::InvalidValue {
                 field: "campo personalizado",
@@ -196,6 +202,7 @@ impl BudgetNode {
 fn check_extra(v: &FieldValue) -> Result<(), String> {
     match v {
         FieldValue::Number(n) if n.abs() >= MAX_ABS_VALUE => Err("valor fuera de rango".into()),
+        FieldValue::Number(n) if !crate::money::fits_decimals(*n) => Err("valor con más de 12 decimales".into()),
         FieldValue::Text(t) if t.chars().count() > 1000 => Err("texto de más de 1000 caracteres".into()),
         _ => Ok(()),
     }
@@ -786,6 +793,16 @@ mod tests {
             cost_date: None,
         };
         assert_eq!(c.add(r).unwrap(), crate::ResourceId(1));
+    }
+
+    #[test]
+    fn more_than_12_decimals_are_rejected() {
+        let ok = BudgetNode::concept("A", "a", "m", Quantity(dec!(1.123456789012)), Money(dec!(2.000000000000)));
+        assert!(ok.check_values().is_ok());
+        let q = BudgetNode::concept("A", "a", "m", Quantity(dec!(1.1234567890123)), Money(dec!(2)));
+        assert!(q.check_values().unwrap_err().to_string().contains("12 decimales"));
+        let p = BudgetNode::concept("A", "a", "m", Quantity(dec!(1)), Money(dec!(2.0000000000000)));
+        assert!(p.check_values().unwrap_err().to_string().contains("12 decimales"));
     }
 
     #[test]

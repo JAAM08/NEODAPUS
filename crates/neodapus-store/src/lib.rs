@@ -23,3 +23,5 @@ pub use sqlite::SqliteStore;
 pub const APPLICATION_ID: i32 = 0x4E45_4F31;
 #[cfg(test)]
 mod tests_m11;
+#[cfg(test)]
+mod tests_recovery;

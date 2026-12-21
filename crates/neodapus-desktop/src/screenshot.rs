@@ -20,12 +20,12 @@ use crate::state::{BudgetColumn, ContextTab};
 /// 0 = aún no termina, 1 = todo correcto, 2 = hubo fallas.
 pub static OUTCOME: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
-type Setup = fn(&mut NeoApp, &egui::Context, &mut Vec<(String, bool)>);
+pub(crate) type Setup = fn(&mut NeoApp, &egui::Context, &mut Vec<(String, bool)>);
 
-struct Step {
-    name: &'static str,
-    size: Option<[f32; 2]>,
-    setup: Setup,
+pub(crate) struct Step {
+    pub name: &'static str,
+    pub size: Option<[f32; 2]>,
+    pub setup: Setup,
 }
 
 pub struct ScreenshotScript {
@@ -39,6 +39,13 @@ pub struct ScreenshotScript {
     checks: Vec<(String, bool)>,
     finished: bool,
     setup_flag: bool,
+    /// Comprobaciones que corren después de que la aplicación procesó las
+    /// teclas del paso (solo en la prueba de uso).
+    verifies: Vec<Option<Setup>>,
+    verified: bool,
+    title: &'static str,
+    /// La prueba de uso empieza sin obra; el recorrido abre la demostración.
+    pub opens_demo: bool,
 }
 
 fn find_concept(app: &NeoApp, code: &str) -> Option<neodapus_domain::NodeId> {
@@ -46,7 +53,7 @@ fn find_concept(app: &NeoApp, code: &str) -> Option<neodapus_domain::NodeId> {
     s.doc().budget.preorder().into_iter().find(|id| s.doc().budget.get(*id).is_some_and(|n| n.code == code))
 }
 
-fn check(c: &mut Vec<(String, bool)>, what: impl Into<String>, ok: bool) {
+pub(crate) fn check(c: &mut Vec<(String, bool)>, what: impl Into<String>, ok: bool) {
     c.push((what.into(), ok));
 }
 
@@ -407,7 +414,24 @@ impl ScreenshotScript {
             checks: Vec::new(),
             finished: false,
             setup_flag: false,
+            verifies: Vec::new(),
+            verified: false,
+            title: "Verificación automática de la interfaz M1.1",
+            opens_demo: true,
         }
+    }
+
+    /// Prueba de uso (`--prueba-de-uso <carpeta>`): crea, edita con el
+    /// teclado, pega desde el portapapeles del sistema, deshace, rehace,
+    /// guarda, cierra, abre y respalda una obra, como lo haría una persona.
+    pub fn usage(dir: PathBuf) -> Self {
+        let mut script = Self::new(dir);
+        let (steps, verifies) = crate::usage::steps();
+        script.steps = steps;
+        script.verifies = verifies;
+        script.title = "Prueba de uso de NEODAPUS";
+        script.opens_demo = false;
+        script
     }
 
     pub fn tick(&mut self, app: &mut NeoApp, ctx: &egui::Context) {
@@ -441,8 +465,22 @@ impl ScreenshotScript {
             }
             (step.setup)(app, ctx, &mut self.checks);
             self.mark_setup();
+            self.verified = false;
             self.wait = 20;
             return;
+        }
+        // Las teclas del paso se entregan una por cuadro; se espera a que
+        // terminen y a que la aplicación las procese antes de comprobar.
+        if !app.injected.is_empty() {
+            return;
+        }
+        if !self.verified {
+            self.verified = true;
+            if let Some(Some(verify)) = self.verifies.get(self.index) {
+                verify(app, ctx, &mut self.checks);
+                self.wait = 10;
+                return;
+            }
         }
         let path = self.dir.join(format!("{}.png", step.name));
         let done = self.done.clone();
@@ -474,7 +512,7 @@ impl ScreenshotScript {
 
     fn finish(&mut self) {
         self.finished = true;
-        let mut report = String::from("Verificación automática de la interfaz M1.1\n\n");
+        let mut report = format!("{}\n\n", self.title);
         let mut ok = 0;
         for (what, pass) in &self.checks {
             report.push_str(&format!("[{}] {what}\n", if *pass { "OK" } else { "FALLA" }));

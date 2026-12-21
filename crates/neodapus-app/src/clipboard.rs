@@ -35,7 +35,12 @@ pub fn to_tsv(budget: &Budget, ids: &[NodeId], amount: impl Fn(NodeId) -> Money,
     if with_header {
         lines.push(HEADER.to_string());
     }
-    let clean = |s: &str| s.replace(['\t', '\n', '\r'], " ");
+    // Sin tabuladores ni saltos de línea; un texto que empieza con comilla se
+    // escribe entre comillas (como Excel) para que al pegarlo no se pierdan.
+    let clean = |s: &str| {
+        let flat = s.replace(['\t', '\n', '\r'], " ");
+        if flat.starts_with('"') { format!("\"{}\"", flat.replace('"', "\"\"")) } else { flat }
+    };
     for id in ids {
         let Some(n) = budget.get(*id) else { continue };
         let mut level = 1;
@@ -98,12 +103,9 @@ pub struct ParsedPaste {
 /// Interpreta texto TSV pegado desde una hoja de cálculo o desde NEODAPUS.
 pub fn parse_tsv(text: &str) -> ParsedPaste {
     let mut out = ParsedPaste::default();
-    let lines: Vec<(usize, Vec<&str>)> = text
-        .lines()
-        .enumerate()
-        .filter(|(_, l)| !l.trim().is_empty())
-        .map(|(i, l)| (i + 1, l.split('\t').map(str::trim).collect()))
-        .collect();
+    let owned = split_table(text);
+    let lines: Vec<(usize, Vec<&str>)> =
+        owned.iter().map(|(i, cells)| (*i, cells.iter().map(String::as_str).collect())).collect();
     let mut start = 0;
     let mut with_level = None;
     if let Some((_, first)) = lines.first() {
@@ -270,11 +272,93 @@ impl PasteMapping {
 
 /// Renglones no vacíos del texto, con su número (desde 1) y sus celdas.
 pub fn split_table(text: &str) -> Vec<(usize, Vec<String>)> {
-    text.lines()
-        .enumerate()
-        .filter(|(_, l)| !l.trim().is_empty())
-        .map(|(i, l)| (i + 1, l.split('\t').map(|c| c.trim().to_string()).collect()))
-        .collect()
+    let chars: Vec<char> = text.chars().collect();
+    let mut rows = Vec::new();
+    let mut i = 0;
+    let mut line = 1;
+    while i < chars.len() {
+        let start_line = line;
+        let mut cells = Vec::new();
+        loop {
+            let mut cell = String::new();
+            match quoted_cell(&chars, i) {
+                Some((value, next, breaks)) => {
+                    cell = value;
+                    i = next;
+                    line += breaks;
+                }
+                None => {
+                    while let Some(c) = chars.get(i).filter(|c| !matches!(c, '\t' | '\n' | '\r')) {
+                        cell.push(*c);
+                        i += 1;
+                    }
+                }
+            }
+            cells.push(cell.trim().to_string());
+            match chars.get(i) {
+                Some('\t') => i += 1,
+                Some('\r') => {
+                    i += 1;
+                    if chars.get(i) == Some(&'\n') {
+                        i += 1;
+                    }
+                    line += 1;
+                    break;
+                }
+                Some('\n') => {
+                    i += 1;
+                    line += 1;
+                    break;
+                }
+                _ => break,
+            }
+        }
+        if cells.iter().any(|c| !c.is_empty()) {
+            rows.push((start_line, cells));
+        }
+    }
+    rows
+}
+
+/// Celda entre comillas como la escribe Excel cuando el texto trae saltos de
+/// línea o tabuladores: `"línea 1↵línea 2"`, con `""` para una comilla. Solo
+/// cuenta si la comilla de cierre va seguida de tabulador, fin de renglón o
+/// fin del texto; si no (por ejemplo `"Cople" 2`), la celda se lee tal cual.
+/// Devuelve el texto (con los saltos de línea cambiados por espacios), la
+/// posición siguiente y cuántos saltos de línea había dentro.
+fn quoted_cell(chars: &[char], start: usize) -> Option<(String, usize, usize)> {
+    if chars.get(start) != Some(&'"') {
+        return None;
+    }
+    let mut value = String::new();
+    let mut breaks = 0;
+    let mut j = start + 1;
+    loop {
+        match chars.get(j)? {
+            '"' if chars.get(j + 1) == Some(&'"') => {
+                value.push('"');
+                j += 2;
+            }
+            '"' => {
+                j += 1;
+                break;
+            }
+            '\r' => j += 1,
+            '\n' => {
+                breaks += 1;
+                value.push(' ');
+                j += 1;
+            }
+            c => {
+                value.push(*c);
+                j += 1;
+            }
+        }
+    }
+    match chars.get(j) {
+        None | Some('\t' | '\n' | '\r') => Some((value, j, breaks)),
+        _ => None,
+    }
 }
 
 /// `true` si el texto tiene la forma que entiende el pegado directo (con
@@ -494,6 +578,30 @@ mod tests {
         let p = parse_tsv("01\tPreliminares\n01.1\tTrazo\tm2\t10\t5\n02\tCimentación\n02.1\tExcavación\tm3\t3\t200");
         let depths: Vec<usize> = p.nodes.iter().map(|(_, d)| *d).collect();
         assert_eq!(depths, vec![0, 1, 0, 1]);
+    }
+
+    #[test]
+    fn excel_quoted_cells_and_line_endings() {
+        // Como lo copia Excel: CRLF, celda con salto de línea entre comillas y
+        // comillas dobladas, renglón final vacío.
+        let text = "A-1\t\"Tubo conduit\r\nde 3/4\"\"\"\tm\t10\t88.56\r\nA-2\tCople 3/4\"\tpza\t2\t10.07\r\n";
+        let rows = split_table(text);
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].1[1], "Tubo conduit de 3/4\"");
+        assert_eq!(rows[1].0, 3, "el número de renglón cuenta el salto de línea dentro de la celda");
+        assert_eq!(rows[1].1[1], "Cople 3/4\"");
+        let p = parse_tsv(text);
+        assert_eq!(p.nodes.len(), 2, "{:?}", p.rejected);
+        // Comillas que no encierran la celda completa se leen tal cual.
+        assert_eq!(split_table("\"Cople\" 2\tx")[0].1[0], "\"Cople\" 2");
+        assert_eq!(split_table("\"sin cierre\tx")[0].1[0], "\"sin cierre");
+        // Un texto que empieza con comilla sobrevive copiar y pegar.
+        let mut b = Budget::default();
+        let c = b
+            .insert(None, None, BudgetNode::concept("Q", "\"Especial\"", "pza", Quantity(dec!(1)), Money(dec!(1))))
+            .unwrap();
+        let tsv = to_tsv(&b, &[c], |_| Money(dec!(1)), false);
+        assert_eq!(parse_tsv(&tsv).nodes[0].0.description, "\"Especial\"");
     }
 
     #[test]

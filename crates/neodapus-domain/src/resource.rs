@@ -113,6 +113,8 @@ impl Resource {
             "no puede ser negativo"
         } else if !self.cost.in_range() {
             "está fuera de rango"
+        } else if !self.cost.fits_decimals() {
+            "tiene más de 12 decimales"
         } else {
             return Ok(());
         };
