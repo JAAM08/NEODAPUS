@@ -83,37 +83,56 @@ jobs:
           name: neodapus-windows
           path: target/release/neodapus.exe
           if-no-files-found: error
-      # El runner de Windows no tiene tarjeta de video: su OpenGL de sistema
-      # es 1.1 y la ventana no abre. Mesa (OpenGL por software, paquete de
-      # MSYS2 que ya viene en el runner) se copia junto a una copia del .exe
-      # solo para estas pruebas; el ejecutable publicado no cambia.
-      - name: OpenGL por software para probar el .exe
+
+  # El runner de Windows no tiene tarjeta de video: su OpenGL de sistema es
+  # 1.1 y la ventana no abre. Se usa Mesa (OpenGL por software, de MSYS2, que
+  # ya viene en el runner) junto a una copia del .exe solo para esta prueba;
+  # el ejecutable publicado no cambia. Va en su propio trabajo para que una
+  # falla aquí no se confunda con las pruebas y la compilación.
+  windows-exe:
+    name: Prueba del .exe en Windows
+    runs-on: windows-latest
+    needs: windows
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: neodapus-windows
+          path: prueba-exe
+      - name: OpenGL por software (Mesa de MSYS2)
         shell: pwsh
         run: |
-          C:\msys64\usr\bin\pacman.exe -Sy --noconfirm --needed mingw-w64-x86_64-mesa
-          $gl = Get-ChildItem C:\msys64\mingw64\bin -Filter opengl32.dll | Select-Object -First 1
-          if (-not $gl) { throw "MSYS2 no instaló opengl32.dll" }
-          New-Item -ItemType Directory -Force prueba-exe | Out-Null
-          Copy-Item target\release\neodapus.exe prueba-exe\
+          $pacman = "C:\msys64\usr\bin\pacman.exe"
+          & $pacman -Sy --noconfirm | Out-Null
+          $ok = $null
+          foreach ($pkg in @("mingw-w64-ucrt-x86_64-mesa", "mingw-w64-clang-x86_64-mesa", "mingw-w64-x86_64-mesa")) {
+            & $pacman -S --noconfirm --needed $pkg
+            if ($LASTEXITCODE -eq 0) { $ok = $pkg; break }
+          }
+          if (-not $ok) { & $pacman -Ss mesa; throw "MSYS2 no tiene un paquete de Mesa con esos nombres" }
+          Write-Host "Paquete instalado: $ok"
+          $gl = Get-ChildItem C:\msys64\*\bin\opengl32.dll -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $gl) { & $pacman -Ql $ok | Select-String "\.dll"; throw "el paquete $ok no trae opengl32.dll" }
           Copy-Item $gl.FullName prueba-exe\
-          Get-ChildItem C:\msys64\mingw64\bin -Filter "libgallium*.dll" | Copy-Item -Destination prueba-exe\
+          Get-ChildItem $gl.DirectoryName -Filter "libgallium*.dll" | Copy-Item -Destination prueba-exe\
+          "MESA_BIN=$($gl.DirectoryName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - name: Prueba de uso con el .exe (crear, teclado, pegar de Excel, deshacer, rehacer, guardar, cerrar, abrir, respaldar)
         shell: pwsh
         env:
           GALLIUM_DRIVER: llvmpipe
         run: |
-          $env:PATH = "C:\msys64\mingw64\bin;$env:PATH"
+          $env:PATH = "$env:MESA_BIN;$env:PATH"
           New-Item -ItemType Directory -Force prueba-de-uso | Out-Null
           $p = Start-Process prueba-exe\neodapus.exe -ArgumentList "--prueba-de-uso", "prueba-de-uso" -Wait -PassThru
           Get-Content prueba-de-uso\verificacion.txt -ErrorAction SilentlyContinue
           if ($p.ExitCode -ne 0) { throw "la prueba de uso terminó con código $($p.ExitCode)" }
       - name: Recorrido de la interfaz con el .exe
-        if: always()
+        if: ${{ !cancelled() && env.MESA_BIN != '' }}
         shell: pwsh
         env:
           GALLIUM_DRIVER: llvmpipe
         run: |
-          $env:PATH = "C:\msys64\mingw64\bin;$env:PATH"
+          $env:PATH = "$env:MESA_BIN;$env:PATH"
           New-Item -ItemType Directory -Force capturas-windows | Out-Null
           $p = Start-Process prueba-exe\neodapus.exe -ArgumentList "--screenshot", "capturas-windows" -Wait -PassThru
           Get-Content capturas-windows\verificacion.txt -ErrorAction SilentlyContinue
