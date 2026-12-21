@@ -500,7 +500,13 @@ fn zip_backup_of_several_projects_and_same_names_in_other_folders() {
     for (name, bytes) in &first {
         assert_eq!(after.get(name), Some(bytes), "«{name}» no cambió");
     }
-    assert!(again.iter().all(|o| o.result.as_ref().unwrap().to_string_lossy().contains("(2)")));
+    // Los nombres nuevos son otros (en Windows «obra (2)» choca con «Obra (2)»
+    // y queda «obra (3)»; lo que importa es que nada se reemplace).
+    for o in &again {
+        let name = o.result.as_ref().unwrap().file_name().unwrap().to_string_lossy().into_owned();
+        assert!(!first.contains_key(&name), "«{name}» ya existía");
+        assert!(name.contains('('), "«{name}» lleva número");
+    }
 }
 
 #[test]
