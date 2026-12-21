@@ -47,8 +47,7 @@ Decisiones nuevas en la bitácora: D-027 a D-035.
 ## 4. Lo que no se pudo verificar
 
 - **Prueba de cierre:** cuadra; queda provisional hasta tener el precio definitivo de la luminaria.
-- **Windows:** el código compila igual; la CI de Windows corre en cuanto se
-  suba al repositorio.
+- **Windows:** comprobado después en la CI (ver «Cierre y aprobación»).
 - El arrastre con el ratón se verificó llamando a la misma función que usa la
   interfaz al soltar; el gesto en sí no se puede simular en el recorrido.
 
@@ -89,7 +88,7 @@ Estados: **CORREGIDO** (había un defecto y quedó arreglado con prueba),
 | 4 | Eliminar pedía confirmación aun para la obra abierta o un archivo que no es obra; la prueba no pasaba por el diálogo | Revisión antes de preguntar; prueba con clics reales: confirmar, cancelar y protecciones (D-047) | prueba de uso u15–u18 |
 | 5 | Comparar versiones no veía cambios en agrupadores; restaurar una versión no regresaba sus parámetros de cálculo y el costo directo podía no ser el de la versión | D-048 | `versions::tests` |
 | 6 | El guardado incremental no comparaba la cantidad de agrupador | Se compara `group_quantity` | `incremental_save_*` (incluye cambios al azar de cantidad de agrupador) |
-| 7 | CI: avisos de Node 20 en checkout/upload/download-artifact; errores X11 «BadWindow» al cerrar la prueba de uso | Acciones Node 24 verificadas; las pruebas sueltan el portapapeles antes de cerrar (D-049) | corrida local sin el aviso del portapapeles; CI pendiente de subir |
+| 7 | CI: avisos de Node 20 en checkout/upload/download-artifact; errores X11 «BadWindow» al cerrar la prueba de uso | Acciones Node 24 verificadas; las pruebas sueltan el portapapeles antes de cerrar (D-049) | corrida local sin el aviso del portapapeles; CI 50851416294 sin avisos de Node 20 ni errores X11 |
 | 8 | Dependencia `serde_json` declarada y sin uso (aviso de Cargo) | Se quitó | `cargo check --locked` sin avisos |
 
 ### Migraciones y compatibilidad
@@ -110,26 +109,66 @@ publicadas (1 a 3) no cambiaron.
 - Recorrido de la interfaz: **62 de 62**; `docs/capturas`.
 - Mini Súper: 47 conceptos, cada importe y el costo directo $402,567.80 al
   centavo, también después de guardar y abrir.
+- CI: corrida 50851416294 (n.º 9) sobre `fdfe001`, 4 de 4 trabajos en verde
+  (detalle en «Cierre y aprobación»).
 
 ### Criterios de cierre
 
 | Criterio | Estado |
 |----------|--------|
-| 1. Alcance implementado | VERIFICADO (local) |
+| 1. Alcance implementado | VERIFICADO |
 | 2. Regla de agrupadores sin diferencias | CORREGIDO |
 | 3. Restauración .zip segura y sin operaciones parciales | CORREGIDO |
 | 4. Eliminar probado con su confirmación real | CORREGIDO (el selector de archivos es un diálogo del sistema; la prueba entrega la ruta) |
-| 5. Pruebas de lógica, persistencia e interfaz | VERIFICADO (local) |
+| 5. Pruebas de lógica, persistencia e interfaz | VERIFICADO (local y en la CI) |
 | 6. Todo pasa en Linux y Windows | VERIFICADO: CI de `fdfe001` en verde en los 4 trabajos (Windows: 158 pruebas, prueba de uso del .exe 99/99, recorrido 62/62) |
-| 7. Sin advertencias ni fallos escondidos | CORREGIDO: la CI ya no muestra avisos de Node 20 ni errores X11 |
-| 8. Mini Súper con el precio definitivo de la luminaria | PENDIENTE: precio de IL-01 |
+| 7. Sin advertencias ni fallos escondidos | VERIFICADO: formato y Clippy sin avisos; los registros de la CI ya no muestran avisos de Node 20 ni errores X11 |
+| 8. Mini Súper con el precio definitivo de la luminaria | VERIFICADO CON DATO PROVISIONAL: la prueba funcional pasa (47 conceptos, cada importe, costo directo y guardar/abrir); el precio comercial de IL-01 se actualizará después |
 | 9. Documentación y evidencias al día | CORREGIDO |
 | 10. Nada de M1.2 | VERIFICADO |
 
-**M1.1 no está aprobada:** falta el precio definitivo de la luminaria IL-01
-y la revisión de Antonio.
+**Estado:** ver «Cierre y aprobación».
 
 CI: la primera corrida (`edf1374`) falló en Windows por una prueba que
 esperaba el nombre exacto «(2)»; en Windows, al no distinguir mayúsculas,
 la copia quedó como «(3)» sin sobrescribir nada. Se corrigió la prueba
 (`fdfe001`) y la corrida siguiente pasó completa.
+
+## Cierre y aprobación (21/12/2026)
+
+**M1.1 queda APROBADA Y CERRADA** por decisión de Antonio (21/12/2026). Código
+de cierre: `fdfe00191673fbd853b6ce438c1a1d81e75ecf79` (después solo cambia la
+documentación). Bitácora D-050.
+
+Validación en GitHub Actions, corrida 50851416294 (n.º 9), 4 de 4 trabajos en
+verde, revisada en sus registros:
+
+| Trabajo | Resultado |
+|---------|-----------|
+| Formato, Clippy y pruebas (Linux) | `cargo fmt --check` y `cargo clippy -D warnings` sin avisos; 158 pruebas pasan (dominio 42, cálculo 17, servicios 52, persistencia 35, escritorio 12), 0 fallan |
+| Compilación y pruebas (Windows) | 158 pruebas pasan, 0 fallan; ejecutable Release `neodapus.exe` (artefacto `neodapus-windows`) |
+| Recorrido de la interfaz (Linux, pantalla virtual) | recorrido 62/62 y prueba de uso 99/99 |
+| Prueba del .exe en Windows | con el ejecutable Release: recorrido 62/62 y prueba de uso 99/99 |
+
+Los registros no muestran errores X11 «BadWindow» ni avisos de Node 20.
+
+### Dato provisional del Mini Súper
+
+El precio de la luminaria IL-01 sigue **provisional** ($1,196.52 por salida)
+y podrá sustituirse después. El costo directo de $402,567.80 corresponde a la
+versión actual de los datos de aceptación, no a un total comercial definitivo.
+Cuando Antonio proporcione el precio definitivo, se actualizará el dato en la
+carpeta privada de aceptación y se volverá a correr la prueba para obtener el
+nuevo costo directo esperado. Esa actualización no reabre M1.1 ni cambia su
+código, salvo que la prueba detecte un error de cálculo.
+
+### Pendientes
+
+- **De software:** ninguno de M1.1. M1.2 es la siguiente etapa y no ha
+  empezado; empieza con su propia instrucción.
+- **Datos del presupuesto (no de software):** precio definitivo de la
+  luminaria IL-01 del Mini Súper, para actualizar la carpeta privada de
+  aceptación y volver a correr la prueba.
+- **Revisión manual opcional en Windows:** los diálogos de archivo del sistema
+  y Ctrl+V desde un Excel abierto (las pruebas guionadas no manejan esos
+  diálogos del sistema).

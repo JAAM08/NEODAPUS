@@ -3,7 +3,9 @@
 Programa de escritorio de presupuestos de obra, análisis de precios unitarios
 y programación para México. Rust + egui. Licencia GPL-3.0-or-later.
 
-> **Etapa actual: M1.1 (obra y hoja de presupuesto).** Ya funcionan el
+> **M1.1 (obra y hoja de presupuesto) aprobada y cerrada el 21/12/2026;
+> la siguiente etapa es M1.2 (catálogos de recursos), sin iniciar.** Ya
+> funcionan el
 > armazón de la ventana, la hoja de presupuesto con precio unitario capturado
 > a mano (arrastrar y soltar, edición masiva, buscar y reemplazar, numerar
 > claves, agrupar, filtros por columna, columnas y estilos configurables,

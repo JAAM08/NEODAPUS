@@ -8,8 +8,8 @@ cuando M1 se cierre.
 | Etapa | Nombre | Estado |
 |-------|--------|--------|
 | M1.0 | Aplicación base | Aprobada (19/12/2026) |
-| M1.1 | Obra y hoja de presupuesto | Entregada; prueba de cierre cuadrada (provisional por un precio) |
-| M1.2 | Catálogos de recursos | — |
+| M1.1 | Obra y hoja de presupuesto | **APROBADA Y CERRADA** (21/12/2026) |
+| M1.2 | Catálogos de recursos | Siguiente etapa (sin iniciar) |
 | M1.3 | Matrices y análisis de precios unitarios | — |
 | M1.4 | Mano de obra: salario real y cuadrillas | — |
 | M1.5 | Maquinaria: costo horario | — |
@@ -60,9 +60,14 @@ respaldo en .zip y agrupadores con unidad y cantidad (D-041 a D-044).
 Auditoría final (21/12/2026): cantidad de agrupador sin capturar ≠ cero
 (esquema 4), restauración .zip en una sola operación, eliminar probado con su
 confirmación, versiones que restauran sus parámetros de cálculo (D-045 a
-D-049); CI en verde en Linux y Windows. **No aprobada todavía:** espera la
-revisión de Antonio y el precio definitivo de la luminaria IL-01 para cerrar
-la prueba del Mini Súper.
+D-049); CI en verde en Linux y Windows.
+
+**APROBADA Y CERRADA (21/12/2026), bitácora D-050.** Código de cierre
+`fdfe001`; CI 50851416294 con 4 de 4 trabajos en verde (158 pruebas en Linux
+y en Windows, recorrido 62/62, prueba de uso 99/99, también con el ejecutable
+Release de Windows). El precio de la luminaria IL-01 del Mini Súper sigue
+provisional: es una actualización futura de los datos de aceptación y no
+reabre M1.1 salvo que la prueba detecte un error de cálculo.
 
 ## M1.2 · Catálogos de recursos
 Captura, edición y eliminación segura en los 8 catálogos; familias y
