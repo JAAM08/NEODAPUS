@@ -5,17 +5,20 @@
 > pruebas, dependencias ni datos. M1.2 no ha empezado: este documento se
 > revisa y aprueba antes de programar M1.2.1.
 >
-> Revisión 2.1 · 21/12/2026 · Base del repositorio: `main` en `e4d6443` (revisión 1
-> de este documento) sobre el cierre de M1.1 (`e7ff9b7`, bitácora D-050) ·
-> Esquema de obra vigente: versión 4.
+> Revisión 2.2 (correcciones de consistencia técnica) · 21/12/2026 · Base del
+> repositorio: `main` en `03e2ae6` (revisión 2.1 de este documento) sobre el
+> cierre de M1.1 (`e7ff9b7`, bitácora D-050) · Esquema de obra vigente: versión 4.
+> M1.2.1 no está autorizada: esta revisión queda lista para una nueva auditoría
+> y aprobación de Antonio.
 
 ## Registro de revisiones
 
 | Revisión | Fecha | Cambio |
 |---|---|---|
-| 1 | 21/12/2026 | Primera versión: análisis del manual, propuesta y 16 decisiones pendientes |
+| 1 | 21/12/2026 | Primera versión: análisis del manual, propuesta y 16 decisiones planteadas a Antonio (resueltas en la revisión 2) |
 | 2 | 21/12/2026 | Se aplican los dictámenes de Antonio a las 16 decisiones (§14) y la corrección sobre «Matrices donde se usa»; se sincroniza todo el documento: clave única por naturaleza, biblioteca `.neodapuslib`, tres monedas con el tipo de cambio en la dirección de OPUS, fórmulas de costo de los recursos en M1.2, IVA en cotizaciones, eliminación que protege la información histórica, consulta de utilización con fuente simulada, entregas reorganizadas en nueve |
 | 2.1 | 21/12/2026 | Antonio aprueba DP‑17 (SHA‑256 con `sha2`) y DP‑18 (pestaña Monedas); se anotan como aprobadas. No queda ninguna decisión de diseño pendiente |
+| 2.2 | 21/12/2026 | **Correcciones de consistencia técnica** tras la auditoría de Antonio, sin cambiar DP‑1 a DP‑18. (1) La unicidad por naturaleza dependía de que `legacy_dup` y `code_norm` fueran honestos: ahora la garantizan en SQLite una función de normalización registrada en cada conexión, triggers que impiden falsear `code_norm` o poner la marca heredada, la promoción del ancla y el índice parcial (§8.4). (2) El guardado borraba y reinsertaba recursos, lo que rompe las llaves foráneas: ahora actualiza en sitio, con claves temporales para los intercambios (§8.4.6). (3) El costo final aplicaba la fórmula antes de convertir, al revés de la pág. 238: ahora se convierte, se aplica la fórmula a cada parte y se suma, con análisis por capas del manual y ejemplo numérico (§3.5, §4.3, RN‑15, RN‑23). (4) El historial y su invariante se contradecían al cambiar factores o fórmulas: ahora se separan datos capturados y derivados, cada registro guarda una fotografía de sus parámetros y la invariante compara solo lo capturado (RN‑16 a RN‑21). (5) Un recurso que estuvo en una homologación revertida podía tratarse como eliminable y las llaves foráneas no decían qué se borra: ahora cualquier registro de homologación impide eliminar, nada histórico cae en cascada y se define cómo se elimina el registro inicial (RN‑44 a RN‑48, §8.7). Además, el título de §2.3 y la revisión completa de consistencia (Anexo C, C18 a C25) |
 
 ## Índice
 
@@ -38,7 +41,7 @@
 
 Anexo A. Estado actual del código que toca M1.2
 Anexo B. Campos de la ficha por tipo
-Anexo C. Contradicciones encontradas en la revisión 1 y cómo se resolvieron
+Anexo C. Contradicciones encontradas en las revisiones 1 a 2.1 y cómo se resolvieron
 
 ---
 
@@ -169,18 +172,22 @@ usa y adjuntar archivo [D p. 116–121].
    destajos como subtipos de Trabajos; conceptos de referencia como matrices
    reutilizables de la biblioteca.
 3. **Clave única por naturaleza**, no en toda la obra. Las repeticiones
-   heredadas abren como advertencia y no se pueden crear nuevas (dominio +
-   índice único parcial en SQLite).
+   heredadas abren como advertencia y no se pueden crear nuevas. Lo garantizan
+   el dominio y SQLite: índice único parcial, triggers y una función de
+   normalización registrada en cada conexión (§8.4).
 4. **Tres monedas** desde M1.2: obra, nacional y extranjera, con
    `Costo base = Costo nacional / TC_N + Costo extranjero / TC_E`, donde cada
-   TC son unidades de esa moneda por una unidad de la moneda de la obra.
+   TC son unidades de esa moneda por una unidad de la moneda de la obra. Para
+   el costo final, cada parte se convierte primero, luego pasa por su fórmula
+   y al final se suman [D p. 238].
 5. **Fórmulas de costo de los recursos** en M1.2: generales por naturaleza y
    moneda, particulares por recurso, índices 1–3 y 4–6, motor seguro.
 6. **Cotizaciones con o sin IVA**, con la tasa capturada (nunca supuesta) y
    comparación sobre una base sin IVA.
 7. **La eliminación protege la historia**: un recurso con historial,
-   cotizaciones o adjuntos se desactiva; con usos se bloquea; homologado se
-   conserva. No hay purga general en M1.2.
+   cotizaciones, adjuntos o que aparezca en cualquier registro de homologación
+   (aunque esté revertida) se desactiva; con usos se bloquea; homologado se
+   conserva. SQLite lo garantiza también. No hay purga en M1.2.
 8. **«Matrices donde se usa»**: M1.2 deja el contrato, el panel y la
    navegación con una fuente de usos simulada; los usos reales llegan con
    M1.3.
@@ -236,18 +243,17 @@ No queda ninguna decisión de diseño pendiente.
 | Catálogo en línea del fabricante (ECOSTOS [D p. 64]) | NEODAPUS es local | Fuera de alcance |
 | Compras: requisiciones, órdenes, comparativos de compra | En OPUS 27 es el Módulo 3 [D folleto p. 23–28] | M3 |
 
-### 2.3 Lo que M1.2 no puede cambiar, y una excepción por decidir
+### 2.3 Lo que M1.2 no puede cambiar y los dos cambios aprobados
 
 - El funcionamiento aprobado de M1.1 (hoja, versiones, campos de la hoja,
   respaldos, búsqueda global).
 - Las obras de esquema 1 a 4 abren sin pérdida y con el mismo costo directo.
 - El precio provisional de la luminaria IL‑01 y los datos de aceptación del
   Mini Súper.
-- **Dos cambios a comportamientos existentes que salen de los dictámenes:**
-  F5 en las vistas de catálogo (aprobado, DP‑9) y el reemplazo del campo
-  «Tipo de cambio» de Datos de la obra por la configuración de tres monedas,
-  que invierte el sentido del factor (DP‑18, aprobado). Ninguno
-  cambia importes: hoy ningún cálculo usa el tipo de cambio.
+- **Dos cambios aprobados a comportamientos existentes:** F5 en las vistas de
+  catálogo (DP‑9) y el reemplazo del campo «Tipo de cambio» de Datos de la obra
+  por la configuración de tres monedas, que invierte el sentido del factor
+  (DP‑18). Ninguno cambia importes: hoy ningún cálculo usa el tipo de cambio.
 
 ---
 
@@ -368,27 +374,99 @@ placas, número de serie, país, uso actual, capacidad, vida útil, propietario;
 - [D p. 237–238] En la configuración del proyecto, las monedas nacional y
   extranjera llevan su tipo de cambio respecto a la moneda de la obra. Las
   partes del costo de un recurso en cada moneda se convierten a la moneda de la
-  obra; a cada parte se le aplica una fórmula, y sumadas dan el costo final.
+  obra; a cada parte se le aplica una fórmula, y sumadas dan el costo final. El
+  orden y las variables de esas fórmulas se analizan en §3.5.
 - [D p. 240] La moneda de la obra se puede nombrar y presentar; el presupuesto
   se puede ver en moneda de la obra o en sus partes nacional y extranjera.
 
 ### 3.5 Fórmulas de costo de los recursos
 
-- [D p. 238] Hay un par de fórmulas generales por naturaleza (materiales, mano
-  de obra, equipo, etc.): una para la parte en moneda nacional y otra para la
-  extranjera. Se definen en la configuración de fórmulas del proyecto.
-- [D p. 238] La fórmula de moneda nacional puede usar el costo en moneda
-  nacional y tres índices para esa moneda; la de moneda extranjera, el costo en
-  moneda extranjera y tres índices para ella. Los índices son tres variables que
-  se capturan en cada recurso, en su pestaña de datos adicionales.
-- [D p. 238–239, texto de la imagen] Junto a cada fórmula hay un botón para
-  editarla con un generador de expresiones; cada fórmula general puede
-  sustituirse por una particular del recurso.
-- [D p. 72 y en cada catálogo] Si el recurso define su fórmula, invalida la
-  general.
-- [R] Orden de aplicación: cada fórmula recibe el costo en su propia moneda
-  (es la variable que el manual dice que puede usar), así que la fórmula se
-  aplica antes de convertir y el resultado se convierte a la moneda de la obra.
+Esta sección separa cuatro cosas: lo que dice el texto del manual, lo que
+muestran sus pantallas, lo que se deduce y lo que decide NEODAPUS. Las citas
+salen del texto extraído del manual (con las palabras partidas entre renglones
+ya unidas); el texto de las pantallas es el que trae ese mismo texto extraído
+de las imágenes, y Antonio revisó las páginas a la vista en el PDF (§0.2).
+
+**a) Lo que dice el texto del manual**
+
+- [D p. 238] Hay fórmulas generales por naturaleza (materiales, mano de obra,
+  equipo, etc.), una para la parte en moneda nacional y otra para la
+  extranjera, en la configuración de fórmulas del proyecto.
+- [D p. 238] Orden: «cada parte es convertida en moneda de la obra (según se
+  define en la configuración del proyecto), y a su vez se les aplica a cada
+  parte una fórmula, y sumados da como resultado un costo final».
+- [D p. 238] «Las fórmulas se aplican a cada moneda convertida a moneda de la
+  obra, y estas obedecen a la configuración de fórmulas según la naturaleza».
+- [D p. 238] Variables de la fórmula nacional: «El costo en moneda nacional.
+  Tres índices para la moneda nacional».
+- [D p. 238] Variables de la fórmula extranjera: «El costo en moneda nacional.
+  Tres índices para moneda extranjera». El texto dice «moneda nacional» también
+  aquí.
+- [D p. 238] «Los índices no son otra cosa que tres variables definidas por
+  recurso», que se capturan en la ventana de modificación de cada recurso.
+- [D p. 238] Costo M.N.: costo unitario en moneda nacional; Costo M.E.: costo
+  unitario en moneda extranjera; Costo base: «costo resultado de la suma de sus
+  costos en moneda nacional y extranjera convertido a moneda de la obra»; Costo
+  final: «costo total en moneda de la obra, aplicando las fórmulas de los datos
+  adicionales (si las hubiera)».
+- [D p. 238] Fórmula de naturaleza en M.N.: «fórmula para el cálculo del costo
+  en moneda nacional, para todos los materiales del proyecto»; en M.E.: «para
+  el cálculo del costo en moneda extranjera». Fórmula para costo en M.N. (y en
+  M.E.) «sólo para el recurso en cuestión (esta fórmula si se define, invalida
+  la fórmula general)». Lo mismo en cada catálogo [D p. 72 y siguientes].
+- [D p. 72] «Índice 1 al 3. Campos numéricos que pueden utilizarse en…» e
+  «Índice 4 al 6. Campos numéricos que pueden utilizarse en… den como resultado
+  la "cantidad" del recurso en los desgl[oses]». El texto extraído de esa página
+  está cortado y no permite leer completa ninguna de las dos frases.
+- [D p. 46–48] Las partes se convierten siempre a la moneda de la obra; por
+  omisión, la moneda de la obra es la nacional; el factor se divide (§3.4).
+
+**b) Lo que muestran las pantallas** (texto de las imágenes de las
+págs. 238–239)
+
+- Rótulos «Índices (1 al 3) para moneda nacional», «Fórmula particular para
+  moneda nacional», «Fórmula general para moneda nacional», «Índices (4 al 6)
+  para moneda extranjera», «Fórmula particular para moneda extranjera» y
+  «Fórmula general para moneda extranjera».
+- Junto a cada fórmula, un botón de tres puntos que abre un generador de
+  expresiones.
+- Las pantallas no traen un ejemplo numérico ni dicen el orden del cálculo.
+
+**c) Lo que se deduce [R]**
+
+- El orden es: convertir cada parte a la moneda de la obra, aplicar a cada
+  parte su fórmula y sumar. Lo dicen dos frases de la pág. 238 y ninguna otra
+  lo contradice. La revisión 2.1 dedujo lo contrario a partir de los nombres de
+  las variables; esa deducción se retira (Anexo C, C19).
+- «El costo en moneda nacional» como variable de la fórmula extranjera admite
+  dos lecturas, y ninguna exige suponer una errata:
+  1. Es la parte extranjera ya convertida. Por omisión la moneda de la obra es
+     la nacional [D p. 47]; en ese caso, la parte extranjera convertida está,
+     literalmente, en moneda nacional. Esta lectura concuerda con «se aplican a
+     cada moneda convertida a moneda de la obra».
+  2. La fórmula extranjera puede leer también el costo de la parte nacional.
+  El manual no trae un ejemplo que distinga una de otra. Ambas son compatibles
+  con el orden «convertir y luego aplicar».
+- Los índices 4–6 son variables de la fórmula extranjera [D p. 238]. La
+  pág. 72 sugiere que también sirven en fórmulas que dan la cantidad del
+  recurso en los desgloses, pero su texto está cortado. Las dos cosas pueden
+  ser ciertas a la vez; la de los desgloses es de M1.3 (§9.6).
+- Solo una fórmula de la forma `k × costo` da lo mismo en los dos órdenes. Con
+  una constante, `max`, `min` o `redondear`, el resultado cambia según se
+  aplique antes o después de convertir (ejemplo en §4.3), así que el orden no
+  es un detalle.
+
+**d) Lo que decide NEODAPUS [P, dentro de DP‑10 y DP‑11]**
+
+- Se sigue la pág. 238 al pie de la letra: primero se convierte, después se
+  aplica la fórmula de cada parte y al final se suman (§4.3, RN‑15).
+- Cada fórmula se evalúa en moneda de la obra. Su variable `costo` es su
+  propia parte ya convertida (lectura 1). La fórmula extranjera recibe además
+  `costo_nacional`, la parte nacional ya convertida, para cubrir la lectura 2
+  sin obligar a nadie a usarla (RN‑23). Las constantes escritas en una fórmula
+  están en moneda de la obra.
+- Si se define, la fórmula particular del recurso sustituye a la general de su
+  naturaleza para esa parte [D p. 72, 238].
 - [D p. 49] Las fórmulas del pie de precios y de sobrecostos son otras (usan
   variables de sobrecosto) y no son de M1.2.
 
@@ -559,22 +637,59 @@ placas, número de serie, país, uso actual, capacidad, vida útil, propietario;
 
 | Elemento | Definición |
 |---|---|
-| Moneda de la obra | La moneda en que se expresan el costo base, el costo final y, después, el presupuesto. Factor 1 por definición |
+| Moneda de la obra | La moneda en que se expresan las partes convertidas, el costo base, el costo final y, después, el presupuesto. Factor 1 por definición |
 | Moneda nacional | Moneda de captura de la parte nacional del costo |
 | Moneda extranjera | Moneda de captura de la parte extranjera; opcional |
 | `TC_N` | Unidades de moneda nacional que equivalen a **una** unidad de moneda de la obra |
 | `TC_E` | Unidades de moneda extranjera que equivalen a **una** unidad de moneda de la obra |
-| Costo nacional `C_N` | Costo del recurso en moneda nacional (≥ 0) |
-| Costo extranjero `C_E` | Costo del recurso en moneda extranjera (≥ 0; vacío si no se usa) |
-| **Costo base** | `B = C_N / TC_N + C_E / TC_E`, en moneda de la obra |
-| **Costo final** | `F = f_N(C_N, i1, i2, i3) / TC_N + f_E(C_E, i4, i5, i6) / TC_E`, en moneda de la obra; `f` es la fórmula particular del recurso si existe, si no la general de su naturaleza, y si tampoco existe, la identidad (`f(C) = C`) |
+| Costo nacional `C_N` | Dato capturado: costo del recurso en moneda nacional (≥ 0; vacío si no se usa) |
+| Costo extranjero `C_E` | Dato capturado: costo del recurso en moneda extranjera (≥ 0; vacío si no se usa) |
+| Parte nacional convertida `B_N` | `B_N = C_N / TC_N`, en moneda de la obra; 0 si `C_N` está vacío |
+| Parte extranjera convertida `B_E` | `B_E = C_E / TC_E`, en moneda de la obra; 0 si `C_E` está vacío |
+| **Costo base** | `B = B_N + B_E` |
+| Parte final nacional `F_N` | `F_N = f_N(costo = B_N; indice1, indice2, indice3)`; 0 si `C_N` está vacío |
+| Parte final extranjera `F_E` | `F_E = f_E(costo = B_E, costo_nacional = B_N; indice4, indice5, indice6)`; 0 si `C_E` está vacío |
+| **Costo final** | `F = F_N + F_E`, en moneda de la obra |
+| Fórmula efectiva `f_N`, `f_E` | La particular del recurso para esa parte si existe; si no, la general de su naturaleza para esa parte; si tampoco existe, la identidad (`f = costo`) |
 
-Ejemplo (cifras ilustrativas): obra y nacional en pesos (`TC_N = 1`),
-extranjera en dólares con `TC_E = 0.05` dólares por peso. Un recurso con
-`C_N = 200` pesos y `C_E = 10` dólares tiene `B = 200/1 + 10/0.05 = 400` pesos.
-Multiplicar 10 × 0.05 daría 0.5 pesos, que es el error que se evita [A].
+**Orden del cálculo** (RN‑15):
 
-Reglas detalladas en RN‑13 a RN‑21.
+1. Convertir: `B_N` y `B_E` con división `Decimal` exacta (28 dígitos
+   significativos), sin redondear.
+2. Aplicar a cada parte su fórmula efectiva, en moneda de la obra, sobre los
+   valores exactos del paso 1.
+3. Sumar: `B = B_N + B_E` y `F = F_N + F_E`.
+4. Redondear una sola vez cada suma a 12 decimales con el criterio de la obra.
+   Antes de eso solo redondea una fórmula que lo pide con `redondear`.
+
+**Ejemplo 1, sin fórmulas** (cifras ilustrativas): obra y nacional en pesos
+(`TC_N = 1`), extranjera en dólares con `TC_E = 0.05` dólares por peso. Un
+recurso con `C_N = 200` pesos y `C_E = 10` dólares tiene `B = F = 200/1 +
+10/0.05 = 400` pesos. Multiplicar 10 × 0.05 daría 0.5 pesos, que es el error
+que se evita [A].
+
+**Ejemplo 2, con fórmulas y la moneda de la obra distinta de las dos de
+captura** (cifras ilustrativas, no son tipos de cambio reales). Obra en euros
+(EUR); nacional en pesos (MXN) con `TC_N = 20` pesos por euro; extranjera en
+dólares (USD) con `TC_E = 1.10` dólares por euro. Recurso con `C_N = 1 000`
+MXN, `C_E = 55` USD e `indice4 = 0.08`. Fórmula nacional `max(costo, 60)` (un
+mínimo de 60) y fórmula extranjera `redondear(costo * (1 + indice4), 0)`; las
+dos son no lineales.
+
+| Paso | Convertir y después aplicar la fórmula (pág. 238; **recomendado**) | Aplicar la fórmula y después convertir (lo que decía la revisión 2.1) |
+|---|---|---|
+| Parte nacional | `B_N = 1 000 / 20 = 50` EUR; `F_N = max(50, 60) = 60` EUR | `max(1 000, 60) = 1 000` MXN; `1 000 / 20 = 50` EUR |
+| Parte extranjera | `B_E = 55 / 1.10 = 50` EUR; `F_E = redondear(50 × 1.08, 0) = 54` EUR | `redondear(55 × 1.08, 0) = redondear(59.4, 0) = 59` USD; `59 / 1.10 = 53.636363…` EUR |
+| Costo base | `100.000000000000` EUR | `100.000000000000` EUR |
+| Costo final | `60 + 54 =` **`114.000000000000` EUR** | `50 + 53.636363… =` **`103.636363636364` EUR** |
+
+Los dos órdenes difieren en 10.363636363636 EUR. En el primero, el mínimo de
+60 está en euros y `redondear(…, 0)` redondea euros; en el segundo, el mínimo
+está en pesos y el redondeo cae sobre dólares. NEODAPUS usa el primero porque
+es el que describe la pág. 238; el segundo solo sirve como contraste en las
+pruebas de M1.2.2.
+
+Reglas detalladas en RN‑13 a RN‑28.
 
 ### 4.4 Precios que no se deben confundir
 
@@ -627,26 +742,53 @@ Todas [P] salvo marca distinta. Las que vienen de un dictamen llevan [A].
   caracteres en minúscula con guiones, persistente, se conserva al copiar como
   `origin_uid`); y el **`file_uid`** del archivo (UUID v4 en `app_meta`).
 - **RN‑02** La clave es obligatoria: de 1 a 30 caracteres, sin espacios al
-  inicio o al final, sin saltos de línea, tabuladores ni caracteres de control.
+  inicio o al final, sin saltos de línea, tabuladores ni caracteres de control,
+  sin caracteres de formato invisibles (U+200B a U+200F, U+2028 a U+202E,
+  U+2060 a U+206F, U+FEFF) y sin caracteres de uso privado (U+E000 a U+F8FF;
+  el programa reserva U+E000 para las claves temporales del guardado, §8.4.6).
 - **RN‑03** La clave es **única dentro de cada naturaleza** [A DP‑4]. La
   misma clave puede existir en naturalezas distintas: material `001`, mano de
   obra `001` y equipo `001` son tres recursos válidos y distintos. La comparación
-  usa la **clave normalizada** (`code_norm`): sin distinguir mayúsculas ni
-  acentos, sin espacios al inicio o final y con los espacios repetidos
-  reducidos a uno. Cuentan todos los estados (activo, inactivo y homologado),
-  para que revertir una homologación nunca cree una repetición.
+  usa la **clave normalizada** `code_norm = norm_v1(code)` (§8.4.2): sin
+  distinguir mayúsculas ni acentos (la ñ sigue siendo distinta de la n), con
+  los espacios de cualquier tipo quitados al inicio y al final y los repetidos
+  reducidos a uno, y con los caracteres de ancho completo llevados a su forma
+  normal. No se usa `NOCASE` de SQLite, que solo iguala mayúsculas y minúsculas
+  del ASCII (`Á` y `á` serían distintas) y no trata acentos ni espacios. Cuentan
+  todos los estados (activo, inactivo y homologado), para que revertir una
+  homologación nunca cree una repetición.
 - **RN‑04** Obras de esquema 1 a 4 con claves repetidas **dentro de una misma
-  naturaleza** abren sin pérdida: al migrar, en cada grupo repetido se conserva
-  sin marca el recurso de id menor y los demás quedan marcados como
-  **repetición heredada** (`legacy_dup = 1`); todos aparecen como advertencia
-  en el panel de validación y en «Duplicados posibles», y se corrigen a mano
-  (renombrar u homologar).
+  naturaleza** abren sin pérdida. La migración 5 (§8.5) agrupa los recursos
+  por `(naturaleza, code_norm)`; en cada grupo de dos o más, el de id menor
+  queda como **ancla** (`legacy_dup = 0`) y los demás como **repetición
+  heredada** (`legacy_dup = 1`). La migración es lo único que pone esa marca, y
+  corre una sola vez por archivo. Todos aparecen como advertencia en el panel
+  de validación y en «Duplicados posibles», y se corrigen a mano (renombrar u
+  homologar).
 - **RN‑05** No se crean repeticiones nuevas, ni siquiera cuando ya hay
-  heredadas: el dominio rechaza toda alta, edición, pegado, copia o renombre que
-  deje dos recursos de la misma naturaleza con la misma clave normalizada,
-  excepto el estado heredado que ya traía el archivo. Renombrar un recurso
-  heredado a una clave libre le quita la marca. Detalle de la protección en
-  SQLite en §8.4.
+  heredadas: el dominio rechaza toda alta, edición, pegado, copia, conversión de
+  tipo, restauración o renombre que deje dos recursos de la misma naturaleza con
+  la misma clave normalizada, excepto el estado heredado que ya traía el
+  archivo. En detalle:
+  - Un recurso nuevo (alta, pegado, copia, o restauración de uno eliminado)
+    siempre entra sin marca, así que choca con el ancla del grupo.
+  - Ninguna operación pone la marca; solo se quita.
+  - Un heredado conserva la marca mientras no cambien su naturaleza ni su
+    `code_norm`: editar su descripción o su precio, o escribir la misma clave
+    con otras mayúsculas o acentos, no la quita.
+  - Renombrar o convertir de tipo un heredado a una clave libre le quita la
+    marca.
+  - Si el ancla se elimina, se renombra o cambia de naturaleza, el heredado de
+    id menor que siga en el grupo pasa a ser el ancla (pierde la marca); si en
+    el grupo solo quedaba él, el grupo deja de existir. El dominio y un trigger
+    de SQLite aplican la misma regla (§8.4.4).
+  - Deshacer antes de guardar regresa el estado exacto, marca incluida, porque
+    nada llegó al archivo. Después de guardar, un deshacer que volvería a dejar
+    repetido un recurso (por ejemplo, regresar un heredado ya renombrado a su
+    clave antigua) se rechaza con el motivo y se propone otra clave; el aviso se
+    da antes de confirmar la operación original. Es la única excepción a «todo
+    se deshace» (§15, criterio 10).
+  - SQLite garantiza estas reglas también ante SQL directo (§8.4).
 - **RN‑06** La clave de usuario [D p. 71] es opcional, no única y buscable.
 - **RN‑07** Cuando una clave se teclea **sin tipo** (por ejemplo, en el pegado
   sobre «Todos» o en el desglose de M1.3) y existe en varias naturalezas, se
@@ -683,35 +825,69 @@ Todas [P] salvo marca distinta. Las que vienen de un dictamen llevan [A].
   abreviatura y fracción [D p. 47]. `TC_N` y `TC_E` son mayores que 0. Si la
   moneda de la obra es la misma que la nacional (mismo código), `TC_N = 1` fijo
   y no se edita; igual con la extranjera. Si no hay moneda extranjera, `C_E` no
-  se captura (queda vacío) y la parte extranjera vale 0.
-- **RN‑15** Conversión: `B = C_N / TC_N + C_E / TC_E` y la del costo final de
-  §4.3. Nunca se multiplica por el factor [A]. Cálculo con `Decimal` exacto en
-  cada división (28 dígitos significativos); la suma se redondea **una vez** a
-  12 decimales con el criterio de redondeo de la obra (`rounding_strategy`) y
-  ese es el valor que guardan los registros y que usará M1.3. En pantalla se
-  muestra con los decimales de PU de la obra, con el mismo criterio. No hay
-  redondeos intermedios por parte.
-- **RN‑16** Cambiar `TC_N`, `TC_E` o una fórmula general es un cambio de
-  parámetros de la obra: es un comando que se deshace, recalcula al momento el
-  costo base y final de los recursos y **no** reescribe el historial. El
-  historial conserva para cada registro los costos, factores, costo base y
-  costo final de ese momento.
+  se captura. Una parte con su costo vacío vale 0 y su fórmula no se evalúa
+  (así una fórmula como `costo + 5` no inventa un costo donde no se capturó).
+- **RN‑15** Conversión y fórmulas, en orden fijo [D p. 238]: (1) `B_N = C_N /
+  TC_N` y `B_E = C_E / TC_E`, divisiones `Decimal` exactas (28 dígitos
+  significativos), sin redondeo; (2) `F_N` y `F_E` con la fórmula efectiva de
+  cada parte sobre esos valores, en moneda de la obra (RN‑22 a RN‑25); (3)
+  `B = B_N + B_E` y `F = F_N + F_E`; (4) cada suma se redondea **una vez** a 12
+  decimales con el criterio de redondeo de la obra (`rounding_strategy`). Nunca
+  se multiplica por el factor [A] y nunca se aplica una fórmula a un costo sin
+  convertir. `B` y `F` redondeados son los valores que guarda el historial y
+  que usará M1.3. En pantalla se muestran con los decimales de PU de la obra,
+  con el mismo criterio. El resultado depende solo de `C_N`, `C_E`, `TC_N`,
+  `TC_E`, las dos fórmulas efectivas, los seis índices, el criterio de redondeo
+  y la versión del cálculo (`calc_version`); con los mismos datos da el mismo
+  valor en cualquier equipo (aritmética decimal propia, sin coma flotante).
+- **RN‑16** **Datos capturados** del precio: `C_N`, `C_E` y la fecha del
+  precio. Viven en la ficha y son lo único que el usuario fija como precio.
+  **Datos derivados**: `B_N`, `B_E`, `B`, `F_N`, `F_E` y `F`. No se guardan en
+  la ficha: se calculan con la configuración vigente (monedas, factores,
+  fórmulas generales, fórmula particular e índices del recurso) cada vez que
+  algo de eso cambia y al abrir. Cambiar `TC_N`, `TC_E`, una moneda, una
+  fórmula general, una fórmula particular o un índice es un comando que se
+  deshace, recalcula al momento los derivados de los recursos afectados y **no**
+  agrega ni cambia registros del historial.
 - **RN‑17** Fecha del precio vigente: obligatoria cuando hay costo; por
   omisión, hoy; una fecha futura se admite con advertencia.
-- **RN‑18** Todo cambio de `C_N`, `C_E` o su fecha agrega un registro al
-  historial: costos anteriores y nuevos, `TC_N` y `TC_E` usados, costo base y
-  costo final resultantes, fecha del precio, fecha y hora del cambio, origen
-  (`alta`, `captura`, `cotizacion`, `biblioteca`, `pegado`, `edicion_masiva`,
-  `migracion`, `correccion`) y nota opcional.
-- **RN‑19** Invariante: el último registro del historial coincide con el
-  precio vigente de la ficha. Si al abrir no coincide, se avisa y se agrega un
-  registro «correccion» sin cambiar el precio.
-- **RN‑20** Deshacer un cambio de precio quita su registro (es el mismo
-  comando). El historial no se edita ni se borra en M1.2; solo se le agregan
-  notas.
+- **RN‑18** Todo cambio de un dato capturado (`C_N`, `C_E` o la fecha del
+  precio) agrega un registro al historial con:
+  - los datos capturados nuevos y los anteriores;
+  - la **fotografía de los parámetros** de ese momento: códigos de la moneda
+    de la obra, la nacional y la extranjera; `TC_N` y `TC_E`; texto de la
+    fórmula efectiva de cada parte y su origen (`general`, `particular` o
+    `ninguna`); índices 1 a 6; criterio de redondeo y `calc_version`;
+  - los **resultados** de ese momento: `B` y `F`, o el motivo del error si la
+    fórmula falló;
+  - fecha y hora del registro (`recorded_at`, UTC), origen (`alta`, `captura`,
+    `cotizacion`, `biblioteca`, `pegado`, `edicion_masiva`, `migracion`,
+    `correccion`, `deshacer`), renglón de cotización si aplica y nota opcional.
+  Con eso cada registro se entiende y se puede volver a calcular sin consultar
+  la configuración actual.
+- **RN‑19** Invariante: para cada recurso con precio, los **datos capturados**
+  del último registro (`C_N`, `C_E` y fecha del precio) son iguales a los de la
+  ficha, comparados como valores decimales y fechas (no como texto). Los
+  derivados no entran en la comparación: que el costo final actual difiera del
+  que guarda el último registro es normal cuando cambió un factor, una fórmula
+  o un índice, y no es un error. Al abrir: (1) se calculan los derivados con la
+  configuración vigente; (2) se compara solo lo capturado; (3) si no coincide, o
+  hay precio sin ningún registro, se avisa y se agrega un registro `correccion`
+  con los datos capturados de la ficha y la fotografía vigente, sin cambiar el
+  precio. Un registro antiguo cuyo cálculo se hizo con parámetros anteriores es
+  válido tal cual y nunca provoca una corrección.
+- **RN‑20** El historial no se modifica ni se borra en M1.2: SQLite solo
+  admite agregar registros y cambiar su nota (§8.4.5). Deshacer un cambio de
+  precio antes de guardar quita el registro que todavía no se guardó (es el
+  mismo comando). Después de guardar, deshacer regresa los datos capturados
+  anteriores y agrega un registro `deshacer`, así el archivo conserva lo que
+  pasó.
 - **RN‑21** El primer registro de un recurso (origen `alta` o `migracion`) se
   llama **registro inicial**. Las obras de esquema 1 a 4 reciben un registro
-  inicial «migracion» por recurso con su costo y fecha actuales.
+  inicial `migracion` por recurso con costo, con su costo y fecha actuales y la
+  fotografía de la configuración que crea la migración (obra = nacional, factor
+  1, sin fórmulas). El registro inicial solo se borra junto con su recurso,
+  cuando RN‑45 permite eliminarlo (§8.7).
 
 ### 5.4 Fórmulas de costo [A DP‑11]
 
@@ -719,27 +895,38 @@ Todas [P] salvo marca distinta. Las que vienen de un dictamen llevan [A].
   extranjera), guardadas con la obra o la biblioteca. Fórmulas particulares: a
   lo más una por recurso y moneda; si existe, sustituye a la general de su
   naturaleza en esa moneda [D p. 72].
-- **RN‑23** Vocabulario permitido [D p. 238]: en la fórmula nacional, `costo`
-  (= `C_N`) e `indice1`, `indice2`, `indice3`; en la extranjera, `costo`
-  (= `C_E`) e `indice4`, `indice5`, `indice6`. Números con punto decimal,
-  `+ - * /`, paréntesis, signo menos y las funciones del motor de M1.1
-  (`redondear`, `abs`, `min`, `max`). Sin distinguir mayúsculas ni acentos.
+- **RN‑23** Vocabulario permitido [D p. 238; decisión de §3.5 d]. Todas las
+  variables están en moneda de la obra, y también las constantes que se
+  escriban:
+
+| Fórmula | Se evalúa en | `costo` | Otras variables |
+|---|---|---|---|
+| Nacional | Moneda de la obra | `B_N`, la parte nacional ya convertida | `indice1`, `indice2`, `indice3` |
+| Extranjera | Moneda de la obra | `B_E`, la parte extranjera ya convertida | `costo_nacional` (= `B_N`), `indice4`, `indice5`, `indice6` |
+
+  Además: números con punto decimal, `+ - * /`, paréntesis, signo menos y las
+  funciones del motor de M1.1 (`redondear(valor, decimales)`, `abs`, `min`,
+  `max`). Sin distinguir mayúsculas ni acentos.
 - **RN‑24** Validación sintáctica al guardar la fórmula: cualquier identificador
   fuera del vocabulario es «referencia inexistente»; una referencia al resultado
   de otra fórmula, al costo base o al costo final se rechaza como **ciclo**
-  (las fórmulas solo leen datos capturados, así que el grafo de dependencias no
-  puede tener ciclos si se cumple esta regla). Un índice que la fórmula usa y el
+  (las fórmulas solo leen partes convertidas de datos capturados e índices;
+  `costo_nacional` es `B_N`, no el resultado de la fórmula nacional, así que el
+  grafo de dependencias no puede tener ciclos si se cumple esta regla). Un índice que la fórmula usa y el
   recurso no tiene capturado vale «sin dato» y produce error de evaluación, no
   cero.
 - **RN‑25** Evaluación: aritmética decimal exacta con operaciones comprobadas
   (el motor de M1.1); división entre cero, desbordamiento, resultado negativo o
-  fuera de rango son errores. El resultado se redondea según RN‑15 (una sola
-  vez, en la suma de las partes convertidas).
+  fuera de rango son errores. El resultado de cada fórmula se suma sin
+  redondear; el único redondeo es el del paso 4 de RN‑15, además del que la
+  propia fórmula pida con `redondear`.
 - **RN‑26** Un error de fórmula **no corrompe la ficha**: los costos capturados
   quedan intactos, el costo final se muestra como error con el motivo, el
-  recurso aparece en el panel de validación, y en M1.3 un costo final con error
-  impide calcular las matrices que lo usan (no se sustituye por otro valor).
-- **RN‑27** Sin fórmulas, el costo final es igual al costo base. Nunca se
+  recurso aparece en el panel de validación, el historial guarda el motivo en
+  lugar del costo final (RN‑18), y en M1.3 un costo final con error impide
+  calcular las matrices que lo usan (no se sustituye por otro valor).
+- **RN‑27** Sin fórmulas, `F_N = B_N` y `F_E = B_E`, así que el costo final es
+  igual al costo base. Nunca se
   ejecuta código ni se usa `eval`; la fórmula es un árbol que el motor recorre.
 - **RN‑28** Al copiar un recurso de la biblioteca a la obra se copian sus
   fórmulas particulares e índices; las generales son de cada archivo, así que
@@ -803,21 +990,29 @@ Todas [P] salvo marca distinta. Las que vienen de un dictamen llevan [A].
   guarde el recurso. En M1.2 no hay usos reales; las reglas se prueban con la
   **fuente de usos simulada** (§9.4). Los usos reales llegan con M1.3.
 - **RN‑44** La **información relacionada** de un recurso es: historial de
-  precios **además del registro inicial**, renglones de cotización, documentos
-  adjuntos, y recursos homologados en él. (No cuentan: el registro inicial, los
-  valores de campos personalizados, los datos por tipo ni la liga de origen.)
+  precios **además del registro inicial**; renglones de cotización; documentos
+  adjuntos; y **aparecer en cualquier registro de homologación**, como destino
+  o como origen, vigente o revertido. Revertir una homologación regresa estados
+  y usos, pero su registro se conserva como auditoría (RN‑54), así que sigue
+  contando. (No cuentan: el registro inicial, los valores de campos
+  personalizados, los datos por tipo ni la liga de origen.)
 - **RN‑45** Política de eliminación:
 
 | Situación | Comportamiento |
 |---|---|
-| Sin usos y sin información relacionada | Se elimina con confirmación (con sus valores, datos por tipo, registro inicial y liga de origen) |
+| Sin usos y sin información relacionada | Se elimina con confirmación, con sus valores, datos por tipo, registro inicial y liga de origen (orden y llaves foráneas en §8.7) |
 | Con historial de precios | Se desactiva (se explica por qué) |
 | Con cotizaciones | Se desactiva |
 | Con documentos adjuntos | Se desactiva |
-| Con recursos homologados en él | Se desactiva |
+| En algún registro de homologación, como destino u origen, aunque esté revertida | Se desactiva |
 | Con usos activos | Se bloquea la eliminación; se ofrece desactivar o reemplazar por otro recurso (homologación con un destino) |
 | Homologado | No se elimina; se conserva para auditoría y para revertir |
 
+  SQLite rechaza por sí mismo la eliminación en todos los renglones de la tabla
+  menos el primero (trigger `resource_protect_delete`, §8.4.5), así que ni un
+  error del dominio ni una sentencia SQL directa pueden borrar información
+  histórica. Los usos (M1.3) los protege el dominio y, cuando existan sus
+  tablas, sus propias llaves foráneas.
 - **RN‑46** Una selección mixta se trata recurso por recurso con una sola
   vista previa («se eliminan 3, se desactivan 5, se bloquean 2») y un solo
   comando.
@@ -826,10 +1021,13 @@ Todas [P] salvo marca distinta. Las que vienen de un dictamen llevan [A].
   los que tienen información relacionada solo se pueden desactivar desde ahí.
   En M1.2, sin usos reales, Depurar advierte que todavía no puede saber qué
   usarán las matrices y pide una confirmación reforzada.
-- **RN‑48** No hay en M1.2 ninguna herramienta que borre historial,
-  cotizaciones aplicadas, adjuntos de recursos con información relacionada o
-  recursos homologados. La purga definitiva será, si se aprueba, una operación
-  administrativa separada en una etapa futura.
+- **RN‑48** No hay en M1.2 ninguna herramienta que borre historial (salvo el
+  registro inicial junto con su recurso), cotizaciones con renglones aplicados,
+  renglones de cotización de un recurso, registros de homologación vigentes o
+  revertidos, ni recursos con información relacionada. Un registro de
+  homologación nunca se borra para permitir eliminar un recurso. No hay purga
+  en M1.2; si algún día se aprueba, será una operación administrativa separada
+  de una etapa futura.
 - **RN‑49** Desactivar y reactivar no cambian ningún cálculo.
 
 ### 5.8 Duplicados y homologación [A DP‑6]
@@ -849,10 +1047,12 @@ Todas [P] salvo marca distinta. Las que vienen de un dictamen llevan [A].
   cotizaciones, documentos y ficha; el precio del destino no cambia; se guarda
   un **registro de homologación** con el estado anterior de cada origen y los
   usos movidos (para revertir).
-- **RN‑54** Reversible: con deshacer en la sesión y, después de guardar, con
-  «Revertir homologación», que regresa los orígenes a su estado anterior y sus
-  usos movidos (los que sigan existiendo) a su recurso original; el registro
-  queda marcado como revertido.
+- **RN‑54** Reversible: con deshacer en la sesión antes de guardar y, después
+  de guardar, con «Revertir homologación» (también cuando se usa deshacer), que
+  regresa los orígenes a su estado anterior y sus usos movidos (los que sigan
+  existiendo) a su recurso original. El registro **se conserva** con su fecha
+  de reversión (`reverted_at`), como auditoría, y nunca se borra. Deshacer una
+  reversión ya guardada hace una homologación nueva, con registro propio.
 - **RN‑55** El manual sugiere conservar el más reciente [D p. 118]: se propone
   como destino el de precio más reciente; decide el usuario.
 
@@ -968,7 +1168,7 @@ flowchart TD
     B --> C[Vista previa por recurso]
     C --> D{Por recurso}
     D -->|Sin usos ni información relacionada| E[Se eliminará]
-    D -->|Con historial, cotizaciones, adjuntos u homologados| F[Se desactivará]
+    D -->|Con historial, cotizaciones, adjuntos o en alguna homologación, aunque esté revertida| F[Se desactivará]
     D -->|Con usos| G[Bloqueado: desactivar o reemplazar]
     D -->|Homologado| H[Se conserva]
     E & F & G & H --> I[Confirmar una vez: un solo comando]
@@ -1027,15 +1227,19 @@ flowchart TD
     A[Datos de la obra › Monedas] --> B[Moneda de la obra, nacional, extranjera: código, nombre, símbolo, abreviatura, fracción]
     B --> C[TC_N y TC_E: unidades de esa moneda por 1 de la obra]
     C --> D[Vista previa: 3 recursos de ejemplo de la obra con su costo base antes y después]
-    D -->|Aceptar| E[Comando: parámetros + recálculo de costos base y final]
+    D -->|Aceptar| E[Comando: parámetros + recálculo de los costos derivados, sin registros de historial]
     F[Catálogos › Fórmulas de costo] --> G[Por naturaleza: fórmula nacional y extranjera]
     G --> H[Editor: vocabulario permitido, validación en vivo, prueba con un recurso]
     H -->|Aceptar| E
 ```
 
-En la ficha, la pestaña Precio muestra `C_N`, `C_E`, costo base, fórmula
-efectiva de cada parte (particular o general), índices y costo final con su
-desglose (`f_N(...) / TC_N + f_E(...) / TC_E`).
+En la ficha, la pestaña Precio muestra los datos capturados (`C_N`, `C_E`,
+fecha), las partes convertidas `B_N` y `B_E`, el costo base, la fórmula
+efectiva de cada parte con su origen (particular o general), los índices y el
+costo final con su desglose (`f_N(B_N) + f_E(B_E)`, en moneda de la obra). En
+el historial, cada registro muestra el costo final de su momento con la
+fotografía de sus parámetros, y la pantalla aclara que puede diferir del actual
+si después cambiaron factores o fórmulas (RN‑19).
 
 ### 6.6 Precio, cotizaciones y comparativo
 
@@ -1051,7 +1255,7 @@ sequenceDiagram
     U->>C: Comparativo de los recursos seleccionados
     C-->>U: Comparables sin IVA, vigentes y vencidas, diferencia contra el vigente
     U->>C: Aplicar como vigente (vista previa de la parte que cambia)
-    C->>H: Registro «cotizacion» con costos, factores y nota
+    C->>H: Registro «cotizacion» con datos capturados, fotografía de parámetros y nota
 ```
 
 ### 6.7 Duplicados y homologación
@@ -1074,7 +1278,7 @@ flowchart TD
     D -->|Sí| F[Vista previa: recursos sustituidos y usos que se mueven]
     F -->|Homologar| G[Un comando + registro de homologación]
     F -->|Cancelar| H[Nada cambia]
-    G --> I[Revertir homologación cuando se pida]
+    G --> I[Revertir homologación cuando se pida; el registro se conserva]
 ```
 
 ### 6.8 Consulta de utilización («Dónde se usa»)
@@ -1166,8 +1370,10 @@ Una sola ventana [D p. 62], con pestañas:
 1. **General**: naturaleza (solo lectura), subtipo, clave, clave de usuario,
    descripción, unidad (lista + libre; «porcentual»), familia y subfamilia,
    compuesto, estado.
-2. **Precio**: `C_N`, `C_E`, fecha, proveedor por omisión; costo base y final
-   calculados con su desglose; historial (solo lectura, con factores).
+2. **Precio**: datos capturados (`C_N`, `C_E`, fecha), proveedor por omisión;
+   partes convertidas, costo base y final calculados con su desglose (§6.5);
+   historial (solo lectura, cada registro con la fotografía de sus parámetros y
+   sus resultados de ese momento; solo la nota se puede editar).
 3. **Fórmulas e índices**: fórmula particular nacional y extranjera (vacía =
    usa la general, que se muestra), índices 1–3 y 4–6, prueba en vivo.
 4. **Datos del tipo**: los del Anexo B.
@@ -1286,7 +1492,7 @@ erDiagram
 | `MaterialData`, `LaborData`, `EquipmentData`, `WorkData` | Datos particulares (Anexo B) | ✓ | ✓ |
 | `Family` | Familia o subfamilia | ✓ | ✓ |
 | `Supplier` | Proveedor | ✓ | ✓ |
-| `PriceRecord` | Registro del historial con factores | ✓ | ✓ |
+| `PriceRecord`, `PriceHistory` | Registro del historial con datos capturados, fotografía de parámetros y resultados; historial de un recurso, solo agregable | ✓ | ✓ |
 | `Quote`, `QuoteLine` | Cotización con IVA | ✓ | ✓ |
 | `MergeRecord`, `MergeSource` | Homologación, estado anterior y usos movidos | ✓ | ✓ |
 | `ResourceField`, `ResourceValue` | Campos del catálogo | ✓ | ✓ |
@@ -1296,6 +1502,33 @@ erDiagram
 
 Herramienta, auxiliar, matriz y flete no tienen tabla particular en M1.2 (el
 subtipo de herramienta va en `resource.subkind`).
+
+`PriceRecord` y `PriceHistory` (diseño, no código aplicado):
+
+```rust
+pub struct CapturedPrice { pub national: Option<Money>, pub foreign: Option<Money>, pub date: Date }
+pub enum FormulaSource { General, Particular, None }
+pub struct PriceSnapshot {              // parámetros vigentes al registrar
+    pub currency_obra: CurrencyCode, pub currency_national: CurrencyCode, pub currency_foreign: Option<CurrencyCode>,
+    pub factor_national: Decimal, pub factor_foreign: Option<Decimal>,
+    pub formula_national: String, pub formula_national_source: FormulaSource,
+    pub formula_foreign: String, pub formula_foreign_source: FormulaSource,
+    pub indices: [Option<Decimal>; 6],
+    pub rounding: RoundingStrategy, pub calc_version: u32,
+}
+pub struct PriceRecord {
+    pub id: PriceRecordId, pub resource: ResourceId,
+    pub captured: CapturedPrice, pub previous: Option<CapturedPrice>,
+    pub snapshot: PriceSnapshot,
+    pub base_cost: Money, pub final_cost: Result<Money, String>,   // resultado de ese momento
+    pub recorded_at: UtcDateTime, pub origin: PriceOrigin,
+    pub quote_line: Option<QuoteLineId>, pub note: String,
+}
+pub struct PriceHistory(Vec<PriceRecord>);  // orden por id; solo push y cambio de nota
+```
+
+`PriceHistory::matches(&ficha)` compara solo `captured` del último registro
+con la ficha (RN‑19); nunca compara `base_cost` ni `final_cost`.
 
 ### 8.2 Identificadores
 
@@ -1334,7 +1567,7 @@ CREATE TABLE currency (
 CREATE TABLE cost_formula (
     kind       TEXT NOT NULL,                  -- clave de ResourceKind
     part       TEXT NOT NULL CHECK (part IN ('nacional','extranjera')),
-    expression TEXT NOT NULL,
+    expression TEXT NOT NULL,                  -- vocabulario de RN‑23; se evalúa en moneda de la obra
     PRIMARY KEY (kind, part)
 );
 
@@ -1365,26 +1598,29 @@ CREATE TABLE supplier (
 --   weight_kg, inegi_index, specs,
 --   status ('activo'|'inactivo'|'homologado'), merged_into → resource,
 --   created, updated
+-- family_id, supplier_id y merged_into: REFERENCES … ON DELETE RESTRICT.
+-- code_norm y legacy_dup: los protegen la función neodapus_norm, los triggers y el índice de §8.4.
+-- Los costos base y final no son columnas: son datos derivados (RN‑16).
 -- (la obra conserva además las columnas antiguas family y cost, sin uso desde el esquema 5)
 
-CREATE TABLE resource_material (resource_id INTEGER PRIMARY KEY REFERENCES resource (id),
+CREATE TABLE resource_material (resource_id INTEGER PRIMARY KEY REFERENCES resource (id) ON DELETE CASCADE,
     brand TEXT NOT NULL DEFAULT '', country TEXT NOT NULL DEFAULT '',
     origin TEXT CHECK (origin IN ('nacional','extranjero')));
-CREATE TABLE resource_labor (resource_id INTEGER PRIMARY KEY REFERENCES resource (id),
+CREATE TABLE resource_labor (resource_id INTEGER PRIMARY KEY REFERENCES resource (id) ON DELETE CASCADE,
     imss_class TEXT NOT NULL DEFAULT '');          -- FSR y demás: M1.4, migración propia
-CREATE TABLE resource_equipment (resource_id INTEGER PRIMARY KEY REFERENCES resource (id),
+CREATE TABLE resource_equipment (resource_id INTEGER PRIMARY KEY REFERENCES resource (id) ON DELETE CASCADE,
     ownership TEXT CHECK (ownership IN ('propio','rentado','rentado_compra')),
     origin TEXT CHECK (origin IN ('nacional','extranjero')),
     brand TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT '',
     plates TEXT NOT NULL DEFAULT '', serial TEXT NOT NULL DEFAULT '',
     country TEXT NOT NULL DEFAULT '', capacity TEXT NOT NULL DEFAULT '',
     useful_life_hours TEXT, hours_used TEXT);       -- costo horario: M1.5, migración propia
-CREATE TABLE resource_work (resource_id INTEGER PRIMARY KEY REFERENCES resource (id),
+CREATE TABLE resource_work (resource_id INTEGER PRIMARY KEY REFERENCES resource (id) ON DELETE CASCADE,
     scope TEXT NOT NULL DEFAULT '');
 
 CREATE TABLE quote (
     id INTEGER PRIMARY KEY,
-    supplier_id INTEGER NOT NULL REFERENCES supplier (id),
+    supplier_id INTEGER NOT NULL REFERENCES supplier (id) ON DELETE RESTRICT,
     quote_date TEXT NOT NULL, valid_until TEXT,
     folio TEXT NOT NULL DEFAULT '',
     currency_role TEXT NOT NULL CHECK (currency_role IN ('nacional','extranjera')),
@@ -1395,8 +1631,8 @@ CREATE TABLE quote (
 );
 CREATE TABLE quote_line (
     id INTEGER PRIMARY KEY,
-    quote_id INTEGER NOT NULL REFERENCES quote (id),
-    resource_id INTEGER NOT NULL REFERENCES resource (id),
+    quote_id INTEGER NOT NULL REFERENCES quote (id) ON DELETE RESTRICT,       -- nunca en cascada
+    resource_id INTEGER NOT NULL REFERENCES resource (id) ON DELETE RESTRICT, -- nunca en cascada
     sort_index INTEGER NOT NULL,
     supplier_description TEXT NOT NULL DEFAULT '',
     quoted_unit TEXT NOT NULL,
@@ -1411,30 +1647,45 @@ CREATE INDEX quote_line_resource ON quote_line (resource_id);
 
 CREATE TABLE price_record (
     id INTEGER PRIMARY KEY,
-    resource_id INTEGER NOT NULL REFERENCES resource (id),
-    cost_national TEXT, cost_foreign TEXT,
-    prev_cost_national TEXT, prev_cost_foreign TEXT,
-    factor_national TEXT NOT NULL, factor_foreign TEXT,   -- TC_N y TC_E usados
-    base_cost TEXT NOT NULL, final_cost TEXT,            -- final NULL si había error de fórmula
-    price_date TEXT NOT NULL,
+    -- CASCADE solo para el registro inicial: los triggers de §8.4.5 impiden
+    -- borrar un recurso con más historial y borrar un registro de un recurso que existe.
+    resource_id INTEGER NOT NULL REFERENCES resource (id) ON DELETE CASCADE,
+    -- datos capturados (RN‑16)
+    cost_national TEXT, cost_foreign TEXT, price_date TEXT NOT NULL,
+    prev_cost_national TEXT, prev_cost_foreign TEXT, prev_price_date TEXT,
+    -- fotografía de los parámetros de ese momento (RN‑18)
+    currency_obra TEXT NOT NULL, currency_national TEXT NOT NULL, currency_foreign TEXT,
+    factor_national TEXT NOT NULL, factor_foreign TEXT,          -- TC_N y TC_E
+    formula_national TEXT NOT NULL DEFAULT '',                   -- texto de la fórmula efectiva
+    formula_national_source TEXT NOT NULL CHECK (formula_national_source IN ('general','particular','ninguna')),
+    formula_foreign TEXT NOT NULL DEFAULT '',
+    formula_foreign_source TEXT NOT NULL CHECK (formula_foreign_source IN ('general','particular','ninguna')),
+    index1 TEXT, index2 TEXT, index3 TEXT, index4 TEXT, index5 TEXT, index6 TEXT,
+    rounding_strategy TEXT NOT NULL,
+    calc_version INTEGER NOT NULL,
+    -- resultados de ese momento (no se recalculan)
+    base_cost TEXT NOT NULL,
+    final_cost TEXT,                                             -- NULL si la fórmula dio error
+    final_error TEXT,                                            -- motivo del error, o NULL
     recorded_at TEXT NOT NULL,
     origin TEXT NOT NULL CHECK (origin IN
-      ('alta','captura','cotizacion','biblioteca','pegado','edicion_masiva','migracion','correccion')),
-    quote_line_id INTEGER REFERENCES quote_line (id),
-    note TEXT NOT NULL DEFAULT ''
+      ('alta','captura','cotizacion','biblioteca','pegado','edicion_masiva','migracion','correccion','deshacer')),
+    quote_line_id INTEGER REFERENCES quote_line (id) ON DELETE RESTRICT,
+    note TEXT NOT NULL DEFAULT '',                               -- lo único que se puede cambiar
+    CHECK ((final_cost IS NULL) <> (final_error IS NULL))
 );
 CREATE INDEX price_record_resource ON price_record (resource_id, recorded_at);
 
 CREATE TABLE merge_record (
     id INTEGER PRIMARY KEY,
-    target_id INTEGER NOT NULL REFERENCES resource (id),
+    target_id INTEGER NOT NULL REFERENCES resource (id) ON DELETE RESTRICT,
     merged_at TEXT NOT NULL,
     reverted_at TEXT,
     note TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE merge_source (
-    merge_id INTEGER NOT NULL REFERENCES merge_record (id),
-    source_id INTEGER NOT NULL REFERENCES resource (id),
+    merge_id INTEGER NOT NULL REFERENCES merge_record (id) ON DELETE RESTRICT,
+    source_id INTEGER NOT NULL REFERENCES resource (id) ON DELETE RESTRICT,
     prev_status TEXT NOT NULL CHECK (prev_status IN ('activo','inactivo')),
     moved_uses TEXT NOT NULL DEFAULT '[]',          -- usos movidos; M1.3 define su forma
     PRIMARY KEY (merge_id, source_id)
@@ -1449,8 +1700,8 @@ CREATE TABLE resource_field (
     expression TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE resource_value (
-    resource_id INTEGER NOT NULL REFERENCES resource (id),
-    field_id INTEGER NOT NULL REFERENCES resource_field (id),
+    resource_id INTEGER NOT NULL REFERENCES resource (id) ON DELETE CASCADE,
+    field_id INTEGER NOT NULL REFERENCES resource_field (id) ON DELETE CASCADE,
     value TEXT NOT NULL,
     PRIMARY KEY (resource_id, field_id)
 );
@@ -1469,7 +1720,7 @@ CREATE TABLE attachment (
 );
 CREATE INDEX attachment_owner ON attachment (owner_kind, owner_id);
 CREATE TABLE attachment_blob (
-    attachment_id INTEGER PRIMARY KEY REFERENCES attachment (id),
+    attachment_id INTEGER PRIMARY KEY REFERENCES attachment (id) ON DELETE CASCADE,
     data BLOB NOT NULL
 );
 ```
@@ -1478,7 +1729,7 @@ CREATE TABLE attachment_blob (
 
 ```sql
 CREATE TABLE resource_origin (
-    resource_id INTEGER PRIMARY KEY REFERENCES resource (id),
+    resource_id INTEGER PRIMARY KEY REFERENCES resource (id) ON DELETE CASCADE,
     library_file_uid TEXT NOT NULL,
     origin_uid TEXT NOT NULL,
     library_name TEXT NOT NULL DEFAULT '',
@@ -1488,7 +1739,8 @@ CREATE TABLE resource_origin (
 );
 ```
 
-**Índices de recursos** (en ambos tipos de archivo, después del paso de datos):
+**Índices de recursos** (en ambos tipos de archivo, después del paso de datos;
+los triggers de §8.4.4 y §8.4.5 se crean en el mismo paso):
 
 ```sql
 CREATE UNIQUE INDEX resource_uid ON resource (uid);
@@ -1499,26 +1751,296 @@ CREATE INDEX resource_status_kind ON resource (status, kind);
 ```
 
 `owner_id` de `attachment` no tiene llave foránea porque apunta a tres tablas;
-el dominio valida que exista.
+el dominio valida que exista, y el trigger `resource_protect_delete` impide
+eliminar un recurso que tenga adjuntos.
 
-### 8.4 Unicidad de la clave por naturaleza: dominio y SQLite [A DP‑4]
+### 8.4 Unicidad, guardado y protección de la historia en SQLite [A DP‑4, DP‑15]
 
-| Capa | Mecanismo |
+#### 8.4.1 Capas
+
+| Capa | Qué garantiza |
 |---|---|
-| Dominio | `ResourceCatalog` mantiene un índice `(kind, code_norm) → ids` y el conjunto de ids con repetición heredada. Toda alta, edición, pegado, copia, conversión de tipo o renombre se valida contra **todos** los recursos de la naturaleza (incluidos inactivos, homologados y heredados). Renombrar un heredado a una clave libre quita su marca. Ninguna operación pone la marca. |
-| SQLite | Índice único **parcial** `(kind, code_norm) WHERE legacy_dup = 0`: entre los recursos no marcados la clave es única. Como en cada grupo heredado uno queda sin marca (el de id menor), un recurso nuevo con esa clave choca con él aunque los demás estén marcados. |
-| Guardado | El guardado incremental hoy borra y vuelve a insertar cada recurso cambiado, uno por uno; con un índice único eso puede chocar a mitad del guardado (por ejemplo, al intercambiar claves entre dos recursos). En M1.2 el guardado hace **dos pasadas** dentro de la misma transacción: primero borra todos los recursos cambiados (con sus filas dependientes que se reescriben) y luego los inserta todos; el estado final es único por el dominio. |
-| Al abrir | Se recalcula `code_norm` y se verifica que las marcas `legacy_dup` sean coherentes (solo en grupos repetidos y nunca en el de id menor); si no lo son, se corrigen con advertencia. |
+| Dominio | `ResourceCatalog` mantiene un índice `(kind, code_norm) → ids`, el conjunto de heredados tal como se leyeron del archivo y la regla de promoción del ancla (RN‑05). Toda alta, edición, pegado, copia, conversión de tipo, restauración o renombre se valida contra **todos** los recursos de la naturaleza (incluidos inactivos, homologados y heredados), con mensajes para el usuario. |
+| SQLite | Las mismas reglas, de modo que ni un error del programa ni una sentencia SQL directa pueden romperlas: función de normalización registrada en cada conexión (§8.4.3), triggers de la clave (§8.4.4), índice único parcial y triggers de la historia y de la eliminación (§8.4.5). |
+| Guardado | Actualiza en sitio, con claves temporales para los intercambios, dentro de una sola transacción (§8.4.6). |
+| Al abrir | Comprueba el esquema y los datos; un archivo incoherente se rechaza como dañado, no se corrige en silencio (§8.4.7). |
 
-Se eligió un índice único parcial y no triggers porque expresa la regla en una
-sola sentencia, SQLite la verifica en cada inserción y actualización, y no
-depende del orden de las operaciones más allá de la doble pasada.
+El índice parcial por sí solo no basta: un `INSERT` con `legacy_dup = 1`, o con
+una `code_norm` que no corresponde a la clave, lo eludiría. Por eso se combina
+con la función y los triggers. Se descartaron dos alternativas: una columna
+generada `code_norm` (la tabla no podría leerse sin la función, y en la obra
+no se puede agregar una columna generada guardada con `ALTER TABLE`) y la
+comparación `NOCASE` (no iguala acentos, ni mayúsculas fuera del ASCII, ni
+espacios; RN‑03).
+
+#### 8.4.2 Normalización de la clave `norm_v1`
+
+Función pura de `neodapus-domain`, sin dependencias nuevas, que usan el
+dominio, el paso de datos de la migración y la función SQL. Pasos, en orden:
+
+1. Ancho completo: U+FF01 a U+FF5E pasan a su carácter ASCII (U+0021 a
+   U+007E); U+3000 pasa a espacio.
+2. Composición mínima: `n` o `N` seguida de la tilde combinante U+0303 pasa a
+   `ñ`, para que una «ñ» escrita en dos caracteres no se vuelva «n».
+3. Se quitan las marcas combinantes U+0300 a U+036F (acentos escritos como
+   carácter aparte).
+4. Tabla propia del programa, fija para la versión 1: mayúsculas a minúsculas,
+   y letras con diacrítico a su letra base, en los bloques Latín básico, Latín‑1
+   suplementario, Latín extendido A, griego (U+0370 a U+03FF) y cirílico
+   (U+0400 a U+045F). Excepciones: `Ñ` y `ñ` pasan a `ñ` (en español es otra
+   letra, no una n con acento); `ß` pasa a `ss`; `æ`/`Æ` a `ae` y `œ`/`Œ` a
+   `oe`. Los caracteres fuera de esos bloques quedan igual.
+5. Espacios: todo carácter con la propiedad Unicode White_Space (lista fija:
+   U+0009 a U+000D, U+0020, U+0085, U+00A0, U+1680, U+2000 a U+200A, U+2028,
+   U+2029, U+202F, U+205F, U+3000) cuenta como espacio; se quitan al inicio y
+   al final, y cada racha interna se reduce a un espacio U+0020.
+
+Ejemplos: `Ácido`, `acido` y `ACIDO` dan `acido`; ` 001 ` da `001`; `TUBO  PVC`
+(con dos espacios, o con un espacio sin separación U+00A0) da `tubo pvc`;
+`Año` da `año` y `Ano` da `ano`, que son distintas; `ＡＢ１` (ancho completo) da
+`ab1`.
+
+Por qué una tabla propia: `NOCASE` no basta (RN‑03); `search::normalize`
+(M1.1) solo cubre las vocales acentuadas y no trata espacios; las mayúsculas y
+minúsculas de la biblioteca estándar de Rust siguen la versión de Unicode del
+compilador, que cambia con el tiempo, y con una tabla propia el mismo texto da
+la misma clave normalizada con cualquier versión del programa. Una
+normalización Unicode completa (NFKD) necesitaría la dependencia nueva
+`unicode-normalization`, que el proyecto no tiene; la tabla cubre lo que se
+teclea en catálogos en español, y se puede ampliar después con una migración.
+
+`app_meta.code_norm_version = 1`. Cambiar el algoritmo exige una migración que
+quite los triggers, recalcule `code_norm`, marque como heredadas las
+repeticiones que la nueva versión descubra (con el mismo procedimiento que la
+migración 5) y vuelva a crear los triggers.
+
+#### 8.4.3 Función SQL `neodapus_norm`
+
+- Se registra en **cada** conexión que abre el programa (obra o biblioteca,
+  lectura o escritura), en un solo punto del código, antes de las migraciones y
+  de cualquier lectura o escritura: `create_scalar_function("neodapus_norm", 1,
+  SQLITE_UTF8 | SQLITE_DETERMINISTIC | SQLITE_INNOCUOUS, …)`, que llama a
+  `norm_v1`. `SQLITE_INNOCUOUS` permite usarla en triggers aunque
+  `trusted_schema` estuviera desactivado. Un argumento que no sea texto es
+  error.
+- Una herramienta externa (por ejemplo, la consola `sqlite3`) no tiene la
+  función. Puede leer todo, porque `code_norm` es una columna guardada, pero
+  todo `INSERT`, `UPDATE` o `DELETE` sobre `resource` falla con «no such
+  function: neodapus_norm», porque los triggers que se disparan la usan. El
+  archivo falla cerrado: fuera de NEODAPUS no se puede alterar el catálogo.
+- `PRAGMA foreign_keys = ON` en cada conexión, como hoy. `PRAGMA
+  recursive_triggers` se deja en su valor por omisión (desactivado); los
+  triggers están diseñados para eso.
+
+#### 8.4.4 Triggers de la clave e índice único parcial
+
+SQL propuesto (no aplicado). Los mensajes de `RAISE` los traduce el programa a
+un texto para el usuario; si aparecen, es un error del programa o un SQL
+directo, porque el dominio rechaza antes los mismos casos.
+
+```sql
+CREATE TRIGGER resource_key_insert BEFORE INSERT ON resource
+BEGIN
+    SELECT RAISE(ABORT, 'neodapus: code_norm no corresponde a la clave')
+     WHERE NEW.code_norm IS NOT neodapus_norm(NEW.code);
+    SELECT RAISE(ABORT, 'neodapus: un recurso nuevo no entra como repetición heredada')
+     WHERE NEW.legacy_dup IS NOT 0;
+END;
+
+CREATE TRIGGER resource_key_update BEFORE UPDATE ON resource
+BEGIN
+    SELECT RAISE(ABORT, 'neodapus: code_norm no corresponde a la clave')
+     WHERE NEW.code_norm IS NOT neodapus_norm(NEW.code);
+    SELECT RAISE(ABORT, 'neodapus: el uid no cambia')
+     WHERE NEW.uid IS NOT OLD.uid;
+    SELECT RAISE(ABORT, 'neodapus: la marca de repetición heredada no se pone')
+     WHERE NEW.legacy_dup NOT IN (0, 1) OR (OLD.legacy_dup = 0 AND NEW.legacy_dup = 1);
+    SELECT RAISE(ABORT, 'neodapus: un recurso que cambia de clave o de naturaleza deja de ser heredado')
+     WHERE NEW.legacy_dup = 1 AND (NEW.kind IS NOT OLD.kind OR NEW.code_norm IS NOT OLD.code_norm);
+    SELECT RAISE(ABORT, 'neodapus: una repetición heredada necesita el ancla de su grupo')
+     WHERE NEW.legacy_dup = 1 AND NOT EXISTS (
+           SELECT 1 FROM resource a
+            WHERE a.kind = NEW.kind AND a.code_norm = NEW.code_norm
+              AND a.legacy_dup = 0 AND a.id <> NEW.id);
+END;
+
+-- Promoción del ancla: si el ancla sale de su grupo (se elimina, cambia de
+-- clave o de naturaleza), el heredado de id menor ocupa su lugar en la misma
+-- sentencia. Pasar de 1 a 0 está permitido.
+CREATE TRIGGER resource_anchor_after_delete AFTER DELETE ON resource
+WHEN OLD.legacy_dup = 0
+BEGIN
+    UPDATE resource SET legacy_dup = 0
+     WHERE id = (SELECT min(id) FROM resource
+                  WHERE kind = OLD.kind AND code_norm = OLD.code_norm AND legacy_dup = 1);
+END;
+
+CREATE TRIGGER resource_anchor_after_update AFTER UPDATE OF kind, code_norm ON resource
+WHEN OLD.legacy_dup = 0 AND (NEW.kind IS NOT OLD.kind OR NEW.code_norm IS NOT OLD.code_norm)
+BEGIN
+    UPDATE resource SET legacy_dup = 0
+     WHERE id = (SELECT min(id) FROM resource
+                  WHERE kind = OLD.kind AND code_norm = OLD.code_norm AND legacy_dup = 1);
+END;
+
+-- Entre los no marcados, la clave normalizada no se repite dentro de la naturaleza.
+CREATE UNIQUE INDEX resource_kind_code_unique ON resource (kind, code_norm) WHERE legacy_dup = 0;
+```
+
+Cómo se protege el **ancla**: no se le puede poner la marca (0 → 1 prohibido);
+no puede tener un gemelo sin marca (índice); los heredados de su grupo no
+pueden quedarse sin ella (último `RAISE` de `resource_key_update`); y si sale
+del grupo, el trigger de promoción la sustituye antes de que termine la
+sentencia. Con eso, en todo momento cada grupo heredado tiene exactamente un
+ancla y cada recurso marcado pertenece a un grupo con ancla. Como solo la
+migración pone marcas y un recurso nuevo entra siempre sin marca, ningún
+camino posterior crea un grupo ni agranda uno.
+
+La promoción solo cambia `legacy_dup`, así que no vuelve a disparar
+`resource_anchor_after_update` (que es `OF kind, code_norm`); sí pasa por
+`resource_key_update`, que la admite.
+
+#### 8.4.5 Triggers de la historia y de la eliminación
+
+```sql
+-- Eliminar un recurso: SQLite solo deja pasar el primer renglón de RN‑45.
+CREATE TRIGGER resource_protect_delete BEFORE DELETE ON resource
+BEGIN
+    SELECT RAISE(ABORT, 'neodapus: recurso homologado; no se elimina')
+     WHERE OLD.status = 'homologado';
+    SELECT RAISE(ABORT, 'neodapus: el recurso tiene historial de precios; se desactiva')
+     WHERE (SELECT count(*) FROM price_record WHERE resource_id = OLD.id) > 1
+        OR EXISTS (SELECT 1 FROM price_record
+                    WHERE resource_id = OLD.id AND origin NOT IN ('alta','migracion'));
+    SELECT RAISE(ABORT, 'neodapus: el recurso tiene renglones de cotización; se desactiva')
+     WHERE EXISTS (SELECT 1 FROM quote_line WHERE resource_id = OLD.id);
+    SELECT RAISE(ABORT, 'neodapus: el recurso aparece en una homologación; se desactiva')
+     WHERE EXISTS (SELECT 1 FROM merge_record WHERE target_id = OLD.id)
+        OR EXISTS (SELECT 1 FROM merge_source WHERE source_id = OLD.id)
+        OR EXISTS (SELECT 1 FROM resource WHERE merged_into = OLD.id);
+    SELECT RAISE(ABORT, 'neodapus: el recurso tiene documentos adjuntos; se desactiva')
+     WHERE EXISTS (SELECT 1 FROM attachment WHERE owner_kind = 'recurso' AND owner_id = OLD.id);
+END;
+
+-- Historial: solo se agregan registros; de uno existente solo cambia la nota.
+CREATE TRIGGER price_record_no_update
+BEFORE UPDATE OF id, resource_id, cost_national, cost_foreign, price_date,
+       prev_cost_national, prev_cost_foreign, prev_price_date,
+       currency_obra, currency_national, currency_foreign, factor_national, factor_foreign,
+       formula_national, formula_national_source, formula_foreign, formula_foreign_source,
+       index1, index2, index3, index4, index5, index6, rounding_strategy, calc_version,
+       base_cost, final_cost, final_error, recorded_at, origin, quote_line_id
+ON price_record
+BEGIN SELECT RAISE(ABORT, 'neodapus: el historial de precios no se modifica'); END;
+
+-- Un registro solo se borra cuando su recurso ya no existe, es decir, en la
+-- cascada de una eliminación que resource_protect_delete dejó pasar.
+CREATE TRIGGER price_record_no_delete BEFORE DELETE ON price_record
+WHEN EXISTS (SELECT 1 FROM resource WHERE id = OLD.resource_id)
+BEGIN SELECT RAISE(ABORT, 'neodapus: el historial de precios no se borra'); END;
+
+-- Homologación: auditoría permanente; solo se registra la reversión, una vez.
+CREATE TRIGGER merge_record_no_delete BEFORE DELETE ON merge_record
+BEGIN SELECT RAISE(ABORT, 'neodapus: los registros de homologación no se borran'); END;
+CREATE TRIGGER merge_source_no_delete BEFORE DELETE ON merge_source
+BEGIN SELECT RAISE(ABORT, 'neodapus: los registros de homologación no se borran'); END;
+CREATE TRIGGER merge_record_update BEFORE UPDATE OF id, target_id, merged_at, reverted_at ON merge_record
+WHEN NEW.id IS NOT OLD.id OR NEW.target_id IS NOT OLD.target_id OR NEW.merged_at IS NOT OLD.merged_at
+  OR OLD.reverted_at IS NOT NULL OR NEW.reverted_at IS NULL
+BEGIN SELECT RAISE(ABORT, 'neodapus: de una homologación solo se registra su reversión'); END;
+CREATE TRIGGER merge_source_no_update BEFORE UPDATE ON merge_source
+BEGIN SELECT RAISE(ABORT, 'neodapus: los registros de homologación no se modifican'); END;
+```
+
+Cotizaciones: un renglón aplicado no se puede borrar porque
+`price_record.quote_line_id` lo referencia con RESTRICT, y una cotización con
+renglones no se puede borrar porque `quote_line.quote_id` es RESTRICT. Ninguna
+cascada llega a cotizaciones, homologaciones ni historial, salvo el registro
+inicial en el caso que permite `resource_protect_delete` (§8.7).
+
+#### 8.4.6 Guardado incremental en sitio
+
+Hoy (D‑033) el guardado borra y vuelve a insertar cada recurso cambiado. Con
+las llaves foráneas de M1.2 eso ya no sirve: borrar un recurso con historial,
+cotizaciones u homologaciones lo rechazan los triggers y las llaves RESTRICT,
+y si pasara se llevaría en cascada sus datos dependientes; además, cualquier
+reinserción con otro id rompería las referencias. M1.2 lo sustituye por
+**actualizaciones en sitio** dentro de una sola transacción (`BEGIN IMMEDIATE`
+… `COMMIT`):
+
+| Paso | Qué hace | Por qué en este orden |
+|---|---|---|
+| 1. Eliminaciones | `DELETE FROM resource WHERE id = ?` de los recursos que el dominio eliminó (RN‑45). Las cascadas quitan datos por tipo, valores, liga de origen y el registro inicial; los triggers de §8.4.5 rechazan cualquier otro caso; si se elimina un ancla, se promueve el siguiente heredado | Libera las claves que otros van a ocupar |
+| 2. Claves temporales | Cada recurso existente cuya `(kind, code_norm)` cambia recibe `code = U+E000 ‖ 'swap:' ‖ uid`, `code_norm = neodapus_norm(code)` y `legacy_dup = 0` | Ninguna clave final queda ocupada por un recurso que se va a mover. La temporal es única porque el `uid` lo es y nunca choca con una de usuario porque RN‑02 prohíbe U+E000. Los triggers la aceptan: `code_norm` es la correcta, la marca solo baja (1 → 0) y, si el recurso era un ancla, el trigger promueve al siguiente heredado de su grupo antiguo |
+| 3. Valores finales | `UPDATE resource SET … WHERE id = ?` con la clave final y todos los campos de los recursos cambiados (los del paso 2 y los que cambiaron sin mover su clave). `legacy_dup` solo se escribe, como 0, en los del paso 2; en los demás no se toca | Las claves finales ya están libres; el índice parcial comprueba cada una y los triggers comprueban `code_norm` |
+| 4. Altas | `INSERT` de los recursos nuevos, con `legacy_dup = 0` | Pueden ocupar claves liberadas en los pasos 1 y 2 |
+| 5. Tablas dependientes | Datos por tipo y valores con `INSERT … ON CONFLICT DO UPDATE` por su llave (al convertir de tipo se borra la fila del tipo anterior); historial y registros de homologación solo se agregan, y de estos se marca `reverted_at`; cotizaciones, renglones, adjuntos y campos, por su id | Ninguna tabla dependiente se reconstruye y ningún id cambia |
+| 6. Comprobación | `SELECT count(*) FROM resource WHERE substr(code, 1, 1) = char(57344)` debe dar 0; si no, `ROLLBACK` | Ninguna clave temporal llega al archivo |
+| 7. Cierre | Contadores de `app_meta` y `COMMIT`; después se leen las marcas `legacy_dup` del archivo y se comparan con las que predijo el dominio | El archivo manda; una diferencia queda en el registro como error del programa |
+
+Consecuencias: los recursos existentes conservan su id local y su `uid`;
+ninguna referencia (`price_record`, `quote_line`, `resource_value`,
+`resource_origin`, `merge_record`, `merge_source`, tablas por tipo) se toca
+para cambiar una clave; intercambiar las claves de dos o de N recursos es un
+caso más del paso 2; todo corre con el índice y los triggers activos. Si
+cualquier sentencia falla, `ROLLBACK` deja el archivo exactamente como estaba
+(D‑037), el documento conserva sus cambios sin guardar y el usuario recibe el
+motivo. Las bibliotecas usan el mismo código.
+
+#### 8.4.7 Verificaciones al abrir
+
+1. Se registra la función (§8.4.3) antes de nada.
+2. Los triggers e índices de §8.4.4 y §8.4.5 existen y su SQL es exactamente
+   el esperado para la versión del esquema (comparación con `sqlite_master`).
+3. Datos: `code_norm = neodapus_norm(code)` en todos los recursos; cada
+   heredado tiene ancla en su grupo; no hay claves temporales; `uid` válido y
+   único.
+4. Si 2 o 3 fallan, el archivo se rechaza como dañado con el motivo («el
+   catálogo fue modificado fuera de NEODAPUS»), con el mismo tratamiento que hoy
+   reciben los datos ilegibles (D‑036). No se repara en silencio: hasta la
+   revisión 2.1 se proponía corregir las marcas con una advertencia, pero con
+   los triggers una marca incoherente solo puede venir de una modificación
+   externa del esquema.
+5. RN‑19, solo sobre datos capturados.
+
+Una obra de esquema 1 a 4 no pasa por estas comprobaciones hasta después de
+su migración, que las ejecuta al final dentro de la misma transacción (§8.5).
+
+#### 8.4.8 Por qué pasa cada caso
+
+| Caso | Resultado | Por qué |
+|---|---|---|
+| `001` en materiales, mano de obra y equipo | Se admite | El índice es por `(kind, code_norm)`: tres naturalezas, tres llaves distintas |
+| `001` dos veces en materiales | Se rechaza | Dominio (RN‑05); en SQLite los dos entran sin marca (`resource_key_insert`) y el índice parcial choca |
+| `001` y ` 001 ` en materiales | Se rechaza | Dominio: RN‑02 y RN‑05; en SQLite, `neodapus_norm(' 001 ') = '001'`, el trigger obliga a guardar esa `code_norm` y el índice choca |
+| `Ácido` y `acido` en la misma naturaleza | Se rechaza | `norm_v1` da `acido` a las dos (§8.4.2) |
+| `INSERT` por SQL directo de un repetido con `legacy_dup = 1` | Se rechaza | `resource_key_insert` no deja entrar un recurso marcado; sin marca, choca con el índice |
+| Cambiar `code_norm` por SQL para que no corresponda a `code` | Se rechaza | `resource_key_update` la compara con `neodapus_norm(code)`; fuera de NEODAPUS, sin la función, la sentencia ni siquiera se prepara |
+| Cambiar `legacy_dup` de 0 a 1 | Se rechaza | `resource_key_update` |
+| Renombrar un heredado a una clave libre | Se admite y pierde la marca | El guardado escribe `legacy_dup = 0` (1 → 0 permitido); conservar la marca con otra clave lo rechaza el trigger; la clave libre pasa el índice |
+| Eliminar el ancla de un grupo heredado | El grupo queda coherente | `resource_anchor_after_delete` quita la marca al heredado de id menor; si quedaba uno solo, el grupo deja de existir; el dominio aplica la misma regla y el paso 7 del guardado comprueba que coincidan |
+| Intercambiar claves entre recursos | Se admite | Paso 2 del guardado (claves temporales) y paso 3 (claves finales) |
+| Borrar por SQL un registro de historial o de homologación | Se rechaza | `price_record_no_delete`, `merge_record_no_delete`, `merge_source_no_delete` |
+| Borrar por SQL un recurso que estuvo en una homologación revertida | Se rechaza | `resource_protect_delete` y llaves RESTRICT de `merge_record` y `merge_source` |
+
+#### 8.4.9 Lo que SQLite no puede impedir
+
+Los triggers, el índice y las llaves foráneas protegen contra cualquier
+`INSERT`, `UPDATE` o `DELETE`, del programa o de SQL directo. No pueden
+impedir que alguien con el archivo en sus manos cambie primero el esquema
+(`DROP TRIGGER`, `PRAGMA writable_schema`) y después los datos; eso no lo
+impide ningún motor de base de datos. Para ese caso queda la verificación al
+abrir (§8.4.7), que detecta triggers faltantes o alterados y datos
+incoherentes. Una repetición insertada con los triggers quitados y luego
+restaurados idénticos, y con su marca coherente, no se distingue de una
+heredada; eso queda fuera del alcance, porque el archivo es del usuario.
 
 ### 8.5 Migraciones
 
 **Obra, esquema 4 → 5.** El tipo `Migration` gana un **paso de datos en
 código** opcional entre dos bloques SQL (la normalización con acentos y los
-UUID no se pueden hacer en SQL puro). Todo ocurre en la misma transacción:
+UUID no se pueden hacer en SQL puro). Todo ocurre en la misma transacción y
+en una conexión que ya tiene registrada `neodapus_norm` (§8.4.3):
 
 1. *SQL 5a*, en este orden para que cada referencia exista: crear `currency`,
    `cost_formula`, `family`, `supplier`; luego `ALTER TABLE resource ADD
@@ -1527,7 +2049,9 @@ UUID no se pueden hacer en SQL puro). Todo ocurre en la misma transacción:
    0`, `cost_origin DEFAULT 'capturado'`); después las tablas que referencian a
    `resource`: tablas por tipo, `quote`, `quote_line`, `price_record`,
    `merge_record`, `merge_source`, `resource_field`, `resource_value`,
-   `attachment`, `attachment_blob` y `resource_origin`.
+   `attachment`, `attachment_blob` y `resource_origin`, con las llaves
+   foráneas de §8.3 (CASCADE en datos dependientes, RESTRICT en lo histórico).
+   Todavía no hay triggers ni índices de catálogo.
 2. *Paso de datos* (Rust):
    - `app_meta`: `file_kind = 'project'`, `file_uid` nuevo;
    - `currency` desde `project`: obra y nacional = `project.currency` (factor
@@ -1537,23 +2061,33 @@ UUID no se pueden hacer en SQL puro). Todo ocurre en la misma transacción:
      `exchange_rate` significaba «moneda base por unidad» y no se usaba en ningún
      cálculo, así que ningún importe cambia; ver DP‑18); `project.exchange_rate`
      se conserva sin uso;
-   - recursos: `uid` nuevo, `code_norm`, `cost_national = cost` (columna de
-     M1.0), `cost_foreign` NULL;
-   - repeticiones heredadas: por cada `(kind, code_norm)` repetido, `legacy_dup
-     = 1` en todos menos el de id menor;
+   - recursos: `uid` nuevo, `code_norm = norm_v1(code)`, `cost_national =
+     cost` (columna de M1.0), `cost_foreign` NULL; `app_meta.code_norm_version
+     = 1`;
+   - repeticiones heredadas, de forma controlada: por cada `(kind, code_norm)`
+     con dos o más recursos, `legacy_dup = 1` en todos menos el de id menor,
+     que queda como ancla, y una advertencia por grupo. Es el único momento en
+     que se escribe `legacy_dup = 1`;
    - familias: cada texto distinto de `resource.family` (normalizado) crea una
      familia y se asigna `family_id`;
-   - historial: un registro `migracion` por recurso con costo (RN‑21), con
-     `factor_national = 1`.
-3. *SQL 5b*: crear los índices de §8.3.
+   - historial: un registro `migracion` por recurso con costo (RN‑21), con la
+     fotografía de la configuración recién creada (moneda de la obra =
+     nacional, `factor_national = 1`, fórmulas `ninguna`, índices vacíos) y
+     `base_cost = final_cost = cost`.
+3. *SQL 5b*: crear los índices de §8.3 y los triggers de §8.4.4 y §8.4.5.
+4. Verificaciones de §8.4.7, dentro de la misma transacción; si fallan, la
+   migración se revierte y la obra no se abre.
 
 Con esto la migración **no puede fallar por repeticiones** heredadas, y
-después de ella no se pueden crear nuevas.
+después de ella no se pueden crear nuevas: desde el paso 3, ninguna sentencia
+puede poner la marca.
 
 **Biblioteca, esquema de biblioteca 1.** Archivo nuevo con su propio
 `application_id`, `app_meta.format = 'neodapuslib'`, `file_kind = 'library'`,
 y el esquema de catálogo v1 completo (con `resource` creada entera, sin las
-columnas antiguas). No tiene `project`, `budget_node`, versiones, partes,
+columnas antiguas, y con los mismos índices, triggers y llaves foráneas). Una
+biblioteca nueva nunca tiene repeticiones heredadas: todo lo que se le copia
+entra como recurso nuevo. No tiene `project`, `budget_node`, versiones, partes,
 responsables, logotipos ni divisiones. Tiene su propia lista de migraciones;
 los cambios futuros al catálogo se agregan a las dos listas en la misma etapa,
 y una prueba compara que las tablas de catálogo sean iguales en ambos tipos de
@@ -1568,18 +2102,25 @@ lo mismo; un archivo de esquema 6 (futuro) se rechaza como hoy.
 
 | Restricción | Dónde |
 |---|---|
-| Clave única por naturaleza (RN‑03 a RN‑05) | Dominio + índice parcial (§8.4) |
-| `uid` único | Dominio + índice único |
+| Clave única por naturaleza (RN‑03 a RN‑05) | Dominio + función `neodapus_norm` + triggers + índice parcial (§8.4) |
+| `code_norm` igual a la normalización real de `code` | Triggers + verificación al abrir |
+| Marca heredada solo desde la migración; ancla protegida y promovida | Triggers (§8.4.4) |
+| `uid` único e inmutable | Dominio + índice único + trigger |
+| Ninguna clave temporal en el archivo | Guardado (paso 6) + verificación al abrir |
 | Tipo de archivo correcto | Al abrir: `application_id` + `format` + `file_kind` |
 | Factores de moneda > 0; obra = 1; moneda igual a la de la obra = 1 | Dominio |
 | Fórmulas solo con su vocabulario y sin ciclos | Dominio/cálculo al guardar la fórmula |
 | Subfamilia con familia; dos niveles | Dominio + FK |
 | `merged_into` con misma naturaleza y unidad, no homologado | Dominio |
-| Último registro del historial = ficha | Dominio + verificación al abrir |
+| Datos capturados del último registro = ficha (RN‑19) | Dominio + verificación al abrir |
+| Historial solo se agrega; de un registro solo cambia la nota | Triggers (§8.4.5) |
+| Registro con resultado o con motivo de error, nunca ambos | CHECK de `price_record` |
+| Registros de homologación nunca se borran; solo se marca su reversión, una vez | Triggers (§8.4.5) |
+| Renglón aplicado y cotización con renglones no se borran | FK RESTRICT |
 | Renglón `con_iva` con tasa para tener precio comparable | Dominio |
 | Adjunto: tamaño, hash, tipo y nombre válidos | Servicio + CHECK de tamaño |
-| Eliminación según RN‑45 | Dominio; además las FK impiden borrar un recurso con renglones de cotización o registros de homologación |
-| Llaves foráneas | `PRAGMA foreign_keys = ON` |
+| Eliminación según RN‑45 | Dominio + trigger `resource_protect_delete` + FK RESTRICT (§8.4.5, §8.7) |
+| Llaves foráneas | `PRAGMA foreign_keys = ON` en cada conexión; CASCADE solo en datos dependientes de la ficha (§8.7) |
 | Números y fechas con la forma del programa | Lectura estricta existente (D‑036) |
 
 ### 8.7 Políticas de eliminación y conservación [A DP‑15]
@@ -1594,10 +2135,53 @@ lo mismo; un archivo de esquema 6 (futuro) se rechaza como hoy.
 | Proveedor con cotizaciones o asignado a recursos | No | Se desactiva |
 | Cotización con renglones aplicados | No | Se anula |
 | Cotización sin renglones aplicados | Sí, con confirmación (sus adjuntos con ella) | — |
-| Registro de historial | No en M1.2 | — |
+| Registro de historial | Solo el registro inicial, junto con su recurso | Se conserva |
 | Adjunto | Solo por acción explícita sobre él, con confirmación; se deshace en la sesión | — |
 | Campo personalizado | Sí, con sus valores y confirmación | — |
-| Registro de homologación | No | Se marca revertido |
+| Registro de homologación | No, tampoco para permitir eliminar un recurso | Se marca revertido y se conserva |
+
+**Orden de la eliminación de un recurso** (paso 1 del guardado, §8.4.6):
+
+1. El dominio decide con RN‑45: sin usos y sin información relacionada (su
+   único registro de historial es el inicial).
+2. `DELETE FROM resource WHERE id = ?`.
+3. `resource_protect_delete` comprueba en SQLite lo mismo; si algo no cuadra,
+   aborta y la transacción entera se revierte.
+4. SQLite borra la fila y aplica las acciones de llave foránea: borra en
+   cascada los datos por tipo, los valores de campos, la liga de origen y el
+   registro inicial. `price_record_no_delete` deja pasar ese registro porque su
+   recurso ya no existe.
+5. Si el recurso era un ancla, `resource_anchor_after_delete` promueve al
+   siguiente heredado.
+
+Deshacer esa eliminación después de guardar vuelve a insertar el recurso con
+su mismo id y `uid`, sus datos y un registro inicial nuevo (origen `alta`, nota
+«restaurado»), salvo que volviera a crear una repetición (RN‑05).
+
+| Tabla hija | Llave foránea | Al borrar el padre | Motivo |
+|---|---|---|---|
+| `resource_material`, `resource_labor`, `resource_equipment`, `resource_work` | `resource_id` | CASCADE | Datos de la ficha, sin vida propia |
+| `resource_value` | `resource_id`; `field_id` → `resource_field` | CASCADE en las dos | Valores de campos; borrar un campo borra sus valores |
+| `resource_origin` | `resource_id` | CASCADE | Liga a la biblioteca |
+| `attachment_blob` | `attachment_id` | CASCADE | Bytes del adjunto |
+| `price_record` | `resource_id` | CASCADE con guardia | Solo puede caer el registro inicial: los triggers impiden borrar un recurso con más historial y borrar un registro de un recurso que existe |
+| `price_record` | `quote_line_id` → `quote_line` | RESTRICT | Un renglón aplicado no se borra |
+| `quote_line` | `resource_id`; `quote_id` → `quote` | RESTRICT en las dos | Ninguna cotización cae en cascada |
+| `quote` | `supplier_id` → `supplier` | RESTRICT | Proveedor con cotizaciones se desactiva |
+| `merge_record` | `target_id` | RESTRICT, y un trigger impide borrarlo | Auditoría permanente |
+| `merge_source` | `source_id`; `merge_id` | RESTRICT, y un trigger impide borrarlo | Auditoría permanente |
+| `resource` | `merged_into`, `family_id`, `supplier_id` | RESTRICT | El dominio reasigna antes |
+| `attachment` de recurso | Sin FK (apunta a tres tablas) | — | `resource_protect_delete` impide borrar un recurso con adjuntos |
+
+Que el recurso ya no exista cuando la cascada borra su registro inicial es el
+comportamiento de SQLite (las acciones de llave foránea se ejecutan después de
+borrar la fila padre); M1.2.1 lo comprueba con una prueba. Si la prueba
+mostrara otra cosa, se usa la **variante B**: `price_record.resource_id` con
+RESTRICT, el guardado borra primero el registro inicial con una sentencia
+propia y `price_record_no_delete` lo deja pasar solo si es el único registro
+del recurso y su origen es `alta` o `migracion`. La diferencia es que entonces
+un SQL directo podría borrar un registro inicial suelto; la verificación al
+abrir (RN‑19) lo repondría como `correccion`.
 
 ---
 
@@ -1607,10 +2191,10 @@ lo mismo; un archivo de esquema 6 (futuro) se rechaza como hoy.
 
 | Crate | M1.2 agrega |
 |---|---|
-| `neodapus-domain` | `Resource` ampliada; `ResourceSubkind`, `PercentBase`, `ResourceStatus`; datos por tipo; `CurrencySet` (tres monedas y factores, con sus validaciones); `CostFormulaSet`; `Family`/`FamilyTree`; `Supplier`; `PriceRecord`/`PriceHistory`; `Quote`/`QuoteLine` con IVA; `MergeRecord`; `ResourceField`/`ResourceValue`; `AttachmentMeta`; `ResourceOrigin`; `FileKind`; reglas RN‑01 a RN‑68; `ResourceCatalog` con índice por `(kind, code_norm)` y repeticiones heredadas |
-| `neodapus-calc` | Conversión a moneda de la obra (`B` y `F`, RN‑15); evaluación de fórmulas de costo con su vocabulario; precio neto y comparable; semejanza de descripciones; campos calculados del catálogo |
+| `neodapus-domain` | `Resource` ampliada; `ResourceSubkind`, `PercentBase`, `ResourceStatus`; datos por tipo; `CurrencySet` (tres monedas y factores, con sus validaciones); `CostFormulaSet`; `Family`/`FamilyTree`; `Supplier`; `PriceRecord`/`PriceHistory` con datos capturados, fotografía y resultados (§8.1); `Quote`/`QuoteLine` con IVA; `MergeRecord`; `ResourceField`/`ResourceValue`; `AttachmentMeta`; `ResourceOrigin`; `FileKind`; reglas RN‑01 a RN‑73; `norm_v1` (clave normalizada, §8.4.2); `ResourceCatalog` con índice por `(kind, code_norm)`, repeticiones heredadas y promoción del ancla |
+| `neodapus-calc` | Conversión a moneda de la obra y fórmulas en el orden de RN‑15 (convertir, aplicar, sumar, redondear una vez); evaluación de fórmulas de costo con su vocabulario; precio neto y comparable; semejanza de descripciones; campos calculados del catálogo |
 | `neodapus-app` | Comandos (§9.2); `UsageIndex` y trait `UsageSource` con la fuente simulada para pruebas (§9.4); buscador de recursos con fuentes; puerto `LibraryStore`; pegado de recursos (reutiliza `split_table`, D‑038); servicio de adjuntos (firma, hash, copia temporal, apertura); generación de `uid` |
-| `neodapus-store` | Esquema de catálogo v1 compartido; migración 5 de la obra con paso de datos; esquema 1 de la biblioteca; lectura y escritura de las tablas nuevas; guardado incremental en dos pasadas; adjuntos por partes; reconocimiento del tipo de archivo |
+| `neodapus-store` | Esquema de catálogo v1 compartido; migración 5 de la obra con paso de datos; esquema 1 de la biblioteca; lectura y escritura de las tablas nuevas; registro de `neodapus_norm` en cada conexión (§8.4.3); triggers, índices y llaves foráneas del catálogo y su verificación al abrir; guardado incremental en sitio con claves temporales (§8.4.6); adjuntos por partes; reconocimiento del tipo de archivo |
 | `neodapus-desktop` | Vistas: catálogos completos, Todos, Familias, Fórmulas de costo, Proveedores, Cotizaciones, Biblioteca; pestaña Monedas de Datos de la obra; ficha; buscador; panel inferior; diálogos de homologar, depurar y duplicados; F5 contextual; recorrido automático y prueba de uso extendidos |
 
 No se crea ningún crate nuevo. `neodapus-io` sigue en M1.9.
@@ -1630,6 +2214,18 @@ acción de Depurar: solo recursos sin usos ni información relacionada),
 `RestoreResourceField`, `SetResourceValue`, `AddAttachment` /
 `RemoveAttachment`, `ImportResources` (copiar de biblioteca u obra),
 `UpdateFromLibrary`. En lote, dentro de `Batch`.
+
+Deshacer y rehacer funcionan igual antes de guardar. Después de guardar, como
+el archivo protege lo histórico: deshacer un cambio de precio agrega un
+registro `deshacer` (RN‑20); deshacer una homologación la revierte y conserva
+su registro (RN‑54); deshacer una eliminación vuelve a insertar el recurso con
+su id y `uid` (§8.7); y un deshacer que volvería a crear una repetición se
+rechaza con el motivo (RN‑05). `RemoveResources` y `PurgeResources` nunca
+borran historial (salvo el registro inicial con su recurso) ni registros de
+homologación; si SQLite rechaza una eliminación al guardar, se revierte la
+transacción completa y el comando queda sin guardar con el motivo.
+`SetCurrencies` y `SetCostFormula` cambian solo derivados y no tocan el
+historial (RN‑16).
 
 ### 9.3 Biblioteca: puerto y adaptador
 
@@ -1674,13 +2270,13 @@ pub trait UsageSource {
 | `ResourceKind` (8 tipos, claves guardadas) | Las ocho naturalezas, sin cambios de claves |
 | `ResourceCatalog::from_items` con validación de ids | Base de la carga ampliada |
 | Lectura estricta de números y fechas (D‑020, D‑021, D‑026, D‑036) | Campos nuevos |
-| `search::normalize` / `matches` | Normalización de claves, F5, duplicados |
+| `search::normalize` / `matches` | F5 y duplicados. No sirve para la clave: solo cubre las vocales acentuadas y no trata espacios; la clave usa `norm_v1` (§8.4.2) |
 | Filtros por columna (D‑035), orden y selección | Vistas de catálogo |
 | Motor de fórmulas (D‑031): parser a árbol, evaluación decimal comprobada, sin `eval` | Fórmulas de costo y campos calculados del catálogo. Hoy sus referencias integradas son las de la hoja (`cantidad`, `pu`, `importe`); se generaliza para que cada uso declare su vocabulario, sin cambiar el comportamiento de la hoja (las pruebas de M1.1 deben pasar igual). Si la generalización resultara forzada, se separa un evaluador para recursos que comparta solo el parser |
 | «Importar campos» (D‑008) | Campos del catálogo |
 | Pegado con asistente (D‑038) | Pegar recursos |
 | Comandos atómicos y deshacer (D‑004) | Todas las operaciones |
-| Guardado incremental (D‑033) y recuperación (D‑037) | Tablas nuevas (con la doble pasada de §8.4) |
+| Guardado incremental (D‑033) y recuperación (D‑037) | Tablas nuevas. Para los recursos, el borrado y reinserción de hoy se sustituye por el guardado en sitio de §8.4.6; la transacción única y la recuperación ante cortes no cambian |
 | Respaldo `.zip` (D‑044, D‑046) | Obras con adjuntos; también bibliotecas |
 | Registro de vistas con etapa | Vistas nuevas |
 | Recorrido automático y prueba de uso (D‑024, D‑039) | Aceptación de la interfaz |
@@ -1727,27 +2323,60 @@ siguiente.
 
 ### M1.2.1 · Modelo de datos, migraciones y tipos de archivo
 
-- **Objetivo:** guardar todo lo de M1.2 sin romper nada y distinguir obra de
-  biblioteca.
-- **Incluye:** tipos de dominio de §8.1 con validaciones; esquema de catálogo
-  v1 compartido; migración 5 de la obra con paso de datos (§8.5); esquema 1 de
-  la biblioteca; `file_kind`, `application_id` y su validación al abrir;
-  lectura/escritura completa e incremental (dos pasadas); `uuid` como
-  dependencia directa; verificaciones al abrir (RN‑04, RN‑19).
-- **Afecta:** `domain/resource.rs` y módulos nuevos, `store/migrations.rs`,
-  `store/sqlite.rs`, `store/incremental.rs`, nuevo `store/catalog_schema.rs`,
+- **Objetivo:** guardar todo lo de M1.2 sin romper nada, distinguir obra de
+  biblioteca y dejar en SQLite las garantías de integridad.
+- **Incluye:** tipos de dominio de §8.1 con validaciones (incluidos
+  `PriceRecord` y `PriceHistory`); `norm_v1`; esquema de catálogo v1
+  compartido con sus llaves foráneas (§8.7); función `neodapus_norm` registrada
+  en cada conexión; triggers e índices de §8.4.4 y §8.4.5; migración 5 de la
+  obra con paso de datos y marcas heredadas (§8.5); esquema 1 de la biblioteca;
+  `file_kind`, `application_id` y su validación al abrir; lectura y escritura
+  completa; guardado incremental en sitio con claves temporales (§8.4.6);
+  verificaciones al abrir (§8.4.7, RN‑19); `uuid` como dependencia directa.
+- **Afecta:** `domain/resource.rs` y módulos nuevos (normalización, historial),
+  `store/migrations.rs`, `store/sqlite.rs` (registro de la función),
+  `store/incremental.rs` (guardado en sitio), nuevo `store/catalog_schema.rs`,
   `app/document.rs`, `Cargo.toml` del crate que genere UUID.
-- **Riesgos:** paso de datos dentro de la migración; índice parcial con
-  repeticiones heredadas; orden del guardado.
-- **Aceptación:** archivos de prueba de esquema 1–4 (incluidos con claves
-  repetidas dentro de una naturaleza y entre naturalezas) abren con los mismos
-  recursos y el mismo costo directo al centavo, y las repeticiones dentro de una
-  naturaleza quedan como advertencia; un intento de insertar una repetición
-  nueva por SQL directo falla por el índice; intercambiar las claves de dos
-  recursos y guardar funciona; ida y vuelta sin pérdida de cada tabla con
-  valores límite; una biblioteca abierta como obra y una obra abierta como
-  biblioteca dan el error correcto; corte a mitad del guardado deja el archivo
-  intacto.
+- **Riesgos:** paso de datos dentro de la migración; que la promoción del
+  ancla del dominio y la de SQLite difieran; el momento de la cascada del
+  registro inicial (§8.7); una conexión abierta sin la función.
+- **Aceptación** (cada caso, además, cerrando y abriendo el archivo después):
+  - *Migración:* archivos de esquema 1–4, incluidos con claves repetidas
+    dentro de una naturaleza y entre naturalezas, abren con los mismos recursos
+    y el mismo costo directo al centavo; las repeticiones dentro de una
+    naturaleza quedan como advertencia, con ancla en el de id menor.
+  - *Unicidad, por el dominio y por SQL directo:* los casos de §8.4.8, uno por
+    uno: `001` en tres naturalezas se admite; dos `001`, `001` con ` 001 ` y
+    `Ácido` con `acido` en la misma naturaleza se rechazan; `INSERT` con
+    `legacy_dup = 1`, `code_norm` falsa y `legacy_dup` de 0 a 1 se rechazan;
+    renombrar un heredado a clave libre se admite y quita la marca; eliminar,
+    renombrar o cambiar de naturaleza el ancla promueve al heredado de id menor,
+    con dos y con tres heredados en el grupo.
+  - *Guardado en sitio:* intercambiar las claves de dos recursos; rotar las de
+    N recursos (N = 3 y N = 50); cambiar la clave de un heredado y la de un
+    ancla; actualizar un recurso con historial, renglones de cotización y
+    adjuntos; actualizar recursos que son destino u origen de homologaciones
+    vigentes y revertidas; guardar un lote con altas, cambios, eliminaciones e
+    intercambios. Después de cada uno: ids y `uid` iguales, todas las
+    referencias intactas (comparación completa de cada tabla) y ninguna clave
+    temporal en el archivo.
+  - *Fallo a mitad:* un error provocado después del paso 2 y otro después del
+    paso 4 del guardado dejan el archivo igual que antes (comparación de todas
+    las tablas) y el documento con sus cambios sin guardar; un corte del
+    proceso durante el guardado también (D‑037).
+  - *Historia y eliminación por SQL directo:* cambiar un costo de un registro
+    de historial, borrar un registro de historial o de homologación, borrar un
+    renglón aplicado y borrar un recurso con historial, cotización, adjunto o
+    que estuvo en una homologación revertida se rechazan; cambiar la nota de un
+    registro se admite; un recurso con solo el registro inicial se elimina y sus
+    datos dependientes desaparecen en cascada; una prueba confirma el momento
+    de la cascada del registro inicial (§8.7).
+  - *Herramienta externa:* sin la función registrada, las lecturas funcionan y
+    cualquier escritura sobre `resource` falla.
+  - *Apertura:* un archivo con un trigger quitado, una `code_norm` incoherente
+    o una clave temporal se rechaza como dañado; una biblioteca abierta como
+    obra y una obra abierta como biblioteca dan el error correcto; ida y vuelta
+    sin pérdida de cada tabla con valores límite.
 - **Terminada cuando:** lo anterior en Linux y Windows, sin cambios visibles en
   la interfaz salvo las advertencias.
 
@@ -1756,7 +2385,10 @@ siguiente.
 - **Objetivo:** costo base y costo final correctos y reproducibles.
 - **Incluye:** pestaña Monedas de Datos de la obra, que reemplaza el campo
   «Tipo de cambio» [A DP‑18];
-  `SetCurrencies` con vista previa; cálculo `B` y `F` (RN‑15); vista «Fórmulas
+  `SetCurrencies` con vista previa; cálculo de `B` y `F` en el orden de
+  RN‑15 (convertir, aplicar la fórmula de cada parte, sumar, redondear una
+  vez); fotografía de parámetros en cada registro del historial (RN‑18) y
+  recálculo de derivados sin agregar registros (RN‑16, RN‑19); vista «Fórmulas
   de costo» por naturaleza y moneda; fórmulas particulares e índices en el
   modelo; generalización del motor de fórmulas con vocabulario por uso;
   validación (referencias inexistentes, ciclos), evaluación y manejo de errores
@@ -1765,7 +2397,8 @@ siguiente.
   `domain/project.rs` (monedas), `desktop/dialogs/project.rs`, nueva vista de
   fórmulas.
 - **Riesgos:** dirección del tipo de cambio (se prueba con casos que fallarían
-  si se multiplicara); que la generalización del motor cambie la hoja (las
+  si se multiplicara); orden de conversión y fórmulas (se prueba con el ejemplo
+  2 de §4.3 y su contraste); que la generalización del motor cambie la hoja (las
   pruebas de M1.1 deben pasar sin tocarse).
 - **Aceptación:** casos de prueba con resultados calculados a mano: obra =
   nacional (`TC_N = 1`), obra = extranjera, obra distinta de ambas, sin
@@ -1773,8 +2406,25 @@ siguiente.
   rechazado; fórmula general, particular que la sustituye, fórmula con índice
   sin capturar (error), con referencia inexistente, con referencia a `costo
   final` (ciclo), con división entre cero; el error no cambia los costos
-  capturados; cambiar un factor recalcula y no toca el historial; deshacer
-  regresa todo; los resultados son idénticos en Linux y Windows.
+  capturados; deshacer regresa todo; los resultados son idénticos en Linux y
+  Windows.
+  - *Orden del cálculo:* el ejemplo 2 de §4.3 (obra en EUR, nacional MXN con
+    `TC_N = 20`, extranjera USD con `TC_E = 1.10`, fórmulas `max(costo, 60)` y
+    `redondear(costo * (1 + indice4), 0)`) da costo base `100.000000000000` y
+    costo final `114.000000000000`; una prueba de contraste comprueba que
+    aplicar la fórmula antes de convertir habría dado `103.636363636364`, para
+    que un cambio de orden no pase inadvertido. También: `costo_nacional` en la
+    fórmula extranjera; `costo_nacional` en la nacional (referencia
+    inexistente); parte vacía que no evalúa su fórmula; constante interpretada
+    en moneda de la obra.
+  - *Historial y parámetros:* registrar un precio; cambiar `TC_N`; cambiar
+    `TC_E`; cambiar una fórmula general; cambiar una fórmula particular;
+    cambiar un índice; cerrar y abrir. Después de cada paso: el precio
+    capturado es el registrado; los costos derivados son los recalculados con
+    la configuración vigente; los registros anteriores siguen idénticos (misma
+    fotografía y mismos resultados); el número de registros no cambió y no
+    aparece ningún registro `correccion`. Un archivo preparado con la ficha
+    distinta del último registro sí recibe una `correccion` al abrir.
 
 ### M1.2.3 · Ficha, alta, edición, estados y eliminación segura
 
@@ -1831,8 +2481,9 @@ siguiente.
   distintas, cotizaciones sin IVA y con IVA al 16 % y al 8 %: precios neto y
   comparable y mínimos del comparativo al centavo; un renglón con IVA sin tasa
   queda incompleto, no se compara ni se aplica, y el programa no pone una tasa
-  por su cuenta; aplicar deja el historial con factores y la nota, y deshacer lo
-  quita; una cotización aplicada no se elimina, se anula; un proveedor con
+  por su cuenta; aplicar deja un registro con la fotografía de parámetros y la
+  nota; deshacer antes de guardar lo quita y después de guardar agrega un
+  registro `deshacer`; una cotización aplicada no se elimina, se anula; un proveedor con
   cotizaciones no se elimina.
 
 ### M1.2.6 · Biblioteca `.neodapuslib` y F5 contextual
@@ -1872,8 +2523,10 @@ siguiente.
   **no** deben agruparse), se encuentran los 40 y ningún grupo junta naturalezas
   o unidades distintas; homologar mueve los usos simulados al destino, conserva
   todo en los orígenes y se revierte después de guardar y volver a abrir,
-  dejando el documento igual (comparación completa); unidades o naturalezas
-  distintas se bloquean con mensaje; depurar no elimina recursos con usos
+  dejando el documento igual (comparación completa) salvo el registro, que se
+  conserva marcado como revertido; después de revertir, pedir eliminar el
+  destino o un origen los desactiva (no los elimina), por la interfaz y por
+  SQL directo; unidades o naturalezas distintas se bloquean con mensaje; depurar no elimina recursos con usos
   simulados ni con información relacionada; el panel muestra los usos
   simulados y el mensaje correcto sin ellos.
 - **No incluye:** usos reales en matrices (M1.3).
@@ -1927,23 +2580,26 @@ siguiente.
 | Tema | Casos |
 |---|---|
 | Alta y edición | Cada naturaleza y subtipo; clave vacía, con espacios, con salto de línea, de 31 caracteres; descripción o unidad vacía; costo negativo, 10¹², 13 decimales; fecha ilegible o futura |
-| Claves por naturaleza | `001` en material, mano de obra y equipo a la vez (válido); `001` y ` 001 ` en material (rechazado); `Ácido` y `acido` en material (rechazado); repeticiones heredadas que abren y no permiten una tercera; renombrar un heredado a clave libre quita su marca; intercambio de claves y guardado; pegar en Todos con una clave que existe en dos naturalezas pide elegir |
+| Claves por naturaleza | `001` en material, mano de obra y equipo a la vez (válido); `001` y ` 001 ` en material (rechazado); `Ácido` y `acido` en material (rechazado); `Año` y `Ano` (distintas, válido); clave con espacio sin separación, con ancho completo o con acento escrito aparte; clave con U+E000 o con un carácter invisible (rechazada); repeticiones heredadas que abren y no permiten una tercera; renombrar un heredado a clave libre quita su marca; deshacer después de guardar ese renombre (rechazado con motivo); pegar en Todos con una clave que existe en dos naturalezas pide elegir |
+| Unicidad en SQLite (SQL directo) | Los doce casos de §8.4.8; promoción del ancla con dos y tres heredados al eliminar, renombrar o cambiar de naturaleza el ancla; escritura sin la función registrada (falla); archivo con un trigger quitado o una `code_norm` alterada (rechazado al abrir) |
+| Guardado en sitio | Intercambio de claves de 2 recursos; rotación de 3 y de 50; cambio de clave de un heredado y de un ancla; recurso con historial, cotizaciones y adjuntos; recursos en homologaciones vigentes y revertidas; lote mixto; fallo provocado después de los pasos 2 y 4; corte del proceso; después de cada uno, cerrar y abrir y comparar ids, `uid` y todas las referencias |
 | Monedas | Obra = nacional; obra = extranjera; obra distinta de ambas; sin extranjera; factor 0, negativo, 10¹², 13 decimales; dirección comprobada con un caso donde multiplicar daría otro resultado; cambio de factor con historial intacto; obra de M1.1 con moneda secundaria migra con advertencia |
-| Fórmulas | Sin fórmula (final = base); general; particular que sustituye; vocabulario fuera de lugar (`indice4` en la nacional); referencia inexistente; ciclo; índice sin capturar; división entre cero; resultado negativo; desbordamiento; idéntico en Linux y Windows |
+| Fórmulas | Sin fórmula (final = base); general; particular que sustituye; vocabulario fuera de lugar (`indice4` o `costo_nacional` en la nacional); `costo_nacional` en la extranjera; referencia inexistente; ciclo; índice sin capturar; división entre cero; resultado negativo; desbordamiento; parte vacía que no evalúa su fórmula; idéntico en Linux y Windows |
+| Orden de conversión y fórmulas | Ejemplo 2 de §4.3 (114.000000000000 EUR) y su contraste con el orden contrario (103.636363636364 EUR); fórmula lineal `costo * 1.1`, que da lo mismo en los dos órdenes; redondeo único de la suma |
 | Referencias activas | Baja con uso simulado bloqueada; desactivar con uso; convertir de tipo con uso bloqueado |
-| Información relacionada | Solo registro inicial: se elimina; con cambio de precio, cotización, adjunto u homologados: se desactiva; selección mixta con una vista previa |
+| Información relacionada | Solo registro inicial: se elimina, con sus datos dependientes en cascada; con cambio de precio, cotización, adjunto, o como destino u origen de una homologación vigente o revertida: se desactiva; el registro de homologación no se borra; selección mixta con una vista previa |
 | Familias | Dos niveles; nombre repetido entre hermanos bloquea y entre familias no; eliminar con recursos; fusionar; deshacer |
 | Búsqueda | Todas/alguna palabra; al inicio/cualquier lugar; acentos; texto vacío; inactivos excluidos e incluidos; homologados nunca; la misma clave en dos naturalezas sale dos veces con su naturaleza; fuente que desaparece a mitad |
 | F5 | Vista de catálogo con foco en tabla; con foco en filtro de texto; celda en edición; ficha abierta; buscador abierto; vista de hoja; Ctrl+F en todas |
 | Biblioteca | Crear, registrar dos, cambiar la activa; copiar con clave existente en la misma naturaleza (ofrece comparar) y en otra (copia normal); moneda extranjera ausente en la obra (no copia, con motivo); fórmulas e índices copiados; obra sin biblioteca; biblioteca futura; tipo de archivo cruzado |
-| Historial | Cada origen; factores guardados; invariante roto en archivo; deshacer quita el registro |
+| Historial | Cada origen; fotografía completa en cada registro; registro con error de fórmula (motivo en lugar del costo final); cambiar `TC_N`, `TC_E`, una fórmula general, una particular o un índice no agrega registros ni produce correcciones, antes y después de cerrar y abrir; invariante de datos capturados roto en un archivo preparado (agrega `correccion`); deshacer antes de guardar quita el registro y después agrega `deshacer`; cambiar o borrar un registro por SQL (rechazado) |
 | Cotizaciones | Sin IVA; con IVA al 16 %; con IVA sin tasa (incompleto); tasa 0 %; tasa 100 %; factor 0 o negativo rechazado; moneda extranjera; vencida; anular aplicada; aplicar con y sin «otra parte en cero» |
-| Homologación | Naturalezas distintas; unidades distintas; origen = destino; ya homologado; destino homologado; revertir tras guardar; usos simulados movidos y regresados |
+| Homologación | Naturalezas distintas; unidades distintas; origen = destino; ya homologado; destino homologado; revertir tras guardar (el registro se conserva); revertir dos veces (rechazado); deshacer una reversión guardada (homologación nueva); eliminar el destino o un origen después de revertir (se desactivan); usos simulados movidos y regresados |
 | Referencias históricas | Homologar, eliminar y cambiar factores no cambian versiones congeladas (comparación del árbol de versiones) |
 | Adjuntos | 0 bytes; 25 MB exactos; 25 MB + 1; firma que no coincide con la extensión; documento con macros; nombre reservado; blob alterado; respaldo y restauración; copia temporal borrada |
 | Campos | Nombre que choca con un campo fijo; calculado sobre costo final; calculado usado en fórmula de costo (rechazado); borrar con valores |
 | Persistencia y migraciones | Cerrar y abrir tras cada operación; migración en memoria sin tocar el archivo hasta guardar; archivos de esquema 1, 2, 3 y 4; esquema 6 rechazado; biblioteca de esquema 1 |
-| Recuperación | Corte durante el guardado de muchos registros y de un adjunto grande |
+| Recuperación | Corte durante el guardado de muchos registros, de un intercambio de claves y de un adjunto grande |
 | Integración M1.1 | Mini Súper abre y cuadra al centavo con IL‑01 provisional sin cambiarlo; versiones, campos de la hoja y respaldos funcionan igual; fórmulas de la hoja dan lo mismo tras generalizar el motor |
 | Compatibilidad M1.3 | La fuente simulada representa componentes de matriz: baja bloqueada, homologación que mueve usos, panel con cantidades y rendimientos |
 
@@ -1981,19 +2637,19 @@ impresa (PDF = impresa + 2, según la revisión visual).
 | T07 | Conceptos de referencia | 81 (83), 146–147 (148–149) | Matrices y catálogo de referencia | Matrices reutilizables desde la biblioteca (M1.3) | La biblioteca admite matrices | R + A |
 | T08 | Recursos porcentuales | 95 (97), 75 (77) | `(%)mo` `(%)m` `(%)e` `(%)he` | `percent_base` | Compuesto porcentual rechazado | D |
 | T09 | Campos comunes | 71–86 (73–88) | Clave, tipo, compuesto, unidad, fecha, clave de usuario, familias, costos, descripción, datos adicionales | Anexo B | Ida y vuelta de cada campo | D |
-| T10 | Clave única | 54 (56), 119 (121) | Búsqueda de clave sin tipo | **Única por naturaleza** | `001` en tres naturalezas válido; repetida en una, rechazada | R + A |
-| T11 | Repeticiones heredadas | — | — | Abren como advertencia; índice parcial | Migración sin fallar; no se crean nuevas | P + A |
+| T10 | Clave única | 54 (56), 119 (121) | Búsqueda de clave sin tipo | **Única por naturaleza**, con `norm_v1` | `001` en tres naturalezas válido; repetida en una, con espacios o con acento distinto, rechazada | R + A |
+| T11 | Repeticiones heredadas | — | — | Abren como advertencia; solo la migración las marca; ancla protegida y promovida | Migración sin fallar; no se crean nuevas; promoción del ancla | P + A |
 | T12 | Tres monedas | 46–47 (48–49), 237 (239) | Obra, nacional, extranjera; nombre, símbolo, abreviatura, fracción | `currency` con roles | Configuración guardada y validada | D + A |
-| T13 | Dirección del tipo de cambio | 48 (50) | Unidades de esa moneda por 1 de la obra | `B = C_N/TC_N + C_E/TC_E` | Caso donde multiplicar falla | D + A |
-| T14 | Costo base y final | 71 (73), 238 (240) | Base convertida; final con fórmulas | §4.3 | Casos calculados a mano | D + A |
+| T13 | Dirección del tipo de cambio | 48 (50) | Unidades de esa moneda por 1 de la obra | `B_N = C_N/TC_N`, `B_E = C_E/TC_E` | Caso donde multiplicar falla | D + A |
+| T14 | Costo base y final | 71 (73), 238 (240) | Base: suma convertida. Final: cada parte se convierte, se le aplica su fórmula y se suman | Convertir, aplicar, sumar y redondear una vez (§4.3, RN‑15) | Ejemplo 2 de §4.3 y su contraste | D + A |
 | T15 | Fórmulas generales por naturaleza y moneda | 72 (74), 238 (240) | Par de fórmulas por naturaleza en la configuración del proyecto | `cost_formula` | Se guardan y aplican | D + A |
 | T16 | Fórmula particular sustituye a la general | 72 (74), 239 (241) | Si se define, invalida la general | Igual | Particular gana | D + A |
-| T17 | Índices 1–3 y 4–6 | 72 (74), 238 (240) | 1–3 para moneda nacional, 4–6 para extranjera | `index1`…`index6`, vocabulario por moneda | `indice4` en la nacional rechazado | D + A |
+| T17 | Índices 1–3 y 4–6 | 72 (74), 238 (240) | 1–3 para moneda nacional, 4–6 para extranjera; la pág. 72 (texto cortado) también los relaciona con la cantidad en desgloses | `index1`…`index6`, vocabulario por moneda; el uso en desgloses se revisa en M1.3 | `indice4` en la nacional rechazado | D + R + A |
 | T18 | Evaluación segura de fórmulas | — | — | Motor de árbol, sin `eval`, errores sin corromper | Errores de §11.2 | P + A |
 | T19 | Alta en la vista y en Todos | 61 (63) | En Todos pide tipo | Igual | Recorrido | D |
 | T20 | Alta por clave con catálogo de referencia | 54 (56) | Obra, referencia, alta | Igual con la biblioteca, dentro de la naturaleza | Clave en biblioteca ofrece copiar | D + A |
 | T21 | Modificar con la misma ventana | 62 (64) | Idénticas | Una ficha | Interfaz | D |
-| T22 | Eliminar con confirmación | 62 (64) | Borra con aviso | RN‑45: elimina solo sin usos ni información relacionada; si no, desactiva o bloquea | Casos de §11.2 | D + A |
+| T22 | Eliminar con confirmación | 62 (64) | Borra con aviso | RN‑45: elimina solo sin usos ni información relacionada (incluida cualquier homologación); si no, desactiva o bloquea; SQLite lo garantiza | Casos de §11.2 | D + A |
 | T23 | Estado activo/inactivo | — | — | Inactivo fuera de F5, reactivable | Prueba de búsqueda | P + A |
 | T24 | Copiar y pegar con Excel | 60 (62) | Pegar da de alta; sin clave actualiza adyacentes; en Todos pide tipo | Crea o actualiza por (naturaleza, clave) | 1 000 renglones | D/R/P |
 | T25 | F5 sensible al contexto | 62 (64) | Según el lugar | Solo en vistas de catálogo; no intercepta texto ni diálogos; Ctrl+F global | Prueba de uso con focos | D + A |
@@ -2014,7 +2670,7 @@ impresa (PDF = impresa + 2, según la revisión visual).
 | T40 | Catálogo de referencia | 146–147 (148–149) | Obra designada; copia al teclear; agregar nuevos; mantener precios | Biblioteca `.neodapuslib` tipo `library` | Tipo de archivo validado; obra sin biblioteca funciona | D + A |
 | T41 | Sincronización con vista previa | folleto 20 | Contratistas en doble vía con modificados | Comparar, seleccionar, confirmar | Solo lo seleccionado | D (otro módulo) + A |
 | T42 | Fecha del precio | 71 (73) | Fecha de creación o actualización | Fecha del precio vigente | Obligatoria con costo | D |
-| T43 | Historial de precios | — | — | Con costos, factores, base y final | Invariante RN‑19 | P |
+| T43 | Historial de precios | — | — | Datos capturados, fotografía de parámetros y resultados de su momento; solo agregable | Cambiar factores o fórmulas no produce correcciones (RN‑19) | P |
 | T44 | Proveedor | 72, 78 (74, 80) | Texto | Catálogo de proveedores | No se borra con cotizaciones | D + P |
 | T45 | Cotizaciones con o sin IVA | folleto 26 (Compras) | Comparativos en el Módulo 3 | Precio original, IVA, tasa, neto, comparable | Casos al centavo; sin tasa = incompleto | P + A |
 | T46 | Aplicar cotización | — | — | Precio comparable a la parte de su moneda, con nota | Historial ligado | P + A |
@@ -2024,6 +2680,10 @@ impresa (PDF = impresa + 2, según la revisión visual).
 | T50 | Clave de usuario | 71 (73) | Clave alterna | Opcional, buscable | F5 por clave de usuario | D |
 | T51 | Peso e índice INEGI | 72 (74) | Peso para explosión; INEGI para escalatorias | Se capturan | Ida y vuelta | D |
 | T52 | Identificadores | — | — | id local, `uid` v4, `file_uid` | Únicos y persistentes | P + A |
+| T53 | Unicidad protegida en SQLite | — | — | Función `neodapus_norm`, triggers e índice parcial (§8.4) | Casos de §8.4.8 por SQL directo | P + A |
+| T54 | Guardado en sitio | — | — | Actualizaciones en sitio con claves temporales (§8.4.6) | Intercambio de 2 y N claves; ids y referencias intactos; fallo a mitad | P |
+| T55 | Variable «costo en moneda nacional» de la fórmula extranjera | 238 (240) | La lista entre sus variables | `costo` = parte extranjera convertida y `costo_nacional` = parte nacional convertida (§3.5) | Las dos variables en una prueba | D + R + P |
+| T56 | Conservación de homologaciones | 117–118 (119–120) | Homologar | El registro nunca se borra; sus participantes no se eliminan, se desactivan | Eliminar después de revertir desactiva | P + A |
 
 ---
 
@@ -2031,9 +2691,9 @@ impresa (PDF = impresa + 2, según la revisión visual).
 
 | # | Riesgo | Prob. / impacto | Mitigación |
 |---|---|---|---|
-| R1 | Guardado incremental con muchas tablas y el índice único parcial | Media / alto | Doble pasada (§8.4); orden por FK; pruebas de corte (D‑037) |
+| R1 | Guardado incremental con muchas tablas, triggers y el índice único parcial | Media / alto | Guardado en sitio con orden fijo y claves temporales (§8.4.6); comprobación antes de `COMMIT`; pruebas de intercambio de N claves, de fallo provocado y de corte (D‑037) |
 | R2 | Paso de datos dentro de la migración | Media / alto | Misma transacción; en memoria hasta guardar; archivos de prueba de cada esquema |
-| R3 | Marcas de repetición heredada incoherentes | Baja / medio | Verificación y corrección al abrir con advertencia |
+| R3 | Marcas de repetición heredada incoherentes, o promoción del ancla distinta entre dominio y SQLite | Baja / medio | Triggers (§8.4.4); misma regla de id menor en el dominio; el guardado compara las marcas después de `COMMIT`; un archivo incoherente se rechaza al abrir |
 | R4 | Dirección del tipo de cambio | Media / alto | Pruebas que fallarían si se multiplicara; texto de ayuda en la pantalla; DP‑18 |
 | R5 | Generalizar el motor de fórmulas cambie la hoja | Baja / alto | Las pruebas de M1.1 no se tocan y deben pasar; alternativa de evaluador separado (§9.5) |
 | R6 | Redondeos de la conversión distintos entre equipos | Baja / medio | `Decimal` exacto, un solo redondeo a 12; pruebas idénticas en Linux y Windows |
@@ -2045,6 +2705,11 @@ impresa (PDF = impresa + 2, según la revisión visual).
 | R12 | Homologación inconsistente cuando lleguen las matrices | Media / alto | Misma naturaleza y unidad; registro de usos movidos; contrato `UsageSource` probado con fuente simulada |
 | R13 | Diseñar de más para M1.3–M1.5 | Media / medio | Solo contrato de usos y tablas por tipo; motores en su etapa |
 | R14 | F5 interfiere con la escritura | Baja / medio | Regla de foco y prueba de uso con teclas reales |
+| R15 | Una conexión sin `neodapus_norm` registrada | Baja / alto | Todas las conexiones se abren en un solo punto del código; prueba que abre obra y biblioteca y escribe; sin la función, la escritura falla cerrada |
+| R16 | Momento de la cascada del registro inicial distinto del esperado | Baja / medio | Prueba en M1.2.1; variante B definida (§8.7) |
+| R17 | Normalización incompleta para algún alfabeto, o cambio futuro del algoritmo | Baja / medio | Tabla fija e independiente del compilador; `code_norm_version`; ampliarla exige una migración que recalcula y marca heredadas |
+| R18 | Orden de fórmulas distinto del que aplica OPUS en la práctica | Media / medio | Se sigue el texto literal de la pág. 238; el ejemplo de §4.3 queda como prueba; si una comparación con OPUS mostrara otro orden, se cambia con una nueva `calc_version` sin tocar el historial, que guarda su fotografía |
+| R19 | Modificación externa del esquema (quitar triggers) | Baja / medio | Verificación del esquema al abrir; límite explicado en §8.4.9 |
 
 ---
 
@@ -2103,12 +2768,15 @@ M1.2 se aprueba cuando se cumplen **todos**:
 4. Obras de esquema 1 a 4, incluidas las que traen claves repetidas, abren sin
    pérdida y con el mismo costo directo al centavo; el Mini Súper sigue cuadrando
    con el precio provisional de IL‑01 sin cambiarlo.
-5. Ningún flujo crea una clave repetida dentro de una naturaleza (y la misma
-   clave en naturalezas distintas funciona); ningún flujo elimina historial,
-   cotizaciones aplicadas o adjuntos al eliminar recursos; ninguna operación
-   cambia una versión congelada.
+5. Ningún flujo ni sentencia SQL directa crea una clave repetida dentro de una
+   naturaleza (y la misma clave en naturalezas distintas funciona); ningún flujo
+   elimina historial (salvo el registro inicial con su recurso), cotizaciones
+   aplicadas, adjuntos ni registros de homologación al eliminar recursos;
+   ninguna operación cambia una versión congelada.
 6. El costo base y el final cumplen §4.3 en todos los casos de prueba,
-   incluidos los que fallarían si se multiplicara por el tipo de cambio.
+   incluidos los que fallarían si se multiplicara por el tipo de cambio o si se
+   aplicara la fórmula antes de convertir; cambiar factores o fórmulas no
+   agrega registros ni correcciones al historial.
 7. Las cotizaciones con IVA sin tasa nunca producen un precio comparable; las
    comparaciones son sin IVA.
 8. Una obra funciona igual sin biblioteca; una biblioteca no se abre como obra
@@ -2116,8 +2784,10 @@ M1.2 se aprueba cuando se cumplen **todos**:
    de 200 ms en la CI.
 9. «Matrices donde se usa» cumple su contrato con la fuente simulada y queda
    registrada como dependencia de M1.3; no se declara integrada con matrices.
-10. Toda operación de §9.2 se deshace y rehace, y un corte durante el guardado
-    no corrompe el archivo.
+10. Toda operación de §9.2 se deshace y rehace, con las reglas de §9.2
+    después de guardar (y la única excepción de RN‑05); el guardado conserva
+    ids, `uid` y referencias, y un fallo o un corte durante el guardado no
+    corrompe el archivo.
 11. Aceptación con el catálogo real de JADA (§11.3), con los datos fuera del
     repositorio público.
 12. Documentación al día: `ENTREGA_M1.2.md`, `UI_UX_M1.md` §7, `ARCHITECTURE.md`
@@ -2133,8 +2803,8 @@ M1.2 se aprueba cuando se cumplen **todos**:
 |---|---|---|
 | `domain/resource.rs` | `ResourceKind` (8 tipos, claves `material`…`trabajo`; la variante `Subcontract` se muestra como «Trabajos»); `Resource` con id, tipo, clave, descripción, unidad, familia (texto), costo, fecha; ids validados, costo no negativo, ≤12 decimales; sin unicidad de clave | Ampliar ficha, subtipos, estados, monedas, fórmulas, unicidad por naturaleza |
 | `domain/project.rs` | `currency` (base), `secondary_currency` opcional, `exchange_rate` «moneda base por unidad», validado > 0, sin uso en cálculos | Tres monedas con la dirección de OPUS (DP‑18) |
-| Esquema SQLite | Versión 4; `resource` desde la migración 1 con índice no único `(kind, code)`; `app_meta.format = 'neodapus'`; `application_id` propio | Migración 5; esquema de biblioteca |
-| `store/incremental.rs` | Recursos cambiados: borra e inserta uno por uno | Doble pasada y tablas nuevas |
+| Esquema SQLite | Versión 4; `resource` desde la migración 1 con índice no único `(kind, code)`; `app_meta.format = 'neodapus'`; `application_id` propio; `PRAGMA foreign_keys = ON` al abrir; ninguna función SQL propia ni triggers | Migración 5 con triggers, índices y llaves foráneas del catálogo; función `neodapus_norm` en cada conexión; esquema de biblioteca |
+| `store/incremental.rs` | Recursos cambiados: borra e inserta uno por uno | Guardado en sitio con claves temporales (§8.4.6) y tablas nuevas |
 | `calc/formula.rs` | Parser a árbol, evaluación decimal comprobada, referencias `cantidad`, `pu`, `importe`, `[campo]`, funciones `redondear`, `abs`, `min`, `max` | Vocabulario por uso |
 | `desktop/views/catalog.rs` | Consulta con filtro, orden, selección; aviso de M1.2 | Vistas completas |
 | `app/views.rs` | Vistas de M1.2 registradas: Todos, ocho catálogos, Familias | Fórmulas de costo, Proveedores, Cotizaciones, Biblioteca |
@@ -2185,14 +2855,14 @@ matriz, M1.3); «origen/destino, capacidad y distancia» de fletes no está en l
 ficha [D p. 83–84] y queda para campos personalizados. Ese documento se
 actualiza en M1.2.9.
 
-## Anexo C. Contradicciones encontradas en la revisión 1 y cómo se resolvieron
+## Anexo C. Contradicciones encontradas en las revisiones 1 a 2.1 y cómo se resolvieron
 
 | # | Contradicción o error | Resolución |
 |---|---|---|
 | C1 | Clave única en toda la obra (RN‑03 anterior), con ejemplos y pruebas que la suponían | Única por naturaleza en reglas, flujo de alta, F5, homologación, esquema, índices, migración, pruebas y matriz (DP‑4) |
-| C2 | Sin índice único en la base «porque las obras viejas pueden tener repetidos»: la base no protegía nada | Índice único parcial con marca de repetición heredada y doble pasada en el guardado (§8.4) |
+| C2 | Sin índice único en la base «porque las obras viejas pueden tener repetidos»: la base no protegía nada | Índice único parcial con marca de repetición heredada y doble pasada en el guardado (revisión 2; completado en la 2.2 por C18 y C20) |
 | C3 | Costo base = principal + secundaria × tipo de cambio | `B = C_N/TC_N + C_E/TC_E` con la dirección de OPUS [D p. 48] (DP‑10) |
-| C4 | Fórmulas de costo fuera de M1.2 e índices 1–6 sustituidos por campos personalizados | Fórmulas e índices en M1.2 (DP‑11); se corrigió también que la revisión 1 decía que los índices 4–6 «devuelven la cantidad»: son los de la moneda extranjera [D p. 72, 238] |
+| C4 | Fórmulas de costo fuera de M1.2 e índices 1–6 sustituidos por campos personalizados | Fórmulas e índices en M1.2 (DP‑11). La revisión 1 decía que los índices 4–6 «devuelven la cantidad»; la pág. 238 los asigna a la moneda extranjera y la pág. 72, con su texto cortado, también los relaciona con la cantidad en los desgloses (véase C24) |
 | C5 | Cotizaciones solo sin IVA | Ambas modalidades con tasa indicada (DP‑12) |
 | C6 | Eliminar un recurso borraba su historial, cotizaciones y adjuntos; existía una depuración del historial y de los homologados | Se desactiva si tiene información relacionada; sin purga en M1.2 (DP‑15) |
 | C7 | Si cualquier registro de historial impidiera eliminar, ningún recurso con precio se podría eliminar (todos tienen registro inicial) | El registro inicial no cuenta como información relacionada (RN‑44) |
@@ -2205,4 +2875,17 @@ actualiza en M1.2.9.
 | C14 | Ocho entregas con la biblioteca y F5 juntas y sin lugar para monedas y fórmulas | Nueve entregas secuenciales sin dependencias circulares (§10) |
 | C15 | Campos personalizados calculados podían usar el costo final y las fórmulas de costo podrían leerlos | Los calculados del catálogo no entran a las fórmulas de costo (RN‑65), así no hay ciclos |
 | C16 | La revisión 1 mostraba en un ejemplo de pantalla nombres de obras reales | Se usan nombres genéricos (ya corregido al subir la revisión 1) |
-| C17 | Las FK se citaban como protección contra borrar un recurso con historial, pero el registro inicial también es historial | La regla RN‑45 vive en el dominio; las FK protegen renglones de cotización y homologaciones, y el borrado permitido de un recurso incluye su registro inicial |
+| C17 | Las FK se citaban como protección contra borrar un recurso con historial, pero el registro inicial también es historial | La regla RN‑45 vive en el dominio; las FK protegen renglones de cotización y homologaciones, y el borrado permitido de un recurso incluye su registro inicial (completado en la 2.2 por C22) |
+
+Revisión 2.2 (auditoría técnica de Antonio):
+
+| # | Contradicción o error | Resolución |
+|---|---|---|
+| C18 | El índice parcial dependía de que `legacy_dup` y `code_norm` fueran honestos: un `INSERT` con `legacy_dup = 1` o una `code_norm` falsa lo eludían, contra el criterio de M1.2.1 de rechazar un duplicado por SQL directo; además, al abrir se «corregían» marcas incoherentes | Función `neodapus_norm` en cada conexión, triggers que validan `code_norm`, prohíben poner la marca, exigen ancla y la promueven; marcas solo desde la migración; un archivo incoherente se rechaza (§8.4, RN‑04, RN‑05) |
+| C19 | §3.5 y §4.3 aplicaban la fórmula antes de convertir (`F = f_N(C_N)/TC_N + …`), al revés de la pág. 238 | Convertir, aplicar y sumar (RN‑15); análisis por capas del manual (§3.5); ejemplo con los dos órdenes (§4.3); `costo_nacional` para la lectura literal de la fórmula extranjera (RN‑23) |
+| C20 | El guardado en dos pasadas borraba y reinsertaba recursos: con llaves foráneas falla o se lleva datos dependientes, y cambiar ids rompe referencias | Guardado en sitio con claves temporales (§8.4.6) |
+| C21 | RN‑16 decía que cambiar un factor recalcula los costos y no reescribe el historial, y RN‑19 exigía que el último registro coincidiera con la ficha sin decir qué se compara: tras cambiar un factor o una fórmula aparecerían correcciones falsas | Datos capturados contra derivados (RN‑16); fotografía de parámetros y resultados en cada registro (RN‑18); invariante solo sobre lo capturado (RN‑19) |
+| C22 | Un recurso que estuvo en una homologación revertida no contaba como información relacionada, aunque su registro lo referencia; no se decía qué borra una cascada | RN‑44 y RN‑45 cuentan cualquier registro de homologación; CASCADE solo en datos dependientes y en el registro inicial con guardia; RESTRICT y triggers en lo histórico; orden de la eliminación (§8.7) |
+| C23 | RN‑20 quitaba el registro al deshacer un cambio de precio también después de guardar, lo que choca con un historial que SQLite protege | Antes de guardar se quita; después se agrega un registro `deshacer` (RN‑20); reglas de deshacer después de guardar en §9.2 |
+| C24 | C4 de la revisión 2.1 afirmaba que leer «cantidad» en los índices 4–6 era un error, pero el texto de la pág. 72 está cortado y sí menciona fórmulas que dan la cantidad en los desgloses | Se presenta como ambigüedad: en M1.2 son variables de la fórmula extranjera; el uso en desgloses se revisa en M1.3 (§3.5 c, T17) |
+| C25 | El título de §2.3 decía «una excepción por decidir» cuando DP‑9 y DP‑18 ya estaban aprobadas | Título y texto corregidos; no queda ninguna mención de decisiones pendientes |
