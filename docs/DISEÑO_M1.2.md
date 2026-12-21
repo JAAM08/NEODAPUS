@@ -5,7 +5,7 @@
 > pruebas, dependencias ni datos. M1.2 no ha empezado: este documento se
 > revisa y aprueba antes de programar M1.2.1.
 >
-> Revisión 2 · 21/12/2026 · Base del repositorio: `main` en `e4d6443` (revisión 1
+> Revisión 2.1 · 21/12/2026 · Base del repositorio: `main` en `e4d6443` (revisión 1
 > de este documento) sobre el cierre de M1.1 (`e7ff9b7`, bitácora D-050) ·
 > Esquema de obra vigente: versión 4.
 
@@ -15,6 +15,7 @@
 |---|---|---|
 | 1 | 21/12/2026 | Primera versión: análisis del manual, propuesta y 16 decisiones pendientes |
 | 2 | 21/12/2026 | Se aplican los dictámenes de Antonio a las 16 decisiones (§14) y la corrección sobre «Matrices donde se usa»; se sincroniza todo el documento: clave única por naturaleza, biblioteca `.neodapuslib`, tres monedas con el tipo de cambio en la dirección de OPUS, fórmulas de costo de los recursos en M1.2, IVA en cotizaciones, eliminación que protege la información histórica, consulta de utilización con fuente simulada, entregas reorganizadas en nueve |
+| 2.1 | 21/12/2026 | Antonio aprueba DP‑17 (SHA‑256 con `sha2`) y DP‑18 (pestaña Monedas); se anotan como aprobadas. No queda ninguna decisión de diseño pendiente |
 
 ## Índice
 
@@ -32,7 +33,7 @@
 11. Estrategia de pruebas
 12. Matriz de trazabilidad
 13. Riesgos técnicos
-14. Decisiones: dictámenes y pendientes
+14. Decisiones y dictámenes
 15. Criterios generales para aprobar M1.2
 
 Anexo A. Estado actual del código que toca M1.2
@@ -187,10 +188,11 @@ usa y adjuntar archivo [D p. 116–121].
 **Entregas.** Nueve entregas pequeñas y secuenciales (§10): se agregó una
 para monedas y fórmulas, y la integración final pasó a M1.2.9.
 
-**Lo que aún pide aprobación** (§14.2): dos puntos que salieron al aplicar los
-dictámenes: el algoritmo y la biblioteca del hash de los adjuntos (DP‑17) y
-el reemplazo del campo «Tipo de cambio» de Datos de la obra de M1.0/M1.1 por la
-configuración de tres monedas (DP‑18).
+**Decisiones nuevas, ya aprobadas** (§14.2): al aplicar los dictámenes salieron
+dos puntos más, que Antonio aprobó el 21/12/2026: SHA‑256 con el crate `sha2`
+para el hash de los adjuntos (DP‑17) y el reemplazo del campo «Tipo de cambio»
+de Datos de la obra de M1.0/M1.1 por la configuración de tres monedas (DP‑18).
+No queda ninguna decisión de diseño pendiente.
 
 ---
 
@@ -244,7 +246,7 @@ configuración de tres monedas (DP‑18).
 - **Dos cambios a comportamientos existentes que salen de los dictámenes:**
   F5 en las vistas de catálogo (aprobado, DP‑9) y el reemplazo del campo
   «Tipo de cambio» de Datos de la obra por la configuración de tres monedas,
-  que invierte el sentido del factor (DP‑18, pendiente de aprobación). Ninguno
+  que invierte el sentido del factor (DP‑18, aprobado). Ninguno
   cambia importes: hoy ningún cálculo usa el tipo de cambio.
 
 ---
@@ -862,7 +864,8 @@ Todas [P] salvo marca distinta. Las que vienen de un dictamen llevan [A].
   que informa el sistema); aviso al 80 %.
 - **RN‑57** Integridad: se calcula un **hash** al agregar y se guarda con su
   algoritmo; al abrir o restaurar el adjunto se vuelve a calcular y, si no
-  coincide, se avisa y no se abre (DP‑17 decide el algoritmo).
+  coincide, se avisa y no se abre. El algoritmo es SHA‑256 con el crate `sha2`
+  [A DP‑17]; se guarda `hash_algorithm = 'sha256'` por si algún día cambia.
 - **RN‑58** Nombre: se toma solo el nombre (sin carpeta), máximo 180
   caracteres, sin caracteres de control ni los que Windows prohíbe
   (`< > : " / \ | ? *`), sin nombres reservados de Windows (`CON`, `PRN`, `AUX`,
@@ -1751,7 +1754,8 @@ siguiente.
 ### M1.2.2 · Tres monedas y fórmulas de costo
 
 - **Objetivo:** costo base y costo final correctos y reproducibles.
-- **Incluye:** pestaña Monedas de Datos de la obra (tras aprobar DP‑18);
+- **Incluye:** pestaña Monedas de Datos de la obra, que reemplaza el campo
+  «Tipo de cambio» [A DP‑18];
   `SetCurrencies` con vista previa; cálculo `B` y `F` (RN‑15); vista «Fórmulas
   de costo» por naturaleza y moneda; fórmulas particulares e índices en el
   modelo; generalización del motor de fórmulas con vocabulario por uso;
@@ -1877,11 +1881,11 @@ siguiente.
 ### M1.2.8 · Adjuntos y campos personalizados del catálogo
 
 - **Objetivo:** documentar recursos y extender su ficha.
-- **Incluye:** adjuntos con RN‑56 a RN‑63 (después de aprobar DP‑17); campos del
+- **Incluye:** adjuntos con RN‑56 a RN‑63 (hash SHA‑256, DP‑17); campos del
   catálogo con RN‑64 a RN‑68; importar campos de otra obra o de la biblioteca.
 - **Afecta:** `store` (blobs por partes), nuevos `app/attachments.rs` y
-  `app/resource_fields.rs`, `calc/custom.rs`, `Cargo.toml` si DP‑17 agrega una
-  dependencia.
+  `app/resource_fields.rs`, `calc/custom.rs`, `Cargo.toml` (dependencia directa
+  `sha2`, DP‑17).
 - **Aceptación:** un PDF de 25 MB exactos se guarda, se respalda en `.zip`, se
   restaura y se abre con el mismo hash; uno de 25 MB + 1 byte se rechaza; un
   ejecutable renombrado a `.pdf` se rechaza por su firma; un documento con
@@ -2044,7 +2048,7 @@ impresa (PDF = impresa + 2, según la revisión visual).
 
 ---
 
-## 14. Decisiones: dictámenes y pendientes
+## 14. Decisiones y dictámenes
 
 ### 14.1 Las 16 decisiones (estado definitivo)
 
@@ -2056,7 +2060,7 @@ impresa (PDF = impresa + 2, según la revisión visual).
 | DP‑4 | Ámbito de la clave única | **Cambiada: única por naturaleza**, normalizada; heredadas abren como advertencia; no se crean nuevas; estrategia dominio + SQLite | RN‑01 a RN‑07, §6.1, §6.4, §6.7, §8.3, §8.4, §8.5, §11.2, T10–T11 |
 | DP‑5 | Familias | **Aprobada: compartidas**, dos niveles, filtros por tipo | RN‑29 a RN‑33 |
 | DP‑6 | Homologación con unidades distintas | **Aprobada: bloquear en M1.2**; misma naturaleza y unidad; vista previa; conserva historia; reversible; sin conversiones | RN‑50 a RN‑55, §6.7 |
-| DP‑7 | Adjuntos | **Aprobada: dentro del archivo**, 25 MB y 300 MB, tamaño real, hash, nombres, temporales seguros, respaldo sin pérdida, copia temporal, nunca ejecutar, controles de tipo de contenido | RN‑56 a RN‑63, §8.3; el algoritmo del hash queda en DP‑17 |
+| DP‑7 | Adjuntos | **Aprobada: dentro del archivo**, 25 MB y 300 MB, tamaño real, hash, nombres, temporales seguros, respaldo sin pérdida, copia temporal, nunca ejecutar, controles de tipo de contenido | RN‑56 a RN‑63, §8.3; algoritmo del hash: DP‑17 |
 | DP‑8 | `uid` | **Aprobada: UUID v4 como dependencia directa**; id local, `uid` e id de archivo separados | RN‑01, §8.2 |
 | DP‑9 | Tecla F5 | **Aprobada: contextual** en vistas de catálogo; global fuera; Ctrl+F global; no intercepta texto, editores ni diálogos | §6.4, §7.6, §10 M1.2.6 |
 | DP‑10 | Monedas | **Aprobada con cambios: tres monedas desde M1.2** con `B = C_N/TC_N + C_E/TC_E`; precisión, redondeo, validación, monedas no usadas, persistencia, factores en el historial, cambios posteriores y precios históricos definidos | §3.4, §4.3, RN‑13 a RN‑21, §8.3, §10 M1.2.2; el cambio de la pantalla de M1.1 queda en DP‑18 |
@@ -2067,12 +2071,12 @@ impresa (PDF = impresa + 2, según la revisión visual).
 | DP‑15 | Recurso con historial, cotizaciones o adjuntos | **Cambiada: se protege la historia**; con información relacionada se desactiva; sin purga en M1.2 | RN‑43 a RN‑49, §8.7 |
 | DP‑16 | Revisión contra el PDF original | **Aprobada y realizada** (revisión visual de Antonio; PDF = impresa + 2) | §0.2, §12 |
 
-### 14.2 Decisiones nuevas que necesitan aprobación
+### 14.2 Decisiones nuevas (aprobadas)
 
-| # | Decisión | Por qué surge | Opciones | Recomiendo |
+| # | Decisión | Por qué surge | Opciones | Dictamen de Antonio (21/12/2026) |
 |---|---|---|---|---|
-| DP‑17 | Algoritmo y biblioteca del hash de adjuntos | DP‑7 exige hash de integridad y ninguna dependencia directa del proyecto calcula uno | a) SHA‑256 con el crate `sha2` (dependencia nueva) · b) CRC32 con `crc32fast` (ya está en `Cargo.lock` como dependencia transitiva; detecta corrupción accidental, no alteración intencional) | **a) SHA‑256 con `sha2`**: es el estándar para integridad, el costo es pequeño y el algoritmo queda guardado en el esquema (`hash_algorithm`) por si se cambia |
-| DP‑18 | Reemplazar el campo «Tipo de cambio» de Datos de la obra (M1.0/M1.1) | DP‑10 pide la dirección de OPUS; hoy el campo dice «moneda base por unidad» (la dirección contraria) y no lo usa ningún cálculo | a) Reemplazarlo por la pestaña Monedas con la dirección de OPUS y migrar el valor (1 / valor, con aviso) · b) Conservar el campo viejo y agregar uno nuevo | **a)**: un solo concepto de tipo de cambio en el programa; ningún importe cambia porque nadie lo usaba |
+| DP‑17 | Algoritmo y biblioteca del hash de adjuntos | DP‑7 exige hash de integridad y ninguna dependencia directa del proyecto calcula uno | a) SHA‑256 con el crate `sha2` (dependencia nueva) · b) CRC32 con `crc32fast` (ya está en `Cargo.lock` como dependencia transitiva; detecta corrupción accidental, no alteración intencional) | **Aprobada: a) SHA‑256 con `sha2`**, dependencia directa nueva que se agrega en M1.2.8; el algoritmo queda guardado en el esquema (`hash_algorithm`) |
+| DP‑18 | Reemplazar el campo «Tipo de cambio» de Datos de la obra (M1.0/M1.1) | DP‑10 pide la dirección de OPUS; hoy el campo dice «moneda base por unidad» (la dirección contraria) y no lo usa ningún cálculo | a) Reemplazarlo por la pestaña Monedas con la dirección de OPUS y migrar el valor (1 / valor, con aviso) · b) Conservar el campo viejo y agregar uno nuevo | **Aprobada: a)** pestaña Monedas en la dirección de OPUS; el valor anterior se migra como 1/valor con aviso; ningún importe cambia porque nadie lo usaba |
 
 ### 14.3 Recomendaciones que no requieren decisión
 
@@ -2137,7 +2141,7 @@ M1.2 se aprueba cuando se cumplen **todos**:
 | Tecla F5 | Hoy enfoca la búsqueda global en todas partes | Contextual (DP‑9) |
 | Campos personalizados (M1.1) | Solo de la hoja | Campos del catálogo |
 | Versiones (M1.1) | Copia del árbol con PU; sin recursos | Sin cambio; dependencia de M1.3 |
-| `Cargo.lock` | `uuid` 1.29.3 y `crc32fast` 1.5.6 como transitivas; sin `sha2` | `uuid` directa (DP‑8); hash según DP‑17 |
+| `Cargo.lock` | `uuid` 1.29.3 y `crc32fast` 1.5.6 como transitivas; sin `sha2` | `uuid` directa (DP‑8); `sha2` directa (DP‑17) |
 
 ## Anexo B. Campos de la ficha por tipo
 
