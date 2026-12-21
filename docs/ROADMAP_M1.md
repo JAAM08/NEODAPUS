@@ -54,7 +54,9 @@ decidido: NEODAPUS, técnico `neodapus`, extensión `.neodapus`.
 `docs/ENTREGA_M1.1.md`). Prueba de cierre (21/12/2026): se hizo con la
 cotización final que mandó Antonio (47 conceptos, no 44) y cuadra al centavo;
 queda provisional hasta tener el precio definitivo de la luminaria. Los datos
-del cliente están fuera del repositorio (bitácora D-040).
+del cliente están fuera del repositorio (bitácora D-040). Cierre del plan
+(21/12/2026): importar parámetros de otra obra, eliminar obra a la papelera,
+respaldo en .zip y agrupadores con unidad y cantidad (D-041 a D-044).
 
 ## M1.2 · Catálogos de recursos
 Captura, edición y eliminación segura en los 8 catálogos; familias y

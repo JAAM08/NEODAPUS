@@ -27,7 +27,16 @@ pub fn concept_amount(node: &BudgetNode, policy: &RoundingPolicy) -> Option<Mone
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BudgetTotals {
     amounts: HashMap<NodeId, Money>,
-    /// Costo directo: suma de los importes de todos los conceptos.
+    /// Precio unitario de cada agrupador: suma de los importes de sus hijos.
+    group_prices: HashMap<NodeId, Money>,
+    /// Cantidad (ya redondeada) por la que se multiplica un agrupador, cuando
+    /// la obra permite cantidad en agrupadores y este tiene una distinta de 0.
+    group_multipliers: HashMap<NodeId, neodapus_domain::Quantity>,
+    /// Producto de las cantidades de los agrupadores que contienen al
+    /// elemento (solo cuando no es 1): su importe pesa eso en el costo directo.
+    scales: HashMap<NodeId, rust_decimal::Decimal>,
+    /// Costo directo: suma de los importes del primer nivel (con cantidad en
+    /// agrupadores, ya multiplicados).
     pub direct_cost: Money,
     pub concept_count: usize,
     pub group_count: usize,
@@ -42,7 +51,7 @@ impl BudgetTotals {
         let mut t = BudgetTotals::default();
         let mut total = Some(Money::ZERO);
         for root in budget.roots() {
-            let amount = t.visit(budget, *root, policy);
+            let amount = t.visit(budget, *root, policy, rust_decimal::Decimal::ONE);
             total = total.and_then(|s| amount.and_then(|a| s.0.checked_add(a.0)).map(Money));
         }
         match total {
@@ -54,10 +63,19 @@ impl BudgetTotals {
 
     /// Devuelve el importe del elemento, o `None` si se desbordó él o algo
     /// dentro de él.
-    fn visit(&mut self, budget: &Budget, id: NodeId, policy: &RoundingPolicy) -> Option<Money> {
+    fn visit(
+        &mut self,
+        budget: &Budget,
+        id: NodeId,
+        policy: &RoundingPolicy,
+        scale: rust_decimal::Decimal,
+    ) -> Option<Money> {
         let Some(node) = budget.get(id) else {
             return Some(Money::ZERO);
         };
+        if scale != rust_decimal::Decimal::ONE {
+            self.scales.insert(id, scale);
+        }
         let amount = match node.kind {
             NodeKind::Concept => {
                 self.concept_count += 1;
@@ -65,12 +83,28 @@ impl BudgetTotals {
             }
             NodeKind::Group => {
                 self.group_count += 1;
+                let multiplier = (policy.group_quantities && !node.quantity.is_zero())
+                    .then(|| node.quantity.round(policy.quantity_decimals, policy.strategy));
+                // Si el producto se desborda, la participación de los hijos
+                // queda sin escala (el importe del agrupador ya lo reporta).
+                let child_scale = multiplier.and_then(|q| scale.checked_mul(q.0)).unwrap_or(scale);
                 let mut sum = Some(Money::ZERO);
                 for child in node.children() {
-                    let child_amount = self.visit(budget, *child, policy);
+                    let child_amount = self.visit(budget, *child, policy, child_scale);
                     sum = sum.and_then(|s| child_amount.and_then(|c| s.0.checked_add(c.0)).map(Money));
                 }
-                sum
+                if let Some(pu) = sum {
+                    self.group_prices.insert(id, pu);
+                }
+                // Con cantidad: importe = cantidad × (suma de sus hijos), como
+                // un renglón de concepto (bitácora D-041).
+                if let Some(q) = multiplier {
+                    self.group_multipliers.insert(id, q);
+                    sum.and_then(|pu| pu.0.checked_mul(q.0))
+                        .map(|p| Money(p).round(policy.amount_decimals, policy.strategy))
+                } else {
+                    sum
+                }
             }
         };
         match amount {
@@ -87,12 +121,26 @@ impl BudgetTotals {
         self.amounts.get(&id).copied().unwrap_or(Money::ZERO)
     }
 
+    /// Precio unitario de un agrupador (la suma de los importes de sus hijos).
+    pub fn group_price(&self, id: NodeId) -> Option<Money> {
+        self.group_prices.get(&id).copied()
+    }
+
+    /// Cantidad por la que se multiplica el agrupador, si se multiplica.
+    pub fn group_multiplier(&self, id: NodeId) -> Option<neodapus_domain::Quantity> {
+        self.group_multipliers.get(&id).copied()
+    }
+
     /// Participación del elemento en el costo directo, en puntos porcentuales.
+    /// Dentro de agrupadores con cantidad cuenta su importe multiplicado por
+    /// esas cantidades, para que los hijos sumen lo mismo que su agrupador.
     pub fn share_percent(&self, id: NodeId) -> Option<rust_decimal::Decimal> {
         if self.direct_cost.is_zero() {
             return None;
         }
-        let ratio = self.amount(id).0.checked_div(self.direct_cost.0)?;
+        let scale = self.scales.get(&id).copied().unwrap_or(rust_decimal::Decimal::ONE);
+        let weighted = self.amount(id).0.checked_mul(scale)?;
+        let ratio = weighted.checked_div(self.direct_cost.0)?;
         Some(ratio.checked_mul(rust_decimal::Decimal::ONE_HUNDRED)?.round_dp(2))
     }
 }
@@ -100,6 +148,68 @@ impl BudgetTotals {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn group_q(code: &str, q: rust_decimal::Decimal) -> BudgetNode {
+        let mut g = BudgetNode::group(code, code);
+        g.unit = "lote".into();
+        g.quantity = neodapus_domain::Quantity(q);
+        g
+    }
+
+    #[test]
+    fn group_quantity_multiplies_like_a_concept_row() {
+        // Ejemplo del manual de referencia: Preliminares, lote, 2.00 × $99,711.76 = $199,423.52.
+        let mut b = Budget::new();
+        let g = b.insert(None, None, group_q("01", dec!(2))).unwrap();
+        b.insert(Some(g), None, concept(dec!(1), dec!(99711.76))).unwrap();
+        let on = RoundingPolicy { group_quantities: true, ..Default::default() };
+        let t = BudgetTotals::compute(&b, &on);
+        assert_eq!(t.group_price(g).unwrap().0, dec!(99711.76));
+        assert_eq!(t.amount(g).0, dec!(199423.52));
+        assert_eq!(t.direct_cost.0, dec!(199423.52));
+        // Con la opción apagada la cantidad no se usa.
+        let off = BudgetTotals::compute(&b, &RoundingPolicy::default());
+        assert_eq!(off.amount(g).0, dec!(99711.76));
+        assert!(off.group_multiplier(g).is_none());
+    }
+
+    #[test]
+    fn nested_group_quantities_multiply_through_the_tree() {
+        // Edificio × 3 { Departamento × 4 { concepto 10 × $1.50 = 15.00 }, concepto 1 × $5.00 }
+        let mut b = Budget::new();
+        let edificio = b.insert(None, None, group_q("E", dec!(3))).unwrap();
+        let depto = b.insert(Some(edificio), None, group_q("D", dec!(4))).unwrap();
+        let c1 = b.insert(Some(depto), None, concept(dec!(10), dec!(1.50))).unwrap();
+        b.insert(Some(edificio), None, concept(dec!(1), dec!(5))).unwrap();
+        // Un agrupador sin cantidad (0) suma normal.
+        let suelto = b.insert(None, None, BudgetNode::group("S", "sin cantidad")).unwrap();
+        b.insert(Some(suelto), None, concept(dec!(2), dec!(0.333))).unwrap(); // 2 × 0.33 = 0.66
+        let p = RoundingPolicy { group_quantities: true, ..Default::default() };
+        let t = BudgetTotals::compute(&b, &p);
+        assert_eq!(t.amount(c1).0, dec!(15.00), "los conceptos no cambian");
+        assert_eq!(t.amount(depto).0, dec!(60.00)); // 4 × 15.00
+        assert_eq!(t.group_price(edificio).unwrap().0, dec!(65.00)); // 60 + 5
+        assert_eq!(t.amount(edificio).0, dec!(195.00)); // 3 × 65
+        assert_eq!(t.amount(suelto).0, dec!(0.66));
+        assert_eq!(t.direct_cost.0, dec!(195.66));
+        assert_eq!(t.share_percent(edificio), Some(dec!(99.66)));
+        // Los conceptos pesan con las cantidades de sus agrupadores:
+        // c1 = 15.00 × 4 × 3 = 180.00 de 195.66.
+        assert_eq!(t.share_percent(c1), Some(dec!(92.00)));
+        assert_eq!(t.share_percent(depto), Some(dec!(92.00)));
+    }
+
+    #[test]
+    fn group_quantity_is_rounded_then_multiplied() {
+        let mut b = Budget::new();
+        let g = b.insert(None, None, group_q("G", dec!(1.2345))).unwrap(); // → 1.235 (3 dec)
+        b.insert(Some(g), None, concept(dec!(1), dec!(10.01))).unwrap();
+        let p = RoundingPolicy { group_quantities: true, ..Default::default() };
+        let t = BudgetTotals::compute(&b, &p);
+        // 1.235 × 10.01 = 12.36235 → 12.36
+        assert_eq!(t.amount(g).0, dec!(12.36));
+        assert_eq!(t.group_multiplier(g).unwrap().0, dec!(1.235));
+    }
     use neodapus_domain::{Quantity, RoundingStrategy};
     use rust_decimal_macros::dec;
 

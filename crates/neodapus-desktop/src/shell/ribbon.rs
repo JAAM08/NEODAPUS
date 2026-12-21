@@ -263,7 +263,7 @@ fn project_menu(app: &mut NeoApp, ctx: &egui::Context, anchor: egui::Pos2) {
                 ui.label(RichText::new("Respaldar y restaurar").size(11.0).color(pal.text_muted));
                 item(ui, Icon::Backup, "    Respaldar", "", Action::Backup, has);
                 item(ui, Icon::Restore, "    Restaurar", "", Action::Restore, true);
-                menu_future(ui, &pal, Some(Icon::Delete), "Eliminar", Stage::M1_1, "Eliminar el archivo de una obra");
+                item(ui, Icon::Delete, "Eliminar", "", Action::DeleteProjectFile, true);
                 ui.separator();
                 menu_future(ui, &pal, Some(Icon::Lock), "Proteger", Stage::M1_9, "Proteger la obra con contraseña");
                 menu_future(ui, &pal, Some(Icon::People), "Usuarios y permisos", Stage::M2, "Permisos por usuario");

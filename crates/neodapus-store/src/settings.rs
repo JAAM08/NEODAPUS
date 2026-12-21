@@ -39,7 +39,7 @@ fn small_uint(v: i64, what: &str, max: u32) -> Result<u32, StoreFailure> {
         .ok_or_else(|| StoreFailure(format!("valor inválido en {what} ({v}); debe estar entre 0 y {max}")))
 }
 
-fn flag(v: i64, what: &str) -> Result<bool, StoreFailure> {
+pub(crate) fn flag(v: i64, what: &str) -> Result<bool, StoreFailure> {
     match v {
         0 => Ok(false),
         1 => Ok(true),
@@ -255,6 +255,7 @@ pub fn write_version(tx: &Transaction<'_>, v: &BudgetVersion, sort_index: usize)
             r.strategy.key()
         ],
     )?;
+    tx.execute("UPDATE budget_version SET group_quantities = ?1 WHERE id = ?2", params![r.group_quantities, id])?;
     let mut w = TreeWriter::new(tx, Tree::Version(id))?;
     rows += w.insert_all(&v.budget)?;
     Ok(rows)
@@ -274,7 +275,7 @@ pub fn read_versions(conn: &Connection) -> Result<VersionList, StoreFailure> {
         let mut stmt = conn
             .prepare(
                 "SELECT id, kind, name, created, notes, frozen, quantity_decimals, unit_price_decimals,
-                    amount_decimals, rounding_strategy FROM budget_version ORDER BY sort_index",
+                    amount_decimals, rounding_strategy, group_quantities FROM budget_version ORDER BY sort_index",
             )
             .map_err(fail(ctx))?;
         let mapped = stmt
@@ -284,6 +285,7 @@ pub fn read_versions(conn: &Connection) -> Result<VersionList, StoreFailure> {
                     [r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?],
                     [r.get::<_, i64>(5)?, r.get::<_, i64>(6)?, r.get::<_, i64>(7)?, r.get::<_, i64>(8)?],
                     r.get::<_, String>(9)?,
+                    r.get::<_, i64>(10)?,
                 ))
             })
             .map_err(fail(ctx))?;
@@ -292,7 +294,7 @@ pub fn read_versions(conn: &Connection) -> Result<VersionList, StoreFailure> {
         }
     }
     let mut items = Vec::with_capacity(heads.len());
-    for (id, [kind, name, created, notes], [frozen, qd, pd, ad], strategy) in heads {
+    for (id, [kind, name, created, notes], [frozen, qd, pd, ad], strategy, gq) in heads {
         let what = format!("la versión «{name}»");
         let max = RoundingPolicy::MAX_DECIMALS;
         items.push(BudgetVersion {
@@ -309,6 +311,7 @@ pub fn read_versions(conn: &Connection) -> Result<VersionList, StoreFailure> {
                 amount_decimals: small_uint(ad, &format!("los decimales de importe de {what}"), max)?,
                 strategy: RoundingStrategy::from_key(&strategy)
                     .ok_or_else(|| StoreFailure(format!("criterio de redondeo desconocido «{strategy}» en {what}")))?,
+                group_quantities: flag(gq, &format!("la cantidad en agrupadores de {what}"))?,
             },
             budget: read_tree(conn, Tree::Version(id))?,
             name,

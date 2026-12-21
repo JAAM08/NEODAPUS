@@ -319,7 +319,7 @@ fn keyboard(app: &mut NeoApp, ui: &mut egui::Ui, rows: &[VisibleRow]) {
     }
 }
 
-fn cell_text(app: &NeoApp, id: NodeId, key: ColumnKey) -> String {
+pub(crate) fn cell_text(app: &NeoApp, id: NodeId, key: ColumnKey) -> String {
     let Some(s) = app.session.as_ref() else { return String::new() };
     let Some(n) = s.doc().budget.get(id) else { return String::new() };
     let r = s.doc().info.rounding;
@@ -344,9 +344,15 @@ fn cell_text(app: &NeoApp, id: NodeId, key: ColumnKey) -> String {
     match col {
         BudgetColumn::Code => n.code.clone(),
         BudgetColumn::Description => n.description.clone(),
-        BudgetColumn::Unit => n.unit.clone(),
+        BudgetColumn::Unit if !n.is_group() || r.group_quantities => n.unit.clone(),
         BudgetColumn::Quantity if !n.is_group() => n.quantity.format(r.quantity_decimals),
+        // Agrupador con cantidad (si la obra lo permite): se ve como un
+        // renglón de concepto, con precio unitario = suma de sus hijos.
+        BudgetColumn::Quantity if r.group_quantities && !n.quantity.is_zero() => n.quantity.format(r.quantity_decimals),
         BudgetColumn::UnitPrice if !n.is_group() => n.unit_price.format(r.unit_price_decimals),
+        BudgetColumn::UnitPrice if s.totals().group_multiplier(id).is_some() => {
+            s.totals().group_price(id).map(|p| p.format(r.amount_decimals)).unwrap_or_default()
+        }
         BudgetColumn::Amount => s.totals().amount(id).format(r.amount_decimals),
         BudgetColumn::Share => s.totals().share_percent(id).map(|p| format!("{p:.2} %")).unwrap_or_default(),
         BudgetColumn::Origin if !n.is_group() => n.price_origin.label().to_string(),
@@ -360,11 +366,20 @@ fn formula_error(app: &NeoApp, id: NodeId, key: ColumnKey) -> Option<String> {
     app.session.as_ref()?.custom_values().get(id, fid)?.clone().err()
 }
 
+/// ¿Se puede capturar esta celda?
+pub(crate) fn is_editable(app: &NeoApp, id: NodeId, key: ColumnKey) -> bool {
+    editable(app, id, key)
+}
+
 fn editable(app: &NeoApp, id: NodeId, key: ColumnKey) -> bool {
     let Some(s) = app.session.as_ref() else { return false };
     let Some(n) = s.doc().budget.get(id) else { return false };
     match key {
-        ColumnKey::Builtin(b) => b.field().is_some_and(|f| f.applies_to(n.kind)),
+        ColumnKey::Builtin(b) => {
+            b.field().is_some_and(|f| f.applies_to(n.kind))
+                // Unidad y cantidad de un agrupador, solo si la obra lo permite.
+                && (!n.is_group() || s.doc().info.rounding.group_quantities)
+        }
         ColumnKey::Custom(fid) => s.doc().sheet.field(fid).is_some_and(|f| f.kind.is_capturable()),
     }
 }

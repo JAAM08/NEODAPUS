@@ -107,7 +107,14 @@ pub fn read_tree(conn: &Connection, tree: Tree) -> Result<Budget, StoreFailure> 
             let kind = NodeKind::from_key(&kind)
                 .ok_or_else(|| StoreFailure(format!("tipo de elemento desconocido «{kind}»")))?;
             let mut node = match kind {
-                NodeKind::Group => BudgetNode::group(code, description),
+                NodeKind::Group => {
+                    // Un agrupador guarda unidad y cantidad (se usan si la obra
+                    // permite cantidad en agrupadores); su precio se calcula.
+                    let mut g = BudgetNode::group(code, description);
+                    g.unit = unit;
+                    g.quantity = Quantity(dec_from_sql(&qty, "cantidad")?);
+                    g
+                }
                 NodeKind::Concept => BudgetNode::concept(
                     code,
                     description,

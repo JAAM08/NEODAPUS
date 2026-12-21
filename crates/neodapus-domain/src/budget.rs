@@ -235,7 +235,10 @@ impl NodeField {
     pub fn applies_to(self, kind: NodeKind) -> bool {
         match self {
             Self::Code | Self::Description | Self::Notes => true,
-            Self::Unit | Self::Quantity | Self::UnitPrice => kind == NodeKind::Concept,
+            // Unidad y cantidad de un agrupador se usan solo si la obra lo
+            // permite (parámetro de cálculo); su precio unitario se calcula.
+            Self::Unit | Self::Quantity => true,
+            Self::UnitPrice => kind == NodeKind::Concept,
         }
     }
 }
@@ -430,8 +433,8 @@ impl Budget {
         node.parent = parent;
         node.children.clear();
         if node.kind == NodeKind::Group {
-            node.unit.clear();
-            node.quantity = Quantity::ZERO;
+            // El precio de un agrupador siempre se calcula; su unidad y su
+            // cantidad se conservan (pegar, deshacer, versiones).
             node.unit_price = Money::ZERO;
         }
         self.nodes.insert(id, node);
@@ -694,7 +697,10 @@ mod tests {
     #[test]
     fn set_field_validates_kind_and_sign() {
         let (mut b, cap, c1, _) = sample();
-        assert!(b.set_field(cap, NodeField::Quantity, NodeValue::Quantity(Quantity(dec!(1)))).is_err());
+        // Un agrupador no tiene precio propio (se calcula), pero sí cantidad.
+        assert!(b.set_field(cap, NodeField::UnitPrice, NodeValue::Money(Money(dec!(1)))).is_err());
+        assert!(b.set_field(cap, NodeField::Quantity, NodeValue::Quantity(Quantity(dec!(2)))).is_ok());
+        assert!(b.set_field(cap, NodeField::Quantity, NodeValue::Quantity(Quantity(dec!(-1)))).is_err());
         assert!(b.set_field(c1, NodeField::Quantity, NodeValue::Quantity(Quantity(dec!(-1)))).is_err());
         assert!(b.set_field(c1, NodeField::Unit, NodeValue::Money(Money::ZERO)).is_err());
         let old = b.set_field(c1, NodeField::Description, NodeValue::Text("Trazo y nivelación".into())).unwrap();

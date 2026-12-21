@@ -297,6 +297,7 @@ impl SqliteStore {
                 i.contract.advance_percent.0.to_string(),
             ],
         )?;
+        tx.execute("UPDATE project SET group_quantities = ?1 WHERE id = 1", [i.rounding.group_quantities])?;
         for (role, p) in [("cliente", &i.client), ("concursante", &i.contractor)] {
             rows += tx.execute(
                 "INSERT INTO party (role, name, rfc, address, city, state, postal_code, email, phone,
@@ -449,6 +450,11 @@ impl SqliteStore {
                 amount_decimals: to_u32(raw.ints[2], "decimales de importe")?,
                 strategy: RoundingStrategy::from_key(&t(17))
                     .ok_or_else(|| StoreFailure(format!("criterio de redondeo desconocido «{}»", t(17))))?,
+                group_quantities: crate::settings::flag(
+                    conn.query_row("SELECT group_quantities FROM project WHERE id = 1", [], |r| r.get(0))
+                        .map_err(fail("lectura de la obra"))?,
+                    "la opción de cantidad en agrupadores",
+                )?,
             },
             tender: TenderInfo {
                 kind: TenderKind::from_key(&t(18))

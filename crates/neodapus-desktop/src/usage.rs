@@ -4,7 +4,8 @@
 //! crear una obra, capturar un concepto con el teclado (Insert, F2, Tab,
 //! Enter, Ctrl+A), pegar desde el portapapeles del sistema un bloque copiado
 //! de Excel, deshacer y rehacer con Ctrl+Z y Ctrl+Y, guardar con Ctrl+S,
-//! cerrar, abrir y respaldar. Las teclas entran por la misma entrada de egui
+//! cerrar, abrir y respaldar; importar parámetros de otra obra, respaldar
+//! en un .zip y restaurarlo, y enviar una obra a la papelera. Las teclas entran por la misma entrada de egui
 //! que el teclado real (`raw_input_hook`), una por cuadro; el portapapeles es
 //! el del sistema operativo (el que llena Excel). Los diálogos de archivo del
 //! sistema no se pueden guiar, así que crear, abrir y respaldar usan la ruta
@@ -108,6 +109,11 @@ pub fn steps() -> (Vec<Step>, Vec<Option<Setup>>) {
         ("u08_abrir", open, open_check),
         ("u09_respaldar", backup, backup_check),
         ("u10_abrir_respaldo", open_backup, open_backup_check),
+        ("u11_importar_parametros", import_params, import_params_check),
+        ("u12_respaldo_zip", zip_backup, zip_backup_check),
+        ("u13_eliminar_obra", delete_project, delete_project_check),
+        ("u14_permitir_cantidad_en_agrupadores", group_option, group_option_check),
+        ("u15_agrupador_con_cantidad", group_quantity, group_quantity_check),
     ];
     let mut steps = Vec::new();
     let mut verifies = Vec::new();
@@ -315,4 +321,205 @@ fn open_backup_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
             && direct_cost(app) == Some(dec!(15630.00) + PASTED_COST),
     );
     check(c, "Archivos de la prueba en la carpeta temporal", dir.exists());
+}
+
+// ------------------------------------------------- 11. importar parámetros
+
+fn import_params(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let (dir, _, _) = paths();
+    // Otra obra con su propia configuración y un campo personalizado.
+    let mut source = neodapus_app::demo::demo_document();
+    source.info.name = "Obra fuente".into();
+    source.info.financial.tax_rate = neodapus_domain::Percent(dec!(8));
+    source.info.contractor.name = "Concursante de la obra fuente".into();
+    let fid = source.sheet.allocate_field_id().expect("id de campo");
+    source.sheet.fields.push(neodapus_domain::CustomField {
+        id: fid,
+        name: "Peso kg".into(),
+        kind: neodapus_domain::CustomFieldKind::Number { decimals: 2 },
+    });
+    source.sheet.columns.push(neodapus_domain::ColumnSpec {
+        key: neodapus_domain::ColumnKey::Custom(fid),
+        visible: true,
+        width: None,
+    });
+    let path = dir.join(format!("Obra fuente.{}", neodapus_app::PROJECT_FILE_EXTENSION));
+    check(c, "Importar parámetros: obra fuente guardada", app.store.save(&path, &source).is_ok());
+    let Some(info) = app.session.as_ref().map(|s| s.doc().info.clone()) else { return };
+    let mut dlg = crate::dialogs::ProjectDialog::new(info);
+    // Lo mismo que «Importar parámetros…» después de elegir el archivo.
+    check(c, "Importar parámetros: se leen de la otra obra", crate::dialogs::import_params_from(app, &mut dlg, &path));
+    match dlg.accept() {
+        Ok(r) => app.dialogs.set_project_result(r), // «Aceptar»
+        Err(e) => check(c, format!("Importar parámetros: aceptar ({})", e.join("; ")), false),
+    }
+}
+
+fn import_params_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    let state = |app: &NeoApp| {
+        app.session.as_ref().map(|s| {
+            let d = s.doc();
+            (d.info.financial.tax_rate.0, d.sheet.field_by_name("Peso kg").is_some(), d.info.name.clone())
+        })
+    };
+    check(
+        c,
+        "Importar parámetros: impuesto y campo personalizado llegan; el nombre de la obra no cambia",
+        state(app) == Some((dec!(8), true, "Prueba de uso".to_string())),
+    );
+    check(c, "Importar parámetros: el costo directo no cambia", direct_cost(app) == Some(dec!(15630.00) + PASTED_COST));
+    app.dispatch(ctx, Action::Undo);
+    let undone = state(app);
+    app.dispatch(ctx, Action::Redo);
+    check(
+        c,
+        "Importar parámetros: un solo Ctrl+Z deshace datos y campos",
+        undone.is_some_and(|(tax, field, _)| tax != dec!(8) && !field),
+    );
+}
+
+// ------------------------------------------------- 12. respaldo .zip
+
+fn zip_backup(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    let (dir, project, backup) = paths();
+    let dest = dir.join("respaldos zip");
+    check(c, "Respaldo .zip: carpeta de destino", std::fs::create_dir_all(&dest).is_ok());
+    app.dispatch(ctx, Action::OpenView(ViewId::ProjectLibrary));
+    let st = &mut app.views.library;
+    st.selected = [project, backup].into_iter().collect();
+    st.dest = dest.display().to_string();
+    st.zip = true;
+    // Lo mismo que el botón «Respaldar 2 obra(s)» con «En un solo .zip».
+    crate::views::library::backup_now(app);
+}
+
+fn zip_backup_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let (dir, _, _) = paths();
+    let zip = app.views.library.last_zip.clone();
+    check(
+        c,
+        "Respaldo .zip: dos obras en un archivo comprimido, comprobadas",
+        zip.as_ref().is_some_and(|z| z.exists())
+            && app.views.library.last_backup.len() == 2
+            && app.views.library.last_backup.iter().all(|o| o.result.is_ok()),
+    );
+    let Some(zip) = zip else { return };
+    let back = dir.join("restauradas");
+    let _ = std::fs::create_dir_all(&back);
+    let restored = crate::views::library::restore_zip_now(app, &zip, &back);
+    let saved = saved_doc();
+    let same = std::fs::read_dir(&back)
+        .map(|it| it.flatten().all(|e| app.store.load(&e.path()).ok() == saved))
+        .unwrap_or(false);
+    check(c, "Restaurar el .zip: las dos obras abren iguales a la guardada", restored == 2 && same);
+}
+
+// ------------------------------------------------- 13. eliminar
+
+fn delete_project(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    let (dir, _, backup) = paths();
+    app.dispatch(ctx, Action::OpenView(ViewId::BudgetSheet));
+    let copy = dir.join(format!("Para eliminar.{}", neodapus_app::PROJECT_FILE_EXTENSION));
+    check(c, "Eliminar: copia de prueba", std::fs::copy(&backup, &copy).is_ok());
+    // La obra abierta (el respaldo) no se elimina.
+    check(c, "Eliminar: la obra abierta no se puede eliminar", !app.delete_project_file(&backup) && backup.exists());
+    // Lo mismo que «Enviar a la papelera» en la confirmación.
+    check(c, "Eliminar: la obra elegida se envía a la papelera", app.delete_project_file(&copy));
+}
+
+fn delete_project_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let (dir, _, _) = paths();
+    let copy = dir.join(format!("Para eliminar.{}", neodapus_app::PROJECT_FILE_EXTENSION));
+    check(c, "Eliminar: el archivo ya no está en la carpeta", !copy.exists());
+    let txt = dir.join("no es obra.txt");
+    let _ = std::fs::write(&txt, "texto");
+    check(c, "Eliminar: un archivo que no es obra no se toca", !app.delete_project_file(&txt) && txt.exists());
+}
+
+// ------------------------------------------- 14. agrupador con cantidad
+
+const BASE_COST: Decimal = dec!(30773.98);
+
+fn group_id(app: &NeoApp) -> Option<neodapus_domain::NodeId> {
+    let s = app.session.as_ref()?;
+    s.doc().budget.concepts().first().and_then(|n| n.parent)
+}
+
+fn group_option(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    app.dispatch(ctx, Action::OpenView(ViewId::BudgetSheet));
+    let Some(s) = app.session.as_ref() else { return };
+    // Agrupar todos los conceptos (lo mismo que «Agrupar selección»).
+    let all = s.doc().budget.concepts().iter().map(|n| n.id).collect();
+    match neodapus_app::edit_ops::group_selection(&s.doc().budget, &all, "Instalación eléctrica") {
+        Ok(cmd) => check(c, "Agrupador: se agrupan los cuatro conceptos", app.execute(cmd).is_some()),
+        Err(e) => return check(c, format!("Agrupador: agrupar ({e})"), false),
+    }
+    let Some(g) = group_id(app) else { return };
+    let qty = crate::state::BudgetColumn::Quantity;
+    check(
+        c,
+        "Agrupador: sin la opción, su cantidad no se puede capturar",
+        !crate::views::budget::is_editable(app, g, qty.into()),
+    );
+    // Marcar «Permitir capturar unidad y cantidad en los agrupadores» y Aceptar.
+    let Some(mut info) = app.session.as_ref().map(|s| s.doc().info.clone()) else { return };
+    info.rounding.group_quantities = true;
+    let mut dlg = crate::dialogs::ProjectDialog::new(info);
+    match dlg.accept() {
+        Ok(r) => app.dialogs.set_project_result(r),
+        Err(e) => check(c, format!("Agrupador: aceptar los datos ({})", e.join("; ")), false),
+    }
+}
+
+fn group_option_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let on = app.session.as_ref().is_some_and(|s| s.doc().info.rounding.group_quantities);
+    check(c, "Agrupador: la opción queda activa en los datos de la obra", on);
+    check(c, "Agrupador: con la opción y sin cantidad, el importe no cambia", direct_cost(app) == Some(BASE_COST));
+    let Some(g) = group_id(app) else { return };
+    check(
+        c,
+        "Agrupador: con la opción, su cantidad ya se puede capturar",
+        crate::views::budget::is_editable(app, g, crate::state::BudgetColumn::Quantity.into()),
+    );
+}
+
+fn group_quantity(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    let Some(g) = group_id(app) else { return };
+    app.views.budget.select_only(g);
+    crate::views::budget::start_edit(app, g, crate::state::BudgetColumn::Unit);
+    type_cell(app, "lote");
+    push(app, key(Key::Tab, Modifiers::NONE)); // cantidad
+    type_cell(app, "2");
+    push(app, key(Key::Enter, Modifiers::NONE));
+    idle(app, 5);
+}
+
+fn group_quantity_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    let Some(g) = group_id(app) else { return check(c, "Agrupador: existe", false) };
+    let node = app.session.as_ref().and_then(|s| s.doc().budget.get(g).cloned());
+    check(
+        c,
+        "Agrupador: unidad «lote» y cantidad 2 capturadas con el teclado",
+        node.is_some_and(|n| n.unit == "lote" && n.quantity.0 == dec!(2)),
+    );
+    let pu = crate::views::budget::cell_text(app, g, crate::state::BudgetColumn::UnitPrice.into());
+    check(c, "Agrupador: su precio unitario es la suma de sus conceptos", pu == "$30,773.98");
+    check(c, "Agrupador: importe = 2 × $30,773.98 = $61,547.96", direct_cost(app) == Some(dec!(2) * BASE_COST));
+    let concepts_same = app.session.as_ref().is_some_and(|s| {
+        s.doc().budget.concepts().iter().map(|n| n.quantity.0).sum::<Decimal>() == dec!(12.5) + dec!(27)
+    });
+    check(c, "Agrupador: las cantidades de los conceptos no cambian", concepts_same);
+    let shares: Option<Decimal> = app
+        .session
+        .as_ref()
+        .and_then(|s| s.doc().budget.concepts().iter().map(|n| s.totals().share_percent(n.id)).sum());
+    check(c, "Agrupador: el % de los conceptos suma 100 % con la cantidad del agrupador", shares == Some(dec!(100)));
+    app.dispatch(ctx, Action::Undo);
+    let undone = direct_cost(app);
+    app.dispatch(ctx, Action::Redo);
+    check(
+        c,
+        "Agrupador: Ctrl+Z quita la cantidad y Ctrl+Y la regresa",
+        undone == Some(BASE_COST) && direct_cost(app) == Some(dec!(2) * BASE_COST),
+    );
 }

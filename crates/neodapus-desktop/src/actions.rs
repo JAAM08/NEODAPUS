@@ -17,6 +17,8 @@ pub enum Action {
     SaveAs,
     CloseProject,
     Backup,
+    /// Enviar el archivo de una obra a la papelera (pide el archivo y confirma).
+    DeleteProjectFile,
     Restore,
     ProjectParams,
     /// Abrir o cerrar el menú Proyecto (lista de comandos de la obra).

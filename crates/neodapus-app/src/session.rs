@@ -215,6 +215,52 @@ mod tests {
     }
 
     #[test]
+    fn group_quantity_edits_undo_redo_and_option_recalculate() {
+        // Casa tipo (agrupador) con dos conceptos; la obra permite cantidad en agrupadores.
+        let mut info = ProjectInfo::default();
+        info.rounding.group_quantities = true;
+        let mut s = Session::new_project(info);
+        let casa = s
+            .execute(Command::Insert { parent: None, index: None, node: BudgetNode::group("01", "Casa tipo") })
+            .unwrap()
+            .created[0];
+        let cuarto = s
+            .execute(Command::Insert { parent: Some(casa), index: None, node: BudgetNode::group("01.1", "Cuarto") })
+            .unwrap()
+            .created[0];
+        for (code, q, pu) in [("a", dec!(2), dec!(10)), ("b", dec!(1), dec!(5.55))] {
+            s.execute(Command::Insert {
+                parent: Some(cuarto),
+                index: None,
+                node: BudgetNode::concept(code, code, "m", Quantity(q), Money(pu)),
+            })
+            .unwrap();
+        }
+        assert_eq!(s.totals().direct_cost.0, dec!(25.55));
+        let set_q = |s: &mut Session, id, q| {
+            s.execute(Command::SetField { id, field: NodeField::Quantity, value: NodeValue::Quantity(Quantity(q)) })
+                .unwrap();
+        };
+        set_q(&mut s, cuarto, dec!(3)); // 3 cuartos por casa
+        assert_eq!(s.totals().amount(cuarto).0, dec!(76.65));
+        set_q(&mut s, casa, dec!(20)); // 20 casas
+        assert_eq!(s.totals().group_price(casa).unwrap().0, dec!(76.65));
+        assert_eq!(s.totals().direct_cost.0, dec!(1533.00));
+        s.undo().unwrap();
+        assert_eq!(s.totals().direct_cost.0, dec!(76.65), "deshacer quita la cantidad de la casa");
+        s.redo().unwrap();
+        assert_eq!(s.totals().direct_cost.0, dec!(1533.00), "rehacer la regresa");
+        // Apagar la opción recalcula sin perder las cantidades capturadas.
+        let mut off = s.doc().info.clone();
+        off.rounding.group_quantities = false;
+        s.execute(Command::SetProjectInfo(Box::new(off))).unwrap();
+        assert_eq!(s.totals().direct_cost.0, dec!(25.55));
+        assert_eq!(s.doc().budget.get(casa).unwrap().quantity.0, dec!(20));
+        s.undo().unwrap();
+        assert_eq!(s.totals().direct_cost.0, dec!(1533.00));
+    }
+
+    #[test]
     fn save_open_roundtrip_through_port() {
         let store = MemStore::default();
         let mut s = Session::from_document(crate::demo::demo_document(), None);

@@ -134,6 +134,16 @@ impl CustomValues {
                         sum = Some(Err("hay un error en un renglón de este agrupador".into()));
                     }
                 }
+                // Un agrupador con cantidad multiplica también sus campos
+                // sumados (p. ej. «Peso total» de una casa tipo × 20).
+                let sum = match (sum, totals.group_multiplier(id)) {
+                    (Some(Ok(v)), Some(q)) => Some(
+                        v.checked_mul(q.0)
+                            .map(|x| round(x, decimals, policy))
+                            .ok_or_else(|| FormulaError::Overflow.to_string()),
+                    ),
+                    (s, _) => s,
+                };
                 if sum_in_groups { sum } else { None }
             }
         };

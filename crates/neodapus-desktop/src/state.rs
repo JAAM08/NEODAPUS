@@ -341,7 +341,11 @@ pub struct LibraryViewState {
     pub scan: Option<neodapus_app::library::FolderScan>,
     pub selected: BTreeSet<PathBuf>,
     pub dest: String,
+    /// Respaldar todas las seleccionadas en un solo archivo `.zip`.
+    pub zip: bool,
     pub last_backup: Vec<neodapus_app::library::BackupOutcome>,
+    /// `.zip` creado en el último respaldo comprimido.
+    pub last_zip: Option<PathBuf>,
     pub error: Option<String>,
 }
 

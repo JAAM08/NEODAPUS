@@ -57,3 +57,18 @@ Decisiones nuevas en la bitácora: D-027 a D-035.
 Catálogos de recursos (captura y edición en los 8 catálogos, familias,
 historial de precios, «matrices donde se usa»). La hoja ya tiene la
 infraestructura de columnas y campos que M1.2 reutiliza en los catálogos.
+
+## Adenda · Cierre del plan (21/12/2026)
+
+Quedaban cinco puntos del plan marcados «M1.1» en la interfaz. Ya funcionan:
+
+| Punto | Dónde | Pruebas |
+|-------|-------|---------|
+| Importar parámetros de otra obra | Datos de la obra › «Importar parámetros…» | `app::params`; prueba de uso u11 |
+| Campos personalizados desde Datos de la obra | botón «Abrir campos personalizados» | recorrido |
+| Eliminar obra | Proyecto › Eliminar (a la papelera) | prueba de uso u13 |
+| Respaldo de varias obras en .zip y restaurar | Obras en carpeta | `store::tests_m11` (ida y vuelta; nombres que intentan salir de la carpeta); prueba de uso u12 |
+| Agrupadores con unidad y cantidad | Datos de la obra › Cálculos | cálculo (2 × $99,711.76 = $199,423.52, anidados, redondeo), sesión (deshacer/rehacer y apagar la opción), % que suma 100, archivo (migración 3), copiar/pegar; prueba de uso u14 y u15 |
+
+Resultados: `cargo test --workspace` 152 pruebas; prueba de uso 56 de 56;
+recorrido 62 de 62; prueba del Mini Súper al centavo. Bitácora D-041 a D-044.

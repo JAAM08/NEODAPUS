@@ -64,7 +64,8 @@ capturas del recorrido se descargan desde la pestaña Actions del repositorio
 ## Copiar y pegar con Excel
 
 La hoja copia en texto tabulado con las columnas `Nivel, Clave, Descripción,
-Unidad, Cantidad, P. unitario, Importe`. «Nivel» guarda la jerarquía: al
+Unidad, Cantidad, P. unitario, Importe, Tipo` («Tipo» dice agrupador o
+concepto; un texto sin esa columna se sigue pegando). «Nivel» guarda la jerarquía: al
 pegar, cada concepto vuelve a su agrupador. Copiar un agrupador copia todo su
 contenido. También se pegan hojas de cinco columnas (`Clave, Descripción,
 Unidad, Cantidad, P. unitario`); ahí cada agrupador recibe los conceptos que

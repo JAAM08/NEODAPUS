@@ -20,7 +20,7 @@ use neodapus_domain::{
 };
 
 /// Encabezado que se escribe al copiar con encabezados.
-pub const HEADER: &str = "Nivel\tClave\tDescripción\tUnidad\tCantidad\tP. unitario\tImporte";
+pub const HEADER: &str = "Nivel\tClave\tDescripción\tUnidad\tCantidad\tP. unitario\tImporte\tTipo";
 
 /// Nivel máximo que se acepta al pegar (protege de números absurdos).
 const MAX_LEVEL: usize = 32;
@@ -52,11 +52,21 @@ pub fn to_tsv(budget: &Budget, ids: &[NodeId], amount: impl Fn(NodeId) -> Money,
             cur = budget.get(p).and_then(|x| x.parent);
         }
         let line = match n.kind {
+            // Un agrupador lleva su unidad y cantidad si las tiene; su precio
+            // se calcula, así que va vacío. La columna «Tipo» dice qué es cada
+            // renglón aunque un agrupador traiga cantidad.
             NodeKind::Group => {
-                format!("{level}\t{}\t{}\t\t\t\t{}", clean(&n.code), clean(&n.description), amount(*id).0)
+                let qty = if n.quantity.is_zero() { String::new() } else { n.quantity.0.to_string() };
+                format!(
+                    "{level}\t{}\t{}\t{}\t{qty}\t\t{}\tagrupador",
+                    clean(&n.code),
+                    clean(&n.description),
+                    clean(&n.unit),
+                    amount(*id).0
+                )
             }
             NodeKind::Concept => format!(
-                "{level}\t{}\t{}\t{}\t{}\t{}\t{}",
+                "{level}\t{}\t{}\t{}\t{}\t{}\t{}\tconcepto",
                 clean(&n.code),
                 clean(&n.description),
                 clean(&n.unit),
@@ -140,8 +150,31 @@ pub fn parse_tsv(text: &str) -> ParsedPaste {
             out.rejected.push((line_no, "sin clave ni descripción".into()));
             continue;
         }
-        let node = if unit.is_empty() && qty.is_empty() && pu.is_empty() {
-            BudgetNode::group(code, desc)
+        // Con la columna «Tipo» (copiado desde NEODAPUS) el tipo es explícito;
+        // sin ella, un renglón sin unidad, cantidad ni precio es agrupador.
+        let declared = if with_level { fold(get(6).trim()) } else { String::new() };
+        let is_group = match declared.as_str() {
+            "agrupador" => true,
+            "concepto" => false,
+            _ => unit.is_empty() && qty.is_empty() && pu.is_empty(),
+        };
+        let node = if is_group {
+            let mut g = BudgetNode::group(code, desc);
+            if !qty.is_empty() {
+                match qty.parse::<Quantity>() {
+                    Ok(q) if !q.is_negative() => g.quantity = q,
+                    Ok(_) => {
+                        out.rejected.push((line_no, "cantidad negativa".into()));
+                        continue;
+                    }
+                    Err(e) => {
+                        out.rejected.push((line_no, format!("cantidad no válida {e}")));
+                        continue;
+                    }
+                }
+            }
+            g.unit = unit.to_string();
+            g
         } else {
             let quantity = if qty.is_empty() { Ok(Quantity::ZERO) } else { qty.parse::<Quantity>() };
             let price = if pu.is_empty() { Ok(Money::ZERO) } else { pu.parse::<Money>() };
@@ -375,7 +408,7 @@ pub fn is_native_format(text: &str) -> bool {
     let numeric_first = rows
         .iter()
         .all(|(_, c)| c.first().is_some_and(|x| x.parse::<usize>().is_ok_and(|n| (1..=MAX_LEVEL).contains(&n))));
-    widths.iter().all(|w| *w <= 5 && *w >= 2) || (numeric_first && widths.iter().all(|w| *w >= 6 && *w <= 7))
+    widths.iter().all(|w| *w <= 5 && *w >= 2) || (numeric_first && widths.iter().all(|w| *w >= 6 && *w <= 8))
 }
 
 /// Propone una asignación a partir de los encabezados (si los hay) o del
@@ -578,6 +611,28 @@ mod tests {
         let p = parse_tsv("01\tPreliminares\n01.1\tTrazo\tm2\t10\t5\n02\tCimentación\n02.1\tExcavación\tm3\t3\t200");
         let depths: Vec<usize> = p.nodes.iter().map(|(_, d)| *d).collect();
         assert_eq!(depths, vec![0, 1, 0, 1]);
+    }
+
+    #[test]
+    fn group_unit_and_quantity_survive_copy_and_paste() {
+        let mut b = Budget::default();
+        let mut g = BudgetNode::group("01", "Casa tipo");
+        g.unit = "casa".into();
+        g.quantity = Quantity(dec!(20));
+        let g = b.insert(None, None, g).unwrap();
+        let c = b
+            .insert(Some(g), None, BudgetNode::concept("01.1", "Muro", "m2", Quantity(dec!(3)), Money(dec!(10))))
+            .unwrap();
+        // Un concepto sin unidad, cantidad ni precio sigue siendo concepto.
+        let e =
+            b.insert(Some(g), None, BudgetNode::concept("01.2", "Pendiente", "", Quantity::ZERO, Money::ZERO)).unwrap();
+        let tsv = to_tsv(&b, &[g, c, e], |_| Money::ZERO, true);
+        let p = parse_tsv(&tsv);
+        assert!(p.rejected.is_empty(), "{:?}", p.rejected);
+        let kinds: Vec<(bool, &str, rust_decimal::Decimal)> =
+            p.nodes.iter().map(|(n, _)| (n.is_group(), n.unit.as_str(), n.quantity.0)).collect();
+        assert_eq!(kinds, vec![(true, "casa", dec!(20)), (false, "m2", dec!(3)), (false, "", dec!(0))]);
+        assert!(is_native_format(&tsv));
     }
 
     #[test]

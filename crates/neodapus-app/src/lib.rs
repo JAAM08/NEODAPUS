@@ -24,6 +24,7 @@ pub mod filters;
 pub mod history;
 pub mod library;
 pub mod messages;
+pub mod params;
 pub mod ports;
 pub mod search;
 pub mod session;

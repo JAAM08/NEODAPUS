@@ -39,6 +39,8 @@ rfd = "0.18"
 image = { version = "0.25", default-features = false, features = ["png"] }
 tempfile = "3"
 arboard = { version = "3.7", default-features = false }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+trash = "5"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

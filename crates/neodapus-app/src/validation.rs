@@ -56,6 +56,15 @@ pub fn validate(doc: &ProjectDocument) -> Vec<Issue> {
                         message: format!("{label}: agrupador vacío."),
                     });
                 }
+                if !n.quantity.is_zero() && !doc.info.rounding.group_quantities {
+                    out.push(Issue {
+                        severity: Severity::Warning,
+                        node: Some(id),
+                        message: format!(
+                            "{label}: tiene cantidad, pero la obra no permite cantidad en agrupadores; no se usa."
+                        ),
+                    });
+                }
             }
             NodeKind::Concept => {
                 if n.unit.trim().is_empty() {

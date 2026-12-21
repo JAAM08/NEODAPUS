@@ -43,7 +43,7 @@ pub struct NeoApp {
     pub palette: Palette,
     /// Acción pendiente de confirmar porque hay cambios sin guardar.
     pub confirm_discard: Option<Action>,
-    allow_close: bool,
+    pub(crate) allow_close: bool,
     last_title: String,
     pub screenshot: Option<ScreenshotScript>,
     /// Vista con foco en el área central durante este cuadro.
@@ -288,6 +288,41 @@ impl NeoApp {
         self.backup_to(&dest);
     }
 
+    /// Envía a la papelera el archivo de una obra (después de confirmar).
+    /// No elimina la obra abierta ni un archivo que no sea obra de NEODAPUS.
+    pub fn delete_project_file(&mut self, path: &Path) -> bool {
+        let same = |a: &Path, b: &Path| match (a.canonicalize(), b.canonicalize()) {
+            (Ok(x), Ok(y)) => x == y,
+            _ => a == b,
+        };
+        if self.session.as_ref().and_then(|s| s.path()).is_some_and(|p| same(p, path)) {
+            self.log.warn("Esa obra está abierta: ciérrela antes de eliminarla.");
+            return false;
+        }
+        if path.extension().is_none_or(|e| !e.eq_ignore_ascii_case(PROJECT_FILE_EXTENSION)) {
+            self.log.warn(format!("Solo se eliminan archivos .{PROJECT_FILE_EXTENSION}."));
+            return false;
+        }
+        if let Err(e) = neodapus_app::ProjectStore::load(&self.store, path) {
+            self.log.warn(format!(
+                "No se eliminó {}: no abre como obra de NEODAPUS ({e}). Si es un archivo dañado, bórrelo desde el Explorador.",
+                path.display()
+            ));
+            return false;
+        }
+        match trash::delete(path) {
+            Ok(()) => {
+                self.prefs.recent.retain(|p| !same(p, path) && p.exists());
+                self.log.success(format!("Obra enviada a la papelera: {}", path.display()));
+                true
+            }
+            Err(e) => {
+                self.log.error(format!("No se pudo enviar a la papelera {}: {e}", path.display()));
+                false
+            }
+        }
+    }
+
     /// Respalda la obra abierta en `dest` (lo que hace «Respaldar» después de
     /// elegir el archivo). Devuelve `true` si se creó el respaldo.
     pub fn backup_to(&mut self, dest: &Path) -> bool {
@@ -417,6 +452,15 @@ impl NeoApp {
                 self.log.info("Obra cerrada.");
             }
             Action::Backup => self.backup(),
+            Action::DeleteProjectFile => {
+                if let Some(path) = rfd::FileDialog::new()
+                    .set_title("Eliminar obra")
+                    .add_filter("Obra de NEODAPUS", &[PROJECT_FILE_EXTENSION])
+                    .pick_file()
+                {
+                    self.dialogs.delete_project = Some(path);
+                }
+            }
             Action::Restore => self.restore(),
             Action::ProjectParams => {
                 let info = self.session.as_ref().map(|s| s.doc().info.clone()).unwrap_or_default();
@@ -923,10 +967,18 @@ impl eframe::App for NeoApp {
             Some(crate::dialogs::OpenRequest::Browse) => self.dispatch(&ctx, Action::BrowseProject),
             None => {}
         }
-        if let Some(info) = self.dialogs.take_project_params()
-            && self.execute(Command::SetProjectInfo(Box::new(info))).is_some()
-        {
-            self.log.success("Datos de la obra actualizados.");
+        if let Some((info, sheet)) = self.dialogs.take_project_params() {
+            let cmd = match sheet {
+                // Datos y hoja importados en una sola acción (un solo Ctrl+Z).
+                Some(sheet) => Command::Batch {
+                    label: "Importar parámetros".into(),
+                    commands: vec![Command::SetProjectInfo(Box::new(info)), Command::SetSheet(Box::new(sheet))],
+                },
+                None => Command::SetProjectInfo(Box::new(info)),
+            };
+            if self.execute(cmd).is_some() {
+                self.log.success("Datos de la obra actualizados.");
+            }
         }
         if let Some(answer) = self.dialogs.take_confirm() {
             let pending = self.confirm_discard.take();

@@ -142,6 +142,9 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
         {
             st.dest = d.display().to_string();
         }
+        ui.checkbox(&mut st.zip, "En un solo .zip").on_hover_text(
+            "Guarda todas las obras seleccionadas en un archivo comprimido; se comprueba abriendo cada obra desde el .zip.",
+        );
         let n = st.selected.len();
         if ui
             .add_enabled(n > 0 && !st.dest.trim().is_empty(), egui::Button::new(format!("Respaldar {n} obra(s)")))
@@ -153,12 +156,55 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
     if backup {
         backup_now(app);
     }
+    let mut restore = None;
+    ui.horizontal(|ui| {
+        if ui
+            .button("Restaurar un respaldo .zip…")
+            .on_hover_text("Extrae las obras de un .zip a la carpeta que elija y comprueba que abran.")
+            .clicked()
+            && let Some(zip) = rfd::FileDialog::new()
+                .set_title("Respaldo .zip")
+                .add_filter("Respaldo comprimido", &["zip"])
+                .pick_file()
+            && let Some(dest) = rfd::FileDialog::new().set_title("Carpeta donde dejar las obras").pick_folder()
+        {
+            restore = Some((zip, dest));
+        }
+    });
+    if let Some((zip, dest)) = restore {
+        restore_zip_now(app, &zip, &dest);
+    }
+    if let Some(z) = &app.views.library.last_zip {
+        ui.label(RichText::new(format!("Respaldo comprimido: {}", z.display())).small().color(pal.ok));
+    }
     for o in &app.views.library.last_backup {
         let (txt, color) = match &o.result {
-            Ok(p) => (format!("Respaldada: {}  en  {}", o.source.display(), p.display()), pal.ok),
+            Ok(p) => (format!("Correcto: {}  en  {}", o.source.display(), p.display()), pal.ok),
             Err(e) => (format!("Falló {}: {e}", o.source.display()), pal.error),
         };
         ui.label(RichText::new(txt).small().color(color));
+    }
+}
+
+/// Extrae un respaldo `.zip` en `dest` (también lo usa la prueba de uso).
+pub fn restore_zip_now(app: &mut NeoApp, zip: &std::path::Path, dest: &std::path::Path) -> usize {
+    match neodapus_app::library::restore_zip(&app.store, zip, dest) {
+        Ok(out) => {
+            let ok = out.iter().filter(|o| o.result.is_ok()).count();
+            let bad = out.len() - ok;
+            if bad == 0 {
+                app.log.success(format!("{ok} obra(s) restauradas en {}.", dest.display()));
+            } else {
+                app.log.warn(format!("{ok} obra(s) restauradas; {bad} no abren y se descartaron."));
+            }
+            app.views.library.last_zip = None;
+            app.views.library.last_backup = out;
+            ok
+        }
+        Err(e) => {
+            app.log.error(format!("No se pudo restaurar {}: {e}", zip.display()));
+            0
+        }
     }
 }
 
@@ -185,7 +231,19 @@ pub fn backup_now(app: &mut NeoApp) {
     let dest = PathBuf::from(st.dest.trim());
     let sources: Vec<PathBuf> = st.selected.iter().cloned().collect();
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M").to_string();
-    st.last_backup = neodapus_app::library::backup_many(&app.store, &sources, &dest, &stamp);
+    if st.zip {
+        if !dest.is_dir() {
+            app.log.error(format!("«{}» no es una carpeta.", dest.display()));
+            return;
+        }
+        let zip = neodapus_app::library::zip_backup_path(&dest, &stamp);
+        let r = neodapus_app::library::backup_many_zip(&app.store, &sources, &zip);
+        st.last_backup = r.outcomes;
+        st.last_zip = r.zip;
+    } else {
+        st.last_backup = neodapus_app::library::backup_many(&app.store, &sources, &dest, &stamp);
+        st.last_zip = None;
+    }
     let ok = st.last_backup.iter().filter(|o| o.result.is_ok()).count();
     let bad = st.last_backup.len() - ok;
     if bad == 0 {

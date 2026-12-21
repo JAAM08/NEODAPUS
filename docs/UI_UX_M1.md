@@ -146,7 +146,7 @@ Contenido por pestaña (✓ = funciona en M1.0; ◻ = abre vista pendiente; ✕ 
 | Pestaña | Grupos y botones |
 |---------|------------------|
 | Proyecto | Obra: Nueva ✓, Abrir ✓, Guardar ✓, Guardar como (duplicar) ✓, Cerrar ✓ · Configuración: Datos de la obra ✓, Pie de PU ✕ M1.6 · Respaldos: Respaldar ✓, Restaurar ✓ · Demostración: Obra de ejemplo ✓ |
-| Presupuesto | Insertar: Agrupador ✓, Concepto ✓, Eliminar ✓ · Estructura: Subir ✓, Bajar ✓, Sangrar ✓, Desangrar ✓, Expandir ✓, Contraer ✓ · Portapapeles: Copiar ✓, Pegar ✓ · Vista: Columnas ✓, Validar ✓, Buscar ✓ · Análisis: Asignar matriz ✕ M1.3, Generador ✕ M1.9, Edición masiva ✕ M1.1 |
+| Presupuesto | Insertar: Agrupador ✓, Concepto ✓, Eliminar ✓ · Estructura: Subir ✓, Bajar ✓, Sangrar ✓, Desangrar ✓, Expandir ✓, Contraer ✓ · Portapapeles: Copiar ✓, Pegar ✓ · Vista: Columnas ✓, Validar ✓, Buscar ✓ · Análisis: Asignar matriz ✕ M1.3, Generador ✕ M1.9, Edición masiva ✓ (M1.1) |
 | Insumos | Catálogos: Materiales, Mano de obra, Herramienta, Equipo, Auxiliares, Matrices, Fletes, Trabajos ✓ (consulta) · Herramientas: Familias ◻, Depurar ✕, Homologar ✕, Explosión ◻ |
 | Análisis | Matriz ◻, Básicos ✕ · Salario real ◻, Cuadrillas ◻ · Costo horario ◻ |
 | Programación | Calendario ◻, Gantt ◻, Suministros ◻, Ruta crítica ✕ |
@@ -341,7 +341,7 @@ obligatorio, tipo de cambio > 0. Los errores se listan sin cerrar el diálogo.
 Respaldar copia (API de respaldo de SQLite) la última versión guardada a un
 archivo con fecha y hora; avisa si hay cambios sin guardar. Restaurar pide el
 respaldo y dónde guardar la obra restaurada, y la abre.
-[M1.1] Respaldar varias obras a la vez (carpeta comprimida).
+[M1.1 ✓] Respaldar varias obras a la vez, también en un solo .zip, y restaurar un .zip (Obras en carpeta).
 
 ## 5. Presupuesto
 
@@ -401,10 +401,9 @@ Interacción:
   concepto / Pegar desde Excel.
 - Filtro sin resultados: «Ningún renglón coincide con el filtro».
 
-Pendiente en M1.1: arrastrar y soltar renglones, edición masiva (cantidades o
-precios por porcentaje, sustituir texto), numeración automática de claves,
-renumerar, niveles ilimitados con estilos por nivel, versiones del presupuesto
-(concurso, contrato, actualización) y campos personalizados.
+Hecho en M1.1 (ver §16): arrastrar y soltar renglones, edición masiva,
+numeración de claves, estilos por nivel, versiones del presupuesto, campos
+personalizados y agrupadores con unidad y cantidad.
 
 ### 5.2 Desglose del concepto [M1.3]
 Pestaña «Matriz» del panel contextual (ver §6.1) y ventana flotante con el
@@ -718,3 +717,12 @@ cambia para ello.
   concursante.
 
 Capturas 24 a 38 en `docs/capturas`.
+
+### 16.1 Cierre del plan de M1.1 (21/12/2026)
+
+- **Datos de la obra:** «Importar parámetros…» de otra obra; «Abrir campos
+  personalizados»; en Cálculos, «Permitir capturar unidad y cantidad en los
+  agrupadores» (PU del agrupador = suma de sus hijos; importe = cantidad × PU).
+- **Proyecto › Eliminar:** envía una obra cerrada a la papelera, con
+  confirmación.
+- **Obras en carpeta:** «En un solo .zip» y «Restaurar un respaldo .zip…».

@@ -12,6 +12,7 @@ use neodapus_domain::{
 use rust_decimal::Decimal;
 
 use crate::theme::Palette;
+use neodapus_domain::SheetSettings;
 
 /// Páginas del diálogo, agrupadas como en el árbol de la izquierda.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,7 +79,8 @@ enum ProjectTab {
 
 pub enum Outcome {
     Open,
-    Accept(Box<ProjectInfo>),
+    /// Datos aceptados y, si se importaron parámetros, la hoja nueva.
+    Accept(Box<ProjectInfo>, Option<Box<SheetSettings>>),
     Cancel,
 }
 
@@ -90,6 +92,14 @@ pub struct ProjectDialog {
     text: HashMap<&'static str, String>,
     errors: Vec<String>,
     logo_error: Option<String>,
+    /// Hoja con los campos y estilos traídos por «Importar parámetros»; se
+    /// aplica al aceptar, en la misma acción que los datos.
+    imported_sheet: Option<SheetSettings>,
+    import_note: Option<String>,
+    /// Se pidió elegir la obra de la que se importan parámetros.
+    pub import_requested: bool,
+    /// Se pidió abrir la vista de campos personalizados.
+    pub fields_requested: bool,
 }
 
 fn d2s(d: Option<NaiveDate>) -> String {
@@ -119,7 +129,44 @@ impl ProjectDialog {
             text,
             errors: Vec::new(),
             logo_error: None,
+            imported_sheet: None,
+            import_note: None,
+            import_requested: false,
+            fields_requested: false,
         }
+    }
+
+    /// Lo que entrega «Aceptar»: los datos validados y la hoja importada.
+    pub fn accept(&mut self) -> Result<(ProjectInfo, Option<SheetSettings>), Vec<String>> {
+        let info = self.build()?;
+        Ok((info, self.imported_sheet.take()))
+    }
+
+    /// Importa los parámetros de `source` sobre lo capturado en el diálogo
+    /// (sin aplicarlos todavía: se aplican al aceptar). `sheet` es la hoja
+    /// actual de la obra.
+    pub fn apply_import(
+        &mut self,
+        source: &neodapus_app::ProjectDocument,
+        sheet: &SheetSettings,
+    ) -> Result<(), String> {
+        let current = self.build().map_err(|e| format!("corrija primero: {}", e.join("; ")))?;
+        let base_sheet = self.imported_sheet.clone().unwrap_or_else(|| sheet.clone());
+        let r = neodapus_app::params::import_parameters(&current, &base_sheet, source).map_err(|e| e.to_string())?;
+        let section = self.section;
+        let mut fresh = ProjectDialog::new(r.info).at(section);
+        let mut note = format!("Parámetros importados de «{}».", source.info.name);
+        if !r.fields_imported.is_empty() {
+            note.push_str(&format!(" Campos nuevos: {}.", r.fields_imported.join(", ")));
+        }
+        if !r.fields_skipped.is_empty() {
+            note.push_str(&format!(" No se trajeron: {}.", r.fields_skipped.join("; ")));
+        }
+        note.push_str(" Se aplican al aceptar.");
+        fresh.imported_sheet = Some(r.sheet);
+        fresh.import_note = Some(note);
+        *self = fresh;
+        Ok(())
     }
 
     /// Abre el diálogo directamente en una página.
@@ -245,13 +292,21 @@ impl ProjectDialog {
                 for e in &self.errors {
                     ui.label(RichText::new(format!("Error: {e}")).color(pal.error).small());
                 }
+                if let Some(n) = &self.import_note {
+                    ui.label(RichText::new(n).small().color(pal.ok));
+                }
                 ui.horizontal(|ui| {
-                    let _ = ui.add_enabled(false, egui::Button::new("Importar parámetros")).on_disabled_hover_text(
-                        crate::widgets::pending_tooltip(
-                            neodapus_app::Stage::M1_1,
-                            "Copiar parámetros y campos de otra obra",
-                        ),
-                    );
+                    if ui
+                        .button("Importar parámetros…")
+                        .on_hover_text(
+                            "Copia de otra obra el concursante y sus responsables, la información financiera, \
+                             los decimales y el redondeo, los niveles de agrupación, los campos personalizados \
+                             y los estilos por nivel. Lo propio de esta obra no cambia.",
+                        )
+                        .clicked()
+                    {
+                        self.import_requested = true;
+                    }
                     ui.label(
                         RichText::new("Se aplica como una sola acción y se puede deshacer.")
                             .small()
@@ -263,7 +318,9 @@ impl ProjectDialog {
                         }
                         if ui.button(RichText::new("Aceptar").strong()).clicked() {
                             match self.build() {
-                                Ok(info) => outcome = Outcome::Accept(Box::new(info)),
+                                Ok(info) => {
+                                    outcome = Outcome::Accept(Box::new(info), self.imported_sheet.take().map(Box::new))
+                                }
                                 Err(e) => self.errors = e,
                             }
                         }
@@ -430,7 +487,12 @@ impl ProjectDialog {
                             );
                             ui.end_row();
                         });
-                        Self::pending(ui, pal, Stage::M1_1, "Campos personalizados de la obra.");
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("Campos personalizados de la obra:").color(pal.text_muted));
+                            if ui.small_button("Abrir campos personalizados").clicked() {
+                                self.fields_requested = true;
+                            }
+                        });
                     }
                 }
                 if self.draft.is_demo {
@@ -535,14 +597,15 @@ impl ProjectDialog {
             }
             Section::Calculation => {
                 crate::widgets::section(ui, pal, "Parámetros generales");
-                ui.add_enabled(
-                    false,
-                    egui::Checkbox::new(&mut false, "Permitir capturar unidad y cantidad en los agrupadores"),
+                ui.checkbox(
+                    &mut self.draft.rounding.group_quantities,
+                    "Permitir capturar unidad y cantidad en los agrupadores",
                 )
-                .on_disabled_hover_text(crate::widgets::pending_tooltip(
-                    Stage::M1_1,
-                    "Agrupadores con cantidad propia",
-                ));
+                .on_hover_text(
+                    "El precio unitario del agrupador es la suma de sus hijos y su importe es \
+                     cantidad × precio unitario, como un renglón de concepto. Las cantidades de \
+                     los conceptos no cambian.",
+                );
                 ui.add_enabled(
                     false,
                     egui::Checkbox::new(&mut true, "Actualizar importes de conceptos y agrupadores al momento"),

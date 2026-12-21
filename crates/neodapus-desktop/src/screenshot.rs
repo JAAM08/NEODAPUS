@@ -437,6 +437,9 @@ impl ScreenshotScript {
     pub fn tick(&mut self, app: &mut NeoApp, ctx: &egui::Context) {
         ctx.request_repaint();
         if self.finished {
+            // La prueba terminó: se cierra aunque la obra quede con cambios
+            // (si no, el aviso de «cambios sin guardar» la dejaría abierta).
+            app.allow_close = true;
             if self.done.load(Ordering::SeqCst) >= self.requested {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }

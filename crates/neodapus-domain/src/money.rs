@@ -317,6 +317,13 @@ pub struct RoundingPolicy {
     pub unit_price_decimals: u32,
     pub amount_decimals: u32,
     pub strategy: RoundingStrategy,
+    /// «Permitir la captura de unidad y cantidad en los agrupadores»: un
+    /// agrupador con cantidad calcula su importe como un renglón de concepto,
+    /// con precio unitario = suma de los importes de sus hijos (bitácora
+    /// D-041). Va aquí porque es un parámetro de cálculo: viaja con las
+    /// versiones del presupuesto y con «Importar parámetros».
+    #[serde(default)]
+    pub group_quantities: bool,
 }
 
 impl Default for RoundingPolicy {
@@ -326,6 +333,7 @@ impl Default for RoundingPolicy {
             unit_price_decimals: 2,
             amount_decimals: 2,
             strategy: RoundingStrategy::HalfAwayFromZero,
+            group_quantities: false,
         }
     }
 }

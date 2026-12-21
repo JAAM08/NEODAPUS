@@ -52,12 +52,14 @@ pub struct Dialogs {
     pub settings: bool,
     pub explosion: bool,
     pub project: Option<ProjectDialog>,
-    project_result: Option<ProjectInfo>,
+    project_result: Option<(ProjectInfo, Option<neodapus_domain::SheetSettings>)>,
     pub sheet: sheet::SheetDialogs,
     pub about: bool,
     pub shortcuts: bool,
     pub confirm_open: bool,
     confirm_result: Option<ConfirmAnswer>,
+    /// Obra que se va a enviar a la papelera, en espera de confirmación.
+    pub delete_project: Option<std::path::PathBuf>,
 }
 
 impl Dialogs {
@@ -74,8 +76,13 @@ impl Dialogs {
     pub fn take_new_project(&mut self) -> Option<NewProjectRequest> {
         self.new_project_result.take()
     }
-    pub fn take_project_params(&mut self) -> Option<ProjectInfo> {
+    pub fn take_project_params(&mut self) -> Option<(ProjectInfo, Option<neodapus_domain::SheetSettings>)> {
         self.project_result.take()
+    }
+    /// Entrega el resultado de «Aceptar» de los datos de la obra (lo usa la
+    /// prueba de uso; la aplicación lo procesa en el cuadro siguiente).
+    pub fn set_project_result(&mut self, r: (ProjectInfo, Option<neodapus_domain::SheetSettings>)) {
+        self.project_result = Some(r);
     }
     pub fn take_confirm(&mut self) -> Option<ConfirmAnswer> {
         self.confirm_result.take()
@@ -96,13 +103,27 @@ pub fn show(app: &mut NeoApp, ctx: &egui::Context) {
     explosion(app, ctx);
     if let Some(mut dlg) = app.dialogs.project.take() {
         match dlg.show(ctx, &app.palette) {
-            project::Outcome::Open => app.dialogs.project = Some(dlg),
-            project::Outcome::Accept(info) => app.dialogs.project_result = Some(*info),
+            project::Outcome::Open => {
+                if std::mem::take(&mut dlg.fields_requested) {
+                    app.queue.push(crate::actions::Action::OpenView(neodapus_app::ViewId::CustomFields));
+                }
+                if std::mem::take(&mut dlg.import_requested)
+                    && let Some(path) = rfd::FileDialog::new()
+                        .set_title("Importar parámetros de otra obra")
+                        .add_filter("Obra de NEODAPUS", &[neodapus_app::PROJECT_FILE_EXTENSION])
+                        .pick_file()
+                {
+                    import_params_from(app, &mut dlg, &path);
+                }
+                app.dialogs.project = Some(dlg);
+            }
+            project::Outcome::Accept(info, sheet) => app.dialogs.project_result = Some((*info, sheet.map(|s| *s))),
             project::Outcome::Cancel => {}
         }
     }
     sheet::show(app, ctx);
     confirm(app, ctx);
+    confirm_delete(app, ctx);
     about(app, ctx);
     shortcuts(app, ctx);
 }
@@ -395,6 +416,39 @@ fn confirm(app: &mut NeoApp, ctx: &egui::Context) {
     }
 }
 
+fn confirm_delete(app: &mut NeoApp, ctx: &egui::Context) {
+    let Some(path) = app.dialogs.delete_project.clone() else { return };
+    let pal = app.palette;
+    let name = path.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
+    let mut answer = None;
+    egui::Modal::new(egui::Id::unique("confirm_delete")).show(ctx, |ui| {
+        ui.set_width(460.0);
+        ui.heading("Eliminar obra");
+        ui.label(format!("¿Enviar «{name}» a la papelera?"));
+        ui.label(RichText::new(path.display().to_string()).small().color(pal.text_muted));
+        ui.label(
+            RichText::new("Se puede recuperar desde la papelera del sistema mientras no se vacíe.")
+                .small()
+                .color(pal.text_muted),
+        );
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            if ui.button(RichText::new("Enviar a la papelera").color(pal.error)).clicked() {
+                answer = Some(true);
+            }
+            if ui.button("Cancelar").clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                answer = Some(false);
+            }
+        });
+    });
+    if let Some(yes) = answer {
+        app.dialogs.delete_project = None;
+        if yes {
+            app.delete_project_file(&path);
+        }
+    }
+}
+
 fn about(app: &mut NeoApp, ctx: &egui::Context) {
     if !app.dialogs.about {
         return;
@@ -473,6 +527,25 @@ fn shortcuts(app: &mut NeoApp, ctx: &egui::Context) {
             });
         });
     app.dialogs.shortcuts = open;
+}
+
+/// Importa en el diálogo de datos de la obra los parámetros de la obra en
+/// `path` (también lo usa la prueba de uso).
+pub fn import_params_from(app: &mut NeoApp, dlg: &mut ProjectDialog, path: &std::path::Path) -> bool {
+    let Some(sheet) = app.session.as_ref().map(|s| s.doc().sheet.clone()) else { return false };
+    let result = neodapus_app::ProjectStore::load(&app.store, path)
+        .map_err(|e| e.to_string())
+        .and_then(|source| dlg.apply_import(&source, &sheet));
+    match result {
+        Ok(()) => {
+            app.log.info(format!("Parámetros de {} listos; se aplican al aceptar.", path.display()));
+            true
+        }
+        Err(e) => {
+            app.log.error(format!("No se pudieron importar los parámetros de {}: {e}", path.display()));
+            false
+        }
+    }
 }
 
 #[cfg(test)]

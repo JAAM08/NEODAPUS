@@ -253,6 +253,10 @@ Migración 2 (M1.1):
 `next_field_id` y `next_version_id`. Un archivo de M1.0 se abre con la hoja
 por omisión y se actualiza a la versión 2 al guardarlo.
 
+Migración 3 (M1.1, 21/12/2026): columna `group_quantities` en `project` y en
+`budget_version` (opción «cantidad en agrupadores», bitácora D-041). Los
+agrupadores ya guardaban unidad y cantidad en `budget_node`.
+
 Reglas de evolución: nunca se edita una migración publicada; cada etapa agrega
 la suya. M2 agregará tablas propias referidas a `budget_node.id` sin alterar las
 de M1.

@@ -93,6 +93,8 @@ jobs:
     name: Prueba del .exe en Windows
     runs-on: windows-latest
     needs: windows
+    # Si la ventana se quedara abierta, la corrida no espera horas.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

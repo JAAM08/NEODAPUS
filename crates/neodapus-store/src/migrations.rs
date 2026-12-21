@@ -208,6 +208,14 @@ CREATE TABLE version_node_value (
 );
 "#,
     },
+    Migration {
+        version: 3,
+        description: "M1.1: unidad y cantidad en los agrupadores (parámetro de cálculo de la obra y de cada versión)",
+        sql: r#"
+ALTER TABLE project ADD COLUMN group_quantities INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE budget_version ADD COLUMN group_quantities INTEGER NOT NULL DEFAULT 0;
+"#,
+    },
 ];
 
 /// Versión de esquema más reciente que conoce esta compilación.
@@ -248,7 +256,7 @@ mod tests {
     fn migrate_is_idempotent() {
         let mut c = Connection::open_in_memory().unwrap();
         let tx = c.transaction().unwrap();
-        assert_eq!(migrate(&tx).unwrap(), vec![1, 2]);
+        assert_eq!(migrate(&tx).unwrap(), vec![1, 2, 3]);
         assert!(migrate(&tx).unwrap().is_empty());
         tx.commit().unwrap();
         assert_eq!(current_version(&c).unwrap(), latest_version());
