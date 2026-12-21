@@ -188,6 +188,7 @@ pub fn menu_item(ui: &mut Ui, pal: &Palette, glyph: Option<Icon>, label: &str, s
     let width = ui.available_width().max(250.0);
     let (rect, resp) =
         ui.allocate_exact_size(Vec2::new(width, 24.0), if enabled { Sense::click() } else { Sense::hover() });
+    crate::script::mark(ui.ctx(), format!("menu.{}", label.trim()), rect);
     if ui.is_rect_visible(rect) {
         if enabled && resp.hovered() {
             ui.painter().rect(rect, CornerRadius::same(3), pal.accent_soft, Stroke::NONE, egui::StrokeKind::Inside);

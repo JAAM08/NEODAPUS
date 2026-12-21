@@ -109,7 +109,15 @@ pub struct BudgetNode {
     pub code: String,
     pub description: String,
     pub unit: String,
+    /// Cantidad de un concepto. En un agrupador siempre es cero: su cantidad
+    /// va en [`BudgetNode::group_quantity`].
     pub quantity: Quantity,
+    /// Cantidad capturada de un agrupador (solo se usa si la obra permite
+    /// cantidad en agrupadores). `None` = no capturada, cuenta como una
+    /// unidad; `Some(0)` = cero explícito, su importe es cero (bitácora D-045).
+    /// En un concepto siempre es `None`.
+    #[serde(default)]
+    pub group_quantity: Option<Quantity>,
     pub unit_price: Money,
     pub price_origin: PriceOrigin,
     pub notes: String,
@@ -131,6 +139,26 @@ impl BudgetNode {
         }
         if !self.quantity.in_range() {
             return bad("Cantidad", "está fuera de rango");
+        }
+        match self.kind {
+            NodeKind::Group if !self.quantity.is_zero() => {
+                return bad("Cantidad", "un agrupador guarda su cantidad aparte");
+            }
+            NodeKind::Concept if self.group_quantity.is_some() => {
+                return bad("Cantidad", "un concepto no lleva cantidad de agrupador");
+            }
+            _ => {}
+        }
+        if let Some(q) = self.group_quantity {
+            if q.is_negative() {
+                return bad("Cantidad", "no puede ser negativa");
+            }
+            if !q.in_range() {
+                return bad("Cantidad", "está fuera de rango");
+            }
+            if !q.fits_decimals() {
+                return bad("Cantidad", "tiene más de 12 decimales");
+            }
         }
         if !self.unit_price.in_range() {
             return bad("P. unitario", "está fuera de rango");
@@ -181,6 +209,7 @@ impl BudgetNode {
             description: description.into(),
             unit: String::new(),
             quantity: Quantity::ZERO,
+            group_quantity: None,
             unit_price: Money::ZERO,
             price_origin: PriceOrigin::Captured,
             notes: String::new(),
@@ -196,6 +225,19 @@ impl BudgetNode {
     pub fn is_group(&self) -> bool {
         self.kind == NodeKind::Group
     }
+}
+
+fn check_quantity(field: NodeField, q: Quantity) -> Result<(), DomainError> {
+    let reason = if q.is_negative() {
+        "no puede ser negativa"
+    } else if !q.in_range() {
+        "está fuera de rango"
+    } else if !q.fits_decimals() {
+        "tiene más de 12 decimales"
+    } else {
+        return Ok(());
+    };
+    Err(DomainError::InvalidValue { field: field.label(), reason: reason.into() })
 }
 
 /// Límite genérico de un valor personalizado (el tipo lo valida la obra).
@@ -248,6 +290,8 @@ impl NodeField {
 pub enum NodeValue {
     Text(String),
     Quantity(Quantity),
+    /// Cantidad de un agrupador: `None` = no capturada.
+    GroupQuantity(Option<Quantity>),
     Money(Money),
 }
 
@@ -513,6 +557,7 @@ impl Budget {
             NodeField::Description => NodeValue::Text(n.description.clone()),
             NodeField::Unit => NodeValue::Text(n.unit.clone()),
             NodeField::Notes => NodeValue::Text(n.notes.clone()),
+            NodeField::Quantity if n.is_group() => NodeValue::GroupQuantity(n.group_quantity),
             NodeField::Quantity => NodeValue::Quantity(n.quantity),
             NodeField::UnitPrice => NodeValue::Money(n.unit_price),
         })
@@ -530,6 +575,16 @@ impl Budget {
             (NodeField::Description, NodeValue::Text(t)) => NodeValue::Text(std::mem::replace(&mut n.description, t)),
             (NodeField::Unit, NodeValue::Text(t)) => NodeValue::Text(std::mem::replace(&mut n.unit, t)),
             (NodeField::Notes, NodeValue::Text(t)) => NodeValue::Text(std::mem::replace(&mut n.notes, t)),
+            (NodeField::Quantity, NodeValue::GroupQuantity(q)) if n.is_group() => {
+                if let Some(q) = q {
+                    check_quantity(field, q)?;
+                }
+                NodeValue::GroupQuantity(std::mem::replace(&mut n.group_quantity, q))
+            }
+            (NodeField::Quantity, NodeValue::Quantity(q)) if n.is_group() => {
+                check_quantity(field, q)?;
+                NodeValue::GroupQuantity(n.group_quantity.replace(q))
+            }
             (NodeField::Quantity, NodeValue::Quantity(q)) => {
                 if q.is_negative() {
                     return Err(DomainError::InvalidValue {
@@ -705,6 +760,32 @@ mod tests {
         assert!(b.set_field(c1, NodeField::Unit, NodeValue::Money(Money::ZERO)).is_err());
         let old = b.set_field(c1, NodeField::Description, NodeValue::Text("Trazo y nivelación".into())).unwrap();
         assert_eq!(old, NodeValue::Text("Trazo".into()));
+    }
+
+    #[test]
+    fn group_quantity_distinguishes_not_captured_from_zero() {
+        let (mut b, cap, c1, _) = sample();
+        // Un agrupador nuevo no tiene cantidad capturada.
+        assert_eq!(b.field(cap, NodeField::Quantity).unwrap(), NodeValue::GroupQuantity(None));
+        // Cero explícito es distinto de no capturada.
+        let old = b.set_field(cap, NodeField::Quantity, NodeValue::Quantity(Quantity::ZERO)).unwrap();
+        assert_eq!(old, NodeValue::GroupQuantity(None));
+        assert_eq!(b.get(cap).unwrap().group_quantity, Some(Quantity::ZERO));
+        assert!(b.get(cap).unwrap().quantity.is_zero(), "la cantidad de concepto no se usa");
+        // Deshacer regresa a «no capturada».
+        b.set_field(cap, NodeField::Quantity, old).unwrap();
+        assert_eq!(b.get(cap).unwrap().group_quantity, None);
+        // Un concepto no acepta cantidad de agrupador ni «sin capturar».
+        assert!(b.set_field(c1, NodeField::Quantity, NodeValue::GroupQuantity(None)).is_err());
+        assert!(b.set_field(cap, NodeField::Quantity, NodeValue::GroupQuantity(Some(Quantity(dec!(-1))))).is_err());
+        // Invariantes al insertar o leer: agrupador sin cantidad de concepto,
+        // concepto sin cantidad de agrupador.
+        let mut g = BudgetNode::group("X", "x");
+        g.quantity = Quantity(dec!(2));
+        assert!(b.insert(None, None, g).is_err());
+        let mut c = BudgetNode::concept("Y", "y", "m", Quantity(dec!(1)), Money(dec!(1)));
+        c.group_quantity = Some(Quantity(dec!(1)));
+        assert!(b.insert(None, None, c).is_err());
     }
 
     #[test]

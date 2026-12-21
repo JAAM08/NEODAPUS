@@ -56,7 +56,8 @@ pub fn to_tsv(budget: &Budget, ids: &[NodeId], amount: impl Fn(NodeId) -> Money,
             // se calcula, así que va vacío. La columna «Tipo» dice qué es cada
             // renglón aunque un agrupador traiga cantidad.
             NodeKind::Group => {
-                let qty = if n.quantity.is_zero() { String::new() } else { n.quantity.0.to_string() };
+                // Vacía = sin capturar; «0» = cero explícito (D-045).
+                let qty = n.group_quantity.map(|q| q.0.to_string()).unwrap_or_default();
                 format!(
                     "{level}\t{}\t{}\t{}\t{qty}\t\t{}\tagrupador",
                     clean(&n.code),
@@ -162,7 +163,7 @@ pub fn parse_tsv(text: &str) -> ParsedPaste {
             let mut g = BudgetNode::group(code, desc);
             if !qty.is_empty() {
                 match qty.parse::<Quantity>() {
-                    Ok(q) if !q.is_negative() => g.quantity = q,
+                    Ok(q) if !q.is_negative() => g.group_quantity = Some(q),
                     Ok(_) => {
                         out.rejected.push((line_no, "cantidad negativa".into()));
                         continue;
@@ -618,20 +619,37 @@ mod tests {
         let mut b = Budget::default();
         let mut g = BudgetNode::group("01", "Casa tipo");
         g.unit = "casa".into();
-        g.quantity = Quantity(dec!(20));
+        g.group_quantity = Some(Quantity(dec!(20)));
         let g = b.insert(None, None, g).unwrap();
+        // Un agrupador con cero explícito y otro sin capturar.
+        let mut z = BudgetNode::group("02", "Cero");
+        z.group_quantity = Some(Quantity::ZERO);
+        let z = b.insert(None, None, z).unwrap();
+        let n = b.insert(None, None, BudgetNode::group("03", "Sin capturar")).unwrap();
         let c = b
             .insert(Some(g), None, BudgetNode::concept("01.1", "Muro", "m2", Quantity(dec!(3)), Money(dec!(10))))
             .unwrap();
         // Un concepto sin unidad, cantidad ni precio sigue siendo concepto.
         let e =
             b.insert(Some(g), None, BudgetNode::concept("01.2", "Pendiente", "", Quantity::ZERO, Money::ZERO)).unwrap();
-        let tsv = to_tsv(&b, &[g, c, e], |_| Money::ZERO, true);
+        let tsv = to_tsv(&b, &[g, c, e, z, n], |_| Money::ZERO, true);
         let p = parse_tsv(&tsv);
         assert!(p.rejected.is_empty(), "{:?}", p.rejected);
-        let kinds: Vec<(bool, &str, rust_decimal::Decimal)> =
-            p.nodes.iter().map(|(n, _)| (n.is_group(), n.unit.as_str(), n.quantity.0)).collect();
-        assert_eq!(kinds, vec![(true, "casa", dec!(20)), (false, "m2", dec!(3)), (false, "", dec!(0))]);
+        let kinds: Vec<(bool, &str, Option<rust_decimal::Decimal>, rust_decimal::Decimal)> = p
+            .nodes
+            .iter()
+            .map(|(n, _)| (n.is_group(), n.unit.as_str(), n.group_quantity.map(|q| q.0), n.quantity.0))
+            .collect();
+        assert_eq!(
+            kinds,
+            vec![
+                (true, "casa", Some(dec!(20)), dec!(0)),
+                (false, "m2", None, dec!(3)),
+                (false, "", None, dec!(0)),
+                (true, "", Some(dec!(0)), dec!(0)),
+                (true, "", None, dec!(0)),
+            ]
+        );
         assert!(is_native_format(&tsv));
     }
 

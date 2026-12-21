@@ -9,6 +9,7 @@ mod app;
 mod dialogs;
 mod icons;
 mod screenshot;
+mod script;
 mod shell;
 mod state;
 mod theme;

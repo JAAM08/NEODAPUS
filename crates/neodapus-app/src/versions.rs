@@ -40,7 +40,20 @@ pub fn snapshot(
 /// versiones no cambian.
 pub fn restore(doc: &ProjectDocument, id: VersionId) -> Result<Command, AppError> {
     let v = doc.versions.get(id).ok_or_else(|| AppError::Invalid("la versión no existe".into()))?;
-    Ok(Command::ReplaceBudget(Box::new(v.budget.clone())))
+    let budget = Command::ReplaceBudget(Box::new(v.budget.clone()));
+    if v.rounding == doc.info.rounding {
+        return Ok(budget);
+    }
+    // La versión guarda los parámetros de cálculo con los que se calculó
+    // (decimales, redondeo, cantidad en agrupadores): se restauran con el
+    // presupuesto para que el costo directo sea el de la versión. Una sola
+    // acción reversible.
+    let mut info = doc.info.clone();
+    info.rounding = v.rounding;
+    Ok(Command::Batch {
+        label: "Restaurar versión como presupuesto de trabajo".into(),
+        commands: vec![budget, Command::SetProjectInfo(Box::new(info))],
+    })
 }
 
 /// Totales de una versión con su propio redondeo.
@@ -57,7 +70,8 @@ pub struct VersionDiff {
     pub added: Vec<NodeId>,
     /// Conceptos que solo están en la versión.
     pub removed: Vec<NodeId>,
-    /// Conceptos con otra cantidad, precio, clave, descripción o unidad.
+    /// Conceptos con otra cantidad, precio, clave, descripción o unidad, y
+    /// agrupadores con otra clave, descripción, unidad o cantidad.
     pub changed: Vec<NodeId>,
 }
 
@@ -68,16 +82,24 @@ pub fn compare(doc: &ProjectDocument, current: &BudgetTotals, id: VersionId) -> 
     let concepts =
         |b: &neodapus_domain::Budget| -> BTreeSet<NodeId> { b.concepts().into_iter().map(|n| n.id).collect() };
     let (old, new) = (concepts(&v.budget), concepts(&doc.budget));
-    let changed = old
-        .intersection(&new)
-        .copied()
-        .filter(|id| {
-            let (a, b) = (v.budget.get(*id).expect("existe"), doc.budget.get(*id).expect("existe"));
-            a.code != b.code
-                || a.description != b.description
-                || a.unit != b.unit
-                || a.quantity != b.quantity
-                || a.unit_price != b.unit_price
+    let differs = |a: &neodapus_domain::BudgetNode, b: &neodapus_domain::BudgetNode| {
+        a.kind != b.kind
+            || a.code != b.code
+            || a.description != b.description
+            || a.unit != b.unit
+            || a.quantity != b.quantity
+            || a.group_quantity != b.group_quantity
+            || a.unit_price != b.unit_price
+    };
+    // Recorre el presupuesto actual en orden: un agrupador con otra cantidad
+    // también cambia el costo directo (D-045).
+    let changed = doc
+        .budget
+        .preorder()
+        .into_iter()
+        .filter(|id| match (v.budget.get(*id), doc.budget.get(*id)) {
+            (Some(a), Some(b)) if a.is_group() == b.is_group() => differs(a, b),
+            _ => false,
         })
         .collect();
     Ok(VersionDiff {
@@ -136,7 +158,40 @@ mod tests {
         h.execute(restore(&d, vid).unwrap(), &mut d).unwrap();
         assert_eq!(d.budget.get(c).unwrap().quantity.0, dec!(2));
         assert!(d.budget.get(c2).is_none());
+        // Restaurar también regresa los parámetros de cálculo de la versión.
+        assert_eq!(d.info.rounding.amount_decimals, 2);
+        assert_eq!(BudgetTotals::compute(&d.budget, &d.info.rounding).direct_cost.0, dec!(20.00));
         h.undo(&mut d).unwrap();
         assert!(d.budget.get(c2).is_some());
+        assert_eq!(d.info.rounding.amount_decimals, 0, "un solo Ctrl+Z deshace presupuesto y parámetros");
+    }
+
+    #[test]
+    fn group_quantity_states_survive_versions() {
+        let mut d = ProjectDocument::default();
+        d.info.rounding.group_quantities = true;
+        let g = d.budget.insert(None, None, BudgetNode::group("01", "g")).unwrap();
+        d.budget.insert(Some(g), None, BudgetNode::concept("a", "a", "m", Quantity(dec!(2)), Money(dec!(10)))).unwrap();
+        let now = chrono::NaiveDate::from_ymd_opt(2027, 3, 1).unwrap().and_hms_opt(8, 30, 0).unwrap();
+        let mut h = History::new();
+        // Versión con el agrupador sin capturar (una unidad): $20.00.
+        h.execute(snapshot(&d, VersionKind::Contract, "Contrato", "", now).unwrap(), &mut d).unwrap();
+        let vid = d.versions.all()[0].id;
+        // Cero explícito en el presupuesto de trabajo: $0.00 y el agrupador aparece modificado.
+        h.execute(
+            Command::SetField { id: g, field: NodeField::Quantity, value: NodeValue::Quantity(Quantity::ZERO) },
+            &mut d,
+        )
+        .unwrap();
+        let cur = BudgetTotals::compute(&d.budget, &d.info.rounding);
+        let diff = compare(&d, &cur, vid).unwrap();
+        assert_eq!((diff.version_direct_cost.0, diff.current_direct_cost.0), (dec!(20.00), dec!(0.00)));
+        assert_eq!(diff.changed, vec![g]);
+        assert_eq!(d.versions.get(vid).unwrap().budget.get(g).unwrap().group_quantity, None);
+        // Restaurar regresa «sin capturar», no cero.
+        h.execute(restore(&d, vid).unwrap(), &mut d).unwrap();
+        assert_eq!(d.budget.get(g).unwrap().group_quantity, None);
+        h.undo(&mut d).unwrap();
+        assert_eq!(d.budget.get(g).unwrap().group_quantity, Some(Quantity::ZERO));
     }
 }

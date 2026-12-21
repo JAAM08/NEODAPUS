@@ -26,6 +26,7 @@ use rust_decimal_macros::dec;
 use crate::actions::Action;
 use crate::app::NeoApp;
 use crate::screenshot::{Setup, Step, check};
+use crate::script::Injected;
 
 type C = Vec<(String, bool)>;
 
@@ -71,11 +72,17 @@ fn ctrl() -> Modifiers {
 }
 
 fn push(app: &mut NeoApp, events: impl IntoIterator<Item = Option<Event>>) {
-    app.injected.extend(events);
+    app.injected.extend(events.into_iter().map(|e| e.map_or(Injected::Frame, Injected::Event)));
 }
 
 fn idle(app: &mut NeoApp, frames: usize) {
-    app.injected.extend(std::iter::repeat_n(None, frames));
+    app.injected.extend(std::iter::repeat_n(Injected::Frame, frames));
+}
+
+/// Clic real (ratón) en el control marcado con `key`, esperando a que se dibuje.
+fn click(app: &mut NeoApp, key: &str) {
+    app.injected.push_back(Injected::Click { key: key.to_string(), tries: 120 });
+    idle(app, 3);
 }
 
 /// Reemplaza el texto de la celda en edición: Ctrl+A y escribir.
@@ -111,9 +118,23 @@ pub fn steps() -> (Vec<Step>, Vec<Option<Setup>>) {
         ("u10_abrir_respaldo", open_backup, open_backup_check),
         ("u11_importar_parametros", import_params, import_params_check),
         ("u12_respaldo_zip", zip_backup, zip_backup_check),
-        ("u13_eliminar_obra", delete_project, delete_project_check),
-        ("u14_permitir_cantidad_en_agrupadores", group_option, group_option_check),
-        ("u15_agrupador_con_cantidad", group_quantity, group_quantity_check),
+        ("u13_restaurar_zip", zip_restore, zip_restore_check),
+        ("u14_restaurar_zip_danado", zip_restore_bad, zip_restore_bad_check),
+        ("u15_eliminar_pide_confirmacion", delete_ask, delete_ask_check),
+        ("u16_eliminar_cancelar", delete_cancel, delete_cancel_check),
+        ("u17_eliminar_confirmar", delete_confirm, delete_confirm_check),
+        ("u18_eliminar_protecciones", delete_refused, delete_refused_check),
+        ("u19_permitir_cantidad_en_agrupadores", group_option, group_option_check),
+        ("u20_agrupador_cantidad_cero", group_zero, group_zero_check),
+        ("u21_agrupador_sin_capturar", group_clear, group_clear_check),
+        ("u22_agrupador_con_cantidad", group_quantity, group_quantity_check),
+        ("u23_deshacer_cantidad", group_undo, group_undo_check),
+        ("u24_rehacer_cantidad", group_redo, group_redo_check),
+        ("u25_subagrupador", nested_group, nested_group_check),
+        ("u26_subagrupador_en_cero", nested_zero, nested_zero_check),
+        ("u27_apagar_la_opcion", option_off, option_off_check),
+        ("u28_deshacer_apagar", option_undo, option_undo_check),
+        ("u29_guardar_cerrar_abrir", persist, persist_check),
     ];
     let mut steps = Vec::new();
     let mut verifies = Vec::new();
@@ -325,6 +346,18 @@ fn open_backup_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
 
 // ------------------------------------------------- 11. importar parámetros
 
+fn ext(name: &str) -> String {
+    format!("{name}.{}", neodapus_app::PROJECT_FILE_EXTENSION)
+}
+
+/// Abre «Proyecto › Parámetros del proyecto» con el ratón.
+fn open_params(app: &mut NeoApp) {
+    click(app, "proyecto");
+    click(app, "menu.Parámetros del proyecto");
+}
+
+// ------------------------------------------------ 11. importar parámetros
+
 fn import_params(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
     let (dir, _, _) = paths();
     // Otra obra con su propia configuración y un campo personalizado.
@@ -343,16 +376,14 @@ fn import_params(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
         visible: true,
         width: None,
     });
-    let path = dir.join(format!("Obra fuente.{}", neodapus_app::PROJECT_FILE_EXTENSION));
+    let path = dir.join(ext("Obra fuente"));
     check(c, "Importar parámetros: obra fuente guardada", app.store.save(&path, &source).is_ok());
-    let Some(info) = app.session.as_ref().map(|s| s.doc().info.clone()) else { return };
-    let mut dlg = crate::dialogs::ProjectDialog::new(info);
-    // Lo mismo que «Importar parámetros…» después de elegir el archivo.
-    check(c, "Importar parámetros: se leen de la otra obra", crate::dialogs::import_params_from(app, &mut dlg, &path));
-    match dlg.accept() {
-        Ok(r) => app.dialogs.set_project_result(r), // «Aceptar»
-        Err(e) => check(c, format!("Importar parámetros: aceptar ({})", e.join("; ")), false),
-    }
+    // Proyecto › Parámetros del proyecto › «Importar parámetros…» (el archivo
+    // que se elegiría en el selector) › «Aceptar», con clics del ratón.
+    crate::script::prepare_pick(path);
+    open_params(app);
+    click(app, "datos.importar");
+    click(app, "datos.aceptar");
 }
 
 fn import_params_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
@@ -362,12 +393,13 @@ fn import_params_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
             (d.info.financial.tax_rate.0, d.sheet.field_by_name("Peso kg").is_some(), d.info.name.clone())
         })
     };
+    check(c, "Importar parámetros: el diálogo se cerró con «Aceptar»", app.dialogs.project.is_none());
     check(
         c,
         "Importar parámetros: impuesto y campo personalizado llegan; el nombre de la obra no cambia",
         state(app) == Some((dec!(8), true, "Prueba de uso".to_string())),
     );
-    check(c, "Importar parámetros: el costo directo no cambia", direct_cost(app) == Some(dec!(15630.00) + PASTED_COST));
+    check(c, "Importar parámetros: el costo directo no cambia", direct_cost(app) == Some(BASE_COST));
     app.dispatch(ctx, Action::Undo);
     let undone = state(app);
     app.dispatch(ctx, Action::Redo);
@@ -376,26 +408,43 @@ fn import_params_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
         "Importar parámetros: un solo Ctrl+Z deshace datos y campos",
         undone.is_some_and(|(tax, field, _)| tax != dec!(8) && !field),
     );
+    check(
+        c,
+        "Importar parámetros: Ctrl+Y los regresa",
+        state(app).is_some_and(|(tax, field, _)| tax == dec!(8) && field),
+    );
 }
 
-// ------------------------------------------------- 12. respaldo .zip
+// ------------------------------------------------- 12 a 14. respaldo .zip
+
+fn zip_dirs() -> (PathBuf, PathBuf) {
+    let (dir, _, _) = paths();
+    (dir.join("respaldos zip"), dir.join("restauradas"))
+}
 
 fn zip_backup(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
-    let (dir, project, backup) = paths();
-    let dest = dir.join("respaldos zip");
-    check(c, "Respaldo .zip: carpeta de destino", std::fs::create_dir_all(&dest).is_ok());
+    let (dir, _, _) = paths();
+    let (dest, back) = zip_dirs();
+    check(c, "Respaldo .zip: carpetas de la prueba", std::fs::create_dir_all(&dest).is_ok());
+    let _ = std::fs::create_dir_all(&back);
     app.dispatch(ctx, Action::OpenView(ViewId::ProjectLibrary));
     let st = &mut app.views.library;
-    st.selected = [project, backup].into_iter().collect();
-    st.dest = dest.display().to_string();
-    st.zip = true;
-    // Lo mismo que el botón «Respaldar 2 obra(s)» con «En un solo .zip».
-    crate::views::library::backup_now(app);
+    st.folder = dir.display().to_string(); // lo que se escribe en «Carpeta»
+    st.recursive = false;
+    st.dest = dest.display().to_string(); // lo que se escribe en «Respaldar en»
+    st.zip = false;
+    st.selected.clear();
+    // Buscar, marcar las dos obras, «En un solo .zip» y «Respaldar», con el ratón.
+    click(app, "obras.buscar");
+    click(app, &format!("obras.sel.{}", ext("Prueba de uso")));
+    click(app, &format!("obras.sel.{}", ext("Prueba de uso respaldo")));
+    click(app, "obras.zip");
+    click(app, "obras.respaldar");
 }
 
 fn zip_backup_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
-    let (dir, _, _) = paths();
     let zip = app.views.library.last_zip.clone();
+    check(c, "Respaldo .zip: se marcaron las dos obras y «En un solo .zip»", app.views.library.selected.len() == 2);
     check(
         c,
         "Respaldo .zip: dos obras en un archivo comprimido, comprobadas",
@@ -403,84 +452,261 @@ fn zip_backup_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
             && app.views.library.last_backup.len() == 2
             && app.views.library.last_backup.iter().all(|o| o.result.is_ok()),
     );
-    let Some(zip) = zip else { return };
-    let back = dir.join("restauradas");
-    let _ = std::fs::create_dir_all(&back);
-    let restored = crate::views::library::restore_zip_now(app, &zip, &back);
+    let (dest, _) = zip_dirs();
+    let only_zip = std::fs::read_dir(&dest).map(|it| it.count()).unwrap_or(0) == 1;
+    check(c, "Respaldo .zip: en la carpeta solo queda el .zip", only_zip);
+}
+
+fn zip_restore(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let (_, back) = zip_dirs();
+    let Some(zip) = app.views.library.last_zip.clone() else { return check(c, "Restaurar .zip: hay .zip", false) };
+    // «Restaurar un respaldo .zip…»: el .zip y la carpeta que se elegirían.
+    crate::script::prepare_pick(zip);
+    crate::script::prepare_pick(back);
+    click(app, "obras.restaurar_zip");
+}
+
+fn zip_restore_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let (_, back) = zip_dirs();
     let saved = saved_doc();
-    let same = std::fs::read_dir(&back)
-        .map(|it| it.flatten().all(|e| app.store.load(&e.path()).ok() == saved))
-        .unwrap_or(false);
-    check(c, "Restaurar el .zip: las dos obras abren iguales a la guardada", restored == 2 && same);
+    let files: Vec<PathBuf> =
+        std::fs::read_dir(&back).map(|it| it.flatten().map(|e| e.path()).collect()).unwrap_or_default();
+    check(c, "Restaurar el .zip: llegan las dos obras", files.len() == 2);
+    check(
+        c,
+        "Restaurar el .zip: las dos obras abren iguales a la guardada",
+        !files.is_empty() && files.iter().all(|p| app.store.load(p).ok() == saved),
+    );
 }
 
-// ------------------------------------------------- 13. eliminar
-
-fn delete_project(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
-    let (dir, _, backup) = paths();
-    app.dispatch(ctx, Action::OpenView(ViewId::BudgetSheet));
-    let copy = dir.join(format!("Para eliminar.{}", neodapus_app::PROJECT_FILE_EXTENSION));
-    check(c, "Eliminar: copia de prueba", std::fs::copy(&backup, &copy).is_ok());
-    // La obra abierta (el respaldo) no se elimina.
-    check(c, "Eliminar: la obra abierta no se puede eliminar", !app.delete_project_file(&backup) && backup.exists());
-    // Lo mismo que «Enviar a la papelera» en la confirmación.
-    check(c, "Eliminar: la obra elegida se envía a la papelera", app.delete_project_file(&copy));
+fn zip_restore_bad(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    use std::io::Write;
+    let (dir, _, project) = paths();
+    let (_, back) = zip_dirs();
+    // Un .zip con una obra buena y una entrada que intenta salir de la carpeta.
+    let bad = dir.join("manipulado.zip");
+    let bytes = std::fs::read(&project).unwrap_or_default();
+    let made = std::fs::File::create(&bad).ok().and_then(|f| {
+        let mut z = zip::ZipWriter::new(f);
+        let o = zip::write::SimpleFileOptions::default();
+        z.start_file(ext("buena"), o).ok()?;
+        z.write_all(&bytes).ok()?;
+        z.start_file(format!("../{}", ext("fuera")), o).ok()?;
+        z.write_all(&bytes).ok()?;
+        z.finish().ok()
+    });
+    check(c, "Restaurar .zip manipulado: archivo de prueba", made.is_some());
+    crate::script::prepare_pick(bad);
+    crate::script::prepare_pick(back);
+    click(app, "obras.restaurar_zip");
 }
 
-fn delete_project_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+fn zip_restore_bad_check(_app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
     let (dir, _, _) = paths();
-    let copy = dir.join(format!("Para eliminar.{}", neodapus_app::PROJECT_FILE_EXTENSION));
-    check(c, "Eliminar: el archivo ya no está en la carpeta", !copy.exists());
-    let txt = dir.join("no es obra.txt");
-    let _ = std::fs::write(&txt, "texto");
-    check(c, "Eliminar: un archivo que no es obra no se toca", !app.delete_project_file(&txt) && txt.exists());
+    let (_, back) = zip_dirs();
+    let count = std::fs::read_dir(&back).map(|it| it.count()).unwrap_or(0);
+    check(c, "Restaurar .zip manipulado: se rechaza sin dejar archivos a medias", count == 2);
+    check(c, "Restaurar .zip manipulado: nada se escribe fuera de la carpeta", !dir.join(ext("fuera")).exists());
 }
 
-// ------------------------------------------- 14. agrupador con cantidad
+// ------------------------------------------------- 15 a 18. eliminar
+
+fn to_delete() -> PathBuf {
+    paths().0.join(ext("Para eliminar"))
+}
+
+/// Proyecto › Eliminar con el ratón; el selector entrega `path`.
+fn ask_delete(app: &mut NeoApp, path: PathBuf) {
+    crate::script::prepare_pick(path);
+    click(app, "proyecto");
+    click(app, "menu.Eliminar");
+}
+
+fn delete_ask(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    let (_, project, _) = paths();
+    app.dispatch(ctx, Action::OpenView(ViewId::BudgetSheet));
+    let copy = to_delete();
+    check(c, "Eliminar: copia de prueba", std::fs::copy(&project, &copy).is_ok());
+    // Como si se hubiera abierto antes: está en las obras recientes.
+    app.prefs.recent.insert(0, copy.clone());
+    ask_delete(app, copy);
+}
+
+fn delete_ask_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(
+        c,
+        "Eliminar: aparece la confirmación con el archivo elegido",
+        app.dialogs.delete_project.as_deref() == Some(to_delete().as_path()),
+    );
+}
+
+fn delete_cancel(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    click(app, "eliminar.cancelar");
+}
+
+fn delete_cancel_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let (_, project, _) = paths();
+    check(c, "Eliminar › Cancelar: se cierra la confirmación", app.dialogs.delete_project.is_none());
+    let same = std::fs::read(to_delete()).ok() == std::fs::read(&project).ok();
+    check(c, "Eliminar › Cancelar: la obra sigue intacta", to_delete().exists() && same);
+    check(c, "Eliminar › Cancelar: sigue en las recientes", app.prefs.recent.contains(&to_delete()));
+}
+
+fn delete_confirm(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    ask_delete(app, to_delete());
+    click(app, "eliminar.confirmar");
+}
+
+fn delete_confirm_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "Eliminar › Enviar a la papelera: se cierra la confirmación", app.dialogs.delete_project.is_none());
+    check(c, "Eliminar › Enviar a la papelera: el archivo ya no está en la carpeta", !to_delete().exists());
+    check(c, "Eliminar: se quita de las obras recientes", !app.prefs.recent.contains(&to_delete()));
+}
+
+fn delete_refused(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let (dir, _, backup) = paths();
+    let txt = dir.join("no es obra.txt");
+    let fake = dir.join(ext("no abre"));
+    check(
+        c,
+        "Eliminar: archivos de prueba",
+        std::fs::write(&txt, "texto").is_ok() && std::fs::write(&fake, "x").is_ok(),
+    );
+    // La obra abierta, un archivo que no es obra y uno .neodapus que no abre.
+    for p in [backup, txt, fake] {
+        ask_delete(app, p);
+    }
+}
+
+fn delete_refused_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let (dir, _, backup) = paths();
+    check(c, "Eliminar: ninguna de las tres pide confirmación", app.dialogs.delete_project.is_none());
+    check(c, "Eliminar: la obra abierta no se elimina", backup.exists());
+    check(c, "Eliminar: un archivo que no es obra no se toca", dir.join("no es obra.txt").exists());
+    check(c, "Eliminar: un .neodapus que no abre no se toca", dir.join(ext("no abre")).exists());
+}
+
+// --------------------------------------- 19 a 28. agrupadores con cantidad
 
 const BASE_COST: Decimal = dec!(30773.98);
+/// Costo directo sin «Salida de contacto 220 V» (8 × $691.06 = $5,528.48).
+const WITHOUT_C2: Decimal = dec!(25245.50);
 
 fn group_id(app: &NeoApp) -> Option<neodapus_domain::NodeId> {
     let s = app.session.as_ref()?;
     s.doc().budget.concepts().first().and_then(|n| n.parent)
 }
 
+fn sub_id(app: &NeoApp) -> Option<neodapus_domain::NodeId> {
+    let s = app.session.as_ref()?;
+    s.doc().budget.concepts().iter().find(|n| n.code == "C2-01").and_then(|n| n.parent)
+}
+
+fn node(app: &NeoApp, id: Option<neodapus_domain::NodeId>) -> Option<neodapus_domain::BudgetNode> {
+    app.session.as_ref().and_then(|s| s.doc().budget.get(id?).cloned())
+}
+
+fn group_qty(app: &NeoApp, id: Option<neodapus_domain::NodeId>) -> Option<Option<Decimal>> {
+    node(app, id).map(|n| n.group_quantity.map(|q| q.0))
+}
+
+/// Cantidad de los conceptos: no cambia nunca en estos pasos.
+fn concept_quantities_intact(app: &NeoApp) -> bool {
+    app.session.as_ref().is_some_and(|s| {
+        s.doc().budget.concepts().iter().map(|n| n.quantity.0).sum::<Decimal>() == dec!(12.5) + dec!(27)
+    })
+}
+
+/// Agrupa la selección con la cinta y el diálogo «Agrupar selección».
+fn group_selection(app: &mut NeoApp, ctx: &egui::Context, ids: Vec<neodapus_domain::NodeId>, name: &str) {
+    app.views.budget.selection = ids.into_iter().collect();
+    app.dispatch(ctx, Action::GroupSelection);
+    idle(app, 3);
+    push(app, [Some(Event::Text(name.to_string())), None]);
+    click(app, "agrupar.aceptar");
+}
+
+/// Captura `text` en la cantidad del agrupador con el teclado (F2, Ctrl+A,
+/// escribir o borrar, Enter).
+fn type_group_quantity(app: &mut NeoApp, id: Option<neodapus_domain::NodeId>, text: &str) {
+    let Some(id) = id else { return };
+    app.views.budget.select_only(id);
+    crate::views::budget::start_edit(app, id, crate::state::BudgetColumn::Quantity);
+    idle(app, 3);
+    push(app, key(Key::A, ctrl()));
+    if text.is_empty() {
+        push(app, key(Key::Delete, Modifiers::NONE));
+    } else {
+        push(app, [Some(Event::Text(text.to_string())), None]);
+    }
+    push(app, key(Key::Enter, Modifiers::NONE));
+    idle(app, 3);
+}
+
+/// Datos de la obra › Cálculos › casilla de cantidad en agrupadores › Aceptar.
+fn toggle_option(app: &mut NeoApp) {
+    open_params(app);
+    click(app, "datos.Cálculos");
+    click(app, "datos.cantidad_en_agrupadores");
+    click(app, "datos.aceptar");
+}
+
 fn group_option(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
     app.dispatch(ctx, Action::OpenView(ViewId::BudgetSheet));
-    let Some(s) = app.session.as_ref() else { return };
-    // Agrupar todos los conceptos (lo mismo que «Agrupar selección»).
-    let all = s.doc().budget.concepts().iter().map(|n| n.id).collect();
-    match neodapus_app::edit_ops::group_selection(&s.doc().budget, &all, "Instalación eléctrica") {
-        Ok(cmd) => check(c, "Agrupador: se agrupan los cuatro conceptos", app.execute(cmd).is_some()),
-        Err(e) => return check(c, format!("Agrupador: agrupar ({e})"), false),
-    }
-    let Some(g) = group_id(app) else { return };
-    let qty = crate::state::BudgetColumn::Quantity;
-    check(
-        c,
-        "Agrupador: sin la opción, su cantidad no se puede capturar",
-        !crate::views::budget::is_editable(app, g, qty.into()),
-    );
-    // Marcar «Permitir capturar unidad y cantidad en los agrupadores» y Aceptar.
-    let Some(mut info) = app.session.as_ref().map(|s| s.doc().info.clone()) else { return };
-    info.rounding.group_quantities = true;
-    let mut dlg = crate::dialogs::ProjectDialog::new(info);
-    match dlg.accept() {
-        Ok(r) => app.dialogs.set_project_result(r),
-        Err(e) => check(c, format!("Agrupador: aceptar los datos ({})", e.join("; ")), false),
-    }
+    let all: Vec<_> =
+        app.session.as_ref().map(|s| s.doc().budget.concepts().iter().map(|n| n.id).collect()).unwrap_or_default();
+    check(c, "Agrupador: hay cuatro conceptos para agrupar", all.len() == 4);
+    group_selection(app, ctx, all, "Instalación eléctrica");
+    toggle_option(app);
 }
 
 fn group_option_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
-    let on = app.session.as_ref().is_some_and(|s| s.doc().info.rounding.group_quantities);
-    check(c, "Agrupador: la opción queda activa en los datos de la obra", on);
-    check(c, "Agrupador: con la opción y sin cantidad, el importe no cambia", direct_cost(app) == Some(BASE_COST));
-    let Some(g) = group_id(app) else { return };
+    let g = group_id(app);
     check(
         c,
-        "Agrupador: con la opción, su cantidad ya se puede capturar",
-        crate::views::budget::is_editable(app, g, crate::state::BudgetColumn::Quantity.into()),
+        "Agrupador: «Agrupar selección» mete los cuatro conceptos",
+        g.is_some() && app.session.as_ref().is_some_and(|s| s.doc().budget.children_of(g).len() == 4),
     );
+    let on = app.session.as_ref().is_some_and(|s| s.doc().info.rounding.group_quantities);
+    check(c, "Agrupador: la casilla de Datos de la obra › Cálculos activa la opción", on);
+    check(c, "Agrupador: un agrupador nuevo queda sin cantidad capturada", group_qty(app, g) == Some(None));
+    check(c, "Agrupador: sin capturar cuenta como 1; el costo directo no cambia", direct_cost(app) == Some(BASE_COST));
+    let editable =
+        g.is_some_and(|g| crate::views::budget::is_editable(app, g, crate::state::BudgetColumn::Quantity.into()));
+    check(c, "Agrupador: con la opción, su cantidad se puede capturar", editable);
+    let pu = g.map(|g| crate::views::budget::cell_text(app, g, crate::state::BudgetColumn::UnitPrice.into()));
+    check(c, "Agrupador: su PU es la suma de sus conceptos", pu.as_deref() == Some("$30,773.98"));
+}
+
+fn group_zero(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    type_group_quantity(app, group_id(app), "0");
+}
+
+fn group_zero_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let g = group_id(app);
+    check(c, "Cantidad 0 capturada: queda como cero explícito", group_qty(app, g) == Some(Some(dec!(0))));
+    check(
+        c,
+        "Cantidad 0 capturada: el importe del agrupador y el costo directo son cero",
+        direct_cost(app) == Some(dec!(0)),
+    );
+    let pu = g.map(|g| crate::views::budget::cell_text(app, g, crate::state::BudgetColumn::UnitPrice.into()));
+    check(c, "Cantidad 0 capturada: el PU sigue siendo la suma", pu.as_deref() == Some("$30,773.98"));
+    let qty = g.map(|g| crate::views::budget::cell_text(app, g, crate::state::BudgetColumn::Quantity.into()));
+    check(c, "Cantidad 0 capturada: la celda muestra 0.000", qty.as_deref() == Some("0.000"));
+    check(c, "Cantidad 0 capturada: los conceptos conservan sus cantidades", concept_quantities_intact(app));
+}
+
+fn group_clear(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    type_group_quantity(app, group_id(app), "");
+}
+
+fn group_clear_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let g = group_id(app);
+    check(c, "Borrar la cantidad: vuelve a «sin capturar»", group_qty(app, g) == Some(None));
+    check(c, "Borrar la cantidad: cuenta como 1, costo directo $30,773.98", direct_cost(app) == Some(BASE_COST));
+    let qty = g.map(|g| crate::views::budget::cell_text(app, g, crate::state::BudgetColumn::Quantity.into()));
+    check(c, "Borrar la cantidad: la celda queda vacía", qty.as_deref() == Some(""));
 }
 
 fn group_quantity(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
@@ -494,32 +720,131 @@ fn group_quantity(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
     idle(app, 5);
 }
 
-fn group_quantity_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
-    let Some(g) = group_id(app) else { return check(c, "Agrupador: existe", false) };
-    let node = app.session.as_ref().and_then(|s| s.doc().budget.get(g).cloned());
+fn group_quantity_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let g = group_id(app);
     check(
         c,
         "Agrupador: unidad «lote» y cantidad 2 capturadas con el teclado",
-        node.is_some_and(|n| n.unit == "lote" && n.quantity.0 == dec!(2)),
+        node(app, g).is_some_and(|n| n.unit == "lote" && n.group_quantity.map(|q| q.0) == Some(dec!(2))),
     );
-    let pu = crate::views::budget::cell_text(app, g, crate::state::BudgetColumn::UnitPrice.into());
-    check(c, "Agrupador: su precio unitario es la suma de sus conceptos", pu == "$30,773.98");
     check(c, "Agrupador: importe = 2 × $30,773.98 = $61,547.96", direct_cost(app) == Some(dec!(2) * BASE_COST));
-    let concepts_same = app.session.as_ref().is_some_and(|s| {
-        s.doc().budget.concepts().iter().map(|n| n.quantity.0).sum::<Decimal>() == dec!(12.5) + dec!(27)
-    });
-    check(c, "Agrupador: las cantidades de los conceptos no cambian", concepts_same);
+    check(c, "Agrupador: las cantidades de los conceptos no cambian", concept_quantities_intact(app));
     let shares: Option<Decimal> = app
         .session
         .as_ref()
         .and_then(|s| s.doc().budget.concepts().iter().map(|n| s.totals().share_percent(n.id)).sum());
     check(c, "Agrupador: el % de los conceptos suma 100 % con la cantidad del agrupador", shares == Some(dec!(100)));
-    app.dispatch(ctx, Action::Undo);
-    let undone = direct_cost(app);
-    app.dispatch(ctx, Action::Redo);
+}
+
+fn group_undo(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    idle(app, 3);
+    push(app, key(Key::Z, ctrl()));
+    idle(app, 3);
+}
+
+fn group_undo_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "Ctrl+Z: regresa a «sin capturar» (no a cero)", group_qty(app, group_id(app)) == Some(None));
+    check(c, "Ctrl+Z: costo directo $30,773.98", direct_cost(app) == Some(BASE_COST));
+}
+
+fn group_redo(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    idle(app, 3);
+    push(app, key(Key::Y, ctrl()));
+    idle(app, 3);
+}
+
+fn group_redo_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "Ctrl+Y: regresa la cantidad 2", group_qty(app, group_id(app)) == Some(Some(dec!(2))));
+    check(c, "Ctrl+Y: costo directo $61,547.96", direct_cost(app) == Some(dec!(2) * BASE_COST));
+}
+
+fn nested_group(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    let c2: Vec<_> = app
+        .session
+        .as_ref()
+        .map(|s| s.doc().budget.concepts().iter().filter(|n| n.code == "C2-01").map(|n| n.id).collect())
+        .unwrap_or_default();
+    group_selection(app, ctx, c2, "Contactos 220 V");
+}
+
+fn nested_group_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let sub = sub_id(app);
+    let parent = node(app, sub).and_then(|n| n.parent);
+    check(c, "Subagrupador: «Contactos 220 V» queda dentro del agrupador", sub.is_some() && parent == group_id(app));
+    check(c, "Subagrupador: sin capturar no cambia el costo directo", direct_cost(app) == Some(dec!(2) * BASE_COST));
+}
+
+fn nested_zero(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    type_group_quantity(app, sub_id(app), "0");
+}
+
+fn nested_zero_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "Subagrupador en 0: cero explícito", group_qty(app, sub_id(app)) == Some(Some(dec!(0))));
     check(
         c,
-        "Agrupador: Ctrl+Z quita la cantidad y Ctrl+Y la regresa",
-        undone == Some(BASE_COST) && direct_cost(app) == Some(dec!(2) * BASE_COST),
+        "Subagrupador en 0: 2 × ($30,773.98 − $5,528.48) = $50,491.00",
+        direct_cost(app) == Some(dec!(2) * WITHOUT_C2),
     );
+    let c2_amount = app
+        .session
+        .as_ref()
+        .and_then(|s| s.doc().budget.concepts().iter().find(|n| n.code == "C2-01").map(|n| s.totals().amount(n.id).0));
+    check(c, "Subagrupador en 0: el concepto conserva su importe ($5,528.48)", c2_amount == Some(dec!(5528.48)));
+}
+
+fn option_off(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    toggle_option(app);
+}
+
+fn option_off_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let off = app.session.as_ref().is_some_and(|s| !s.doc().info.rounding.group_quantities);
+    check(c, "Apagar la opción: la casilla la desactiva", off);
+    check(c, "Apagar la opción: ninguna cantidad de agrupador se usa; $30,773.98", direct_cost(app) == Some(BASE_COST));
+    check(
+        c,
+        "Apagar la opción: las cantidades capturadas se conservan (2 y 0)",
+        group_qty(app, group_id(app)) == Some(Some(dec!(2))) && group_qty(app, sub_id(app)) == Some(Some(dec!(0))),
+    );
+    let editable = group_id(app)
+        .is_some_and(|g| crate::views::budget::is_editable(app, g, crate::state::BudgetColumn::Quantity.into()));
+    check(c, "Apagar la opción: la cantidad del agrupador ya no se captura", !editable);
+}
+
+fn option_undo(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    idle(app, 3);
+    push(app, key(Key::Z, ctrl()));
+    idle(app, 3);
+}
+
+fn option_undo_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let on = app.session.as_ref().is_some_and(|s| s.doc().info.rounding.group_quantities);
+    check(c, "Ctrl+Z: la opción vuelve a estar activa", on);
+    check(
+        c,
+        "Ctrl+Z: 2 × ($30,773.98 − $5,528.48 en cero) = $50,491.00",
+        direct_cost(app) == Some(dec!(2) * WITHOUT_C2),
+    );
+}
+
+fn persist(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    idle(app, 3);
+    push(app, key(Key::S, ctrl()));
+    idle(app, 5);
+}
+
+fn persist_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    let (_, _, backup) = paths();
+    check(c, "Ctrl+S: sin cambios pendientes", !app.is_dirty());
+    let before = app.session.as_ref().map(|s| s.doc().clone());
+    app.dispatch(ctx, Action::CloseProject);
+    check(c, "Cerrar: no queda obra abierta", app.session.is_none());
+    app.dispatch(ctx, Action::OpenPath(backup));
+    let after = app.session.as_ref().map(|s| s.doc().clone());
+    check(c, "Abrir otra vez: la obra vuelve idéntica", before.is_some() && after == before);
+    check(
+        c,
+        "Abrir otra vez: agrupador con 2 y subagrupador con 0 explícito",
+        group_qty(app, group_id(app)) == Some(Some(dec!(2))) && group_qty(app, sub_id(app)) == Some(Some(dec!(0))),
+    );
+    check(c, "Abrir otra vez: costo directo $50,491.00", direct_cost(app) == Some(dec!(2) * WITHOUT_C2));
 }

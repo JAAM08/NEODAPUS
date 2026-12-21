@@ -1,0 +1,99 @@
+//! Apoyos para las pruebas guionadas (`--prueba-de-uso`, `--screenshot`).
+//!
+//! - **Marcas:** los widgets que una prueba necesita pulsar anotan su
+//!   rectángulo con un nombre; la prueba manda un clic real (movimiento,
+//!   botón abajo, botón arriba) por la entrada de egui en ese lugar, como lo
+//!   haría el ratón.
+//! - **Selector de archivos:** los diálogos nativos del sistema no se pueden
+//!   manejar desde la prueba; si la prueba dejó una ruta preparada, el
+//!   selector la entrega en lugar de abrir el diálogo. Sin ruta preparada,
+//!   se abre el diálogo de siempre.
+
+use std::collections::{HashMap, VecDeque};
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+use egui::{Context, Id, Rect};
+
+fn marks_id() -> Id {
+    Id::unique("neodapus_marcas_de_prueba")
+}
+
+/// Anota dónde quedó un widget en este cuadro.
+pub fn mark(ctx: &Context, key: impl Into<String>, rect: Rect) {
+    ctx.data_mut(|d| d.get_temp_mut_or_default::<HashMap<String, Rect>>(marks_id()).insert(key.into(), rect));
+}
+
+/// Rectángulo del widget en el último cuadro dibujado.
+pub fn rect(ctx: &Context, key: &str) -> Option<Rect> {
+    ctx.data(|d| d.get_temp::<HashMap<String, Rect>>(marks_id()).and_then(|m| m.get(key).copied()))
+}
+
+/// Se llama al empezar cada cuadro: las marcas solo valen para lo que se dibuje.
+pub fn clear_marks(ctx: &Context) {
+    ctx.data_mut(|d| d.remove::<HashMap<String, Rect>>(marks_id()));
+}
+
+static PICKS: Mutex<VecDeque<PathBuf>> = Mutex::new(VecDeque::new());
+
+/// Deja una ruta para el siguiente selector de archivo o carpeta.
+pub fn prepare_pick(path: PathBuf) {
+    if let Ok(mut q) = PICKS.lock() {
+        q.push_back(path);
+    }
+}
+
+fn scripted() -> Option<PathBuf> {
+    PICKS.lock().ok()?.pop_front()
+}
+
+/// Selector de archivo: la ruta preparada por la prueba o el diálogo nativo.
+pub fn pick_file(dialog: rfd::FileDialog) -> Option<PathBuf> {
+    scripted().or_else(|| dialog.pick_file())
+}
+
+/// Selector de carpeta: la ruta preparada por la prueba o el diálogo nativo.
+pub fn pick_folder(dialog: rfd::FileDialog) -> Option<PathBuf> {
+    scripted().or_else(|| dialog.pick_folder())
+}
+
+/// Entrada que la prueba entrega a la aplicación, un elemento por cuadro.
+#[derive(Clone, Debug)]
+pub enum Injected {
+    /// Un cuadro sin eventos.
+    Frame,
+    Event(egui::Event),
+    /// Clic con el botón principal en el centro del widget marcado. Si el
+    /// widget aún no se dibuja, espera (hasta `tries` cuadros).
+    Click {
+        key: String,
+        tries: u32,
+    },
+}
+
+/// Convierte la entrada pendiente en eventos de este cuadro.
+pub fn feed(queue: &mut VecDeque<Injected>, ctx: &Context, events: &mut Vec<egui::Event>) -> bool {
+    let Some(next) = queue.pop_front() else { return false };
+    match next {
+        Injected::Frame => {}
+        Injected::Event(e) => events.push(e),
+        Injected::Click { key, tries } => match rect(ctx, &key) {
+            Some(r) => {
+                let pos = r.center();
+                let button = |pressed| egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                };
+                events.push(egui::Event::PointerMoved(pos));
+                queue.push_front(Injected::Frame);
+                queue.push_front(Injected::Event(button(false)));
+                queue.push_front(Injected::Event(button(true)));
+            }
+            None if tries > 0 => queue.push_front(Injected::Click { key, tries: tries - 1 }),
+            None => tracing::warn!("prueba: no apareció el control «{key}»"),
+        },
+    }
+    true
+}

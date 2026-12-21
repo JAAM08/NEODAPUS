@@ -1612,6 +1612,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "trash",
+ "zip",
 ]
 
 [[package]]
@@ -1631,6 +1632,7 @@ version = "0.1.0-m1.1"
 dependencies = [
  "chrono",
  "neodapus-app",
+ "neodapus-calc",
  "neodapus-domain",
  "rusqlite",
  "rust_decimal",

@@ -257,6 +257,14 @@ Migración 3 (M1.1, 21/12/2026): columna `group_quantities` en `project` y en
 `budget_version` (opción «cantidad en agrupadores», bitácora D-041). Los
 agrupadores ya guardaban unidad y cantidad en `budget_node`.
 
+Migración 4 (M1.1, 21/12/2026): columna `quantity_set` en `budget_node` y en
+`version_node`: 1 si el agrupador tiene cantidad capturada (cero incluido), 0
+si no (bitácora D-045). La migración marca como capturadas solo las cantidades
+de agrupador distintas de 0, que era el significado del esquema 3, así una
+obra anterior abre con el mismo costo directo (prueba
+`schema_3_files_keep_their_direct_cost`). Abrir sigue siendo de solo lectura:
+la migración corre en memoria y el archivo se actualiza al guardar.
+
 Reglas de evolución: nunca se edita una migración publicada; cada etapa agrega
 la suya. M2 agregará tablas propias referidas a `budget_node.id` sin alterar las
 de M1.

@@ -57,6 +57,9 @@ fn rich_document() -> ProjectDocument {
     let first = doc.budget.roots()[0];
     doc.budget.set_field(first, NodeField::Unit, NodeValue::Text("lote".into())).unwrap();
     doc.budget.set_field(first, NodeField::Quantity, NodeValue::Quantity(Quantity(dec!(2)))).unwrap();
+    // Otro agrupador con cero explícito (los demás quedan sin capturar).
+    let second = doc.budget.roots()[1];
+    doc.budget.set_field(second, NodeField::Quantity, NodeValue::Quantity(Quantity::ZERO)).unwrap();
     let now = chrono::NaiveDate::from_ymd_opt(2027, 1, 4).unwrap().and_hms_opt(9, 15, 0).unwrap();
     let cmd = neodapus_app::versions::snapshot(&doc, VersionKind::Tender, "Propuesta", "entregada", now).unwrap();
     cmd.apply(&mut doc).unwrap();
@@ -140,6 +143,16 @@ fn incremental_save_writes_only_changes() {
     // Sin cambios no se escribe nada.
     s.save(&SqliteStore).unwrap();
     assert_eq!(s.last_save().unwrap().rows_written, 0);
+    // La cantidad de un agrupador (cero explícito ↔ sin capturar) también se
+    // guarda de forma incremental.
+    let g = s.doc().budget.roots()[1];
+    for value in [NodeValue::GroupQuantity(None), NodeValue::Quantity(Quantity::ZERO)] {
+        s.execute(Command::SetField { id: g, field: NodeField::Quantity, value }).unwrap();
+        s.save(&SqliteStore).unwrap();
+        assert!(s.last_save().unwrap().incremental);
+        assert_eq!(s.last_save().unwrap().rows_written, 1);
+        assert_eq!(&reload(&path), s.doc());
+    }
 }
 
 #[test]
@@ -190,7 +203,7 @@ fn incremental_save_matches_full_save_under_random_edits() {
         let groups: Vec<NodeId> = ids.iter().copied().filter(|i| s.doc().budget.get(*i).unwrap().is_group()).collect();
         let concepts: Vec<NodeId> =
             ids.iter().copied().filter(|i| !s.doc().budget.get(*i).unwrap().is_group()).collect();
-        let cmd = match rng.pick(10) {
+        let cmd = match rng.pick(11) {
             0 if !groups.is_empty() => Command::Insert {
                 parent: Some(groups[rng.pick(groups.len())]),
                 index: Some(0),
@@ -242,6 +255,16 @@ fn incremental_save_matches_full_save_under_random_edits() {
                     None => continue,
                 }
             }
+            // Cantidad de agrupador: sin capturar, cero explícito o un valor.
+            10 if !groups.is_empty() => Command::SetField {
+                id: groups[rng.pick(groups.len())],
+                field: NodeField::Quantity,
+                value: match rng.pick(3) {
+                    0 => NodeValue::GroupQuantity(None),
+                    1 => NodeValue::Quantity(Quantity::ZERO),
+                    _ => NodeValue::Quantity(Quantity(rust_decimal::Decimal::from(1 + rng.pick(9)))),
+                },
+            },
             _ => continue,
         };
         if s.execute(cmd).is_err() {
@@ -387,15 +410,50 @@ fn folder_scan_and_multi_backup() {
     assert_eq!(std::fs::read_dir(&dest).unwrap().count(), 3, "la copia fallida no deja archivo");
 }
 
-#[test]
-fn zip_backup_of_several_projects_roundtrips() {
-    use neodapus_app::library::{backup_many_zip, extract_zip, restore_zip, zip_backup_path};
+// ------------------------------------------------ respaldo .zip (D-044)
+
+/// Contenido de una carpeta: nombre → bytes (incluye ocultos, como las
+/// carpetas temporales que no deben quedar).
+fn listing(dir: &Path) -> std::collections::BTreeMap<String, Vec<u8>> {
+    std::fs::read_dir(dir)
+        .unwrap()
+        .flatten()
+        .map(|e| {
+            let p = e.path();
+            let bytes = if p.is_file() { std::fs::read(&p).unwrap() } else { b"<carpeta>".to_vec() };
+            (e.file_name().to_string_lossy().into_owned(), bytes)
+        })
+        .collect()
+}
+
+fn make_zip(path: &Path, entries: &[(&str, &[u8])]) {
+    use std::io::Write;
+    let mut z = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
+    let o = zip::write::SimpleFileOptions::default();
+    for (name, bytes) in entries {
+        z.start_file(*name, o).unwrap();
+        z.write_all(bytes).unwrap();
+    }
+    z.finish().unwrap();
+}
+
+/// Carpeta de prueba con dos obras válidas de igual nombre en carpetas
+/// distintas, y una dañada.
+struct ZipCase {
+    dir: tempfile::TempDir,
+    a: std::path::PathBuf,
+    b: std::path::PathBuf,
+    bad: std::path::PathBuf,
+    doc_a: ProjectDocument,
+    doc_b: ProjectDocument,
+}
+
+fn zip_case() -> ZipCase {
     let dir = tempfile::tempdir().unwrap();
     let a = dir.path().join("obra.neodapus");
     let sub = dir.path().join("otra");
     std::fs::create_dir(&sub).unwrap();
-    // Dos obras con el mismo nombre de archivo en carpetas distintas.
-    let b = sub.join("obra.neodapus");
+    let b = sub.join("Obra.neodapus");
     let bad = dir.path().join("dañada.neodapus");
     let doc_a = rich_document();
     let mut doc_b = demo_document();
@@ -403,57 +461,127 @@ fn zip_backup_of_several_projects_roundtrips() {
     SqliteStore.save(&a, &doc_a).unwrap();
     SqliteStore.save(&b, &doc_b).unwrap();
     std::fs::write(&bad, b"no es sqlite").unwrap();
+    ZipCase { dir, a, b, bad, doc_a, doc_b }
+}
 
-    let dest = dir.path().join("respaldos");
-    std::fs::create_dir(&dest).unwrap();
-    let zip = zip_backup_path(&dest, "2027-01-05 1030");
-    let r = backup_many_zip(&SqliteStore, &[a.clone(), b.clone(), bad.clone()], &zip);
-    assert_eq!(r.zip.as_deref(), Some(zip.as_path()));
-    assert_eq!(r.outcomes.iter().filter(|o| o.result.is_ok()).count(), 2);
-    assert!(r.outcomes[2].result.is_err(), "la obra dañada se reporta");
-    assert_eq!(std::fs::read_dir(&dest).unwrap().count(), 1, "solo queda el .zip; las carpetas temporales se borran");
-    // El mismo nombre no se sobrescribe.
-    assert_ne!(zip_backup_path(&dest, "2027-01-05 1030"), zip);
-
-    // Restaurar: las dos obras vuelven idénticas, sin chocar de nombre.
-    let back = dir.path().join("restauradas");
-    std::fs::create_dir(&back).unwrap();
-    let restored = restore_zip(&SqliteStore, &zip, &back).unwrap();
-    assert_eq!(restored.len(), 2);
-    let docs: Vec<_> = restored.iter().map(|o| SqliteStore.load(o.result.as_ref().unwrap()).unwrap()).collect();
-    assert!(docs.contains(&doc_a) && docs.contains(&doc_b));
-    // Restaurar otra vez en la misma carpeta no sobrescribe.
-    assert_eq!(restore_zip(&SqliteStore, &zip, &back).unwrap().len(), 2);
-    assert_eq!(std::fs::read_dir(&back).unwrap().count(), 4);
-
-    // Un .zip ajeno o dañado da un error claro.
-    let junk = dir.path().join("x.zip");
-    std::fs::write(&junk, b"PK no es zip").unwrap();
-    assert!(extract_zip(&junk, &back).unwrap_err().contains("dañado"));
+fn new_dir(base: &Path, name: &str) -> std::path::PathBuf {
+    let d = base.join(name);
+    std::fs::create_dir(&d).unwrap();
+    d
 }
 
 #[test]
-fn zip_entries_cannot_escape_the_destination() {
-    use std::io::Write;
-    let dir = tempfile::tempdir().unwrap();
-    let src = dir.path().join("a.neodapus");
-    SqliteStore.save(&src, &demo_document()).unwrap();
-    let bytes = std::fs::read(&src).unwrap();
-    let zip_path = dir.path().join("malicioso.zip");
-    let mut z = zip::ZipWriter::new(std::fs::File::create(&zip_path).unwrap());
-    let o = zip::write::SimpleFileOptions::default();
-    for name in ["../../fuera.neodapus", "carpeta/dentro.neodapus", "léeme.txt"] {
-        z.start_file(name, o).unwrap();
-        z.write_all(&bytes).unwrap();
+fn zip_backup_of_several_projects_and_same_names_in_other_folders() {
+    use neodapus_app::library::{backup_many_zip, restore_zip, zip_backup_path};
+    let c = zip_case();
+    let dest = new_dir(c.dir.path(), "respaldos");
+    let zip = zip_backup_path(&dest, "2027-01-05 1030");
+    let r = backup_many_zip(&SqliteStore, &[c.a.clone(), c.b.clone(), c.bad.clone()], &zip);
+    assert_eq!(r.zip.as_deref(), Some(zip.as_path()));
+    // «obra» y «Obra» chocan en Windows: la segunda se llama «(2)».
+    let names: Vec<String> =
+        r.outcomes.iter().filter_map(|o| o.result.as_ref().ok()).map(|p| p.display().to_string()).collect();
+    assert_eq!(names, vec!["obra.neodapus".to_string(), "Obra (2).neodapus".to_string()]);
+    assert!(r.outcomes[2].result.is_err(), "la obra dañada se reporta");
+    assert_eq!(listing(&dest).len(), 1, "solo queda el .zip; las carpetas temporales se borran");
+    assert_ne!(zip_backup_path(&dest, "2027-01-05 1030"), zip, "el mismo nombre no se sobrescribe");
+
+    // Restaurar varias obras: vuelven idénticas.
+    let back = new_dir(c.dir.path(), "restauradas");
+    let restored = restore_zip(&SqliteStore, &zip, &back).unwrap();
+    let docs: Vec<_> = restored.iter().map(|o| SqliteStore.load(o.result.as_ref().unwrap()).unwrap()).collect();
+    assert_eq!(docs.len(), 2);
+    assert!(docs.contains(&c.doc_a) && docs.contains(&c.doc_b));
+    let first = listing(&back);
+    // Restaurar dos veces no sobrescribe: llegan con «(2)» y lo anterior no cambia.
+    let again = restore_zip(&SqliteStore, &zip, &back).unwrap();
+    let after = listing(&back);
+    assert_eq!(after.len(), 4, "{:?}", after.keys().collect::<Vec<_>>());
+    for (name, bytes) in &first {
+        assert_eq!(after.get(name), Some(bytes), "«{name}» no cambió");
     }
-    z.finish().unwrap();
-    let dest = dir.path().join("destino");
-    std::fs::create_dir(&dest).unwrap();
-    let out = neodapus_app::library::extract_zip(&zip_path, &dest).unwrap();
-    let names: Vec<String> = out.iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
-    assert_eq!(names, vec!["fuera.neodapus".to_string(), "dentro.neodapus".to_string()]);
-    assert!(out.iter().all(|p| p.parent() == Some(dest.as_path())));
-    assert!(!dir.path().join("fuera.neodapus").exists());
+    assert!(again.iter().all(|o| o.result.as_ref().unwrap().to_string_lossy().contains("(2)")));
+}
+
+#[test]
+fn zip_restore_into_a_folder_with_files_keeps_them() {
+    use neodapus_app::library::{backup_many_zip, restore_zip};
+    let c = zip_case();
+    let zip = c.dir.path().join("r.zip");
+    backup_many_zip(&SqliteStore, std::slice::from_ref(&c.a), &zip);
+    let back = new_dir(c.dir.path(), "con archivos");
+    std::fs::write(back.join("obra.neodapus"), b"mi archivo").unwrap();
+    std::fs::write(back.join("notas.txt"), b"notas").unwrap();
+    let r = restore_zip(&SqliteStore, &zip, &back).unwrap();
+    assert_eq!(r[0].result.as_ref().unwrap(), &back.join("obra (2).neodapus"));
+    assert_eq!(std::fs::read(back.join("obra.neodapus")).unwrap(), b"mi archivo");
+    assert_eq!(std::fs::read(back.join("notas.txt")).unwrap(), b"notas");
+    assert_eq!(listing(&back).len(), 3);
+}
+
+#[test]
+fn zip_restore_rejects_bad_archives_without_leaving_files() {
+    use neodapus_app::library::{ZipLimits, check_entry_name, restore_zip, restore_zip_with};
+    let c = zip_case();
+    let good = std::fs::read(&c.a).unwrap();
+    let back = new_dir(c.dir.path(), "destino");
+    std::fs::write(back.join("previo.txt"), b"x").unwrap();
+    let before = listing(&back);
+    let outside = listing(c.dir.path());
+    type Case<'a> = (&'a str, Vec<(&'a str, &'a [u8])>, &'a str);
+    let cases: Vec<Case> = vec![
+        ("ruta relativa", vec![("ok.neodapus", &good), ("../../fuera.neodapus", &good)], "ruta"),
+        ("carpeta", vec![("carpeta/dentro.neodapus", &good)], "ruta"),
+        ("separador de Windows", vec![("..\\..\\fuera.neodapus", &good)], "ruta"),
+        ("unidad de Windows", vec![("C:fuera.neodapus", &good)], "caracteres"),
+        ("otro tipo de archivo", vec![("ok.neodapus", &good), ("léeme.txt", b"hola")], "no es una obra"),
+        ("repetida", vec![("Obra.neodapus", &good), ("obra.NEODAPUS", &good)], "repetida"),
+        // Error en una entrada posterior: la primera ya se había extraído.
+        ("obra inválida al final", vec![("ok.neodapus", &good), ("mala.neodapus", b"no es sqlite")], "no abre"),
+    ];
+    for (what, entries, text) in cases {
+        let zip = c.dir.path().join(format!("{what}.zip"));
+        make_zip(&zip, &entries);
+        let err = restore_zip(&SqliteStore, &zip, &back).unwrap_err();
+        assert!(err.contains(text), "{what}: {err}");
+        assert_eq!(listing(&back), before, "{what}: el destino queda como estaba");
+        std::fs::remove_file(&zip).unwrap();
+        assert_eq!(listing(c.dir.path()), outside, "{what}: nada se escribe fuera");
+    }
+    // Archivo que no es .zip, o .zip cortado.
+    let junk = c.dir.path().join("x.zip");
+    std::fs::write(&junk, b"PK no es zip").unwrap();
+    assert!(restore_zip(&SqliteStore, &junk, &back).unwrap_err().contains("dañado"));
+    make_zip(&junk, &[("ok.neodapus", &good)]);
+    let bytes = std::fs::read(&junk).unwrap();
+    std::fs::write(&junk, &bytes[..bytes.len() / 2]).unwrap();
+    assert!(restore_zip(&SqliteStore, &junk, &back).unwrap_err().contains("dañad"));
+    // Datos alterados dentro del .zip (el CRC no coincide).
+    let mut z = bytes.clone();
+    let pos = z.windows(11).position(|w| w == b"ok.neodapus").unwrap() + 11 + 40;
+    z[pos] ^= 0xFF;
+    std::fs::write(&junk, &z).unwrap();
+    assert!(restore_zip(&SqliteStore, &junk, &back).is_err());
+    assert_eq!(listing(&back), before);
+    // Entrada demasiado grande (se cuentan los bytes reales).
+    make_zip(&junk, &[("ok.neodapus", &good)]);
+    let small = ZipLimits { entry_bytes: good.len() as u64 - 1, ..ZipLimits::default() };
+    assert!(restore_zip_with(&SqliteStore, &junk, &back, small).unwrap_err().contains("demasiado grande"));
+    let total = ZipLimits { total_bytes: good.len() as u64 + 10, ..ZipLimits::default() };
+    make_zip(&junk, &[("a.neodapus", &good), ("b.neodapus", &good)]);
+    assert!(restore_zip_with(&SqliteStore, &junk, &back, total).unwrap_err().contains("suman"));
+    let few = ZipLimits { entries: 1, ..ZipLimits::default() };
+    assert!(restore_zip_with(&SqliteStore, &junk, &back, few).unwrap_err().contains("más de 1"));
+    assert_eq!(listing(&back), before);
+    // El contrato de nombres, entrada por entrada.
+    for ok in ["obra.neodapus", "Construcción 2027 (2).neodapus", ".oculta.NEODAPUS"] {
+        assert!(check_entry_name(ok).is_ok(), "{ok}");
+    }
+    for bad in
+        ["", "..", "a/b.neodapus", "a\\b.neodapus", "C:\\x.neodapus", "x.neodapus.txt", ".neodapus", "x?.neodapus"]
+    {
+        assert!(check_entry_name(bad).is_err(), "{bad}");
+    }
 }
 
 #[test]
@@ -466,12 +594,76 @@ fn group_quantities_roundtrip_and_bad_flag_is_an_error() {
     let first = back.budget.roots()[0];
     let g = back.budget.get(first).unwrap();
     assert!(back.info.rounding.group_quantities);
-    assert_eq!((g.unit.as_str(), g.quantity.0), ("lote", dec!(2)));
+    assert_eq!((g.unit.as_str(), g.group_quantity), ("lote", Some(Quantity(dec!(2)))));
+    // Los tres estados vuelven igual, en el presupuesto y en las versiones.
+    let states = |b: &neodapus_domain::Budget| -> Vec<Option<Quantity>> {
+        b.roots().iter().map(|id| b.get(*id).unwrap().group_quantity).collect()
+    };
+    let expected = states(&doc.budget);
+    assert_eq!(&expected[..2], &[Some(Quantity(dec!(2))), Some(Quantity::ZERO)]);
+    assert!(expected[2..].iter().all(Option::is_none));
+    assert_eq!(states(&back.budget), expected);
+    for v in back.versions.all() {
+        assert_eq!(states(&v.budget), expected, "versión «{}»", v.name);
+    }
     assert!(back.versions.all()[0].rounding.group_quantities, "la versión guarda su parámetro");
+    let cost = |d: &ProjectDocument| neodapus_calc::BudgetTotals::compute(&d.budget, &d.info.rounding).direct_cost;
+    assert_eq!(cost(&back), cost(&doc));
+    // Marca inválida, o un estado inconsistente, es un error al abrir.
+    for (sql, text) in [
+        ("UPDATE budget_node SET quantity_set = 2 WHERE kind = 'agrupador'", "cantidad capturada"),
+        ("UPDATE budget_node SET quantity_set = 1 WHERE kind = 'concepto'", "marca de cantidad de agrupador"),
+        ("UPDATE budget_node SET quantity = '5', quantity_set = 0 WHERE kind = 'agrupador'", "sin marca"),
+        ("UPDATE version_node SET quantity_set = 3 WHERE kind = 'agrupador'", "cantidad capturada"),
+    ] {
+        SqliteStore.save(&path, &doc).unwrap();
+        Connection::open(&path).unwrap().execute(sql, []).unwrap();
+        let err = SqliteStore.load(&path).unwrap_err();
+        assert!(err.0.contains(text), "{sql}: {err}");
+    }
     for sql in ["UPDATE project SET group_quantities = 7", "UPDATE budget_version SET group_quantities = -1"] {
         SqliteStore.save(&path, &doc).unwrap();
         Connection::open(&path).unwrap().execute(sql, []).unwrap();
         let err = SqliteStore.load(&path).unwrap_err();
         assert!(err.0.contains("cantidad en agrupadores"), "{sql}: {err}");
     }
+}
+
+/// Un archivo de esquema 3 (antes de distinguir cero de «sin capturar») se
+/// abre con el mismo costo directo: 0 queda como «sin capturar» y lo demás
+/// como capturado.
+#[test]
+fn schema_3_files_keep_their_direct_cost() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("esquema3.neodapus");
+    let mut doc = rich_document();
+    // En el esquema 3 no existía el cero explícito: se quita del documento.
+    let second = doc.budget.roots()[1];
+    doc.budget.set_field(second, NodeField::Quantity, NodeValue::GroupQuantity(None)).unwrap();
+    SqliteStore.save(&path, &doc).unwrap();
+    {
+        // Como lo dejaba la versión anterior: sin la columna y con user_version 3.
+        let c = Connection::open(&path).unwrap();
+        c.execute_batch(
+            "ALTER TABLE budget_node DROP COLUMN quantity_set;
+             ALTER TABLE version_node DROP COLUMN quantity_set;
+             PRAGMA user_version = 3;",
+        )
+        .unwrap();
+    }
+    let back = reload(&path);
+    let cost = |d: &ProjectDocument| neodapus_calc::BudgetTotals::compute(&d.budget, &d.info.rounding).direct_cost;
+    assert_eq!(cost(&back), cost(&doc), "la migración no cambia el costo directo");
+    let first = back.budget.roots()[0];
+    assert_eq!(back.budget.get(first).unwrap().group_quantity, Some(Quantity(dec!(2))));
+    assert!(back.budget.roots()[1..].iter().all(|id| back.budget.get(*id).unwrap().group_quantity.is_none()));
+    for v in back.versions.all() {
+        assert_eq!(v.budget.get(first).unwrap().group_quantity, Some(Quantity(dec!(2))));
+        assert_eq!(neodapus_calc::BudgetTotals::compute(&v.budget, &v.rounding).direct_cost, cost(&doc));
+    }
+    // Abrir es de solo lectura: el archivo sigue en el esquema 3 hasta guardar.
+    let v: i32 = Connection::open(&path).unwrap().query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+    assert_eq!(v, 3);
+    SqliteStore.save(&path, &back).unwrap();
+    assert_eq!(reload(&path).budget, back.budget);
 }

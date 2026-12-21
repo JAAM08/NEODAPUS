@@ -218,6 +218,33 @@ mod tests {
     }
 
     #[test]
+    fn summed_formulas_follow_the_group_quantity() {
+        let sheet = sheet_with(vec![peso(), total_peso(true)]);
+        let mut b = Budget::new();
+        let g = b.insert(None, None, BudgetNode::group("01", "g")).unwrap();
+        let c =
+            b.insert(Some(g), None, BudgetNode::concept("a", "a", "m", Quantity(dec!(10)), Money(dec!(1)))).unwrap();
+        b.set_extra(c, FieldId(1), Some(FieldValue::Number(dec!(2)))).unwrap(); // 10 × 2 = 20
+        let on = RoundingPolicy { group_quantities: true, ..Default::default() };
+        let at = |b: &Budget, p: &RoundingPolicy| {
+            let t = BudgetTotals::compute(b, p);
+            let v = CustomValues::compute(b, &sheet, &t, p);
+            (v.get(g, FieldId(2)).cloned(), v.get(c, FieldId(2)).cloned())
+        };
+        // Sin capturar: una unidad.
+        assert_eq!(at(&b, &on), (Some(Ok(dec!(20))), Some(Ok(dec!(20)))));
+        // Cero explícito: el agrupador suma cero; el concepto conserva su valor.
+        b.set_field(g, neodapus_domain::NodeField::Quantity, neodapus_domain::NodeValue::Quantity(Quantity::ZERO))
+            .unwrap();
+        assert_eq!(at(&b, &on), (Some(Ok(dec!(0))), Some(Ok(dec!(20)))));
+        b.set_field(g, neodapus_domain::NodeField::Quantity, neodapus_domain::NodeValue::Quantity(Quantity(dec!(3))))
+            .unwrap();
+        assert_eq!(at(&b, &on), (Some(Ok(dec!(60))), Some(Ok(dec!(20)))));
+        // Con la opción apagada no se multiplica.
+        assert_eq!(at(&b, &RoundingPolicy::default()).0, Some(Ok(dec!(20))));
+    }
+
+    #[test]
     fn problems_are_reported_by_field() {
         let mut bad = total_peso(true);
         bad.kind =

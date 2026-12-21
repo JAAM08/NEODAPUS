@@ -723,6 +723,13 @@ Capturas 24 a 38 en `docs/capturas`.
 - **Datos de la obra:** «Importar parámetros…» de otra obra; «Abrir campos
   personalizados»; en Cálculos, «Permitir capturar unidad y cantidad en los
   agrupadores» (PU del agrupador = suma de sus hijos; importe = cantidad × PU).
+  La cantidad vacía es «sin capturar» y cuenta como 1; «0.000» es cero
+  capturado y da importe cero; borrar la celda la regresa a sin capturar. La
+  ayuda de la celda dice en qué estado está.
 - **Proyecto › Eliminar:** envía una obra cerrada a la papelera, con
-  confirmación.
+  confirmación. La obra abierta, un archivo que no es obra o uno que no abre
+  se rechazan antes de preguntar.
 - **Obras en carpeta:** «En un solo .zip» y «Restaurar un respaldo .zip…».
+  La restauración revisa todo el .zip, lo prueba en una carpeta temporal y
+  solo al final deja las obras en el destino; si algo falla, el destino no
+  cambia.

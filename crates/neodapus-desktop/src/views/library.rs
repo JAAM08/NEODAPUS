@@ -31,7 +31,9 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
                 .hint_text("Filtrar por nombre, clave, cliente…")
                 .desired_width(220.0),
         );
-        if ui.button("Buscar").clicked() {
+        let r = ui.button("Buscar");
+        crate::script::mark(ui.ctx(), "obras.buscar", r.rect);
+        if r.clicked() {
             search = true;
         }
     });
@@ -85,7 +87,10 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
                 body.row(22.0, |mut row| {
                     row.col(|ui| {
                         let mut on = app.views.library.selected.contains(&p.path);
-                        if ui.checkbox(&mut on, "").changed() {
+                        let r = ui.checkbox(&mut on, "");
+                        let file = p.path.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
+                        crate::script::mark(ui.ctx(), format!("obras.sel.{file}"), r.rect);
+                        if r.changed() {
                             toggle = Some(p.path.clone());
                         }
                     });
@@ -142,14 +147,16 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
         {
             st.dest = d.display().to_string();
         }
-        ui.checkbox(&mut st.zip, "En un solo .zip").on_hover_text(
+        let r = ui.checkbox(&mut st.zip, "En un solo .zip");
+        crate::script::mark(ui.ctx(), "obras.zip", r.rect);
+        r.on_hover_text(
             "Guarda todas las obras seleccionadas en un archivo comprimido; se comprueba abriendo cada obra desde el .zip.",
         );
         let n = st.selected.len();
-        if ui
-            .add_enabled(n > 0 && !st.dest.trim().is_empty(), egui::Button::new(format!("Respaldar {n} obra(s)")))
-            .clicked()
-        {
+        let r =
+            ui.add_enabled(n > 0 && !st.dest.trim().is_empty(), egui::Button::new(format!("Respaldar {n} obra(s)")));
+        crate::script::mark(ui.ctx(), "obras.respaldar", r.rect);
+        if r.clicked() {
             backup = true;
         }
     });
@@ -158,15 +165,16 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
     }
     let mut restore = None;
     ui.horizontal(|ui| {
-        if ui
+        let r = ui
             .button("Restaurar un respaldo .zip…")
-            .on_hover_text("Extrae las obras de un .zip a la carpeta que elija y comprueba que abran.")
-            .clicked()
-            && let Some(zip) = rfd::FileDialog::new()
-                .set_title("Respaldo .zip")
-                .add_filter("Respaldo comprimido", &["zip"])
-                .pick_file()
-            && let Some(dest) = rfd::FileDialog::new().set_title("Carpeta donde dejar las obras").pick_folder()
+            .on_hover_text("Extrae las obras de un .zip a la carpeta que elija y comprueba que abran.");
+        crate::script::mark(ui.ctx(), "obras.restaurar_zip", r.rect);
+        if r.clicked()
+            && let Some(zip) = crate::script::pick_file(
+                rfd::FileDialog::new().set_title("Respaldo .zip").add_filter("Respaldo comprimido", &["zip"]),
+            )
+            && let Some(dest) =
+                crate::script::pick_folder(rfd::FileDialog::new().set_title("Carpeta donde dejar las obras"))
         {
             restore = Some((zip, dest));
         }

@@ -72,3 +72,59 @@ Quedaban cinco puntos del plan marcados «M1.1» en la interfaz. Ya funcionan:
 
 Resultados: `cargo test --workspace` 152 pruebas; prueba de uso 56 de 56;
 recorrido 62 de 62; prueba del Mini Súper al centavo. Bitácora D-041 a D-044.
+
+## Adenda · Auditoría final (21/12/2026)
+
+Pedida por Antonio antes de autorizar M1.2. Commit de partida: `fb0dcbb`.
+Estados: **CORREGIDO** (había un defecto y quedó arreglado con prueba),
+**VERIFICADO** (se ejecutó y pasó), **PENDIENTE** (falta algo).
+
+### Defectos encontrados y correcciones
+
+| # | Defecto | Corrección | Prueba |
+|---|---------|------------|--------|
+| 1 | La cantidad 0 de un agrupador significaba «sin capturar»: un cero capturado no daba importe cero | Estado propio `group_quantity: Option` (D-045); esquema 4 | dominio, cálculo, campos calculados, versiones, sesión, archivo, copiar/pegar, prueba de uso u19–u29 |
+| 2 | Restaurar un .zip extraía directo al destino: una entrada mala posterior dejaba obras a medias; se ignoraban entradas fuera del contrato | Revisión completa, carpeta temporal, comprobación y colocación al final, sin sobrescribir (D-046) | 10 casos en `store::tests_m11`; prueba de uso u13 y u14 |
+| 3 | El respaldo .zip escribía el archivo en el destino antes de comprobarlo; «obra» y «Obra» de carpetas distintas chocaban en Windows | Se arma y comprueba en temporal; nombres sin distinguir mayúsculas (D-046) | `zip_backup_of_several_projects_and_same_names_in_other_folders` |
+| 4 | Eliminar pedía confirmación aun para la obra abierta o un archivo que no es obra; la prueba no pasaba por el diálogo | Revisión antes de preguntar; prueba con clics reales: confirmar, cancelar y protecciones (D-047) | prueba de uso u15–u18 |
+| 5 | Comparar versiones no veía cambios en agrupadores; restaurar una versión no regresaba sus parámetros de cálculo y el costo directo podía no ser el de la versión | D-048 | `versions::tests` |
+| 6 | El guardado incremental no comparaba la cantidad de agrupador | Se compara `group_quantity` | `incremental_save_*` (incluye cambios al azar de cantidad de agrupador) |
+| 7 | CI: avisos de Node 20 en checkout/upload/download-artifact; errores X11 «BadWindow» al cerrar la prueba de uso | Acciones Node 24 verificadas; las pruebas sueltan el portapapeles antes de cerrar (D-049) | corrida local sin el aviso del portapapeles; CI pendiente de subir |
+| 8 | Dependencia `serde_json` declarada y sin uso (aviso de Cargo) | Se quitó | `cargo check --locked` sin avisos |
+
+### Migraciones y compatibilidad
+
+Esquema 4 (`quantity_set`). Probado: archivo de esquema 3 (sin la columna)
+abre con el mismo costo directo, en el presupuesto y en sus versiones, y sigue
+en esquema 3 hasta guardar; archivos de M1.0 abren como antes
+(`m10_files_open_with_default_sheet_and_upgrade_on_save`). Las migraciones
+publicadas (1 a 3) no cambiaron.
+
+### Resultados (locales, 21/12/2026)
+
+- `cargo fmt --all -- --check`, `cargo check --workspace --all-targets --locked`,
+  `cargo clippy --workspace --all-targets --locked -- -D warnings`: sin avisos.
+- `cargo test --workspace --locked`: 158 pasan, 0 fallan, 2 ignoradas (la
+  prueba privada del Mini Súper y el auxiliar del corte de SQLite).
+- Prueba de uso: **99 de 99** (antes 56); `docs/capturas/prueba-de-uso`.
+- Recorrido de la interfaz: **62 de 62**; `docs/capturas`.
+- Mini Súper: 47 conceptos, cada importe y el costo directo $402,567.80 al
+  centavo, también después de guardar y abrir.
+
+### Criterios de cierre
+
+| Criterio | Estado |
+|----------|--------|
+| 1. Alcance implementado | VERIFICADO (local) |
+| 2. Regla de agrupadores sin diferencias | CORREGIDO |
+| 3. Restauración .zip segura y sin operaciones parciales | CORREGIDO |
+| 4. Eliminar probado con su confirmación real | CORREGIDO (el selector de archivos es un diálogo del sistema; la prueba entrega la ruta) |
+| 5. Pruebas de lógica, persistencia e interfaz | VERIFICADO (local) |
+| 6. Todo pasa en Linux y Windows | PENDIENTE: corre en la CI al subir |
+| 7. Sin advertencias ni fallos escondidos | CORREGIDO en local; PENDIENTE confirmar los avisos en la CI |
+| 8. Mini Súper con el precio definitivo de la luminaria | PENDIENTE: precio de IL-01 |
+| 9. Documentación y evidencias al día | CORREGIDO |
+| 10. Nada de M1.2 | VERIFICADO |
+
+**M1.1 no está aprobada:** faltan la CI de esta versión y el precio
+definitivo de la luminaria.

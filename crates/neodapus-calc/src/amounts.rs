@@ -30,7 +30,8 @@ pub struct BudgetTotals {
     /// Precio unitario de cada agrupador: suma de los importes de sus hijos.
     group_prices: HashMap<NodeId, Money>,
     /// Cantidad (ya redondeada) por la que se multiplica un agrupador, cuando
-    /// la obra permite cantidad en agrupadores y este tiene una distinta de 0.
+    /// la obra permite cantidad en agrupadores y este tiene una capturada
+    /// (cero incluido).
     group_multipliers: HashMap<NodeId, neodapus_domain::Quantity>,
     /// Producto de las cantidades de los agrupadores que contienen al
     /// elemento (solo cuando no es 1): su importe pesa eso en el costo directo.
@@ -83,8 +84,12 @@ impl BudgetTotals {
             }
             NodeKind::Group => {
                 self.group_count += 1;
-                let multiplier = (policy.group_quantities && !node.quantity.is_zero())
-                    .then(|| node.quantity.round(policy.quantity_decimals, policy.strategy));
+                // Cantidad capturada (también cero explícito); sin capturar
+                // cuenta como una unidad, igual que con la opción apagada.
+                let multiplier = node
+                    .group_quantity
+                    .filter(|_| policy.group_quantities)
+                    .map(|q| q.round(policy.quantity_decimals, policy.strategy));
                 // Si el producto se desborda, la participación de los hijos
                 // queda sin escala (el importe del agrupador ya lo reporta).
                 let child_scale = multiplier.and_then(|q| scale.checked_mul(q.0)).unwrap_or(scale);
@@ -152,7 +157,7 @@ mod tests {
     fn group_q(code: &str, q: rust_decimal::Decimal) -> BudgetNode {
         let mut g = BudgetNode::group(code, code);
         g.unit = "lote".into();
-        g.quantity = neodapus_domain::Quantity(q);
+        g.group_quantity = Some(neodapus_domain::Quantity(q));
         g
     }
 
@@ -181,7 +186,7 @@ mod tests {
         let depto = b.insert(Some(edificio), None, group_q("D", dec!(4))).unwrap();
         let c1 = b.insert(Some(depto), None, concept(dec!(10), dec!(1.50))).unwrap();
         b.insert(Some(edificio), None, concept(dec!(1), dec!(5))).unwrap();
-        // Un agrupador sin cantidad (0) suma normal.
+        // Un agrupador sin cantidad capturada cuenta como una unidad.
         let suelto = b.insert(None, None, BudgetNode::group("S", "sin cantidad")).unwrap();
         b.insert(Some(suelto), None, concept(dec!(2), dec!(0.333))).unwrap(); // 2 × 0.33 = 0.66
         let p = RoundingPolicy { group_quantities: true, ..Default::default() };
@@ -197,6 +202,34 @@ mod tests {
         // c1 = 15.00 × 4 × 3 = 180.00 de 195.66.
         assert_eq!(t.share_percent(c1), Some(dec!(92.00)));
         assert_eq!(t.share_percent(depto), Some(dec!(92.00)));
+    }
+
+    #[test]
+    fn not_captured_is_one_and_explicit_zero_is_zero() {
+        // Antes (D-041) cero significaba «sin capturar»; ahora son dos estados.
+        let mut b = Budget::new();
+        let sin = b.insert(None, None, BudgetNode::group("A", "sin capturar")).unwrap();
+        let a1 = b.insert(Some(sin), None, concept(dec!(2), dec!(10))).unwrap(); // 20.00
+        let cero = b.insert(None, None, group_q("B", dec!(0))).unwrap();
+        let b1 = b.insert(Some(cero), None, concept(dec!(3), dec!(10))).unwrap(); // 30.00
+        let uno = b.insert(None, None, group_q("C", dec!(1))).unwrap();
+        b.insert(Some(uno), None, concept(dec!(1), dec!(50))).unwrap(); // 50.00
+        let on = RoundingPolicy { group_quantities: true, ..Default::default() };
+        let t = BudgetTotals::compute(&b, &on);
+        assert_eq!(t.amount(sin).0, dec!(20.00), "sin capturar = una unidad");
+        assert!(t.group_multiplier(sin).is_none());
+        assert_eq!(t.group_price(cero).unwrap().0, dec!(30.00), "el PU sigue siendo la suma");
+        assert_eq!(t.amount(cero).0, dec!(0.00), "cero explícito = importe cero");
+        assert_eq!(t.group_multiplier(cero).unwrap().0, dec!(0));
+        assert_eq!(t.amount(uno).0, dec!(50.00));
+        assert_eq!(t.amount(b1).0, dec!(30.00), "el concepto conserva su importe");
+        assert_eq!(t.direct_cost.0, dec!(70.00));
+        assert_eq!(t.share_percent(b1), Some(dec!(0.00)), "no pesa en el costo directo");
+        assert_eq!(t.share_percent(a1), Some(dec!(28.57)));
+        // Con la opción apagada, ninguna cantidad de agrupador se usa.
+        let off = BudgetTotals::compute(&b, &RoundingPolicy::default());
+        assert_eq!(off.direct_cost.0, dec!(100.00));
+        assert!(off.group_multiplier(cero).is_none());
     }
 
     #[test]

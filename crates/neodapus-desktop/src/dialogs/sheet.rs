@@ -590,7 +590,9 @@ fn group(app: &mut NeoApp, ctx: &egui::Context) {
             accept = true;
         }
         ui.horizontal(|ui| {
-            if ui.button("Agrupar").clicked() {
+            let r = ui.button("Agrupar");
+            crate::script::mark(ui.ctx(), "agrupar.aceptar", r.rect);
+            if r.clicked() {
                 accept = true;
             }
             if ui.button("Cancelar").clicked() {

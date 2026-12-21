@@ -30,6 +30,7 @@ rfd.workspace = true
 image.workspace = true
 arboard.workspace = true
 trash.workspace = true
+zip.workspace = true
 rust_decimal_macros.workspace = true
 
 [lints]

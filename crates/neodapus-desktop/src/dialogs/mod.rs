@@ -79,11 +79,6 @@ impl Dialogs {
     pub fn take_project_params(&mut self) -> Option<(ProjectInfo, Option<neodapus_domain::SheetSettings>)> {
         self.project_result.take()
     }
-    /// Entrega el resultado de «Aceptar» de los datos de la obra (lo usa la
-    /// prueba de uso; la aplicación lo procesa en el cuadro siguiente).
-    pub fn set_project_result(&mut self, r: (ProjectInfo, Option<neodapus_domain::SheetSettings>)) {
-        self.project_result = Some(r);
-    }
     pub fn take_confirm(&mut self) -> Option<ConfirmAnswer> {
         self.confirm_result.take()
     }
@@ -108,10 +103,11 @@ pub fn show(app: &mut NeoApp, ctx: &egui::Context) {
                     app.queue.push(crate::actions::Action::OpenView(neodapus_app::ViewId::CustomFields));
                 }
                 if std::mem::take(&mut dlg.import_requested)
-                    && let Some(path) = rfd::FileDialog::new()
-                        .set_title("Importar parámetros de otra obra")
-                        .add_filter("Obra de NEODAPUS", &[neodapus_app::PROJECT_FILE_EXTENSION])
-                        .pick_file()
+                    && let Some(path) = crate::script::pick_file(
+                        rfd::FileDialog::new()
+                            .set_title("Importar parámetros de otra obra")
+                            .add_filter("Obra de NEODAPUS", &[neodapus_app::PROJECT_FILE_EXTENSION]),
+                    )
                 {
                     import_params_from(app, &mut dlg, &path);
                 }
@@ -433,10 +429,14 @@ fn confirm_delete(app: &mut NeoApp, ctx: &egui::Context) {
         );
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            if ui.button(RichText::new("Enviar a la papelera").color(pal.error)).clicked() {
+            let ok = ui.button(RichText::new("Enviar a la papelera").color(pal.error));
+            crate::script::mark(ui.ctx(), "eliminar.confirmar", ok.rect);
+            if ok.clicked() {
                 answer = Some(true);
             }
-            if ui.button("Cancelar").clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            let cancel = ui.button("Cancelar");
+            crate::script::mark(ui.ctx(), "eliminar.cancelar", cancel.rect);
+            if cancel.clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
                 answer = Some(false);
             }
         });

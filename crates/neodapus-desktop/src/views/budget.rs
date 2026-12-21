@@ -348,9 +348,12 @@ pub(crate) fn cell_text(app: &NeoApp, id: NodeId, key: ColumnKey) -> String {
         BudgetColumn::Quantity if !n.is_group() => n.quantity.format(r.quantity_decimals),
         // Agrupador con cantidad (si la obra lo permite): se ve como un
         // renglón de concepto, con precio unitario = suma de sus hijos.
-        BudgetColumn::Quantity if r.group_quantities && !n.quantity.is_zero() => n.quantity.format(r.quantity_decimals),
+        // Vacía si no se capturó (cuenta como 1); «0.000» si es cero explícito.
+        BudgetColumn::Quantity if r.group_quantities => {
+            n.group_quantity.map(|q| q.format(r.quantity_decimals)).unwrap_or_default()
+        }
         BudgetColumn::UnitPrice if !n.is_group() => n.unit_price.format(r.unit_price_decimals),
-        BudgetColumn::UnitPrice if s.totals().group_multiplier(id).is_some() => {
+        BudgetColumn::UnitPrice if r.group_quantities => {
             s.totals().group_price(id).map(|p| p.format(r.amount_decimals)).unwrap_or_default()
         }
         BudgetColumn::Amount => s.totals().amount(id).format(r.amount_decimals),
@@ -364,6 +367,22 @@ pub(crate) fn cell_text(app: &NeoApp, id: NodeId, key: ColumnKey) -> String {
 fn formula_error(app: &NeoApp, id: NodeId, key: ColumnKey) -> Option<String> {
     let ColumnKey::Custom(fid) = key else { return None };
     app.session.as_ref()?.custom_values().get(id, fid)?.clone().err()
+}
+
+/// Ayuda en la cantidad de un agrupador (si la obra la permite).
+fn group_quantity_hint(app: &NeoApp, id: NodeId, key: ColumnKey) -> Option<&'static str> {
+    let s = app.session.as_ref()?;
+    let n = s.doc().budget.get(id)?;
+    if key != ColumnKey::Builtin(BudgetColumn::Quantity) || !n.is_group() || !s.doc().info.rounding.group_quantities {
+        return None;
+    }
+    Some(match n.group_quantity {
+        None => "Sin capturar: cuenta como 1 (importe = suma de sus renglones). F2 para capturar.",
+        Some(q) if q.is_zero() => {
+            "Cero capturado: el importe del agrupador es cero. Borre la cantidad para «sin capturar»."
+        }
+        Some(_) => "Importe = cantidad × suma de sus renglones. Borre la cantidad para «sin capturar».",
+    })
 }
 
 /// ¿Se puede capturar esta celda?
@@ -391,6 +410,9 @@ pub fn start_edit(app: &mut NeoApp, id: NodeId, col: impl Into<ColumnKey>) {
     }
     let n = app.session.as_ref().and_then(|s| s.doc().budget.get(id));
     let buffer = match (col, n) {
+        (ColumnKey::Builtin(BudgetColumn::Quantity), Some(n)) if n.is_group() => {
+            n.group_quantity.map(|q| q.0.normalize().to_string()).unwrap_or_default()
+        }
         (ColumnKey::Builtin(BudgetColumn::Quantity), Some(n)) => n.quantity.0.normalize().to_string(),
         (ColumnKey::Builtin(BudgetColumn::UnitPrice), Some(n)) => n.unit_price.0.normalize().to_string(),
         (ColumnKey::Custom(fid), Some(n)) => match n.extra.get(&fid) {
@@ -424,7 +446,20 @@ fn commit_edit(app: &mut NeoApp) -> bool {
     }
     let ColumnKey::Builtin(builtin) = edit.column else { return true };
     let Some(field) = builtin.field() else { return true };
+    let is_group = app.session.as_ref().and_then(|s| s.doc().budget.get(edit.id)).is_some_and(|n| n.is_group());
     let value = match field {
+        // Agrupador: vacío = sin capturar (cuenta como 1); «0» = cero explícito.
+        NodeField::Quantity if is_group && edit.buffer.trim().is_empty() => NodeValue::GroupQuantity(None),
+        NodeField::Quantity if is_group => match Quantity::from_str(edit.buffer.trim()) {
+            Ok(q) if !q.is_negative() => NodeValue::GroupQuantity(Some(q)),
+            Ok(_) => return fail(app, "La cantidad no puede ser negativa."),
+            Err(e) => {
+                return fail(
+                    app,
+                    &format!("Cantidad no válida: {}. Ejemplo: 2, o vacía para «sin capturar»", e.reason),
+                );
+            }
+        },
         NodeField::Quantity => match Quantity::from_str(edit.buffer.trim()) {
             Ok(q) if !q.is_negative() => NodeValue::Quantity(q),
             Ok(_) => return fail(app, "La cantidad no puede ser negativa."),
@@ -725,6 +760,8 @@ fn table(app: &mut NeoApp, ui: &mut egui::Ui, rows: &[VisibleRow]) {
                                 };
                                 if let Some(e) = error {
                                     resp.on_hover_text(e);
+                                } else if let Some(hint) = group_quantity_hint(app, r.id, key) {
+                                    resp.on_hover_text(hint);
                                 }
                             }
                         }

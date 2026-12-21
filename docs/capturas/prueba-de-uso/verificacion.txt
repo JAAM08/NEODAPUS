@@ -32,5 +32,72 @@ Prueba de uso de NEODAPUS
 [OK] Respaldar: la copia se abre igual a la obra
 [OK] Abrir el respaldo: misma obra, mismo costo directo
 [OK] Archivos de la prueba en la carpeta temporal
+[OK] Importar parámetros: obra fuente guardada
+[OK] Importar parámetros: el diálogo se cerró con «Aceptar»
+[OK] Importar parámetros: impuesto y campo personalizado llegan; el nombre de la obra no cambia
+[OK] Importar parámetros: el costo directo no cambia
+[OK] Importar parámetros: un solo Ctrl+Z deshace datos y campos
+[OK] Importar parámetros: Ctrl+Y los regresa
+[OK] Respaldo .zip: carpetas de la prueba
+[OK] Respaldo .zip: se marcaron las dos obras y «En un solo .zip»
+[OK] Respaldo .zip: dos obras en un archivo comprimido, comprobadas
+[OK] Respaldo .zip: en la carpeta solo queda el .zip
+[OK] Restaurar el .zip: llegan las dos obras
+[OK] Restaurar el .zip: las dos obras abren iguales a la guardada
+[OK] Restaurar .zip manipulado: archivo de prueba
+[OK] Restaurar .zip manipulado: se rechaza sin dejar archivos a medias
+[OK] Restaurar .zip manipulado: nada se escribe fuera de la carpeta
+[OK] Eliminar: copia de prueba
+[OK] Eliminar: aparece la confirmación con el archivo elegido
+[OK] Eliminar › Cancelar: se cierra la confirmación
+[OK] Eliminar › Cancelar: la obra sigue intacta
+[OK] Eliminar › Cancelar: sigue en las recientes
+[OK] Eliminar › Enviar a la papelera: se cierra la confirmación
+[OK] Eliminar › Enviar a la papelera: el archivo ya no está en la carpeta
+[OK] Eliminar: se quita de las obras recientes
+[OK] Eliminar: archivos de prueba
+[OK] Eliminar: ninguna de las tres pide confirmación
+[OK] Eliminar: la obra abierta no se elimina
+[OK] Eliminar: un archivo que no es obra no se toca
+[OK] Eliminar: un .neodapus que no abre no se toca
+[OK] Agrupador: hay cuatro conceptos para agrupar
+[OK] Agrupador: «Agrupar selección» mete los cuatro conceptos
+[OK] Agrupador: la casilla de Datos de la obra › Cálculos activa la opción
+[OK] Agrupador: un agrupador nuevo queda sin cantidad capturada
+[OK] Agrupador: sin capturar cuenta como 1; el costo directo no cambia
+[OK] Agrupador: con la opción, su cantidad se puede capturar
+[OK] Agrupador: su PU es la suma de sus conceptos
+[OK] Cantidad 0 capturada: queda como cero explícito
+[OK] Cantidad 0 capturada: el importe del agrupador y el costo directo son cero
+[OK] Cantidad 0 capturada: el PU sigue siendo la suma
+[OK] Cantidad 0 capturada: la celda muestra 0.000
+[OK] Cantidad 0 capturada: los conceptos conservan sus cantidades
+[OK] Borrar la cantidad: vuelve a «sin capturar»
+[OK] Borrar la cantidad: cuenta como 1, costo directo $30,773.98
+[OK] Borrar la cantidad: la celda queda vacía
+[OK] Agrupador: unidad «lote» y cantidad 2 capturadas con el teclado
+[OK] Agrupador: importe = 2 × $30,773.98 = $61,547.96
+[OK] Agrupador: las cantidades de los conceptos no cambian
+[OK] Agrupador: el % de los conceptos suma 100 % con la cantidad del agrupador
+[OK] Ctrl+Z: regresa a «sin capturar» (no a cero)
+[OK] Ctrl+Z: costo directo $30,773.98
+[OK] Ctrl+Y: regresa la cantidad 2
+[OK] Ctrl+Y: costo directo $61,547.96
+[OK] Subagrupador: «Contactos 220 V» queda dentro del agrupador
+[OK] Subagrupador: sin capturar no cambia el costo directo
+[OK] Subagrupador en 0: cero explícito
+[OK] Subagrupador en 0: 2 × ($30,773.98 − $5,528.48) = $50,491.00
+[OK] Subagrupador en 0: el concepto conserva su importe ($5,528.48)
+[OK] Apagar la opción: la casilla la desactiva
+[OK] Apagar la opción: ninguna cantidad de agrupador se usa; $30,773.98
+[OK] Apagar la opción: las cantidades capturadas se conservan (2 y 0)
+[OK] Apagar la opción: la cantidad del agrupador ya no se captura
+[OK] Ctrl+Z: la opción vuelve a estar activa
+[OK] Ctrl+Z: 2 × ($30,773.98 − $5,528.48 en cero) = $50,491.00
+[OK] Ctrl+S: sin cambios pendientes
+[OK] Cerrar: no queda obra abierta
+[OK] Abrir otra vez: la obra vuelve idéntica
+[OK] Abrir otra vez: agrupador con 2 y subagrupador con 0 explícito
+[OK] Abrir otra vez: costo directo $50,491.00
 
-32 de 32 comprobaciones correctas.
+99 de 99 comprobaciones correctas.

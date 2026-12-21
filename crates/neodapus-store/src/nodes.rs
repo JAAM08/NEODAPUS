@@ -21,11 +21,11 @@ impl Tree {
         match self {
             Tree::Working => {
                 "SELECT id, parent_id, sibling_index, kind, code, description, unit, quantity, unit_price,
-                    price_origin, notes FROM budget_node WHERE ?1 IS NULL"
+                    price_origin, notes, quantity_set FROM budget_node WHERE ?1 IS NULL"
             }
             Tree::Version(_) => {
                 "SELECT id, parent_id, sibling_index, kind, code, description, unit, quantity, unit_price,
-                    price_origin, notes FROM version_node WHERE version_id = ?1"
+                    price_origin, notes, quantity_set FROM version_node WHERE version_id = ?1"
             }
         }
     }
@@ -98,22 +98,39 @@ pub fn read_tree(conn: &Connection, tree: Tree) -> Result<Budget, StoreFailure> 
                     r.get::<_, String>(8)?,
                     r.get::<_, String>(9)?,
                     r.get::<_, String>(10)?,
+                    r.get::<_, i64>(11)?,
                 ))
             })
             .map_err(fail(&ctx))?;
         for m in mapped {
-            let (id, parent, idx, kind, [code, description, unit], qty, pu, origin, notes) = m.map_err(fail(&ctx))?;
+            let (id, parent, idx, kind, [code, description, unit], qty, pu, origin, notes, qty_set) =
+                m.map_err(fail(&ctx))?;
             let code_for_error = if code.is_empty() { format!("#{id}") } else { format!("«{code}»") };
             let kind = NodeKind::from_key(&kind)
                 .ok_or_else(|| StoreFailure(format!("tipo de elemento desconocido «{kind}»")))?;
+            let qty_set =
+                crate::settings::flag(qty_set, &format!("la cantidad capturada del elemento {code_for_error}"))?;
             let mut node = match kind {
                 NodeKind::Group => {
-                    // Un agrupador guarda unidad y cantidad (se usan si la obra
-                    // permite cantidad en agrupadores); su precio se calcula.
-                    let mut g = BudgetNode::group(code, description);
+                    // Un agrupador guarda unidad y, si se capturó, su cantidad
+                    // (se usan si la obra permite cantidad en agrupadores); su
+                    // precio se calcula. Sin capturar, la cantidad guardada es 0.
+                    let mut g = BudgetNode::group(code.clone(), description);
                     g.unit = unit;
-                    g.quantity = Quantity(dec_from_sql(&qty, "cantidad")?);
+                    let q = Quantity(dec_from_sql(&qty, "cantidad")?);
+                    if qty_set {
+                        g.group_quantity = Some(q);
+                    } else if !q.is_zero() {
+                        return Err(StoreFailure(format!(
+                            "el agrupador {code_for_error} tiene cantidad sin marca de capturada"
+                        )));
+                    }
                     g
+                }
+                NodeKind::Concept if qty_set => {
+                    return Err(StoreFailure(format!(
+                        "el concepto {code_for_error} tiene marca de cantidad de agrupador"
+                    )));
                 }
                 NodeKind::Concept => BudgetNode::concept(
                     code,
@@ -150,6 +167,15 @@ pub fn read_tree(conn: &Connection, tree: Tree) -> Result<Budget, StoreFailure> 
     Budget::from_rows(rows).map_err(|e| StoreFailure(format!("{} es inconsistente: {e}", tree.label())))
 }
 
+/// Cantidad en la columna `quantity`: la del concepto, o la capturada del
+/// agrupador (0 si no tiene; `quantity_set` dice si se capturó).
+fn stored_quantity(n: &BudgetNode) -> String {
+    match n.group_quantity {
+        Some(q) => q.0.to_string(),
+        None => n.quantity.0.to_string(),
+    }
+}
+
 /// Sentencias preparadas para escribir un árbol.
 pub struct TreeWriter<'c> {
     insert: Statement<'c>,
@@ -166,11 +192,13 @@ impl<'c> TreeWriter<'c> {
             Tree::Working => Self {
                 insert: conn.prepare(
                     "INSERT INTO budget_node (id, parent_id, sibling_index, kind, code, description, unit, quantity,
-                        unit_price, price_origin, notes) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                        unit_price, price_origin, notes, quantity_set)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
                 )?,
                 update: Some(conn.prepare(
                     "UPDATE budget_node SET parent_id = ?2, sibling_index = ?3, kind = ?4, code = ?5, description = ?6,
-                        unit = ?7, quantity = ?8, unit_price = ?9, price_origin = ?10, notes = ?11 WHERE id = ?1",
+                        unit = ?7, quantity = ?8, unit_price = ?9, price_origin = ?10, notes = ?11,
+                        quantity_set = ?12 WHERE id = ?1",
                 )?),
                 delete: Some(conn.prepare("DELETE FROM budget_node WHERE id = ?1")?),
                 insert_value: conn.prepare(
@@ -182,8 +210,8 @@ impl<'c> TreeWriter<'c> {
             Tree::Version(_) => Self {
                 insert: conn.prepare(
                     "INSERT INTO version_node (version_id, id, parent_id, sibling_index, kind, code, description,
-                        unit, quantity, unit_price, price_origin, notes)
-                     VALUES (?12, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                        unit, quantity, unit_price, price_origin, notes, quantity_set)
+                     VALUES (?13, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
                 )?,
                 update: None,
                 delete: None,
@@ -215,15 +243,18 @@ impl<'c> TreeWriter<'c> {
             &n.code,
             &n.description,
             &n.unit,
-            n.quantity.0.to_string(),
+            stored_quantity(n),
             n.unit_price.0.to_string(),
             n.price_origin.key(),
             &n.notes,
+            i64::from(n.group_quantity.is_some()),
         );
         match self.tree {
-            Tree::Working => self.insert.execute(params![p.0, p.1, p.2, p.3, p.4, p.5, p.6, p.7, p.8, p.9, p.10])?,
+            Tree::Working => {
+                self.insert.execute(params![p.0, p.1, p.2, p.3, p.4, p.5, p.6, p.7, p.8, p.9, p.10, p.11])?
+            }
             Tree::Version(v) => {
-                self.insert.execute(params![p.0, p.1, p.2, p.3, p.4, p.5, p.6, p.7, p.8, p.9, p.10, v])?
+                self.insert.execute(params![p.0, p.1, p.2, p.3, p.4, p.5, p.6, p.7, p.8, p.9, p.10, p.11, v])?
             }
         };
         let mut rows = 1;
@@ -244,10 +275,11 @@ impl<'c> TreeWriter<'c> {
             n.code,
             n.description,
             n.unit,
-            n.quantity.0.to_string(),
+            stored_quantity(n),
             n.unit_price.0.to_string(),
             n.price_origin.key(),
-            n.notes
+            n.notes,
+            i64::from(n.group_quantity.is_some())
         ])
     }
 

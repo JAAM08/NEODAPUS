@@ -136,12 +136,6 @@ impl ProjectDialog {
         }
     }
 
-    /// Lo que entrega «Aceptar»: los datos validados y la hoja importada.
-    pub fn accept(&mut self) -> Result<(ProjectInfo, Option<SheetSettings>), Vec<String>> {
-        let info = self.build()?;
-        Ok((info, self.imported_sheet.take()))
-    }
-
     /// Importa los parámetros de `source` sobre lo capturado en el diálogo
     /// (sin aplicarlos todavía: se aplican al aceptar). `sheet` es la hoja
     /// actual de la obra.
@@ -269,7 +263,9 @@ impl ProjectDialog {
                                             let sel = self.section == s;
                                             let text =
                                                 RichText::new(s.label()).color(if sel { pal.brand } else { pal.text });
-                                            if ui.selectable_label(sel, text).clicked() {
+                                            let r = ui.selectable_label(sel, text);
+                                            crate::script::mark(ui.ctx(), format!("datos.{}", s.label()), r.rect);
+                                            if r.clicked() {
                                                 self.section = s;
                                             }
                                         }
@@ -296,15 +292,13 @@ impl ProjectDialog {
                     ui.label(RichText::new(n).small().color(pal.ok));
                 }
                 ui.horizontal(|ui| {
-                    if ui
-                        .button("Importar parámetros…")
-                        .on_hover_text(
-                            "Copia de otra obra el concursante y sus responsables, la información financiera, \
-                             los decimales y el redondeo, los niveles de agrupación, los campos personalizados \
-                             y los estilos por nivel. Lo propio de esta obra no cambia.",
-                        )
-                        .clicked()
-                    {
+                    let import = ui.button("Importar parámetros…").on_hover_text(
+                        "Copia de otra obra el concursante y sus responsables, la información financiera, \
+                         los decimales y el redondeo, los niveles de agrupación, los campos personalizados \
+                         y los estilos por nivel. Lo propio de esta obra no cambia.",
+                    );
+                    crate::script::mark(ui.ctx(), "datos.importar", import.rect);
+                    if import.clicked() {
                         self.import_requested = true;
                     }
                     ui.label(
@@ -313,10 +307,14 @@ impl ProjectDialog {
                             .color(pal.text_muted),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button("Cancelar").clicked() {
+                        let cancel = ui.button("Cancelar");
+                        crate::script::mark(ui.ctx(), "datos.cancelar", cancel.rect);
+                        if cancel.clicked() {
                             outcome = Outcome::Cancel;
                         }
-                        if ui.button(RichText::new("Aceptar").strong()).clicked() {
+                        let accept = ui.button(RichText::new("Aceptar").strong());
+                        crate::script::mark(ui.ctx(), "datos.aceptar", accept.rect);
+                        if accept.clicked() {
                             match self.build() {
                                 Ok(info) => {
                                     outcome = Outcome::Accept(Box::new(info), self.imported_sheet.take().map(Box::new))
@@ -597,11 +595,12 @@ impl ProjectDialog {
             }
             Section::Calculation => {
                 crate::widgets::section(ui, pal, "Parámetros generales");
-                ui.checkbox(
+                let r = ui.checkbox(
                     &mut self.draft.rounding.group_quantities,
                     "Permitir capturar unidad y cantidad en los agrupadores",
-                )
-                .on_hover_text(
+                );
+                crate::script::mark(ui.ctx(), "datos.cantidad_en_agrupadores", r.rect);
+                r.on_hover_text(
                     "El precio unitario del agrupador es la suma de sus hijos y su importe es \
                      cantidad × precio unitario, como un renglón de concepto. Las cantidades de \
                      los conceptos no cambian.",

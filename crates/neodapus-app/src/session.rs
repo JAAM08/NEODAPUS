@@ -255,9 +255,23 @@ mod tests {
         off.rounding.group_quantities = false;
         s.execute(Command::SetProjectInfo(Box::new(off))).unwrap();
         assert_eq!(s.totals().direct_cost.0, dec!(25.55));
-        assert_eq!(s.doc().budget.get(casa).unwrap().quantity.0, dec!(20));
+        assert_eq!(s.doc().budget.get(casa).unwrap().group_quantity, Some(Quantity(dec!(20))));
         s.undo().unwrap();
         assert_eq!(s.totals().direct_cost.0, dec!(1533.00));
+        // Cero explícito en la casa: importe cero; deshacer regresa 20.
+        set_q(&mut s, casa, dec!(0));
+        assert_eq!(s.totals().direct_cost.0, dec!(0.00));
+        assert_eq!(s.totals().amount(cuarto).0, dec!(76.65), "el cuarto conserva su importe");
+        s.undo().unwrap();
+        assert_eq!(s.totals().direct_cost.0, dec!(1533.00));
+        // Borrar la cantidad (sin capturar) cuenta como una casa.
+        s.execute(Command::SetField { id: casa, field: NodeField::Quantity, value: NodeValue::GroupQuantity(None) })
+            .unwrap();
+        assert_eq!(s.totals().direct_cost.0, dec!(76.65));
+        s.undo().unwrap();
+        assert_eq!(s.doc().budget.get(casa).unwrap().group_quantity, Some(Quantity(dec!(20))));
+        s.redo().unwrap();
+        assert_eq!(s.doc().budget.get(casa).unwrap().group_quantity, None);
     }
 
     #[test]

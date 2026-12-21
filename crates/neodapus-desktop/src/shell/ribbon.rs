@@ -161,6 +161,7 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
                         .corner_radius(2)
                         .min_size(egui::vec2(72.0, 22.0)),
                 );
+                crate::script::mark(ui.ctx(), "proyecto", r.rect);
                 if r.clicked() {
                     app.queue.push(Action::ToggleProjectMenu);
                 }

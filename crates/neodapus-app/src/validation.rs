@@ -56,14 +56,20 @@ pub fn validate(doc: &ProjectDocument) -> Vec<Issue> {
                         message: format!("{label}: agrupador vacío."),
                     });
                 }
-                if !n.quantity.is_zero() && !doc.info.rounding.group_quantities {
-                    out.push(Issue {
+                match (n.group_quantity, doc.info.rounding.group_quantities) {
+                    (Some(_), false) => out.push(Issue {
                         severity: Severity::Warning,
                         node: Some(id),
                         message: format!(
                             "{label}: tiene cantidad, pero la obra no permite cantidad en agrupadores; no se usa."
                         ),
-                    });
+                    }),
+                    (Some(q), true) if q.is_zero() => out.push(Issue {
+                        severity: Severity::Warning,
+                        node: Some(id),
+                        message: format!("{label}: cantidad del agrupador en cero; su importe es cero."),
+                    }),
+                    _ => {}
                 }
             }
             NodeKind::Concept => {

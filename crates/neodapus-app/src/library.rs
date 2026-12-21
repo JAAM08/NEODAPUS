@@ -189,11 +189,80 @@ pub struct ZipBackup {
     pub outcomes: Vec<BackupOutcome>,
 }
 
+/// Límites al leer un respaldo `.zip` (protegen contra archivos manipulados).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ZipLimits {
+    /// Bytes máximos de una obra, contados al extraer (no solo los que dice el `.zip`).
+    pub entry_bytes: u64,
+    /// Bytes máximos de todas las obras juntas.
+    pub total_bytes: u64,
+    /// Obras máximas en un `.zip`.
+    pub entries: usize,
+}
+
+/// Máximo que se extrae de una obra de un `.zip` de respaldo.
+pub const MAX_ZIP_ENTRY_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+
+impl Default for ZipLimits {
+    fn default() -> Self {
+        Self { entry_bytes: MAX_ZIP_ENTRY_BYTES, total_bytes: 4 * MAX_ZIP_ENTRY_BYTES, entries: MAX_SCAN_FILES }
+    }
+}
+
+/// Nombre de una obra dentro del `.zip` a partir de su archivo: el nombre del
+/// archivo sin carpeta, con los caracteres que no valen en Windows cambiados
+/// por «_» (así siempre cumple el contrato de [`check_entry_name`]).
+fn entry_name_for(source: &Path) -> String {
+    let stem = source.file_stem().and_then(|x| x.to_str()).unwrap_or("obra");
+    let clean: String =
+        stem.chars()
+            .map(|c| {
+                if c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') {
+                    '_'
+                } else {
+                    c
+                }
+            })
+            .collect();
+    let clean = clean.trim_matches(|c: char| c == '.' || c.is_whitespace());
+    let stem = if clean.is_empty() { "obra" } else { clean };
+    format!("{stem}.{PROJECT_FILE_EXTENSION}")
+}
+
+/// Contrato del respaldo `.zip` (bitácora D-044): cada entrada es una obra con
+/// nombre simple. Rechaza carpetas, rutas (`/` o `\`), `..`, unidades de
+/// Windows, caracteres no válidos en Windows y lo que no termine en
+/// `.neodapus`.
+pub fn check_entry_name(raw: &str) -> Result<(), String> {
+    let bad = |why: &str| Err(format!("la entrada «{}» {why}", raw.chars().take(80).collect::<String>()));
+    if raw.is_empty() {
+        return bad("no tiene nombre");
+    }
+    if raw.contains('/') || raw.contains('\\') {
+        return bad("trae carpeta o ruta; solo se aceptan obras con nombre simple");
+    }
+    if raw == "." || raw == ".." {
+        return bad("no es un nombre de archivo");
+    }
+    if raw.chars().any(|c| c.is_control() || matches!(c, ':' | '*' | '?' | '"' | '<' | '>' | '|')) {
+        return bad("tiene caracteres que no valen en un nombre de archivo");
+    }
+    let path = Path::new(raw);
+    if !is_project_file(path) {
+        return bad("no es una obra de NEODAPUS");
+    }
+    if path.file_stem().and_then(|s| s.to_str()).is_none_or(|s| s.trim().is_empty() || s.ends_with('.')) {
+        return bad("no tiene un nombre válido");
+    }
+    Ok(())
+}
+
 /// Respalda varias obras en un solo archivo `.zip` (como lo guarda Windows al
 /// «enviar a carpeta comprimida»). Cada obra se copia con la API de respaldo
-/// de SQLite, se mete al `.zip` y al final se comprueba **leyendo el `.zip`**:
-/// cada obra se extrae a una carpeta temporal y se abre. Si la comprobación
-/// falla, el `.zip` se borra y todas las obras se reportan con el motivo.
+/// de SQLite, el `.zip` se arma en una carpeta temporal y se comprueba
+/// **leyéndolo** con las mismas reglas de la restauración. Solo si todo pasa
+/// se coloca en el destino (sin sobrescribir); si algo falla, en el destino
+/// no queda nada.
 pub fn backup_many_zip(store: &dyn ProjectStore, sources: &[PathBuf], zip_path: &Path) -> ZipBackup {
     let fail_all = |why: String| ZipBackup {
         zip: None,
@@ -209,14 +278,17 @@ pub fn backup_many_zip(store: &dyn ProjectStore, sources: &[PathBuf], zip_path: 
         Ok(w) => w,
         Err(e) => return fail_all(format!("no se pudo crear la carpeta temporal: {e}")),
     };
-    // 1. Copias verificadas en la carpeta temporal.
+    // 1. Copias verificadas en la carpeta temporal. Dos obras con el mismo
+    //    nombre (de carpetas distintas) se distinguen con «(2)»; la
+    //    comparación no distingue mayúsculas, como Windows.
     let mut outcomes = Vec::new();
     let mut names: Vec<String> = Vec::new();
     for s in sources {
-        let stem = s.file_stem().and_then(|x| x.to_str()).unwrap_or("obra").to_string();
-        let mut name = format!("{stem}.{PROJECT_FILE_EXTENSION}");
+        let base = entry_name_for(s);
+        let stem = base.trim_end_matches(&format!(".{PROJECT_FILE_EXTENSION}")).to_string();
+        let mut name = base;
         let mut n = 2;
-        while names.contains(&name) {
+        while names.iter().any(|x| x.to_lowercase() == name.to_lowercase()) {
             name = format!("{stem} ({n}).{PROJECT_FILE_EXTENSION}");
             n += 1;
         }
@@ -233,34 +305,41 @@ pub fn backup_many_zip(store: &dyn ProjectStore, sources: &[PathBuf], zip_path: 
     if names.is_empty() {
         return ZipBackup { zip: None, outcomes };
     }
-    // 2. Escribir el .zip.
-    if let Err(e) = write_zip(zip_path, &work.path, &names) {
-        let _ = std::fs::remove_file(zip_path);
+    // 2. Escribir el .zip en la carpeta temporal.
+    let staged = work.path.join("respaldo.zip");
+    if let Err(e) = write_zip(&staged, &work.path, &names) {
         return fail_all(format!("no se pudo escribir el .zip: {e}"));
     }
-    // 3. Comprobar leyendo el .zip.
+    // 3. Comprobar leyendo el .zip, con las reglas de la restauración.
     let check = TempDir::new(parent).map_err(|e| e.to_string()).and_then(|t| {
-        let extracted = extract_zip(zip_path, &t.path)?;
+        let read = read_backup_zip(&staged, &t.path, ZipLimits::default())?;
         for name in &names {
-            if !extracted.iter().any(|p| p.file_name().and_then(|f| f.to_str()) == Some(name.as_str())) {
+            let Some((_, path)) = read.iter().find(|(n, _)| n == name) else {
                 return Err(format!("falta «{name}» dentro del .zip"));
-            }
-            store.load(&t.path.join(name)).map_err(|e| format!("«{name}» no abre desde el .zip: {}", e.0))?;
+            };
+            store.load(path).map_err(|e| format!("«{name}» no abre desde el .zip: {}", e.0))?;
+        }
+        if read.len() != names.len() {
+            return Err("el .zip tiene entradas de más".into());
         }
         Ok(())
     });
     if let Err(e) = check {
-        let _ = std::fs::remove_file(zip_path);
         return fail_all(format!("el .zip no pasó la comprobación: {e}"));
+    }
+    // 4. Colocarlo en el destino sin sobrescribir.
+    if let Err(e) = place_new(&staged, zip_path) {
+        return fail_all(format!("no se pudo guardar «{}»: {e}", zip_path.display()));
     }
     ZipBackup { zip: Some(zip_path.to_path_buf()), outcomes }
 }
 
 fn write_zip(zip_path: &Path, dir: &Path, names: &[String]) -> Result<(), String> {
     use std::io::Write;
-    let file = std::fs::File::create(zip_path).map_err(|e| e.to_string())?;
+    let file = std::fs::File::create_new(zip_path).map_err(|e| e.to_string())?;
     let mut zip = zip::ZipWriter::new(file);
-    let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    let opts =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated).large_file(true);
     for name in names {
         let bytes = std::fs::read(dir.join(name)).map_err(|e| e.to_string())?;
         zip.start_file(name.as_str(), opts).map_err(|e| e.to_string())?;
@@ -271,68 +350,156 @@ fn write_zip(zip_path: &Path, dir: &Path, names: &[String]) -> Result<(), String
     file.sync_all().map_err(|e| e.to_string())
 }
 
-/// Máximo que se extrae de un `.zip` de respaldo (por obra): protege contra
-/// archivos comprimidos que dicen ser enormes.
-pub const MAX_ZIP_ENTRY_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+/// Copia `from` a `to` solo si `to` no existe (creación exclusiva: nunca
+/// sobrescribe, ni siquiera si otro programa lo crea al mismo tiempo).
+fn place_new(from: &Path, to: &Path) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut src = std::fs::File::open(from)?;
+    let mut dst = std::fs::File::create_new(to)?;
+    let copied = std::io::copy(&mut src, &mut dst).and_then(|_| dst.flush()).and_then(|()| dst.sync_all());
+    if let Err(e) = copied {
+        drop(dst);
+        let _ = std::fs::remove_file(to);
+        return Err(e);
+    }
+    Ok(())
+}
 
-/// Extrae las obras (`.neodapus`) de un `.zip` a `dest`. Solo toma nombres de
-/// archivo simples (sin carpetas ni `..`), para que un `.zip` ajeno no pueda
-/// escribir fuera de `dest`. No sobrescribe: si ya existe, agrega «(2)».
-pub fn extract_zip(zip_path: &Path, dest: &Path) -> Result<Vec<PathBuf>, String> {
+/// Lee un respaldo `.zip` completo hacia `dir` (una carpeta vacía): primero
+/// revisa todas las entradas (nombres según el contrato, sin duplicados
+/// aunque difieran en mayúsculas, sin cifrar, tamaños declarados) y después
+/// extrae contando los bytes reales. Devuelve `(nombre, ruta)` por obra.
+/// Cualquier problema hace fallar todo.
+fn read_backup_zip(zip_path: &Path, dir: &Path, limits: ZipLimits) -> Result<Vec<(String, PathBuf)>, String> {
     let file = std::fs::File::open(zip_path).map_err(|e| format!("no se pudo abrir el .zip: {e}"))?;
     let mut archive = zip::ZipArchive::new(file).map_err(|e| format!("el .zip está dañado: {e}"))?;
-    let mut out = Vec::new();
+    if archive.is_empty() {
+        return Err("el .zip no contiene obras de NEODAPUS".into());
+    }
+    if archive.len() > limits.entries {
+        return Err(format!("el .zip tiene más de {} obras", limits.entries));
+    }
+    // 1. Revisar todas las entradas antes de extraer nada.
+    let mut names: Vec<String> = Vec::new();
+    let mut declared_total: u64 = 0;
     for i in 0..archive.len() {
-        let mut entry = archive.by_index(i).map_err(|e| format!("el .zip está dañado: {e}"))?;
+        let entry = archive.by_index_raw(i).map_err(|e| format!("el .zip está dañado: {e}"))?;
+        // El nombre ya decodificado (UTF-8, o CP437 en .zip antiguos de Windows).
+        let raw = entry.name().to_string();
+        let raw = raw.as_str();
         if entry.is_dir() {
-            continue;
+            return Err(format!("la entrada «{raw}» es una carpeta; solo se aceptan obras con nombre simple"));
         }
-        let raw = entry.name().replace('\\', "/");
-        let Some(name) = raw.rsplit('/').next().filter(|n| !n.is_empty() && *n != "." && *n != "..") else {
-            continue;
-        };
-        if !is_project_file(Path::new(name)) {
-            continue;
+        check_entry_name(raw)?;
+        if entry.encrypted() {
+            return Err(format!("«{raw}» está cifrada"));
         }
-        if entry.size() > MAX_ZIP_ENTRY_BYTES {
+        if names.iter().any(|n| n.to_lowercase() == raw.to_lowercase()) {
+            return Err(format!("«{raw}» está repetida en el .zip"));
+        }
+        if entry.size() > limits.entry_bytes {
+            return Err(format!("«{raw}» es demasiado grande"));
+        }
+        declared_total = declared_total.saturating_add(entry.size());
+        if declared_total > limits.total_bytes {
+            return Err("las obras del .zip suman más de lo permitido".into());
+        }
+        names.push(raw.to_string());
+    }
+    // 2. Extraer contando los bytes reales (un .zip puede mentir en su índice);
+    //    el lector comprueba el CRC de cada entrada al terminarla.
+    let mut out = Vec::new();
+    let mut total: u64 = 0;
+    for (i, name) in names.into_iter().enumerate() {
+        let mut entry = archive.by_index(i).map_err(|e| format!("el .zip está dañado: {e}"))?;
+        let target = dir.join(&name);
+        let mut f = std::fs::File::create_new(&target).map_err(|e| format!("no se pudo extraer «{name}»: {e}"))?;
+        let mut limited = std::io::Read::take(&mut entry, limits.entry_bytes + 1);
+        let written =
+            std::io::copy(&mut limited, &mut f).map_err(|e| format!("«{name}» está dañada en el .zip: {e}"))?;
+        if written > limits.entry_bytes {
             return Err(format!("«{name}» es demasiado grande"));
         }
-        let path = Path::new(name);
-        let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("obra");
-        let mut target = dest.join(name);
-        let mut n = 2;
-        while target.exists() {
-            target = dest.join(format!("{stem} ({n}).{PROJECT_FILE_EXTENSION}"));
-            n += 1;
+        if written != entry.size() {
+            return Err(format!("«{name}» no tiene el tamaño que dice el .zip"));
         }
-        let mut f = std::fs::File::create(&target).map_err(|e| format!("no se pudo escribir «{name}»: {e}"))?;
-        let mut limited = std::io::Read::take(&mut entry, MAX_ZIP_ENTRY_BYTES);
-        std::io::copy(&mut limited, &mut f).map_err(|e| format!("no se pudo extraer «{name}»: {e}"))?;
-        out.push(target);
-    }
-    if out.is_empty() {
-        return Err("el .zip no contiene obras de NEODAPUS".into());
+        total = total.saturating_add(written);
+        if total > limits.total_bytes {
+            return Err("las obras del .zip suman más de lo permitido".into());
+        }
+        out.push((name, target));
     }
     Ok(out)
 }
 
-/// Restaura un respaldo `.zip`: extrae sus obras a `dest` y comprueba que
-/// cada una abra. Las que no abren se borran y se reportan.
+/// Extrae las obras de un respaldo `.zip` a `dest` con las reglas del
+/// contrato (ver [`restore_zip`], que además comprueba que abran). `dest`
+/// debe existir; nada se sobrescribe: si ya hay un archivo con ese nombre se
+/// agrega «(2)». Si algo falla no queda ningún archivo nuevo en `dest`.
+pub fn extract_zip(zip_path: &Path, dest: &Path) -> Result<Vec<PathBuf>, String> {
+    restore_with(None, zip_path, dest, ZipLimits::default())
+}
+
+/// Restaura un respaldo `.zip` como una sola operación: revisa el `.zip`,
+/// extrae todo a una carpeta temporal, comprueba que **todas** las obras
+/// abran y solo entonces las coloca en `dest` (sin sobrescribir; un nombre
+/// ocupado recibe «(2)»). Si algo falla, `dest` queda como estaba.
 pub fn restore_zip(store: &dyn ProjectStore, zip_path: &Path, dest: &Path) -> Result<Vec<BackupOutcome>, String> {
+    restore_zip_with(store, zip_path, dest, ZipLimits::default())
+}
+
+/// [`restore_zip`] con límites propios (las pruebas usan límites pequeños).
+pub fn restore_zip_with(
+    store: &dyn ProjectStore,
+    zip_path: &Path,
+    dest: &Path,
+    limits: ZipLimits,
+) -> Result<Vec<BackupOutcome>, String> {
+    let placed = restore_with(Some(store), zip_path, dest, limits)?;
+    Ok(placed.into_iter().map(|p| BackupOutcome { source: zip_path.to_path_buf(), result: Ok(p) }).collect())
+}
+
+fn restore_with(
+    store: Option<&dyn ProjectStore>,
+    zip_path: &Path,
+    dest: &Path,
+    limits: ZipLimits,
+) -> Result<Vec<PathBuf>, String> {
     if !dest.is_dir() {
         return Err(format!("«{}» no es una carpeta", dest.display()));
     }
-    let files = extract_zip(zip_path, dest)?;
-    Ok(files
-        .into_iter()
-        .map(|p| {
-            let result = store.load(&p).map(|_| p.clone()).map_err(|e| {
-                let _ = std::fs::remove_file(&p);
-                e.0
-            });
-            BackupOutcome { source: zip_path.to_path_buf(), result }
-        })
-        .collect())
+    let work = TempDir::new(dest).map_err(|e| format!("no se pudo crear la carpeta temporal: {e}"))?;
+    let read = read_backup_zip(zip_path, &work.path, limits)?;
+    if let Some(store) = store {
+        for (name, path) in &read {
+            store.load(path).map_err(|e| format!("«{name}» no abre: {}", e.0))?;
+        }
+    }
+    // Colocar todo; si una falla, se quitan las ya colocadas.
+    let mut placed: Vec<PathBuf> = Vec::new();
+    for (name, path) in &read {
+        let stem = Path::new(name).file_stem().and_then(|s| s.to_str()).unwrap_or("obra");
+        let mut result = Err(std::io::Error::other("sin intentar"));
+        for n in 1..=1000 {
+            let target =
+                if n == 1 { dest.join(name) } else { dest.join(format!("{stem} ({n}).{PROJECT_FILE_EXTENSION}")) };
+            result = place_new(path, &target).map(|()| target);
+            match &result {
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                _ => break,
+            }
+        }
+        match result {
+            Ok(target) => placed.push(target),
+            Err(e) => {
+                for p in &placed {
+                    let _ = std::fs::remove_file(p);
+                }
+                return Err(format!("no se pudo restaurar «{name}»: {e}"));
+            }
+        }
+    }
+    Ok(placed)
 }
 
 /// Carpeta temporal junto al destino que se borra al terminar.

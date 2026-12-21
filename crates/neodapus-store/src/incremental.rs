@@ -26,6 +26,7 @@ fn same_row(a: &BudgetNode, ai: usize, b: &BudgetNode, bi: usize) -> bool {
         && a.description == b.description
         && a.unit == b.unit
         && a.quantity == b.quantity
+        && a.group_quantity == b.group_quantity
         && a.unit_price == b.unit_price
         && a.price_origin == b.price_origin
         && a.notes == b.notes

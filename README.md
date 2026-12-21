@@ -65,7 +65,9 @@ capturas del recorrido se descargan desde la pestaña Actions del repositorio
 
 La hoja copia en texto tabulado con las columnas `Nivel, Clave, Descripción,
 Unidad, Cantidad, P. unitario, Importe, Tipo` («Tipo» dice agrupador o
-concepto; un texto sin esa columna se sigue pegando). «Nivel» guarda la jerarquía: al
+concepto; un texto sin esa columna se sigue pegando). En un agrupador, la
+cantidad vacía significa «sin capturar» (cuenta como una unidad si la obra
+permite cantidad en agrupadores) y «0» es cero capturado. «Nivel» guarda la jerarquía: al
 pegar, cada concepto vuelve a su agrupador. Copiar un agrupador copia todo su
 contenido. También se pegan hojas de cinco columnas (`Clave, Descripción,
 Unidad, Cantidad, P. unitario`); ahí cada agrupador recibe los conceptos que

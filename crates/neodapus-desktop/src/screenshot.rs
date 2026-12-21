@@ -38,6 +38,8 @@ pub struct ScreenshotScript {
     done: Arc<AtomicUsize>,
     checks: Vec<(String, bool)>,
     finished: bool,
+    /// Ya se pidió cerrar la ventana (se pide una sola vez).
+    closing: bool,
     setup_flag: bool,
     /// Comprobaciones que corren después de que la aplicación procesó las
     /// teclas del paso (solo en la prueba de uso).
@@ -413,6 +415,7 @@ impl ScreenshotScript {
             done: Arc::new(AtomicUsize::new(0)),
             checks: Vec::new(),
             finished: false,
+            closing: false,
             setup_flag: false,
             verifies: Vec::new(),
             verified: false,
@@ -440,7 +443,17 @@ impl ScreenshotScript {
             // La prueba terminó: se cierra aunque la obra quede con cambios
             // (si no, el aviso de «cambios sin guardar» la dejaría abierta).
             app.allow_close = true;
-            if self.done.load(Ordering::SeqCst) >= self.requested {
+            if self.done.load(Ordering::SeqCst) >= self.requested && !self.closing {
+                self.closing = true;
+                // La prueba dejó texto en el portapapeles. Al cerrar, el
+                // portapapeles de X11 intenta entregarlo a un administrador de
+                // portapapeles que en la pantalla virtual no existe: espera,
+                // se agota y destruye su ventana con errores BadWindow. Se
+                // suelta antes de cerrar (solo en las pruebas guionadas; con
+                // uso normal el texto copiado debe sobrevivir al programa).
+                if let Ok(mut cb) = arboard::Clipboard::new() {
+                    let _ = cb.clear();
+                }
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
             return;

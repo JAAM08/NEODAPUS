@@ -216,6 +216,20 @@ ALTER TABLE project ADD COLUMN group_quantities INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE budget_version ADD COLUMN group_quantities INTEGER NOT NULL DEFAULT 0;
 "#,
     },
+    Migration {
+        version: 4,
+        description: "M1.1: cantidad de agrupador capturada o no (cero explícito ≠ sin capturar)",
+        // Hasta la versión 3, una cantidad 0 en un agrupador significaba «sin
+        // capturar» y cualquier otra se multiplicaba. Se conserva ese
+        // significado: solo las distintas de 0 quedan marcadas como capturadas,
+        // así el costo directo de una obra anterior no cambia (bitácora D-045).
+        sql: r#"
+ALTER TABLE budget_node ADD COLUMN quantity_set INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE version_node ADD COLUMN quantity_set INTEGER NOT NULL DEFAULT 0;
+UPDATE budget_node SET quantity_set = 1 WHERE kind = 'agrupador' AND CAST(quantity AS REAL) <> 0;
+UPDATE version_node SET quantity_set = 1 WHERE kind = 'agrupador' AND CAST(quantity AS REAL) <> 0;
+"#,
+    },
 ];
 
 /// Versión de esquema más reciente que conoce esta compilación.
@@ -256,7 +270,7 @@ mod tests {
     fn migrate_is_idempotent() {
         let mut c = Connection::open_in_memory().unwrap();
         let tx = c.transaction().unwrap();
-        assert_eq!(migrate(&tx).unwrap(), vec![1, 2, 3]);
+        assert_eq!(migrate(&tx).unwrap(), vec![1, 2, 3, 4]);
         assert!(migrate(&tx).unwrap().is_empty());
         tx.commit().unwrap();
         assert_eq!(current_version(&c).unwrap(), latest_version());

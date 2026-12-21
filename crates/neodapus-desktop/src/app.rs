@@ -50,7 +50,7 @@ pub struct NeoApp {
     pub focused_view: Option<ViewId>,
     /// Eventos de teclado que la prueba de uso entrega a egui, uno por
     /// cuadro (`None` = un cuadro sin eventos).
-    pub injected: std::collections::VecDeque<Option<egui::Event>>,
+    pub injected: std::collections::VecDeque<crate::script::Injected>,
 }
 
 /// Carpeta propuesta para obras nuevas: «NEODAPUS» dentro de la carpeta personal.
@@ -290,7 +290,11 @@ impl NeoApp {
 
     /// Envía a la papelera el archivo de una obra (después de confirmar).
     /// No elimina la obra abierta ni un archivo que no sea obra de NEODAPUS.
-    pub fn delete_project_file(&mut self, path: &Path) -> bool {
+    /// ¿Se puede eliminar esa obra? Se revisa antes de pedir la confirmación
+    /// y otra vez al confirmar: no la obra abierta, no un archivo que no sea
+    /// `.neodapus` y no uno que no abre como obra. Explica el motivo en los
+    /// mensajes.
+    pub fn can_delete_project_file(&mut self, path: &Path) -> bool {
         let same = |a: &Path, b: &Path| match (a.canonicalize(), b.canonicalize()) {
             (Ok(x), Ok(y)) => x == y,
             _ => a == b,
@@ -310,6 +314,19 @@ impl NeoApp {
             ));
             return false;
         }
+        true
+    }
+
+    /// Envía la obra a la papelera (lo que hace «Enviar a la papelera» en la
+    /// confirmación) y la quita de las obras recientes.
+    pub fn delete_project_file(&mut self, path: &Path) -> bool {
+        if !self.can_delete_project_file(path) {
+            return false;
+        }
+        let same = |a: &Path, b: &Path| match (a.canonicalize(), b.canonicalize()) {
+            (Ok(x), Ok(y)) => x == y,
+            _ => a == b,
+        };
         match trash::delete(path) {
             Ok(()) => {
                 self.prefs.recent.retain(|p| !same(p, path) && p.exists());
@@ -453,10 +470,11 @@ impl NeoApp {
             }
             Action::Backup => self.backup(),
             Action::DeleteProjectFile => {
-                if let Some(path) = rfd::FileDialog::new()
-                    .set_title("Eliminar obra")
-                    .add_filter("Obra de NEODAPUS", &[PROJECT_FILE_EXTENSION])
-                    .pick_file()
+                if let Some(path) = crate::script::pick_file(
+                    rfd::FileDialog::new()
+                        .set_title("Eliminar obra")
+                        .add_filter("Obra de NEODAPUS", &[PROJECT_FILE_EXTENSION]),
+                ) && self.can_delete_project_file(&path)
                 {
                     self.dialogs.delete_project = Some(path);
                 }
@@ -909,17 +927,15 @@ impl NeoApp {
 impl eframe::App for NeoApp {
     /// La prueba de uso entrega aquí sus teclas, como si las escribiera una
     /// persona: pasan por la misma entrada de egui que el teclado real.
-    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw_input: &mut egui::RawInput) {
-        if let Some(next) = self.injected.pop_front() {
-            if let Some(event) = next {
-                raw_input.events.push(event);
-            }
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        if crate::script::feed(&mut self.injected, ctx, &mut raw_input.events) {
             raw_input.focused = true;
         }
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        crate::script::clear_marks(&ctx);
         self.palette = Palette::for_mode(self.prefs.theme);
 
         // Cierre de ventana con cambios pendientes.
