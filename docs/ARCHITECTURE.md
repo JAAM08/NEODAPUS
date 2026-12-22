@@ -93,6 +93,9 @@ depende de `egui`; sólo `store` depende de `rusqlite`.
   almacenamiento (`from_rows`, que valida huérfanos, duplicados y ciclos).
 - Recursos: `ResourceCatalog`, `Resource`, `ResourceKind` (materiales, mano de
   obra, herramienta, equipo, auxiliares, matrices, fletes, trabajos).
+- Catálogo (M1.2.1, `catalog`): `Catalog` reúne recursos, historial (`price`),
+  monedas (`currency`), familias (`family`), proveedores, cotizaciones y
+  adjuntos (`purchasing`), homologaciones y campos. `norm` normaliza claves.
 - Hoja (M1.1, `sheet`): `SheetSettings` (columnas con orden, visibilidad y
   ancho; campos personalizados `CustomField`; estilos por nivel), `ColumnKey`
   (columna del programa o campo), `FieldValue`; cada `BudgetNode` guarda sus
@@ -157,6 +160,8 @@ depende de `egui`; sólo `store` depende de `rusqlite`.
   `save_token` distinta) o se migró, se reescribe completo. Una prueba aplica
   300 cambios al azar y compara el resultado con un guardado completo.
 - Respaldo con la API de respaldo en línea de SQLite.
+- M1.2.1: `connection`, `catalog_schema`, `catalog_read`, `catalog_write` y
+  `library` (`SqliteLibraryStore`, archivos `.neodapuslib`); ver §7.
 
 ### 3.5 `neodapus-desktop` — interfaz
 - `app.rs`: `NeoApp` (estado de la ventana) y **despachador único** de
@@ -225,7 +230,7 @@ La UI **lee** la sesión para dibujar y **escribe** solo mediante comandos.
 - Las vistas que requieren obra se cierran al cerrar la obra y no se restauran
   sin obra.
 
-## 7. Persistencia: esquema v2
+## 7. Persistencia: obra, esquema 5; biblioteca, esquema 1
 
 | Tabla | Contenido |
 |-------|-----------|
@@ -264,6 +269,37 @@ de agrupador distintas de 0, que era el significado del esquema 3, así una
 obra anterior abre con el mismo costo directo (prueba
 `schema_3_files_keep_their_direct_cost`). Abrir sigue siendo de solo lectura:
 la migración corre en memoria y el archivo se actualiza al guardar.
+
+### Catálogo v1 (M1.2.1, 22/12/2026)
+
+La migración 5 de la obra y la única de la biblioteca (`.neodapuslib`) crean el
+mismo catálogo (`store::catalog_schema`); una prueba compara tabla por tabla.
+
+| Tabla | Contenido |
+|-------|-----------|
+| `resource` | ficha; gana `uid`, `code_norm`, `legacy_dup`, precio nacional y extranjero, fórmulas, índices, estado… `family` y `cost` quedan sin uso en la obra |
+| `resource_material`, `_labor`, `_equipment`, `_work` | datos por naturaleza |
+| `price_record` | historial de precios con la fotografía de sus parámetros; solo se agrega |
+| `currency`, `cost_formula` | monedas y fórmulas generales |
+| `family`, `supplier`, `quote`, `quote_line` | familias, proveedores y cotizaciones |
+| `merge_record`, `merge_source` | homologaciones; no se borran |
+| `resource_field`, `resource_value` | campos personalizados del catálogo |
+| `attachment`, `attachment_blob` | documentos adjuntos |
+| `resource_origin` | liga con la biblioteca (solo en la obra) |
+
+- **Conexiones:** solo se abren en `store::connection`, que registra la función
+  `neodapus_norm` y activa y comprueba `foreign_keys` y `recursive_triggers`.
+  Sin la función, una herramienta externa lee el catálogo pero no lo escribe.
+- **Clave única por naturaleza:** dominio, triggers e índice único parcial. Las
+  repeticiones de obras anteriores se conservan marcadas (`legacy_dup`).
+- **Guardado en sitio** (`store::catalog_write`): ningún recurso se borra y
+  reinserta; los que cambian de clave pasan por una temporal. Nunca `REPLACE` ni
+  `ON CONFLICT` en una tabla protegida (lo revisa una prueba sobre el código).
+- **Escritura completa** (archivo nuevo o de esquema anterior): como la
+  migración, sin triggers y verificada antes de confirmar (D-052).
+- **Al abrir:** identidad (`application_id`, `format`, `file_kind`), esquema
+  idéntico al del programa y datos coherentes; si algo no cuadra, el archivo se
+  rechaza sin repararlo.
 
 Reglas de evolución: nunca se edita una migración publicada; cada etapa agrega
 la suya. M2 agregará tablas propias referidas a `budget_node.id` sin alterar las

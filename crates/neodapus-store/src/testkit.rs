@@ -53,7 +53,7 @@ pub(crate) fn dump(c: &Connection) -> Dump {
     let mut out = Dump::new();
     for t in tables {
         let mut stmt = c.prepare(&format!("SELECT * FROM {t}")).unwrap();
-        let names: Vec<String> = stmt.column_names().into_iter().map(String::from).collect();
+        let names: Vec<String> = stmt.column_names().map(String::from).collect();
         let mut rows = stmt.query([]).unwrap();
         let mut list = Vec::new();
         while let Some(r) = rows.next().unwrap() {
@@ -291,7 +291,7 @@ pub(crate) fn rich_catalog(kind: FileKind) -> Catalog {
         &mut c,
         Resource {
             user_code: "ALT-1".into(),
-            description: format!("Límites {}", &long.chars().take(1900).collect::<String>()),
+            description: format!("Límites {}", long.chars().take(1900).collect::<String>()),
             subkind: Some(ResourceSubkind::MaterialPermanent),
             family: Some(varilla),
             supplier: Some(s1),

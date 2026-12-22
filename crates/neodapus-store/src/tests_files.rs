@@ -217,6 +217,30 @@ fn the_catalog_schema_is_the_same_in_both_file_types() {
 }
 
 #[test]
+fn every_foreign_key_of_the_catalog_has_an_index() {
+    // Sin índice, cada borrado recorre la tabla entera (3,000 de 10,000
+    // recursos tardaban 14 s; con ellos, menos de 1 s).
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("i.neodapus");
+    SqliteStore.save(&path, &project(Catalog::default())).unwrap();
+    let c = external(&path);
+    let first = |sql: String| -> BTreeSet<String> {
+        c.prepare(&sql).unwrap().query_map([], |r| r.get(0)).unwrap().collect::<Result<_, _>>().unwrap()
+    };
+    for t in CATALOG_TABLES {
+        let t = t.name;
+        let mut indexed = first(format!("SELECT name FROM pragma_table_info('{t}') WHERE pk = 1"));
+        indexed.extend(first(format!(
+            "SELECT x.name FROM pragma_index_list('{t}') l JOIN pragma_index_info(l.name) x WHERE x.seqno = 0 AND x.name IS NOT NULL"
+        )));
+        for column in first(format!("SELECT \"from\" FROM pragma_foreign_key_list('{t}')")) {
+            // `family.parent_id` va en el índice de nombre entre hermanos, como expresión.
+            assert!(indexed.contains(&column) || (t, column.as_str()) == ("family", "parent_id"), "{t}.{column}");
+        }
+    }
+}
+
+#[test]
 fn a_file_changed_outside_the_program_is_rejected() {
     let dir = tempfile::tempdir().unwrap();
     let good = dir.path().join("buena.neodapus");

@@ -260,13 +260,24 @@ CREATE TABLE resource_origin (
 );
 "#;
 
-/// Índices de `resource`; se crean después del paso de datos.
+/// Índices que se crean después del paso de datos.
 pub(crate) const RESOURCE_INDEXES: &str = r#"
 CREATE UNIQUE INDEX resource_uid ON resource (uid);
 CREATE UNIQUE INDEX resource_kind_code_unique ON resource (kind, code_norm) WHERE legacy_dup = 0;
 CREATE INDEX resource_kind_code_norm ON resource (kind, code_norm);
 CREATE INDEX resource_family ON resource (family_id);
 CREATE INDEX resource_status_kind ON resource (status, kind);
+
+-- Una por llave foránea sin índice propio: al borrar una fila, SQLite busca
+-- quién la referencia, y sin ellos recorre la tabla entera cada vez.
+CREATE INDEX resource_merged_into ON resource (merged_into) WHERE merged_into IS NOT NULL;
+CREATE INDEX resource_supplier ON resource (supplier_id) WHERE supplier_id IS NOT NULL;
+CREATE INDEX resource_value_field ON resource_value (field_id);
+CREATE INDEX quote_supplier ON quote (supplier_id);
+CREATE INDEX quote_line_quote ON quote_line (quote_id);
+CREATE INDEX price_record_quote_line ON price_record (quote_line_id) WHERE quote_line_id IS NOT NULL;
+CREATE INDEX merge_record_target ON merge_record (target_id);
+CREATE INDEX merge_source_source ON merge_source (source_id);
 "#;
 
 /// Triggers escritos a mano (§8.4.4 y §8.4.5).

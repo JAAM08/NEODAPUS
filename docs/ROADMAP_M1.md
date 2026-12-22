@@ -9,7 +9,7 @@ cuando M1 se cierre.
 |-------|--------|--------|
 | M1.0 | Aplicación base | Aprobada (19/12/2026) |
 | M1.1 | Obra y hoja de presupuesto | **APROBADA Y CERRADA** (21/12/2026) |
-| M1.2 | Catálogos de recursos | Siguiente etapa (sin iniciar) |
+| M1.2 | Catálogos de recursos | En curso: M1.2.1 lista para la revisión de Antonio (sin cerrar) |
 | M1.3 | Matrices y análisis de precios unitarios | — |
 | M1.4 | Mano de obra: salario real y cuadrillas | — |
 | M1.5 | Maquinaria: costo horario | — |
@@ -74,6 +74,14 @@ Captura, edición y eliminación segura en los 8 catálogos; familias y
 subfamilias; búsqueda e inserción (F5); historial de precios y cotizaciones
 por proveedor; depurar y homologar; «matrices donde se usa»; adjuntar
 archivos; campos personalizados. Prueba: catálogo real de JADA.
+
+Diseño aprobado el 22/12/2026 (`DISEÑO_M1.2.md`, rev. 2.4). Nueve entregas en
+orden, cada una con la revisión de Antonio antes de la siguiente:
+
+| Entrega | Estado |
+|---|---|
+| M1.2.1 Modelo de datos, migraciones y tipos de archivo | Programada; en revisión (`ENTREGA_M1.2.1.md`) |
+| M1.2.2 a M1.2.9 | Sin iniciar |
 
 ## M1.3 · Matrices y análisis de precios unitarios
 Motor `calc::matrix`: matrices por concepto y compartidas, básicos y

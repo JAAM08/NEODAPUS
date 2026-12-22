@@ -123,6 +123,9 @@ fn inserts_with_a_false_norm_or_a_mark_are_refused() {
     let before = marks(&db);
     refused(&db, &format!("UPDATE resource SET legacy_dup = NULL WHERE {anchor}"), "heredada no se pone");
     refused(&db, &format!("UPDATE resource SET legacy_dup = NULL WHERE {legacy}"), "heredada no se pone");
+    for v in ["2", "'x'", "-1", "0.5"] {
+        refused(&db, &format!("UPDATE resource SET legacy_dup = {v} WHERE {legacy}"), "neodapus:");
+    }
     // Conservar la marca con otra clave, o quitarla dejando la clave repetida.
     refused(
         &db,
@@ -339,6 +342,9 @@ fn the_cascade_runs_when_the_parent_row_is_already_gone() {
     assert_eq!(back.attachments.len(), c.attachments.len() - 1);
 }
 
+/// Tabla, condición de la fila que se copia y columnas que cambian.
+type Copy = (&'static str, String, Vec<(&'static str, String)>);
+
 /// `INSERT` con reemplazo que copia una fila cambiando algunas columnas.
 fn copy_row(c: &Connection, verb: &str, table: &str, row: &str, set: &[(&str, String)]) -> String {
     let cols: Vec<String> = c
@@ -362,7 +368,7 @@ fn replace_never_substitutes_a_protected_row() {
     let victims = [id(K::Material, "R-COTIZADO"), id(K::Material, "L-MAT"), id(K::Material, "Dúo-0")];
     let other = id(K::Material, "001");
     let s = |v: &str| v.to_string();
-    let mut inserts: Vec<(&str, String, Vec<(&str, String)>)> = Vec::new();
+    let mut inserts: Vec<Copy> = Vec::new();
     let mut updates: Vec<(&str, String)> = Vec::new();
     for v in victims {
         let new_key = [("code", s("'Z-1'")), ("code_norm", s("'z-1'")), ("legacy_dup", s("0"))];

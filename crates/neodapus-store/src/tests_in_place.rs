@@ -486,13 +486,15 @@ fn a_document_that_rewrites_protected_data_is_not_saved() {
     fails("proveedor (1) no existe", &|c| drop(c.suppliers.remove(1).unwrap()));
 }
 
+/// Tiempos con 10,000 recursos: `cargo test --release -p neodapus-store --lib --
+/// --ignored measure_ten_thousand --nocapture`.
 #[test]
-#[ignore = "medición, no comprobación"]
-fn medicion() {
+#[ignore = "medición de tiempos, no comprobación"]
+fn measure_ten_thousand_resources() {
     let mut c = rich_catalog(FileKind::Project);
     let t = std::time::Instant::now();
     let ids: Vec<_> = (0..10_000)
-        .map(|i| add(&mut c, res(10_000 + i, [K::Material, K::Labor][i as usize % 2], &format!("M-{i:05}"))))
+        .map(|i| add(&mut c, res(20_000 + i, [K::Material, K::Labor][i as usize % 2], &format!("M-{i:05}"))))
         .collect();
     eprintln!("alta en memoria de 10,000: {:?}", t.elapsed());
     let dir = tempfile::tempdir().unwrap();
