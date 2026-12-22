@@ -41,8 +41,8 @@ vuelve a abrir el archivo. Resultados de la CI: ver §4.
 | **Apertura.** Trigger o índice quitado (uno por uno, todos), `code_norm` incoherente, clave temporal | `tests_files::a_file_changed_outside_the_program_is_rejected` | Pasa | Pasa |
 | Biblioteca abierta como obra y obra como biblioteca | `tests_files::a_library_is_not_a_project_and_the_other_way_around` | Pasa | Pasa |
 | Ida y vuelta sin pérdida de cada tabla con valores límite, en obra y en biblioteca | `tests_files::every_table_of_a_project_survives_with_its_limit_values`, `::a_library_is_created_read_and_saved_in_place` | Pasa | Pasa |
-| **Dos sesiones** sobre el mismo archivo (C31): ver §3 | `tests_conflict`, 13 pruebas | Pasa | En la CI de este commit |
-| **Índice utilizable en cada llave foránea** (C30): ver §3 | `tests_files::every_foreign_key_of_the_catalog_has_an_index`, `::deleting_a_family_uses_the_index_by_parent_and_names_stay_unique` | Pasa | En la CI de este commit |
+| **Dos sesiones** sobre el mismo archivo (C31): ver §3 | `tests_conflict`, 13 pruebas | Pasa | Pasa |
+| **Índice utilizable en cada llave foránea** (C30): ver §3 | `tests_files::every_foreign_key_of_the_catalog_has_an_index`, `::deleting_a_family_uses_the_index_by_parent_and_names_stay_unique` | Pasa | Pasa |
 | Mismo catálogo en los dos tipos de archivo (§8.5) | `tests_files::the_catalog_schema_is_the_same_in_both_file_types` | Pasa | Pasa |
 
 **Comprobación pendiente del diseño (§8.7):** SQLite se comporta como se
@@ -129,7 +129,18 @@ prueba del ejecutable real en Windows. 225 pruebas en Linux y 225 en Windows;
 recorrido 62 de 62 y prueba de uso 99 de 99 en los dos; ejecutable Release de
 Windows compilado.
 
-**Commit con las correcciones.** Su corrida de CI se anota al terminar.
+**Commit con las correcciones, `4e2e9074ccdf602a93c7ca2bd9e4aae6f5a16910`.**
+Corrida 51122804788 de GitHub Actions, 4 de 4 trabajos correctos:
+
+| Trabajo | Resultado |
+|---|---|
+| Formato, Clippy y pruebas (Linux) | 238 pruebas pasan, 0 fallan |
+| Compilación y pruebas (Windows) | 238 pruebas pasan, 0 fallan; ejecutable Release compilado |
+| Recorrido de la interfaz (Linux) | Recorrido 62 de 62; prueba de uso 99 de 99 |
+| Prueba del .exe en Windows | Recorrido 62 de 62; prueba de uso 99 de 99 |
+
+Las 13 pruebas de `tests_conflict` y las dos de índices pasan en los dos sistemas.
+El commit que anota estos resultados solo cambia documentación.
 
 En el equipo de desarrollo (Linux, 22/12/2026):
 
@@ -147,8 +158,9 @@ En el equipo de desarrollo (Linux, 22/12/2026):
   0.05 s, cambiar las 10,000 claves 0.6 s, eliminar 3,000 0.6 s.
 
 **Rendimiento en Windows: pendiente de medir.** Las pruebas de persistencia de la
-corrida 51113474292 duraron 234 s en Windows. Es la duración de esa suite, con
-cientos de archivos y guardados; no mide un guardado. El tiempo de guardado en una
+corrida 51113474292 duraron 234 s en Windows y las de la 51122804788, con las
+pruebas nuevas, 520 s. Es la duración de esa suite, con cientos de archivos y
+guardados; no mide un guardado. El tiempo de guardado en una
 PC con Windows se mide aparte, en M1.2.9.
 
 ## 5. Cambios en pruebas de M1.1
