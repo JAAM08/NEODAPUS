@@ -30,12 +30,24 @@ pub struct SaveReport {
     pub token: String,
 }
 
+/// Obra leída, con los avisos que dio al abrirla (por ejemplo, lo que cambió
+/// al actualizar una obra de una versión anterior).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Opened {
+    pub doc: ProjectDocument,
+    pub notices: Vec<String>,
+}
+
 /// Persistencia de obras. Cada obra es un archivo independiente.
 pub trait ProjectStore {
     /// Escribe la obra completa en `path` (crea el archivo si no existe).
     fn save(&self, path: &Path, doc: &ProjectDocument) -> Result<(), StoreFailure>;
     /// Lee una obra desde `path`, aplicando migraciones si es de una versión anterior.
     fn load(&self, path: &Path) -> Result<ProjectDocument, StoreFailure>;
+    /// Como [`Self::load`], pero también devuelve los avisos para el usuario.
+    fn open(&self, path: &Path) -> Result<Opened, StoreFailure> {
+        Ok(Opened { doc: self.load(path)?, notices: Vec::new() })
+    }
     /// Copia consistente de un archivo de obra (respaldo).
     fn backup(&self, source: &Path, destination: &Path) -> Result<(), StoreFailure>;
 

@@ -259,6 +259,9 @@ impl NeoApp {
         match Session::open(&self.store, &path) {
             Ok(s) => {
                 self.log.success(format!("Obra abierta: {}", path.display()));
+                for n in s.notices() {
+                    self.log.warn(n.clone());
+                }
                 self.replace_session(s, Some(&path));
             }
             Err(e) => {

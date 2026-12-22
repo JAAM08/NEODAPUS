@@ -106,6 +106,26 @@ pub fn validate(doc: &ProjectDocument) -> Vec<Issue> {
             });
         }
     }
+    // Repeticiones heredadas de obras anteriores (RN‑04): se avisan, no bloquean.
+    let resources = &doc.catalog.resources;
+    for (kind, ids) in resources.duplicate_groups() {
+        let list: Vec<_> = ids.iter().filter_map(|id| resources.get(*id)).collect();
+        let (code, descriptions) = (
+            list.first().map(|r| r.code.trim()).unwrap_or_default(),
+            list.iter().take(5).map(|r| format!("«{}»", r.description.chars().take(40).collect::<String>())),
+        );
+        let label = if code.is_empty() { "sin clave".to_string() } else { format!("«{code}»") };
+        out.push(Issue {
+            severity: Severity::Warning,
+            node: None,
+            message: format!(
+                "{}: clave {label} repetida en {} recursos que ya venían así en la obra ({}).",
+                kind.catalog_label(),
+                list.len(),
+                descriptions.collect::<Vec<_>>().join(", ")
+            ),
+        });
+    }
     out
 }
 
@@ -128,6 +148,27 @@ mod tests {
         assert!(msgs.iter().any(|m| m.contains("cantidad en cero")));
         assert!(msgs.iter().any(|m| m.contains("agrupador vacío")));
         assert_eq!(issues.iter().filter(|i| i.message.contains("repetida")).count(), 2);
+    }
+
+    #[test]
+    fn inherited_duplicate_codes_are_one_warning_per_group() {
+        use neodapus_domain::{Resource, ResourceCatalog, ResourceId, ResourceKind as K};
+        let mut d = ProjectDocument::default();
+        let res = |id: u64, kind, code: &str| Resource {
+            id: ResourceId(id),
+            ..Resource::new(crate::ids::new_uid(), kind, code, format!("Recurso {id}"), "pza")
+        };
+        let items = vec![
+            res(1, K::Material, "001"),
+            res(2, K::Material, " 001 "),
+            res(3, K::Labor, "001"),
+            res(4, K::Tool, "x"),
+        ];
+        d.catalog.resources = ResourceCatalog::from_stored(items, [ResourceId(2)].into()).unwrap();
+        let issues = validate(&d);
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert_eq!(issues[0].severity, Severity::Warning);
+        assert!(issues[0].message.contains("Materiales") && issues[0].message.contains("2 recursos"));
     }
 
     #[test]

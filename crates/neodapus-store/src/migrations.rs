@@ -2,16 +2,40 @@
 //!
 //! Cada migración lleva el esquema de la versión `n - 1` a la `n`. Nunca se
 //! modifica una migración publicada: los cambios se agregan como una nueva.
-//! Las etapas M1.2 en adelante (matrices, categorías, equipo, sobrecostos,
+//! Las etapas M1.3 en adelante (matrices, categorías, equipo, sobrecostos,
 //! programa) y M2 (estimaciones) agregarán migraciones sin reescribir éstas.
+//!
+//! La obra y la biblioteca tienen cada una su lista. Un cambio al catálogo se
+//! agrega a las dos en la misma etapa; una prueba compara sus tablas.
 
-use rusqlite::{Connection, Transaction};
+use std::collections::BTreeMap;
 
-/// Migración: versión destino y SQL.
+use chrono::Utc;
+use neodapus_app::StoreFailure;
+use neodapus_app::ids::new_uid;
+use neodapus_domain::{
+    CODE_NORM_VERSION, CurrencyRole, CurrencySet, FileKind, FinancialSettings, ResourceId, ResourceKind,
+    legacy_duplicates, norm_v1,
+};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
+
+use crate::catalog_read::DATETIME;
+use crate::catalog_schema::{
+    ORIGIN_TABLE, RESOURCE_COLUMNS, RESOURCE_INDEXES, TABLES_AFTER_RESOURCE, TABLES_BEFORE_RESOURCE,
+    create_resource_table, create_triggers, verify_data,
+};
+use crate::sqlite::{date_from_sql, dec_from_sql, fail};
+
+/// Paso de una migración que no se puede expresar en SQL fijo. Recibe la lista
+/// de avisos para el usuario. Corre en la misma transacción que el resto.
+type CodeStep = fn(&Transaction<'_>, &mut Vec<String>) -> Result<(), StoreFailure>;
+
+/// Migración: versión destino, SQL y, si hace falta, un paso en código después.
 pub struct Migration {
     pub version: i32,
     pub description: &'static str,
     pub sql: &'static str,
+    code: Option<CodeStep>,
 }
 
 pub const MIGRATIONS: &[Migration] = &[
@@ -116,6 +140,7 @@ CREATE TABLE resource (
 );
 CREATE INDEX resource_kind_code ON resource (kind, code);
 "#,
+        code: None,
     },
     Migration {
         version: 2,
@@ -207,6 +232,7 @@ CREATE TABLE version_node_value (
     PRIMARY KEY (version_id, node_id, field_id)
 );
 "#,
+        code: None,
     },
     Migration {
         version: 3,
@@ -215,6 +241,7 @@ CREATE TABLE version_node_value (
 ALTER TABLE project ADD COLUMN group_quantities INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE budget_version ADD COLUMN group_quantities INTEGER NOT NULL DEFAULT 0;
 "#,
+        code: None,
     },
     Migration {
         version: 4,
@@ -229,12 +256,36 @@ ALTER TABLE version_node ADD COLUMN quantity_set INTEGER NOT NULL DEFAULT 0;
 UPDATE budget_node SET quantity_set = 1 WHERE kind = 'agrupador' AND CAST(quantity AS REAL) <> 0;
 UPDATE version_node SET quantity_set = 1 WHERE kind = 'agrupador' AND CAST(quantity AS REAL) <> 0;
 "#,
+        code: None,
+    },
+    Migration {
+        version: 5,
+        description: "M1.2: catálogo de recursos completo (monedas, familias, proveedores, historial, cotizaciones, \
+                      homologaciones, campos, adjuntos), clave única por naturaleza y protección de la historia",
+        sql: "",
+        code: Some(project_5),
     },
 ];
 
+/// Esquema de la biblioteca de referencia (`.neodapuslib`).
+pub const LIBRARY_MIGRATIONS: &[Migration] = &[Migration {
+    version: 1,
+    description: "M1.2: biblioteca de referencia con el esquema de catálogo v1",
+    sql: "CREATE TABLE app_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
+    code: Some(library_1),
+}];
+
+/// Migraciones de un tipo de archivo.
+pub fn migrations_of(kind: FileKind) -> &'static [Migration] {
+    match kind {
+        FileKind::Project => MIGRATIONS,
+        FileKind::Library => LIBRARY_MIGRATIONS,
+    }
+}
+
 /// Versión de esquema más reciente que conoce esta compilación.
-pub fn latest_version() -> i32 {
-    MIGRATIONS.last().map(|m| m.version).unwrap_or(0)
+pub fn latest_version(kind: FileKind) -> i32 {
+    migrations_of(kind).last().map(|m| m.version).unwrap_or(0)
 }
 
 pub fn current_version(conn: &Connection) -> rusqlite::Result<i32> {
@@ -242,37 +293,247 @@ pub fn current_version(conn: &Connection) -> rusqlite::Result<i32> {
 }
 
 /// Aplica las migraciones pendientes dentro de la transacción dada.
-/// Devuelve la lista de versiones aplicadas.
-pub fn migrate(tx: &Transaction<'_>) -> rusqlite::Result<Vec<i32>> {
-    let from: i32 = tx.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+/// Devuelve la lista de versiones aplicadas y agrega a `notices` lo que el
+/// usuario debe saber.
+pub(crate) fn migrate(
+    tx: &Transaction<'_>,
+    kind: FileKind,
+    notices: &mut Vec<String>,
+) -> Result<Vec<i32>, StoreFailure> {
+    let sql = || fail("migración");
+    let from = current_version(tx).map_err(sql())?;
     let mut applied = Vec::new();
-    for m in MIGRATIONS.iter().filter(|m| m.version > from) {
-        tx.execute_batch(m.sql)?;
-        tx.pragma_update(None, "user_version", m.version)?;
+    for m in migrations_of(kind).iter().filter(|m| m.version > from) {
+        tx.execute_batch(m.sql).map_err(sql())?;
+        if let Some(step) = m.code {
+            step(tx, notices)?;
+        }
+        tx.pragma_update(None, "user_version", m.version).map_err(sql())?;
         applied.push(m.version);
     }
     Ok(applied)
 }
 
+/// Biblioteca, esquema 1: el catálogo completo, con `resource` creada entera.
+fn library_1(tx: &Transaction<'_>, _: &mut Vec<String>) -> Result<(), StoreFailure> {
+    let sql = || fail("esquema de la biblioteca");
+    for s in [TABLES_BEFORE_RESOURCE, &create_resource_table(), TABLES_AFTER_RESOURCE, RESOURCE_INDEXES] {
+        tx.execute_batch(s).map_err(sql())?;
+    }
+    create_triggers(tx, FileKind::Library).map_err(sql())
+}
+
+/// Obra, esquema 5 (M1.2): tablas del catálogo, paso de datos, índices y
+/// triggers, y verificación (`docs/DISEÑO_M1.2.md` §8.5). Si algo falla, la
+/// transacción se revierte y la obra no cambia.
+fn project_5(tx: &Transaction<'_>, notices: &mut Vec<String>) -> Result<(), StoreFailure> {
+    let sql = || fail("migración 5");
+    // 5a: tablas y columnas, en un orden en que cada referencia ya existe.
+    tx.execute_batch(TABLES_BEFORE_RESOURCE).map_err(sql())?;
+    for column in RESOURCE_COLUMNS {
+        tx.execute_batch(&format!("ALTER TABLE resource ADD COLUMN {column}")).map_err(sql())?;
+    }
+    tx.execute_batch(TABLES_AFTER_RESOURCE).map_err(sql())?;
+    tx.execute_batch(ORIGIN_TABLE).map_err(sql())?;
+    // Paso de datos, todavía sin triggers ni índices.
+    project_5_data(tx, notices)?;
+    // 5b: índices y triggers. Desde aquí nadie puede poner la marca heredada.
+    tx.execute_batch(RESOURCE_INDEXES).map_err(sql())?;
+    create_triggers(tx, FileKind::Project).map_err(sql())?;
+    verify_data(tx)
+}
+
+struct OldResource {
+    id: i64,
+    kind: String,
+    code: String,
+    family: String,
+    cost: String,
+    date: Option<String>,
+}
+
+fn project_5_data(tx: &Transaction<'_>, notices: &mut Vec<String>) -> Result<(), StoreFailure> {
+    let sql = || fail("migración 5");
+    for (key, value) in [
+        ("file_kind", FileKind::Project.key().to_string()),
+        ("file_uid", new_uid()),
+        ("code_norm_version", CODE_NORM_VERSION.to_string()),
+    ] {
+        tx.execute("INSERT INTO app_meta (key, value) VALUES (?1, ?2)", params![key, value]).map_err(sql())?;
+    }
+    // Monedas: obra y nacional = moneda base; la secundaria, con el factor invertido.
+    let project = tx
+        .query_row(
+            "SELECT currency, secondary_currency, exchange_rate, rounding_strategy FROM project WHERE id = 1",
+            [],
+            |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, Option<String>>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                ))
+            },
+        )
+        .optional()
+        .map_err(sql())?;
+    let Some((currency, secondary_currency, rate, rounding)) = project else {
+        // Archivo nuevo o vacío: no hay datos que pasar.
+        return Ok(());
+    };
+    let exchange_rate = dec_from_sql(&rate, "tipo de cambio")?;
+    let financial = FinancialSettings { currency, secondary_currency, exchange_rate, ..FinancialSettings::default() };
+    let (set, converted) = CurrencySet::from_financial(&financial);
+    for role in CurrencyRole::ALL {
+        let Some(c) = set.get(role) else { continue };
+        tx.execute(
+            "INSERT INTO currency (role, code, factor) VALUES (?1, ?2, ?3)",
+            params![role.key(), c.code, c.factor.to_string()],
+        )
+        .map_err(sql())?;
+    }
+    if let Some(f) = &set.foreign {
+        let base = &set.project.code;
+        notices.push(if converted {
+            format!(
+                "Revise el tipo de cambio de {0}: el catálogo de recursos lo guarda ahora como unidades de esa moneda por 1 de la obra ({1} {0} por 1 {base}; antes, {rate} {base} por 1 {0}). Ningún importe cambia.",
+                f.code, f.factor
+            )
+        } else {
+            format!(
+                "Revise el tipo de cambio de {0}: el valor anterior ({rate}) no se puede expresar como unidades de {0} por 1 {base} y quedó en 1. Ningún importe cambia.",
+                f.code
+            )
+        });
+    }
+
+    let old: Vec<OldResource> = tx
+        .prepare("SELECT id, kind, code, family, cost, cost_date FROM resource ORDER BY id")
+        .and_then(|mut s| {
+            s.query_map([], |r| {
+                Ok(OldResource {
+                    id: r.get(0)?,
+                    kind: r.get(1)?,
+                    code: r.get(2)?,
+                    family: r.get(3)?,
+                    cost: r.get(4)?,
+                    date: r.get(5)?,
+                })
+            })?
+            .collect()
+        })
+        .map_err(sql())?;
+    // Repeticiones heredadas: es el único momento en que se escribe la marca 1.
+    let mut keys = Vec::with_capacity(old.len());
+    for r in &old {
+        let kind = ResourceKind::from_key(&r.kind)
+            .ok_or_else(|| StoreFailure(format!("tipo de recurso desconocido «{}»", r.kind)))?;
+        keys.push((
+            ResourceId(crate::sqlite::id_from_sql(r.id, &format!("el recurso «{}»", r.code))?),
+            kind,
+            r.code.as_str(),
+        ));
+    }
+    let legacy = legacy_duplicates(keys);
+
+    let now = Utc::now();
+    let (now_text, today) = (now.format(DATETIME).to_string(), chrono::Local::now().date_naive());
+    let mut families: BTreeMap<String, i64> = BTreeMap::new();
+    let mut undated = Vec::new();
+    for (i, r) in old.iter().enumerate() {
+        // Familias: cada texto distinto (normalizado) es una familia.
+        let norm = norm_v1(&r.family);
+        let family = if norm.is_empty() {
+            None
+        } else if let Some(id) = families.get(&norm) {
+            Some(*id)
+        } else {
+            let id = families.len() as i64 + 1;
+            tx.execute(
+                "INSERT INTO family (id, name, name_norm, sort_index) VALUES (?1, ?2, ?3, ?4)",
+                params![id, r.family.trim(), norm, id - 1],
+            )
+            .map_err(sql())?;
+            families.insert(norm, id);
+            Some(id)
+        };
+        let cost = dec_from_sql(&r.cost, "costo de recurso")?.to_string();
+        let date = match date_from_sql(r.date.clone(), "fecha de costo de recurso")? {
+            Some(d) => d,
+            None => {
+                // Un precio necesita fecha; por omisión, la de hoy (RN‑17).
+                undated.push(if r.code.trim().is_empty() { format!("#{}", r.id) } else { r.code.trim().to_string() });
+                today
+            }
+        }
+        .format("%Y-%m-%d")
+        .to_string();
+        tx.execute(
+            "UPDATE resource SET uid = ?2, code_norm = ?3, legacy_dup = ?4, family_id = ?5, cost_national = ?6,
+                cost_date = ?7, is_compound = (kind = 'matriz') WHERE id = ?1",
+            params![r.id, new_uid(), norm_v1(&r.code), legacy.contains(&ResourceId(r.id as u64)), family, cost, date],
+        )
+        .map_err(sql())?;
+        // Registro inicial del historial (RN‑21).
+        tx.execute(
+            "INSERT INTO price_record (id, resource_id, cost_national, price_date, currency_obra, currency_national,
+                currency_foreign, factor_national, factor_foreign, formula_national_source, formula_foreign_source,
+                rounding_strategy, calc_version, base_cost, final_cost, recorded_at, origin)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'ninguna', 'ninguna', ?10, ?11, ?3, ?3, ?12, 'migracion')",
+            params![
+                i as i64 + 1,
+                r.id,
+                cost,
+                date,
+                set.project.code,
+                set.national.code,
+                set.foreign.as_ref().map(|f| f.code.clone()),
+                set.national.factor.to_string(),
+                set.foreign.as_ref().map(|f| f.factor.to_string()),
+                rounding,
+                neodapus_domain::CALC_VERSION,
+                now_text
+            ],
+        )
+        .map_err(sql())?;
+    }
+    if !undated.is_empty() {
+        let list = undated.iter().take(5).map(|c| format!("«{c}»")).collect::<Vec<_>>().join(", ");
+        notices.push(format!(
+            "{} recurso(s) tenían costo sin fecha ({list}{}): se les puso la de hoy, porque ahora todo precio lleva fecha.",
+            undated.len(),
+            if undated.len() > 5 { "…" } else { "" }
+        ));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::catalog_schema::verify_schema;
+    use crate::connection::open_in_memory;
 
     #[test]
     fn versions_are_strictly_increasing_from_one() {
-        for (i, m) in MIGRATIONS.iter().enumerate() {
-            assert_eq!(m.version, i as i32 + 1);
-            assert!(!m.description.is_empty());
+        for kind in [FileKind::Project, FileKind::Library] {
+            for (i, m) in migrations_of(kind).iter().enumerate() {
+                assert_eq!(m.version, i as i32 + 1);
+                assert!(!m.description.is_empty());
+            }
         }
     }
 
     #[test]
     fn migrate_is_idempotent() {
-        let mut c = Connection::open_in_memory().unwrap();
-        let tx = c.transaction().unwrap();
-        assert_eq!(migrate(&tx).unwrap(), vec![1, 2, 3, 4]);
-        assert!(migrate(&tx).unwrap().is_empty());
-        tx.commit().unwrap();
-        assert_eq!(current_version(&c).unwrap(), latest_version());
+        for (kind, versions) in [(FileKind::Project, vec![1, 2, 3, 4, 5]), (FileKind::Library, vec![1])] {
+            let mut c = open_in_memory().unwrap();
+            let tx = c.transaction().unwrap();
+            assert_eq!(migrate(&tx, kind, &mut Vec::new()).unwrap(), versions);
+            assert!(migrate(&tx, kind, &mut Vec::new()).unwrap().is_empty());
+            verify_schema(&tx, kind).unwrap();
+            tx.commit().unwrap();
+            assert_eq!(current_version(&c).unwrap(), latest_version(kind));
+        }
     }
 }

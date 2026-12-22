@@ -9,7 +9,8 @@ use std::str::FromStr;
 
 use chrono::NaiveDate;
 use neodapus_domain::{
-    BudgetNode, Money, NodeId, Party, ProjectInfo, Quantity, Resource, ResourceId, ResourceKind, Responsible, WorkType,
+    BudgetNode, CapturedPrice, Money, NodeId, Party, ProjectInfo, Quantity, Resource, ResourceKind, Responsible,
+    WorkType,
 };
 use rust_decimal::Decimal;
 
@@ -207,19 +208,25 @@ pub fn demo_document() -> ProjectDocument {
     );
 
     // Catálogo de recursos de demostración.
-    let res = &mut doc.resources;
+    // Los `uid` y la hora de los registros son fijos: la demostración es siempre igual.
+    let registered = chrono::DateTime::from_timestamp(1_796_104_800, 0).expect("fecha válida");
+    let rounding = doc.info.rounding.strategy;
+    let catalog = &mut doc.catalog;
+    let mut count = 0;
     let mut add = |kind: ResourceKind, code: &str, desc: &str, unit: &str, family: &str, cost: &str| {
-        res.add(Resource {
-            id: ResourceId(0),
-            kind,
-            code: code.into(),
-            description: desc.into(),
-            unit: unit.into(),
-            family: family.into(),
-            cost: Money(d(cost)),
-            cost_date: NaiveDate::from_ymd_opt(2026, 12, 1),
-        })
-        .expect("el catálogo de demostración tiene pocos recursos");
+        count += 1;
+        let known = catalog.families.all().iter().find(|f| f.name == family).map(|f| f.id);
+        let family = known.unwrap_or_else(|| catalog.families.add(None, family).expect("familia de demostración"));
+        let r = Resource {
+            family: Some(family),
+            price: Some(CapturedPrice {
+                national: Some(Money(d(cost))),
+                foreign: None,
+                date: NaiveDate::from_ymd_opt(2026, 12, 1).expect("fecha válida"),
+            }),
+            ..Resource::new(format!("00000000-0000-4000-8000-{count:012}"), kind, code, desc, unit)
+        };
+        catalog.add_resource(r, registered, rounding).expect("recurso de demostración válido");
     };
     use ResourceKind as K;
     add(K::Material, "MAT-001", "Cemento gris CPC 30R en saco de 50 kg", "ton", "Cementantes", "3950.00");
@@ -255,7 +262,7 @@ mod tests {
         let doc = demo_document();
         assert!(doc.info.is_demo);
         assert!(doc.budget.len() > 20);
-        assert!(doc.resources.count_of(ResourceKind::Material) > 0);
+        assert!(doc.catalog.resources.count_of(ResourceKind::Material) > 0);
         assert!(doc.info.problems().is_empty());
     }
 }

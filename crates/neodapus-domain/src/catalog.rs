@@ -1,0 +1,833 @@
+//! Catálogo completo de una obra o de una biblioteca de referencia: monedas,
+//! fórmulas generales, familias, proveedores, recursos con su historial,
+//! cotizaciones, homologaciones, campos personalizados y adjuntos
+//! (`docs/DISEÑO_M1.2.md` §8.1).
+//!
+//! La obra y la biblioteca guardan las mismas entidades; por eso comparten este
+//! tipo. Los comandos que lo modifican desde la interfaz llegan en M1.2.2 y
+//! siguientes; aquí están los datos, sus invariantes y las operaciones que
+//! tocan más de una entidad.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+
+use crate::budget::MAX_ID;
+use crate::check::check_text;
+use crate::currency::{CostFormulaSet, CostPart, CurrencySet};
+use crate::error::DomainError;
+use crate::family::FamilyTree;
+use crate::money::RoundingStrategy;
+use crate::norm::norm_v1;
+use crate::price::{CALC_VERSION, CapturedPrice, FormulaSource, PriceChange, PriceHistory, PriceRecord, PriceSnapshot};
+use crate::purchasing::{Attachment, AttachmentOwner, Quote, QuoteLine, Supplier};
+use crate::resource::{Resource, ResourceCatalog, ResourceId, ResourceKind, ResourceStatus, ResourceValue};
+use crate::table::{Entity, Table};
+
+/// Qué guarda un archivo de NEODAPUS (`app_meta.file_kind`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum FileKind {
+    /// Obra (`.neodapus`).
+    Project,
+    /// Biblioteca de referencia (`.neodapuslib`).
+    Library,
+}
+
+impl FileKind {
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Project => "project",
+            Self::Library => "library",
+        }
+    }
+    pub fn from_key(k: &str) -> Option<Self> {
+        [Self::Project, Self::Library].into_iter().find(|f| f.key() == k)
+    }
+}
+
+/// Nombre y descripción de una biblioteca.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LibraryInfo {
+    pub name: String,
+    pub description: String,
+}
+
+/// Registro de una homologación: auditoría permanente (RN‑53, RN‑54).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MergeRecord {
+    pub id: u64,
+    pub target: ResourceId,
+    pub merged_at: DateTime<Utc>,
+    /// Fecha en que se revirtió; el registro se conserva.
+    pub reverted_at: Option<DateTime<Utc>>,
+    pub note: String,
+    pub sources: Vec<MergeSource>,
+}
+
+/// Recurso sustituido en una homologación.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MergeSource {
+    pub resource: ResourceId,
+    /// Estado al que regresa si se revierte (activo o inactivo).
+    pub previous_status: ResourceStatus,
+    /// Usos movidos, en JSON; M1.3 define su forma.
+    pub moved_uses: String,
+}
+
+impl Entity for MergeRecord {
+    const WHAT: &'static str = "homologaciones";
+    fn raw_id(&self) -> u64 {
+        self.id
+    }
+    fn set_raw_id(&mut self, id: u64) {
+        self.id = id;
+    }
+    fn check(&self) -> Result<(), DomainError> {
+        let fail = |reason: &str| Err(DomainError::InvalidValue { field: "homologación", reason: reason.into() });
+        let ids: BTreeSet<_> = self.sources.iter().map(|s| s.resource).collect();
+        if ids.is_empty() || ids.len() != self.sources.len() {
+            return fail("debe tener al menos un origen y ninguno repetido");
+        }
+        if ids.contains(&self.target) {
+            return fail("el destino no puede ser uno de los orígenes");
+        }
+        if self.sources.iter().any(|s| s.previous_status == ResourceStatus::Merged) {
+            return fail("un origen ya homologado no se puede homologar otra vez");
+        }
+        Ok(())
+    }
+}
+
+/// Tipo de un campo personalizado del catálogo (RN‑65).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ResourceFieldKind {
+    Text,
+    Number,
+    Date,
+    Flag,
+    Formula,
+}
+
+impl ResourceFieldKind {
+    pub const ALL: [ResourceFieldKind; 5] = [Self::Text, Self::Number, Self::Date, Self::Flag, Self::Formula];
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Text => "texto",
+            Self::Number => "numero",
+            Self::Date => "fecha",
+            Self::Flag => "sino",
+            Self::Formula => "formula",
+        }
+    }
+    pub fn from_key(k: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|f| f.key() == k)
+    }
+    /// `true` si el valor es de este tipo. Un campo calculado no guarda valores.
+    pub fn accepts(self, v: &ResourceValue) -> bool {
+        matches!(
+            (self, v),
+            (Self::Text, ResourceValue::Text(_))
+                | (Self::Number, ResourceValue::Number(_))
+                | (Self::Date, ResourceValue::Date(_))
+                | (Self::Flag, ResourceValue::Flag(_))
+        )
+    }
+}
+
+/// Campo personalizado del catálogo (RN‑64 a RN‑66). Distinto de los de la hoja.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResourceField {
+    pub id: u64,
+    pub sort_index: u32,
+    /// Naturaleza a la que aplica; `None` = todas.
+    pub scope: Option<ResourceKind>,
+    pub name: String,
+    pub kind: ResourceFieldKind,
+    pub decimals: u32,
+    pub expression: String,
+}
+
+impl Entity for ResourceField {
+    const WHAT: &'static str = "campos del catálogo";
+    fn raw_id(&self) -> u64 {
+        self.id
+    }
+    fn set_raw_id(&mut self, id: u64) {
+        self.id = id;
+    }
+    fn check(&self) -> Result<(), DomainError> {
+        check_text("nombre del campo", &self.name, 1, 80)?;
+        let fail =
+            |reason: &str| Err(DomainError::InvalidValue { field: "campo del catálogo", reason: reason.into() });
+        if self.decimals > crate::money::MAX_INPUT_DECIMALS as u32 {
+            return fail("tiene demasiados decimales");
+        }
+        if (self.kind == ResourceFieldKind::Formula) == self.expression.trim().is_empty() {
+            return fail("solo un campo calculado lleva fórmula, y la necesita");
+        }
+        Ok(())
+    }
+}
+
+/// Historial de precios de todos los recursos, con su contador.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PriceBook {
+    by_resource: BTreeMap<ResourceId, PriceHistory>,
+    next_id: u64,
+}
+
+impl Default for PriceBook {
+    fn default() -> Self {
+        Self { by_resource: BTreeMap::new(), next_id: 1 }
+    }
+}
+
+impl PriceBook {
+    /// Reconstruye el historial; los registros llegan en orden de identificador.
+    pub fn from_stored(records: Vec<PriceRecord>) -> Result<Self, DomainError> {
+        let mut b = Self::default();
+        for r in records {
+            if r.id < b.next_id {
+                return Err(DomainError::DuplicateId { what: "historial de precios", id: r.id });
+            }
+            b.next_id = r.id + 1;
+            b.by_resource.entry(r.resource).or_default().push(r)?;
+        }
+        Ok(b)
+    }
+
+    pub fn of(&self, id: ResourceId) -> Option<&PriceHistory> {
+        self.by_resource.get(&id)
+    }
+
+    /// Todos los registros, por recurso y en orden.
+    pub fn all(&self) -> impl Iterator<Item = &PriceRecord> {
+        self.by_resource.values().flat_map(|h| h.records())
+    }
+
+    pub fn len(&self) -> usize {
+        self.by_resource.values().map(|h| h.records().len()).sum()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.by_resource.is_empty()
+    }
+
+    pub fn next_id(&self) -> u64 {
+        self.next_id
+    }
+
+    pub fn set_next_id(&mut self, n: u64) -> Result<(), DomainError> {
+        if n < self.next_id || n > MAX_ID + 1 {
+            return Err(DomainError::InvalidCounter { what: "historial de precios", value: n });
+        }
+        self.next_id = n;
+        Ok(())
+    }
+
+    pub fn set_note(&mut self, resource: ResourceId, record: u64, note: &str) -> Result<(), DomainError> {
+        self.by_resource
+            .get_mut(&resource)
+            .ok_or(DomainError::NotFound { what: "historial de precios", id: record })?
+            .set_note(record, note)
+    }
+
+    fn push(&mut self, mut r: PriceRecord) -> Result<u64, DomainError> {
+        if self.next_id > MAX_ID {
+            return Err(DomainError::IdsExhausted("historial de precios"));
+        }
+        r.id = self.next_id;
+        let id = r.id;
+        self.by_resource.entry(r.resource).or_default().push(r)?;
+        self.next_id += 1;
+        Ok(id)
+    }
+}
+
+/// Qué información impide eliminar un recurso (RN‑44).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum RelatedInfo {
+    PriceHistory,
+    Quotes,
+    Attachments,
+    /// En algún registro de homologación, vigente o revertido.
+    Merges,
+}
+
+impl RelatedInfo {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::PriceHistory => "historial de precios",
+            Self::Quotes => "renglones de cotización",
+            Self::Attachments => "documentos adjuntos",
+            Self::Merges => "registros de homologación",
+        }
+    }
+}
+
+/// Catálogo de una obra o biblioteca.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Catalog {
+    pub currencies: CurrencySet,
+    pub formulas: CostFormulaSet,
+    pub families: FamilyTree,
+    pub suppliers: Table<Supplier>,
+    pub resources: ResourceCatalog,
+    pub prices: PriceBook,
+    pub quotes: Table<Quote>,
+    pub quote_lines: Table<QuoteLine>,
+    pub merges: Table<MergeRecord>,
+    pub fields: Table<ResourceField>,
+    pub attachments: Table<Attachment>,
+}
+
+impl Catalog {
+    // ------------------------------------------------ precios
+
+    /// Parámetros vigentes para un recurso: monedas, factores, fórmula efectiva
+    /// de cada parte e índices (RN‑18).
+    pub fn price_snapshot(&self, r: &Resource, rounding: RoundingStrategy) -> PriceSnapshot {
+        let effective = |part| match (r.own_formula(part), self.formulas.get(r.kind, part)) {
+            (Some(f), _) => (f.to_string(), FormulaSource::Particular),
+            (None, Some(f)) => (f.to_string(), FormulaSource::General),
+            (None, None) => (String::new(), FormulaSource::None),
+        };
+        let (formula_national, formula_national_source) = effective(CostPart::National);
+        let (formula_foreign, formula_foreign_source) = effective(CostPart::Foreign);
+        let c = &self.currencies;
+        PriceSnapshot {
+            currency_project: c.project.code.clone(),
+            currency_national: c.national.code.clone(),
+            currency_foreign: c.foreign.as_ref().map(|f| f.code.clone()),
+            factor_national: c.national.factor,
+            factor_foreign: c.foreign.as_ref().map(|f| f.factor),
+            formula_national,
+            formula_national_source,
+            formula_foreign,
+            formula_foreign_source,
+            indices: r.indices,
+            rounding,
+            calc_version: CALC_VERSION,
+        }
+    }
+
+    /// Arma un registro con la fotografía vigente. Las fórmulas de costo se
+    /// evalúan a partir de M1.2.2: hasta entonces, un recurso con fórmula
+    /// efectiva no se puede registrar (no se guarda un resultado inventado).
+    fn record(
+        &self,
+        r: &Resource,
+        price: CapturedPrice,
+        previous: Option<CapturedPrice>,
+        meta: PriceMeta<'_>,
+    ) -> Result<PriceRecord, DomainError> {
+        price.check()?;
+        let snapshot = self.price_snapshot(r, meta.rounding);
+        if !snapshot.is_plain() {
+            return Err(DomainError::InvalidValue {
+                field: "fórmula de costo",
+                reason: format!("todavía no se evalúa (recurso «{}»)", r.code),
+            });
+        }
+        let base_cost = snapshot.base_cost(&price)?;
+        Ok(PriceRecord {
+            id: 0,
+            resource: r.id,
+            captured: price,
+            previous,
+            snapshot,
+            base_cost,
+            final_cost: Ok(base_cost),
+            recorded_at: meta.at,
+            origin: meta.origin,
+            quote_line: meta.quote_line,
+            note: meta.note.to_string(),
+        })
+    }
+
+    /// Agrega un recurso con su registro inicial, si tiene precio (RN‑21).
+    pub fn add_resource(
+        &mut self,
+        r: Resource,
+        at: DateTime<Utc>,
+        rounding: RoundingStrategy,
+    ) -> Result<ResourceId, DomainError> {
+        let mut r = r;
+        r.id = ResourceId(self.resources.next_id());
+        r.created.get_or_insert(at);
+        r.updated.get_or_insert(at);
+        self.check_links(&r)?;
+        let meta = PriceMeta { rounding, ..PriceMeta::new(PriceChange::Created, at) };
+        let record = r.price.map(|p| self.record(&r, p, None, meta)).transpose()?;
+        let id = self.resources.add(r)?;
+        if let Some(rec) = record {
+            self.prices.push(rec)?;
+        }
+        Ok(id)
+    }
+
+    /// Cambia el precio capturado y agrega el registro (RN‑18). Devuelve el
+    /// identificador del registro, o `None` si el precio no cambia.
+    pub fn set_price(
+        &mut self,
+        id: ResourceId,
+        price: CapturedPrice,
+        meta: PriceMeta<'_>,
+    ) -> Result<Option<u64>, DomainError> {
+        let r = self.resources.get(id).ok_or(DomainError::NotFound { what: "recursos", id: id.0 })?;
+        if r.price == Some(price) {
+            return Ok(None);
+        }
+        let rec = self.record(r, price, r.price, meta)?;
+        let rec_id = self.prices.push(rec)?;
+        self.resources.set_price(id, Some(price));
+        Ok(Some(rec_id))
+    }
+
+    /// Sustituye la ficha. El precio no se cambia por aquí: deja historial con
+    /// [`Self::set_price`].
+    pub fn replace_resource(&mut self, r: Resource) -> Result<Resource, DomainError> {
+        self.check_links(&r)?;
+        if self.resources.get(r.id).is_some_and(|old| old.price != r.price) {
+            return Err(DomainError::InvalidValue {
+                field: "precio",
+                reason: "un cambio de precio debe dejar historial".into(),
+            });
+        }
+        self.resources.replace(r)
+    }
+
+    /// RN‑19: recursos cuyo último registro no coincide con los datos
+    /// capturados de la ficha, o con precio y sin registros. Agrega un registro
+    /// `correccion` a cada uno **sin cambiar el precio** y devuelve sus claves.
+    /// Los que no se pueden registrar (tienen fórmula, que se evalúa desde
+    /// M1.2.2) salen en la segunda lista.
+    pub fn reconcile_prices(&mut self, at: DateTime<Utc>, rounding: RoundingStrategy) -> (Vec<String>, Vec<String>) {
+        let empty = PriceHistory::default();
+        let pending: Vec<ResourceId> = self
+            .resources
+            .all()
+            .iter()
+            .filter(|r| !self.prices.of(r.id).unwrap_or(&empty).matches(r.price.as_ref()))
+            .map(|r| r.id)
+            .collect();
+        let (mut fixed, mut left) = (Vec::new(), Vec::new());
+        for id in pending {
+            let r = self.resources.get(id).expect("existe");
+            let previous = self.prices.of(id).and_then(PriceHistory::last).map(|x| x.captured);
+            let meta = PriceMeta { rounding, ..PriceMeta::new(PriceChange::Correction, at) };
+            // Sin precio en la ficha no hay nada que registrar: solo se avisa.
+            let rec = r.price.and_then(|p| self.record(r, p, previous, meta).ok());
+            let code = r.code.clone();
+            match rec.map(|x| self.prices.push(x)) {
+                Some(Ok(_)) => fixed.push(code),
+                _ => left.push(code),
+            }
+        }
+        (fixed, left)
+    }
+
+    // ------------------------------------------------ eliminación (RN‑44, RN‑45)
+
+    /// Información relacionada que impide eliminar un recurso. El registro
+    /// inicial del historial no cuenta. Los usos en matrices son de M1.3.
+    pub fn related_info(&self, id: ResourceId) -> Vec<RelatedInfo> {
+        let mut out = Vec::new();
+        if self.prices.of(id).is_some_and(|h| !h.only_initial()) {
+            out.push(RelatedInfo::PriceHistory);
+        }
+        if self.quote_lines.all().iter().any(|l| l.resource == id) {
+            out.push(RelatedInfo::Quotes);
+        }
+        if self.attachments.all().iter().any(|a| a.owner == AttachmentOwner::Resource(id)) {
+            out.push(RelatedInfo::Attachments);
+        }
+        let in_merge = |m: &MergeRecord| m.target == id || m.sources.iter().any(|s| s.resource == id);
+        if self.merges.all().iter().any(in_merge) {
+            out.push(RelatedInfo::Merges);
+        }
+        out
+    }
+
+    /// Elimina un recurso sin información relacionada, con su registro inicial.
+    /// En cualquier otro caso lo rechaza con el motivo: se desactiva.
+    pub fn remove_resource(&mut self, id: ResourceId) -> Result<Resource, DomainError> {
+        let r = self.resources.get(id).ok_or(DomainError::NotFound { what: "recursos", id: id.0 })?;
+        if r.status == ResourceStatus::Merged {
+            return Err(DomainError::Protected(format!("«{}» está homologado; no se elimina", r.code)));
+        }
+        let why = self.related_info(id);
+        if !why.is_empty() {
+            let list: Vec<_> = why.into_iter().map(RelatedInfo::label).collect();
+            return Err(DomainError::Protected(format!(
+                "«{}» tiene {}; no se elimina, se desactiva",
+                r.code,
+                list.join(", ")
+            )));
+        }
+        let r = self.resources.remove(id)?;
+        self.prices.by_resource.remove(&id);
+        Ok(r)
+    }
+
+    // ------------------------------------------------ coherencia
+
+    /// Referencias de una ficha a otras entidades y tipo de sus valores.
+    fn check_links(&self, r: &Resource) -> Result<(), DomainError> {
+        let fail = |reason: String| Err(DomainError::InvalidResource { label: format!("«{}»", r.code), reason });
+        if let Some(f) = r.family
+            && self.families.get(f).is_none()
+        {
+            return fail(format!("su familia ({f}) no existe"));
+        }
+        if let Some(s) = r.supplier
+            && self.suppliers.get(s).is_none()
+        {
+            return fail(format!("su proveedor ({s}) no existe"));
+        }
+        if let Some(t) = r.merged_into {
+            match self.resources.get(t) {
+                None => return fail(format!("el recurso que lo sustituye ({t}) no existe")),
+                Some(x) if x.kind != r.kind => {
+                    return fail("el recurso que lo sustituye es de otra naturaleza".into());
+                }
+                _ => {}
+            }
+        }
+        if r.price.is_some_and(|p| p.foreign.is_some()) && self.currencies.foreign.is_none() {
+            return fail("tiene costo en moneda extranjera y no hay moneda extranjera definida".into());
+        }
+        for (id, v) in &r.values {
+            match self.fields.get(*id) {
+                None => return fail(format!("tiene un valor del campo {id}, que no existe")),
+                Some(f) if f.scope.is_some_and(|k| k != r.kind) => {
+                    return fail(format!("tiene un valor del campo «{}», que es de otra naturaleza", f.name));
+                }
+                Some(f) if !f.kind.accepts(v) => {
+                    return fail(format!("el valor del campo «{}» no es de su tipo", f.name));
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// Comprueba las referencias entre entidades y las reglas que cruzan varias.
+    /// Se usa al abrir y antes de guardar.
+    pub fn check(&self) -> Result<(), DomainError> {
+        self.currencies.check()?;
+        let missing = |what, id| Err(DomainError::NotFound { what, id });
+        let mut names = BTreeSet::new();
+        for s in self.suppliers.all() {
+            if !names.insert(s.name_norm()) {
+                return Err(DomainError::InvalidValue {
+                    field: "nombre del proveedor",
+                    reason: format!("«{}» ya existe", s.name),
+                });
+            }
+        }
+        let mut fields = BTreeSet::new();
+        for f in self.fields.all() {
+            if !fields.insert((f.scope, norm_v1(&f.name))) {
+                return Err(DomainError::InvalidValue {
+                    field: "campo del catálogo",
+                    reason: format!("«{}» está repetido", f.name),
+                });
+            }
+        }
+        for r in self.resources.all() {
+            self.check_links(r)?;
+        }
+        for q in self.quotes.all() {
+            if self.suppliers.get(q.supplier).is_none() {
+                return missing(Supplier::WHAT, q.supplier);
+            }
+        }
+        for l in self.quote_lines.all() {
+            if self.quotes.get(l.quote).is_none() {
+                return missing(Quote::WHAT, l.quote);
+            }
+            if self.resources.get(l.resource).is_none() {
+                return missing("recursos", l.resource.0);
+            }
+        }
+        for (id, h) in &self.prices.by_resource {
+            if self.resources.get(*id).is_none() {
+                return missing("recursos", id.0);
+            }
+            for l in h.records().iter().filter_map(|r| r.quote_line) {
+                if self.quote_lines.get(l).is_none() {
+                    return missing(QuoteLine::WHAT, l);
+                }
+            }
+        }
+        for m in self.merges.all() {
+            for id in m.sources.iter().map(|s| s.resource).chain([m.target]) {
+                if self.resources.get(id).is_none() {
+                    return missing("recursos", id.0);
+                }
+            }
+        }
+        for a in self.attachments.all() {
+            match a.owner {
+                AttachmentOwner::Resource(id) if self.resources.get(id).is_none() => return missing("recursos", id.0),
+                AttachmentOwner::Supplier(id) if self.suppliers.get(id).is_none() => {
+                    return missing(Supplier::WHAT, id);
+                }
+                AttachmentOwner::Quote(id) if self.quotes.get(id).is_none() => return missing(Quote::WHAT, id),
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Datos que acompañan a un registro de precio.
+#[derive(Clone, Copy, Debug)]
+pub struct PriceMeta<'a> {
+    pub origin: PriceChange,
+    pub at: DateTime<Utc>,
+    pub rounding: RoundingStrategy,
+    pub quote_line: Option<u64>,
+    pub note: &'a str,
+}
+
+impl PriceMeta<'_> {
+    pub fn new(origin: PriceChange, at: DateTime<Utc>) -> Self {
+        Self { origin, at, rounding: RoundingStrategy::default(), quote_line: None, note: "" }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::currency::Currency;
+    use crate::money::Money;
+    use crate::price::tests::date;
+    use crate::purchasing::{AttachmentBlob, TaxMode};
+    use crate::resource::tests::{res, uid};
+    use rust_decimal_macros::dec;
+
+    const NOW: DateTime<Utc> = DateTime::UNIX_EPOCH;
+    const R: RoundingStrategy = RoundingStrategy::HalfAwayFromZero;
+
+    fn price(v: rust_decimal::Decimal) -> CapturedPrice {
+        CapturedPrice { national: Some(Money(v)), foreign: None, date: date(2027, 1, 5) }
+    }
+
+    fn with_two() -> (Catalog, ResourceId, ResourceId) {
+        let mut c = Catalog::default();
+        let a = Resource { price: Some(price(dec!(10))), ..res(1, ResourceKind::Material, "A") };
+        let a = c.add_resource(a, NOW, R).unwrap();
+        let b = c.add_resource(res(2, ResourceKind::Material, "B"), NOW, R).unwrap();
+        c.check().unwrap();
+        (c, a, b)
+    }
+
+    #[test]
+    fn price_changes_leave_history() {
+        let (mut c, a, b) = with_two();
+        assert_eq!(c.prices.of(a).unwrap().records()[0].origin, PriceChange::Created);
+        assert!(c.prices.of(b).is_none(), "sin precio no hay registro");
+        let meta = PriceMeta::new(PriceChange::Captured, NOW);
+        assert_eq!(c.set_price(a, price(dec!(10.0)), meta).unwrap(), None, "mismo valor: no cambia");
+        c.set_price(a, price(dec!(12)), meta).unwrap().unwrap();
+        let h = c.prices.of(a).unwrap();
+        assert_eq!(h.records().len(), 2);
+        assert_eq!(h.last().unwrap().previous, Some(price(dec!(10))));
+        assert_eq!(h.last().unwrap().base_cost.0, dec!(12));
+        assert!(h.matches(c.resources.get(a).unwrap().price.as_ref()));
+        // La ficha no cambia de precio sin historial.
+        let r = Resource { price: Some(price(dec!(1))), ..c.resources.get(a).unwrap().clone() };
+        assert!(c.replace_resource(r).is_err());
+        // Costo extranjero sin moneda extranjera; y con ella, se divide.
+        let foreign = CapturedPrice { foreign: Some(Money(dec!(10))), ..price(dec!(200)) };
+        assert!(c.set_price(a, foreign, meta).is_err());
+        c.currencies.foreign = Some(Currency::new("USD", dec!(0.05)));
+        c.set_price(a, foreign, meta).unwrap();
+        assert_eq!(c.prices.of(a).unwrap().last().unwrap().base_cost.0, dec!(400));
+    }
+
+    #[test]
+    fn a_formula_never_records_an_invented_result() {
+        let (mut c, a, _) = with_two();
+        c.formulas.set(ResourceKind::Material, CostPart::National, "costo * 2").unwrap();
+        let before = c.clone();
+        let meta = PriceMeta::new(PriceChange::Captured, NOW);
+        assert!(c.set_price(a, price(dec!(12)), meta).is_err());
+        assert_eq!(c, before);
+        let snap = c.price_snapshot(c.resources.get(a).unwrap(), R);
+        assert_eq!(
+            (snap.formula_national.as_str(), snap.formula_national_source),
+            ("costo * 2", FormulaSource::General)
+        );
+    }
+
+    #[test]
+    fn mismatched_price_gets_a_correction_without_changing_it() {
+        let (mut c, a, b) = with_two();
+        assert_eq!(c.reconcile_prices(NOW, R), (vec![], vec![]), "todo coincide");
+        c.resources.set_price(a, Some(price(dec!(99))));
+        c.resources.set_price(b, Some(price(dec!(5))));
+        let (fixed, left) = c.reconcile_prices(NOW, R);
+        assert_eq!((fixed, left), (vec!["A".to_string(), "B".to_string()], vec![]));
+        let last = c.prices.of(a).unwrap().last().unwrap();
+        assert_eq!(
+            (last.origin, last.captured, last.previous),
+            (PriceChange::Correction, price(dec!(99)), Some(price(dec!(10))))
+        );
+        assert_eq!(c.resources.get(a).unwrap().price, Some(price(dec!(99))), "el precio no cambia");
+        assert_eq!(c.reconcile_prices(NOW, R), (vec![], vec![]), "una sola vez");
+        // Con otro factor los resultados viejos difieren y eso no es un error (RN‑19).
+        c.currencies.national = Currency::new("USD", dec!(2));
+        assert_eq!(c.reconcile_prices(NOW, R), (vec![], vec![]));
+    }
+
+    #[test]
+    fn related_information_prevents_deletion() {
+        let (base, a, b) = with_two();
+        // Solo el registro inicial: se elimina con él.
+        let mut c = base.clone();
+        c.remove_resource(a).unwrap();
+        assert!(c.prices.is_empty() && c.resources.len() == 1);
+        c.check().unwrap();
+        // Con cambio de precio.
+        let mut c = base.clone();
+        c.set_price(a, price(dec!(12)), PriceMeta::new(PriceChange::Captured, NOW)).unwrap();
+        assert_eq!(c.related_info(a), [RelatedInfo::PriceHistory]);
+        assert!(c.remove_resource(a).unwrap_err().to_string().contains("se desactiva"));
+        // Con cotización.
+        let mut c = base.clone();
+        let s = c.suppliers.add(Supplier::new("P")).unwrap();
+        let q = c
+            .quotes
+            .add(Quote {
+                id: 0,
+                supplier: s,
+                date: date(2027, 1, 1),
+                valid_until: None,
+                folio: String::new(),
+                currency: CostPart::National,
+                default_tax_mode: TaxMode::Without,
+                default_tax_rate: None,
+                voided: false,
+                notes: String::new(),
+            })
+            .unwrap();
+        c.quote_lines
+            .add(QuoteLine {
+                id: 0,
+                quote: q,
+                resource: a,
+                sort_index: 0,
+                supplier_description: String::new(),
+                quoted_unit: "pza".into(),
+                original_price: Money(dec!(1)),
+                tax_mode: TaxMode::Without,
+                tax_rate: None,
+                unit_factor: dec!(1),
+                net_price: None,
+                comparable_price: None,
+            })
+            .unwrap();
+        assert_eq!(c.related_info(a), [RelatedInfo::Quotes]);
+        assert!(c.remove_resource(a).is_err());
+        // Con adjunto.
+        let mut c = base.clone();
+        c.attachments
+            .add(Attachment {
+                id: 0,
+                owner: AttachmentOwner::Resource(a),
+                file_name: "ficha.pdf".into(),
+                media_type: "application/pdf".into(),
+                hash_algorithm: "sha256".into(),
+                hash: "x".into(),
+                added: NOW,
+                description: String::new(),
+                data: AttachmentBlob::new(vec![1, 2, 3]),
+            })
+            .unwrap();
+        assert_eq!(c.related_info(a), [RelatedInfo::Attachments]);
+        assert!(c.remove_resource(a).is_err());
+        // En una homologación, aunque esté revertida: destino y origen.
+        let mut c = base;
+        c.merges
+            .add(MergeRecord {
+                id: 0,
+                target: a,
+                merged_at: NOW,
+                reverted_at: Some(NOW),
+                note: String::new(),
+                sources: vec![MergeSource {
+                    resource: b,
+                    previous_status: ResourceStatus::Active,
+                    moved_uses: "[]".into(),
+                }],
+            })
+            .unwrap();
+        for id in [a, b] {
+            assert_eq!(c.related_info(id), [RelatedInfo::Merges]);
+            assert!(c.remove_resource(id).is_err());
+        }
+        let r =
+            Resource { status: ResourceStatus::Merged, merged_into: Some(a), ..c.resources.get(b).unwrap().clone() };
+        c.replace_resource(r).unwrap();
+        assert!(c.remove_resource(b).unwrap_err().to_string().contains("homologado"));
+    }
+
+    #[test]
+    fn broken_references_are_detected() {
+        let (base, a, _) = with_two();
+        let change = |f: &dyn Fn(&mut Resource)| {
+            let mut c = base.clone();
+            let mut r = c.resources.get(a).unwrap().clone();
+            f(&mut r);
+            c.resources.replace(r).unwrap();
+            c.check()
+        };
+        assert!(change(&|r| r.family = Some(9)).is_err());
+        assert!(change(&|r| r.supplier = Some(9)).is_err());
+        assert!(
+            change(&|r| {
+                r.values.insert(9, ResourceValue::Flag(true));
+            })
+            .is_err()
+        );
+        assert!(
+            change(&|r| {
+                r.status = ResourceStatus::Merged;
+                r.merged_into = Some(ResourceId(99));
+            })
+            .is_err()
+        );
+        let mut c = base.clone();
+        let field = ResourceField {
+            id: 0,
+            sort_index: 0,
+            scope: Some(ResourceKind::Material),
+            name: "Calibre".into(),
+            kind: ResourceFieldKind::Number,
+            decimals: 0,
+            expression: String::new(),
+        };
+        let f = c.fields.add(field.clone()).unwrap();
+        let mut r = c.resources.get(a).unwrap().clone();
+        r.values.insert(f, ResourceValue::Text("12".into()));
+        assert!(c.replace_resource(r.clone()).is_err(), "tipo equivocado");
+        r.values.insert(f, ResourceValue::Number(dec!(12)));
+        c.replace_resource(r).unwrap();
+        c.check().unwrap();
+        let labor =
+            Resource { values: [(f, ResourceValue::Number(dec!(1)))].into(), ..res(3, ResourceKind::Labor, "MO") };
+        assert!(c.add_resource(labor, NOW, R).is_err(), "campo de otra naturaleza");
+        c.fields.add(ResourceField { name: "CALIBRE".into(), ..field.clone() }).unwrap();
+        assert!(c.check().is_err(), "nombre repetido en el mismo alcance");
+        assert!(c.fields.add(ResourceField { kind: ResourceFieldKind::Formula, ..field }).is_err());
+        let mut c = base;
+        c.suppliers.add(Supplier::new("Uno")).unwrap();
+        c.suppliers.add(Supplier::new("UNO")).unwrap();
+        assert!(c.check().is_err());
+        assert_eq!(uid(1).len(), 36);
+    }
+}

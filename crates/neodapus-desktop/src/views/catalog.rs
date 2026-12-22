@@ -4,7 +4,7 @@
 use egui::{Align, Layout, RichText, Sense};
 use egui_extras::{Column, TableBuilder};
 use neodapus_app::search::matches;
-use neodapus_domain::{Resource, ResourceKind};
+use neodapus_domain::{FamilyTree, Resource, ResourceKind};
 
 use crate::app::NeoApp;
 use crate::state::CatalogColumn;
@@ -13,20 +13,24 @@ use crate::widgets::stage_badge;
 /// Filtra y ordena recursos según el estado de la vista. Puro y probado.
 pub fn rows<'a>(
     items: impl Iterator<Item = &'a Resource>,
+    families: &FamilyTree,
     filter: &str,
     sort: CatalogColumn,
     ascending: bool,
 ) -> Vec<&'a Resource> {
-    let mut v: Vec<&Resource> =
-        items.filter(|r| matches(filter, &format!("{} {} {} {}", r.code, r.description, r.unit, r.family))).collect();
+    let mut v: Vec<&Resource> = items
+        .filter(|r| matches(filter, &format!("{} {} {} {}", r.code, r.description, r.unit, families.label(r.family))))
+        .collect();
     v.sort_by(|a, b| {
         let o = match sort {
             CatalogColumn::Code => a.code.cmp(&b.code),
             CatalogColumn::Description => a.description.to_lowercase().cmp(&b.description.to_lowercase()),
             CatalogColumn::Unit => a.unit.cmp(&b.unit),
-            CatalogColumn::Family => a.family.cmp(&b.family),
-            CatalogColumn::Cost | CatalogColumn::SecondaryCost | CatalogColumn::UnitCost => a.cost.cmp(&b.cost),
-            CatalogColumn::Date => a.cost_date.cmp(&b.cost_date),
+            CatalogColumn::Family => families.label(a.family).cmp(&families.label(b.family)),
+            CatalogColumn::Cost | CatalogColumn::SecondaryCost | CatalogColumn::UnitCost => {
+                a.national_cost().cmp(&b.national_cost())
+            }
+            CatalogColumn::Date => a.cost_date().cmp(&b.cost_date()),
         };
         let o = o.then_with(|| a.code.cmp(&b.code));
         if ascending { o } else { o.reverse() }
@@ -62,11 +66,11 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui, kind: ResourceKind) {
     if doc.info.is_demo {
         ui.label(RichText::new("Recursos de demostración: costos ficticios.").small().color(pal.warn));
     }
-    let list = rows(doc.resources.of_kind(kind), &st.filter, st.sort, st.ascending);
+    let list = rows(doc.catalog.resources.of_kind(kind), &doc.catalog.families, &st.filter, st.sort, st.ascending);
     if list.is_empty() {
         ui.add_space(12.0);
         ui.label(
-            RichText::new(if doc.resources.count_of(kind) == 0 {
+            RichText::new(if doc.catalog.resources.count_of(kind) == 0 {
                 format!(
                     "El catálogo de {} está vacío. La captura e importación de recursos llega en M1.2.",
                     kind.catalog_label().to_lowercase()
@@ -134,12 +138,12 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui, kind: ResourceKind) {
                     body.rows(21.0, list.len(), |mut row| {
                         let r = list[row.index()];
                         row.set_selected(st.selection.contains(&r.id));
-                        let cost_text = if r.cost.is_zero()
+                        let cost_text = if r.national_cost().is_zero()
                             && matches!(kind, ResourceKind::Equipment | ResourceKind::Auxiliary | ResourceKind::Matrix)
                         {
                             "por analizar".to_string()
                         } else {
-                            r.cost.format(decimals)
+                            r.national_cost().format(decimals)
                         };
                         let right = |ui: &mut egui::Ui, t: &str, muted: bool| {
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -166,10 +170,10 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui, kind: ResourceKind) {
                         let unit_pending = matches!(kind, ResourceKind::Labor | ResourceKind::Equipment);
                         row.col(|ui| right(ui, if unit_pending { "—" } else { &cost_text }, unit_pending));
                         row.col(|ui| {
-                            ui.label(r.cost_date.map(|d| d.format("%d/%m/%Y").to_string()).unwrap_or_default());
+                            ui.label(r.cost_date().map(|d| d.format("%d/%m/%Y").to_string()).unwrap_or_default());
                         });
                         row.col(|ui| {
-                            ui.label(RichText::new(&r.family).color(pal.text_muted));
+                            ui.label(RichText::new(doc.catalog.families.label(r.family)).color(pal.text_muted));
                         });
                         if row.response().clicked() {
                             clicked = Some((r.id, row.response().ctx.input(|i| i.modifiers)));
@@ -179,7 +183,8 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui, kind: ResourceKind) {
         });
     });
     if usage {
-        let selected = st.selection.iter().next().and_then(|id| doc.resources.all().iter().find(|r| r.id == *id));
+        let selected =
+            st.selection.iter().next().and_then(|id| doc.catalog.resources.all().iter().find(|r| r.id == *id));
         let title = match selected {
             Some(r) => format!("Matrices donde se usa {} · {}", r.code, r.description),
             None => "Matrices donde se usa (seleccione un insumo)".to_string(),
@@ -240,10 +245,21 @@ mod tests {
     #[test]
     fn filter_and_sort_resources() {
         let doc = neodapus_app::demo::demo_document();
-        let mats: Vec<_> = rows(doc.resources.of_kind(ResourceKind::Material), "", CatalogColumn::Cost, false);
-        assert!(mats.windows(2).all(|w| w[0].cost >= w[1].cost));
-        let f = rows(doc.resources.of_kind(ResourceKind::Material), "electrico", CatalogColumn::Code, true);
-        assert!(!f.is_empty() && f.iter().all(|r| r.family == "Eléctrico"));
-        assert!(rows(doc.resources.of_kind(ResourceKind::Material), "zzz", CatalogColumn::Code, true).is_empty());
+        let families = &doc.catalog.families;
+        let mats: Vec<_> =
+            rows(doc.catalog.resources.of_kind(ResourceKind::Material), families, "", CatalogColumn::Cost, false);
+        assert!(mats.windows(2).all(|w| w[0].national_cost() >= w[1].national_cost()));
+        let f = rows(
+            doc.catalog.resources.of_kind(ResourceKind::Material),
+            families,
+            "electrico",
+            CatalogColumn::Code,
+            true,
+        );
+        assert!(!f.is_empty() && f.iter().all(|r| families.label(r.family) == "Eléctrico"));
+        assert!(
+            rows(doc.catalog.resources.of_kind(ResourceKind::Material), families, "zzz", CatalogColumn::Code, true)
+                .is_empty()
+        );
     }
 }

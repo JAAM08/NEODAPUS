@@ -1,0 +1,4 @@
+# Archivos SQLite de prueba y sus datos esperados: byte por byte.
+*.neodapus binary
+*.neodapuslib binary
+crates/neodapus-store/tests/datos/*.txt -text

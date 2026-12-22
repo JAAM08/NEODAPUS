@@ -22,6 +22,7 @@ pub mod error;
 pub mod fields;
 pub mod filters;
 pub mod history;
+pub mod ids;
 pub mod library;
 pub mod messages;
 pub mod params;
@@ -33,11 +34,11 @@ pub mod versions;
 pub mod views;
 
 pub use command::{Command, Effect};
-pub use document::ProjectDocument;
+pub use document::{LibraryDocument, ProjectDocument};
 pub use error::AppError;
 pub use history::History;
 pub use messages::{Message, MessageLevel, MessageLog};
-pub use ports::{ProjectStore, SaveReport, SavedBase, StoreFailure};
+pub use ports::{Opened, ProjectStore, SaveReport, SavedBase, StoreFailure};
 pub use session::Session;
 pub use validation::{Issue, Severity};
 pub use views::{RibbonTab, Stage, ViewId};
@@ -49,5 +50,7 @@ pub const APP_DISPLAY_NAME: &str = "NEODAPUS";
 pub const APP_TECHNICAL_NAME: &str = "neodapus";
 /// Extensión de los archivos de obra (archivo SQLite).
 pub const PROJECT_FILE_EXTENSION: &str = "neodapus";
+/// Extensión de las bibliotecas de referencia (M1.2).
+pub const LIBRARY_FILE_EXTENSION: &str = "neodapuslib";
 /// Etapa de desarrollo de esta compilación.
 pub const DEVELOPMENT_STAGE: &str = "M1.1";

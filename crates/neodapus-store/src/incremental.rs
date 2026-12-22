@@ -13,6 +13,7 @@ use neodapus_app::ProjectDocument;
 use neodapus_domain::{Budget, BudgetNode, NodeId, VersionId};
 use rusqlite::{Transaction, params};
 
+use crate::catalog_write::{self, SaveError};
 use crate::nodes::{Tree, TreeWriter};
 use crate::settings::{delete_version, write_info_extra, write_sheet, write_version};
 use crate::sqlite::{SqliteStore, id_to_sql};
@@ -80,9 +81,14 @@ pub fn write_budget_changes(tx: &Transaction<'_>, base: &Budget, doc: &Budget) -
     Ok(rows)
 }
 
-/// Escribe todas las diferencias entre `base` y `doc`.
-pub fn write_changes(tx: &Transaction<'_>, base: &ProjectDocument, doc: &ProjectDocument) -> rusqlite::Result<usize> {
-    let mut rows = 0;
+/// Escribe todas las diferencias entre `base` y `doc`. El catálogo se guarda en
+/// sitio (`catalog_write`).
+pub(crate) fn write_changes(
+    tx: &Transaction<'_>,
+    base: &ProjectDocument,
+    doc: &ProjectDocument,
+) -> Result<usize, SaveError> {
+    let mut rows = catalog_write::write_changes(tx, &base.catalog, &doc.catalog)?;
     if base.info != doc.info {
         // Tablas pequeñas: se reescriben completas.
         for t in ["division", "logo", "responsible", "level_label", "party", "project"] {
@@ -103,21 +109,6 @@ pub fn write_changes(tx: &Transaction<'_>, base: &ProjectDocument, doc: &Project
         || base.versions.next_id() != doc.versions.next_id()
     {
         SqliteStore::write_counters(tx, doc)?;
-    }
-    if base.resources != doc.resources {
-        let old: BTreeMap<_, _> = base.resources.all().iter().map(|r| (r.id, r)).collect();
-        let new: BTreeMap<_, _> = doc.resources.all().iter().map(|r| (r.id, r)).collect();
-        for (id, r) in &new {
-            if old.get(id) != Some(r) {
-                rows += tx.execute("DELETE FROM resource WHERE id = ?1", [id_to_sql(id.0)?])?;
-                rows += SqliteStore::insert_resource(tx, r)?;
-            }
-        }
-        for id in old.keys() {
-            if !new.contains_key(id) {
-                rows += tx.execute("DELETE FROM resource WHERE id = ?1", [id_to_sql(id.0)?])?;
-            }
-        }
     }
     if base.versions != doc.versions {
         let old: BTreeMap<VersionId, _> = base.versions.all().iter().map(|v| (v.id, v)).collect();

@@ -13,7 +13,7 @@ neodapus-domain.workspace = true
 neodapus-app.workspace = true
 rust_decimal.workspace = true
 chrono.workspace = true
-rusqlite = { workspace = true, features = ["bundled", "backup"] }
+rusqlite = { workspace = true, features = ["bundled", "backup", "functions"] }
 thiserror.workspace = true
 tracing.workspace = true
 

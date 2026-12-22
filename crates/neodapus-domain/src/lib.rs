@@ -13,29 +13,51 @@
 //!   modelan los datos y sus invariantes.
 
 pub mod budget;
+pub mod catalog;
+pub mod check;
+pub mod currency;
 pub mod error;
+pub mod family;
 pub mod money;
+pub mod norm;
+pub mod price;
 pub mod project;
+pub mod purchasing;
 pub mod resource;
 pub mod sheet;
+pub mod table;
 pub mod text;
 pub mod version;
 
 pub use budget::{
     Budget, BudgetNode, MAX_ID, NodeField, NodeId, NodeKind, NodeValue, PriceOrigin, RemovedSubtree, check_id,
 };
+pub use catalog::{
+    Catalog, FileKind, LibraryInfo, MergeRecord, MergeSource, PriceBook, PriceMeta, RelatedInfo, ResourceField,
+    ResourceFieldKind,
+};
+pub use currency::{CostFormulaSet, CostPart, Currency, CurrencyRole, CurrencySet};
 pub use error::DomainError;
+pub use family::{Family, FamilyTree};
 pub use money::{
     MAX_ABS_VALUE, MAX_INPUT_DECIMALS, Money, ParseNumberError, Percent, Quantity, RoundingPolicy, RoundingStrategy,
     fits_decimals,
 };
+pub use norm::{CODE_NORM_VERSION, TEMP_CODE_MARK, norm_v1};
+pub use price::{CALC_VERSION, CapturedPrice, FormulaSource, PriceChange, PriceHistory, PriceRecord, PriceSnapshot};
 pub use project::{
     ContractInfo, DEFAULT_DIVISION_LABELS, Division, FinancialSettings, ImageFormat, Logo, MAX_DIVISIONS,
     MAX_LOGO_BYTES, Party, ProjectInfo, Responsible, TenderInfo, TenderKind, WorkType,
 };
-pub use resource::{Resource, ResourceCatalog, ResourceId, ResourceKind};
+pub use purchasing::{Attachment, AttachmentBlob, AttachmentOwner, Quote, QuoteLine, Supplier, TaxMode};
+pub use resource::{
+    CostOrigin, EquipmentData, KindData, LaborData, MaterialData, Ownership, PercentBase, Provenance, Resource,
+    ResourceCatalog, ResourceId, ResourceKind, ResourceOrigin, ResourceStatus, ResourceSubkind, ResourceValue,
+    WorkData, is_uuid_v4, legacy_duplicates,
+};
 pub use sheet::{
     BuiltinColumn, ColumnKey, ColumnSpec, CustomField, CustomFieldKind, FieldId, FieldValue, LevelStyle,
     MAX_COLUMN_WIDTH, MIN_COLUMN_WIDTH, SheetSettings,
 };
+pub use table::{Entity, Table};
 pub use version::{BudgetVersion, VERSION_DATE_FORMAT, VersionId, VersionKind, VersionList};

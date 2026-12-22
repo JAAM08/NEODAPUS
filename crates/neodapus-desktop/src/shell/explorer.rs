@@ -58,8 +58,8 @@ fn tree(app: &mut NeoApp, ui: &mut egui::Ui) {
     };
     let name = s.doc().info.name.clone();
     let counts: Vec<(neodapus_domain::ResourceKind, usize)> =
-        neodapus_domain::ResourceKind::ALL.iter().map(|k| (*k, s.doc().resources.count_of(*k))).collect();
-    let total_resources = s.doc().resources.len();
+        neodapus_domain::ResourceKind::ALL.iter().map(|k| (*k, s.doc().catalog.resources.count_of(*k))).collect();
+    let total_resources = s.doc().catalog.resources.len();
     let active = app.focused_view;
     let mut open: Option<ViewId> = None;
 

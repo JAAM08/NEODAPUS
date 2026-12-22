@@ -9,18 +9,43 @@
 //! - Importes y cantidades se guardan como TEXTO decimal, nunca como REAL.
 //! - Guardar es atómico: todo ocurre en una transacción.
 //! - Desde M1.1 se guarda solo lo que cambió cuando el archivo es el mismo que
-//!   se leyó (marca `save_token` en `app_meta`); si no, se reescribe completo.
+//!   se leyó (marca `save_token` en `app_meta`).
+//! - Desde M1.2 el catálogo de recursos se guarda **en sitio**, y el archivo
+//!   protege con triggers la clave única por naturaleza y la historia. La
+//!   biblioteca de referencia (`.neodapuslib`) usa el mismo esquema de catálogo.
 
+mod catalog_read;
+mod catalog_schema;
+mod catalog_write;
+mod connection;
+mod fault;
 mod incremental;
+mod library;
 pub mod migrations;
 mod nodes;
 mod settings;
 mod sqlite;
 
+pub use library::{OpenedLibrary, SqliteLibraryStore};
 pub use sqlite::SqliteStore;
+
+use neodapus_domain::FileKind;
 
 /// Identificador de aplicación grabado en cada archivo de obra ("NEO1").
 pub const APPLICATION_ID: i32 = 0x4E45_4F31;
+/// Identificador de aplicación de una biblioteca de referencia ("NEOL").
+pub const LIBRARY_APPLICATION_ID: i32 = 0x4E45_4F4C;
+
+/// Valor de `app_meta.format` para cada tipo de archivo.
+pub(crate) fn format_of(kind: FileKind) -> &'static str {
+    match kind {
+        FileKind::Project => "neodapus",
+        FileKind::Library => "neodapuslib",
+    }
+}
+
+#[cfg(test)]
+mod testkit;
 #[cfg(test)]
 mod tests_m11;
 #[cfg(test)]

@@ -14,7 +14,6 @@ use std::process::Command as Process;
 use neodapus_app::demo::demo_document;
 use neodapus_app::{ProjectDocument, ProjectStore};
 use neodapus_domain::{BudgetNode, Money, Quantity};
-use rusqlite::Connection;
 use rust_decimal::Decimal;
 
 use crate::SqliteStore;
@@ -46,7 +45,7 @@ fn big_document() -> ProjectDocument {
 #[ignore = "lo lanza crash_during_save_keeps_previous_version en un proceso aparte"]
 fn crash_helper() {
     let (Ok(file), Ok(mode)) = (std::env::var(ENV_FILE), std::env::var(ENV_MODE)) else { return };
-    let mut conn = Connection::open(&file).unwrap();
+    let mut conn = crate::testkit::conn(Path::new(&file));
     // Caché mínima: SQLite tiene que escribir páginas en el archivo de la obra
     // (después de asegurar el diario) antes de confirmar.
     conn.pragma_update(None, "cache_size", 1).unwrap();

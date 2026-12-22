@@ -63,7 +63,7 @@ pub fn search(doc: &ProjectDocument, query: &str, limit: usize) -> Vec<SearchHit
             }
         }
     }
-    for r in doc.resources.all() {
+    for r in doc.catalog.resources.all() {
         if matches(query, &format!("{} {}", r.code, r.description)) {
             out.push(SearchHit {
                 target: HitTarget::Resource(r.kind, r.id),

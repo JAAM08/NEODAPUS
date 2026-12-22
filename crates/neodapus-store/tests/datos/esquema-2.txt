@@ -1,0 +1,31 @@
+costo_directo	467750.65
+1	material	MAT-001	Cemento gris CPC 30R en saco de 50 kg	ton	Cementantes	3950.00	2026-12-01
+2	material	MAT-002	Arena de río cribada	m3	Agregados	420.00	2026-12-01
+3	material	MAT-003	Grava de 3/4"	m3	Agregados	465.00	2026-12-01
+4	material	MAT-004	Varilla corrugada fy=4200 kg/cm² de 3/8"	ton	Acero	21800.00	2026-12-01
+5	material	MAT-005	Block hueco de concreto 12×20×40 cm	pza	Mampostería	14.20	2026-12-01
+6	material	MAT-006	Tubo conduit PVC pesado de 21 mm	m	Eléctrico	18.30	2026-12-01
+7	material	MAT-007	Cable THW-LS calibre 12 AWG	m	Eléctrico	9.10	2026-12-01
+8	material	MAT-008	Pintura vinílica para interiores	l	Acabados	86.00	2026-12-01
+9	mano_obra	MO-001	Peón	jor	Obra civil	420.00	2026-12-01
+10	mano_obra	MO-002	Oficial albañil	jor	Obra civil	640.00	2026-12-01
+11	mano_obra	MO-003	Oficial electricista	jor	Instalaciones	690.00	2026-12-01
+12	mano_obra	MO-004	Cabo de oficios	jor	Obra civil	780.00	2026-12-01
+13	herramienta	HER-001	Herramienta menor	%mo	Porcentajes	3.00	2026-12-01
+14	herramienta	HER-002	Equipo de seguridad	%mo	Porcentajes	2.00	2026-12-01
+15	equipo	EQ-001	Revolvedora de 1 saco	hr	Concreto	0.00	2026-12-01
+16	equipo	EQ-002	Vibrador para concreto	hr	Concreto	0.00	2026-12-01
+17	equipo	EQ-003	Bailarina compactadora	hr	Compactación	0.00	2026-12-01
+18	auxiliar	AUX-001	Mortero cemento-arena 1:4	m3	Morteros	0.00	2026-12-01
+19	auxiliar	AUX-002	Concreto hecho en obra f'c=200 kg/cm²	m3	Concretos	0.00	2026-12-01
+20	flete	FLE-001	Flete de material pétreo en camión de 7 m³	viaje	Fletes	1450.00	2026-12-01
+21	trabajo	TRA-001	Impermeabilización de losa (subcontrato)	m2	Subcontratos	165.00	2026-12-01
+22	material	001	Ancla con dos repetidos	pza	Eléctrico	10.50	2026-11-15
+23	material	 001 	Repetido con espacios	pza	ELECTRICO	11.25	2026-11-15
+24	material	001	Repetido igual	pza		12.123456789012	2026-11-15
+25	material	Ácido	Ancla con acento	l	Químicos	80	2026-11-15
+26	material	acido	Repetido sin acento	l	 Químicos 	81	2026-11-15
+27	mano_obra	001	Misma clave, otra naturaleza	jor	Obra civil	500	2026-11-15
+28	equipo	001	Misma clave, tercera naturaleza	hr		0	2026-11-15
+29	material	SIN-FECHA	Costo sin fecha	pza		7.70	
+30	material		Sin clave			0	

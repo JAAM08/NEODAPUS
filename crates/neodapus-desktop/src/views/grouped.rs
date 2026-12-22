@@ -4,7 +4,7 @@
 use egui::{Align, Layout, RichText, Sense};
 use egui_extras::{Column, TableBuilder};
 use neodapus_app::search::matches;
-use neodapus_domain::{Resource, ResourceKind};
+use neodapus_domain::{Catalog, Resource, ResourceKind};
 
 use crate::app::NeoApp;
 use crate::icons::{self, Icon};
@@ -23,17 +23,22 @@ enum Row<'a> {
 
 /// Renglones agrupados por tipo, respetando grupos contraídos y filtro.
 fn build<'a>(
-    items: &'a [Resource],
+    catalog: &'a Catalog,
     filter: &str,
     collapsed: &std::collections::HashSet<ResourceKind>,
     kinds: &[ResourceKind],
 ) -> Vec<Row<'a>> {
     let mut out = Vec::new();
     for kind in kinds.iter().copied() {
-        let mut list: Vec<&Resource> = items
+        let mut list: Vec<&Resource> = catalog
+            .resources
+            .all()
             .iter()
             .filter(|r| r.kind == kind)
-            .filter(|r| matches(filter, &format!("{} {} {} {}", r.code, r.description, r.unit, r.family)))
+            .filter(|r| {
+                let family = catalog.families.label(r.family);
+                matches(filter, &format!("{} {} {} {family}", r.code, r.description, r.unit))
+            })
             .collect();
         if list.is_empty() && !filter.trim().is_empty() {
             continue;
@@ -97,7 +102,7 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui, mode: Mode) {
         Mode::AllResources => ResourceKind::ALL.to_vec(),
         Mode::Explosion => ResourceKind::ALL.into_iter().filter(|k| app.views.explosion.include.contains(k)).collect(),
     };
-    let rows = build(doc.resources.all(), &app.views.grouped_filter, &app.views.grouped_collapsed, &kinds);
+    let rows = build(&doc.catalog, &app.views.grouped_filter, &app.views.grouped_collapsed, &kinds);
     let mut toggle: Option<ResourceKind> = None;
     let footer_h = if mode == Mode::Explosion { 64.0 } else { 0.0 };
     let table_h = (ui.available_height() - footer_h).max(80.0);
@@ -176,14 +181,14 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui, mode: Mode) {
                         row.col(|ui| {
                             ui.label(&r.unit);
                         });
-                        let cost = if r.cost.is_zero()
+                        let cost = if r.national_cost().is_zero()
                             && matches!(
                                 r.kind,
                                 ResourceKind::Equipment | ResourceKind::Auxiliary | ResourceKind::Matrix
                             ) {
                             "por analizar".to_string()
                         } else {
-                            r.cost.format(decimals)
+                            r.national_cost().format(decimals)
                         };
                         let right = |ui: &mut egui::Ui, t: &str, muted: bool| {
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -197,11 +202,13 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui, mode: Mode) {
                         match mode {
                             Mode::AllResources => {
                                 row.col(|ui| {
-                                    ui.label(RichText::new(&r.family).color(pal.text_muted));
+                                    ui.label(RichText::new(doc.catalog.families.label(r.family)).color(pal.text_muted));
                                 });
                                 row.col(|ui| right(ui, &cost, false));
                                 row.col(|ui| {
-                                    ui.label(r.cost_date.map(|d| d.format("%d/%m/%Y").to_string()).unwrap_or_default());
+                                    ui.label(
+                                        r.cost_date().map(|d| d.format("%d/%m/%Y").to_string()).unwrap_or_default(),
+                                    );
                                 });
                             }
                             Mode::Explosion => {
@@ -245,21 +252,21 @@ mod tests {
     #[test]
     fn groups_by_type_and_respects_collapse_and_filter() {
         let doc = neodapus_app::demo::demo_document();
-        let items = doc.resources.all();
+        let catalog = &doc.catalog;
         let kinds = ResourceKind::ALL;
-        let all = build(items, "", &HashSet::new(), &kinds);
+        let all = build(catalog, "", &HashSet::new(), &kinds);
         let groups = all.iter().filter(|r| matches!(r, Row::Group { .. })).count();
         assert_eq!(groups, ResourceKind::ALL.len());
-        assert_eq!(all.len(), groups + items.len());
+        assert_eq!(all.len(), groups + catalog.resources.len());
         let collapsed: HashSet<_> = ResourceKind::ALL.into_iter().collect();
-        assert_eq!(build(items, "", &collapsed, &kinds).len(), groups);
-        let f = build(items, "cemento", &HashSet::new(), &kinds);
+        assert_eq!(build(catalog, "", &collapsed, &kinds).len(), groups);
+        let f = build(catalog, "cemento", &HashSet::new(), &kinds);
         assert_eq!(
             f.iter().filter(|r| matches!(r, Row::Group { .. })).count(),
             2,
             "solo los tipos con coincidencias (material y auxiliar)"
         );
-        let only_mat = build(items, "", &HashSet::new(), &[ResourceKind::Material]);
+        let only_mat = build(catalog, "", &HashSet::new(), &[ResourceKind::Material]);
         assert!(only_mat.iter().all(|r| match r {
             Row::Group { kind, .. } => *kind == ResourceKind::Material,
             Row::Item(x) => x.kind == ResourceKind::Material,

@@ -26,4 +26,17 @@ pub enum DomainError {
     DuplicateResource(ResourceId),
     #[error("se agotaron los identificadores de {0}")]
     IdsExhausted(&'static str),
+    #[error("identificador repetido ({id}) en {what}")]
+    DuplicateId { what: &'static str, id: u64 },
+    #[error("no existe el elemento {id} en {what}")]
+    NotFound { what: &'static str, id: u64 },
+    #[error("el contador de {what} ({value}) es menor que un identificador en uso o está fuera de rango")]
+    InvalidCounter { what: &'static str, value: u64 },
+    #[error("la clave «{code}» ya existe en {catalog} («{existing}»); la clave es única dentro de cada catálogo")]
+    DuplicateCode { catalog: &'static str, code: String, existing: String },
+    #[error("el recurso {label} no es válido: {reason}")]
+    InvalidResource { label: String, reason: String },
+    /// Operación que borraría información que se conserva (RN‑45).
+    #[error("{0}")]
+    Protected(String),
 }

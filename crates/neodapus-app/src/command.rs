@@ -210,10 +210,12 @@ impl Command {
                 if !problems.is_empty() {
                     return Err(AppError::Invalid(problems.join(" ")));
                 }
+                sync_currencies(doc, &info);
                 let old = std::mem::replace(&mut doc.info, *info);
                 (Command::RestoreProjectInfo(Box::new(old)), Effect::default())
             }
             Command::RestoreProjectInfo(info) => {
+                sync_currencies(doc, &info);
                 let old = std::mem::replace(&mut doc.info, *info);
                 (Command::RestoreProjectInfo(Box::new(old)), Effect::default())
             }
@@ -366,6 +368,16 @@ impl Command {
     }
 }
 
+/// Mantiene las monedas del catálogo iguales a los datos financieros de la obra
+/// mientras se capturan ahí (la pestaña Monedas los reemplaza en M1.2.2, DP‑18).
+/// Solo actúa si cambia algo de moneda, y es su propio inverso.
+fn sync_currencies(doc: &mut ProjectDocument, new: &ProjectInfo) {
+    let (a, b) = (&doc.info.financial, &new.financial);
+    if (&a.currency, &a.secondary_currency, a.exchange_rate) != (&b.currency, &b.secondary_currency, b.exchange_rate) {
+        doc.catalog.currencies = neodapus_domain::CurrencySet::from_financial(b).0;
+    }
+}
+
 /// Valida una configuración de hoja completa (estructura y fórmulas).
 pub fn check_sheet(sheet: &SheetSettings) -> Result<(), AppError> {
     sheet.check()?;
@@ -496,6 +508,27 @@ mod tests {
         // Rehacer recupera el mismo identificador.
         let (_, eff2) = redo.apply(&mut d).unwrap();
         assert_eq!(eff2.created, eff.created);
+    }
+
+    #[test]
+    fn catalog_currencies_follow_the_project_data() {
+        let mut d = ProjectDocument::default();
+        let mut h = crate::history::History::new();
+        let before = d.clone();
+        let mut info = d.info.clone();
+        info.financial.secondary_currency = Some("USD".into());
+        info.financial.exchange_rate = dec!(20);
+        h.execute(Command::SetProjectInfo(Box::new(info)), &mut d).unwrap();
+        assert_eq!(d.catalog.currencies.foreign.as_ref().unwrap().factor, dec!(0.05));
+        h.undo(&mut d).unwrap();
+        assert_eq!(d, before);
+        h.redo(&mut d).unwrap();
+        assert!(d.catalog.currencies.foreign.is_some());
+        // Un cambio que no es de moneda no las toca.
+        d.catalog.currencies.national.name = "Peso mexicano".into();
+        let info = ProjectInfo { city: "Salamanca".into(), ..d.info.clone() };
+        h.execute(Command::SetProjectInfo(Box::new(info)), &mut d).unwrap();
+        assert_eq!(d.catalog.currencies.national.name, "Peso mexicano");
     }
 
     #[test]

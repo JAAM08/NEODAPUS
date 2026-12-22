@@ -25,6 +25,11 @@ pub struct Session {
     /// Estado del archivo en el último guardado o lectura (para guardar solo cambios).
     base: Option<SavedBase>,
     last_save: Option<SaveReport>,
+    /// Avisos de la apertura (actualización de una obra anterior, correcciones
+    /// del historial). Se muestran con las validaciones durante la sesión.
+    notices: Vec<String>,
+    /// La apertura agregó algo que todavía no está en el archivo (RN‑19).
+    corrected: bool,
 }
 
 impl Session {
@@ -43,6 +48,8 @@ impl Session {
             issues: Vec::new(),
             base: None,
             last_save: None,
+            notices: Vec::new(),
+            corrected: false,
         };
         s.refresh();
         s
@@ -50,11 +57,30 @@ impl Session {
 
     /// Abre una obra desde un archivo.
     pub fn open(store: &dyn ProjectStore, path: &Path) -> Result<Self, AppError> {
-        let doc = store.load(path)?;
+        let crate::ports::Opened { mut doc, mut notices } = store.open(path)?;
         let token = store.save_token(path);
+        // La base es lo que hay en el archivo, sin las correcciones de abajo.
         let base = token.map(|token| SavedBase { doc: doc.clone(), token });
+        let (fixed, left) = doc.catalog.reconcile_prices(chrono::Utc::now(), doc.info.rounding.strategy);
+        if !fixed.is_empty() {
+            notices.push(format!(
+                "El precio de {} recurso(s) no coincidía con su historial ({}): se agregó un registro de corrección con el precio de la ficha, sin cambiarlo.",
+                fixed.len(),
+                sample(&fixed)
+            ));
+        }
+        if !left.is_empty() {
+            notices.push(format!(
+                "El precio de {} recurso(s) no coincide con su historial ({}) y no se pudo registrar la corrección.",
+                left.len(),
+                sample(&left)
+            ));
+        }
         let mut s = Self::from_document(doc, Some(path.to_path_buf()));
         s.base = base;
+        s.corrected = !fixed.is_empty();
+        s.notices = notices;
+        s.refresh();
         Ok(s)
     }
 
@@ -81,6 +107,7 @@ impl Session {
         self.base =
             (!report.token.is_empty()).then(|| SavedBase { doc: self.doc.clone(), token: report.token.clone() });
         self.last_save = Some(report);
+        self.corrected = false;
         self.history.mark_saved();
     }
 
@@ -114,6 +141,11 @@ impl Session {
         self.totals = BudgetTotals::compute(&self.doc.budget, &self.doc.info.rounding);
         self.custom = CustomValues::compute(&self.doc.budget, &self.doc.sheet, &self.totals, &self.doc.info.rounding);
         self.issues = validate(&self.doc);
+        self.issues.extend(self.notices.iter().map(|n| crate::validation::Issue {
+            severity: crate::validation::Severity::Warning,
+            node: None,
+            message: n.clone(),
+        }));
         for id in &self.totals.overflow {
             let label = self.doc.budget.get(*id).map(|n| n.code.clone()).unwrap_or_default();
             self.issues.push(crate::validation::Issue {
@@ -140,15 +172,28 @@ impl Session {
     pub fn issues(&self) -> &[Issue] {
         &self.issues
     }
+    /// Avisos que dio la apertura de la obra.
+    pub fn notices(&self) -> &[String] {
+        &self.notices
+    }
     pub fn path(&self) -> Option<&Path> {
         self.path.as_deref()
     }
     pub fn is_dirty(&self) -> bool {
-        self.history.is_dirty() || (self.path.is_none() && !self.doc.info.is_demo)
+        self.corrected || self.history.is_dirty() || (self.path.is_none() && !self.doc.info.is_demo)
     }
     pub fn title(&self) -> &str {
         &self.doc.info.name
     }
+}
+
+/// Las primeras claves de una lista, para un aviso.
+fn sample(codes: &[String]) -> String {
+    let mut s = codes.iter().take(5).map(|c| format!("«{c}»")).collect::<Vec<_>>().join(", ");
+    if codes.len() > 5 {
+        s.push('…');
+    }
+    s
 }
 
 /// Servicio de alto nivel usado por la interfaz para registrar mensajes de

@@ -1,31 +1,42 @@
-//! Documento de obra: todo lo que se guarda en un archivo de obra.
+//! Documentos: todo lo que se guarda en un archivo de obra o de biblioteca.
 
-use neodapus_domain::{Budget, ProjectInfo, ResourceCatalog, SheetSettings, VersionList};
+use neodapus_domain::{Budget, Catalog, CurrencySet, LibraryInfo, ProjectInfo, SheetSettings, VersionList};
 use serde::{Deserialize, Serialize};
 
 /// Contenido completo de una obra.
 ///
 /// M1.1 agrega la configuración de la hoja (columnas, campos personalizados,
-/// estilos por nivel) y las versiones del presupuesto. Las etapas posteriores
+/// estilos por nivel) y las versiones del presupuesto; M1.2 agrega el catálogo
+/// completo (recursos, historial, proveedores…). Las etapas posteriores
 /// de M1 agregarán matrices, categorías, equipos, sobrecostos y programa; M2
 /// agregará su propio documento referido a éste, sin modificar su estructura.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProjectDocument {
     pub info: ProjectInfo,
     pub budget: Budget,
-    pub resources: ResourceCatalog,
+    pub catalog: Catalog,
     pub sheet: SheetSettings,
     pub versions: VersionList,
 }
 
 impl ProjectDocument {
     pub fn new(info: ProjectInfo) -> Self {
+        let currencies = CurrencySet::from_financial(&info.financial).0;
         Self {
             info,
             budget: Budget::new(),
-            resources: ResourceCatalog::new(),
+            catalog: Catalog { currencies, ..Catalog::default() },
             sheet: SheetSettings::default(),
             versions: VersionList::new(),
         }
     }
+}
+
+/// Contenido de una biblioteca de referencia (`.neodapuslib`): solo el catálogo
+/// y su nombre, sin hoja, versiones ni datos de una obra. Sus recursos no llevan
+/// liga de origen.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LibraryDocument {
+    pub info: LibraryInfo,
+    pub catalog: Catalog,
 }

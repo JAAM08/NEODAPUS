@@ -40,6 +40,7 @@ tempfile = "3"
 arboard = { version = "3.7", default-features = false }
 zip = { version = "2", default-features = false, features = ["deflate"] }
 trash = "5"
+uuid = { version = "1.29", features = ["v4"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

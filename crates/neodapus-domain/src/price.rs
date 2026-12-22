@@ -1,0 +1,389 @@
+//! Precio capturado e historial de precios (`docs/DISEÑO_M1.2.md` §5.3 y §8.1).
+//!
+//! El historial separa los **datos capturados** (lo que el usuario fija) de los
+//! **parámetros vigentes** al registrar (su fotografía) y de los **resultados**
+//! de ese momento. Solo se agregan registros; de uno existente solo cambia la
+//! nota (RN‑18 a RN‑20).
+
+use chrono::{DateTime, NaiveDate, Utc};
+use rust_decimal::Decimal;
+use serde::{Deserialize, Serialize};
+
+use crate::check::check_number;
+use crate::error::DomainError;
+use crate::money::{MAX_INPUT_DECIMALS, Money, RoundingStrategy};
+use crate::resource::ResourceId;
+
+/// Versión del cálculo de los costos base y final. Se guarda en cada registro.
+pub const CALC_VERSION: u32 = 1;
+
+/// Datos capturados del precio de un recurso (RN‑16).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CapturedPrice {
+    /// `C_N`: costo en moneda nacional.
+    pub national: Option<Money>,
+    /// `C_E`: costo en moneda extranjera.
+    pub foreign: Option<Money>,
+    pub date: NaiveDate,
+}
+
+impl CapturedPrice {
+    pub fn check(&self) -> Result<(), DomainError> {
+        for (field, v) in [("costo nacional", self.national), ("costo extranjero", self.foreign)] {
+            if let Some(v) = v {
+                check_number(field, v.0)?;
+            }
+        }
+        if self.national.is_none() && self.foreign.is_none() {
+            return Err(DomainError::InvalidValue { field: "precio", reason: "no tiene ningún costo".into() });
+        }
+        Ok(())
+    }
+}
+
+/// De dónde salió la fórmula efectiva de una parte del costo.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum FormulaSource {
+    /// Fórmula general de la naturaleza.
+    General,
+    /// Fórmula propia del recurso.
+    Particular,
+    /// Sin fórmula: la parte final es igual a la convertida.
+    None,
+}
+
+impl FormulaSource {
+    pub const ALL: [FormulaSource; 3] = [Self::General, Self::Particular, Self::None];
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::General => "general",
+            Self::Particular => "particular",
+            Self::None => "ninguna",
+        }
+    }
+    pub fn from_key(k: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|r| r.key() == k)
+    }
+}
+
+/// Fotografía de los parámetros con que se calculó un registro (RN‑18).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PriceSnapshot {
+    pub currency_project: String,
+    pub currency_national: String,
+    pub currency_foreign: Option<String>,
+    /// `TC_N` y `TC_E`: unidades de esa moneda por una de la obra.
+    pub factor_national: Decimal,
+    pub factor_foreign: Option<Decimal>,
+    pub formula_national: String,
+    pub formula_national_source: FormulaSource,
+    pub formula_foreign: String,
+    pub formula_foreign_source: FormulaSource,
+    pub indices: [Option<Decimal>; 6],
+    pub rounding: RoundingStrategy,
+    pub calc_version: u32,
+}
+
+impl PriceSnapshot {
+    /// `true` si ninguna parte lleva fórmula.
+    pub fn is_plain(&self) -> bool {
+        self.formula_national_source == FormulaSource::None && self.formula_foreign_source == FormulaSource::None
+    }
+
+    /// Costo base: `B = C_N / TC_N + C_E / TC_E`, con un solo redondeo a 12
+    /// decimales (RN‑15). Sin fórmulas es también el costo final (RN‑27). El
+    /// cálculo con fórmulas es de M1.2.2.
+    pub fn base_cost(&self, price: &CapturedPrice) -> Result<Money, DomainError> {
+        let out_of_range =
+            || DomainError::InvalidValue { field: "costo base", reason: "está fuera de rango al convertir".into() };
+        let mut total = Decimal::ZERO;
+        for (cost, factor) in [(price.national, Some(self.factor_national)), (price.foreign, self.factor_foreign)] {
+            let Some(cost) = cost else { continue };
+            let factor = factor.ok_or_else(|| DomainError::InvalidValue {
+                field: "costo extranjero",
+                reason: "no hay moneda extranjera definida".into(),
+            })?;
+            // Factor 1: el valor queda tal cual (dividir quitaría los ceros a la derecha).
+            let part =
+                if factor == Decimal::ONE { cost.0 } else { cost.0.checked_div(factor).ok_or_else(out_of_range)? };
+            total = total.checked_add(part).ok_or_else(out_of_range)?;
+        }
+        let rounded = Money(total).round(MAX_INPUT_DECIMALS as u32, self.rounding);
+        if rounded.in_range() { Ok(rounded) } else { Err(out_of_range()) }
+    }
+
+    fn check(&self) -> Result<(), DomainError> {
+        check_number("tipo de cambio nacional del registro", self.factor_national)?;
+        for v in self.indices.iter().flatten().chain(&self.factor_foreign) {
+            check_number("parámetro del registro de precio", *v)?;
+        }
+        if self.factor_national.is_zero() || self.factor_foreign.is_some_and(|f| f.is_zero()) {
+            return Err(DomainError::InvalidValue {
+                field: "tipo de cambio del registro",
+                reason: "debe ser mayor que cero".into(),
+            });
+        }
+        for (text, source) in [
+            (&self.formula_national, self.formula_national_source),
+            (&self.formula_foreign, self.formula_foreign_source),
+        ] {
+            if text.is_empty() != (source == FormulaSource::None) {
+                return Err(DomainError::InvalidValue {
+                    field: "fórmula del registro de precio",
+                    reason: "el texto y su origen no corresponden".into(),
+                });
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Qué operación produjo un registro del historial.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum PriceChange {
+    Created,
+    Captured,
+    Quote,
+    Library,
+    Pasted,
+    Bulk,
+    Migration,
+    Correction,
+    Undo,
+}
+
+impl PriceChange {
+    pub const ALL: [PriceChange; 9] = [
+        Self::Created,
+        Self::Captured,
+        Self::Quote,
+        Self::Library,
+        Self::Pasted,
+        Self::Bulk,
+        Self::Migration,
+        Self::Correction,
+        Self::Undo,
+    ];
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Created => "alta",
+            Self::Captured => "captura",
+            Self::Quote => "cotizacion",
+            Self::Library => "biblioteca",
+            Self::Pasted => "pegado",
+            Self::Bulk => "edicion_masiva",
+            Self::Migration => "migracion",
+            Self::Correction => "correccion",
+            Self::Undo => "deshacer",
+        }
+    }
+    pub fn from_key(k: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|r| r.key() == k)
+    }
+    /// Orígenes que puede tener el registro inicial (RN‑21).
+    pub fn is_initial(self) -> bool {
+        matches!(self, Self::Created | Self::Migration)
+    }
+}
+
+/// Registro del historial de precios.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PriceRecord {
+    pub id: u64,
+    pub resource: ResourceId,
+    pub captured: CapturedPrice,
+    pub previous: Option<CapturedPrice>,
+    pub snapshot: PriceSnapshot,
+    /// Costo base de ese momento.
+    pub base_cost: Money,
+    /// Costo final de ese momento, o el motivo por el que su fórmula falló.
+    pub final_cost: Result<Money, String>,
+    pub recorded_at: DateTime<Utc>,
+    pub origin: PriceChange,
+    /// Renglón de cotización aplicado.
+    pub quote_line: Option<u64>,
+    pub note: String,
+}
+
+impl PriceRecord {
+    pub fn check(&self) -> Result<(), DomainError> {
+        crate::budget::check_id("historial de precios", self.id)?;
+        self.captured.check()?;
+        if let Some(p) = &self.previous {
+            p.check()?;
+        }
+        self.snapshot.check()?;
+        check_number("costo base del registro", self.base_cost.0)?;
+        match &self.final_cost {
+            Ok(v) => check_number("costo final del registro", v.0),
+            Err(e) if e.trim().is_empty() => Err(DomainError::InvalidValue {
+                field: "error del registro de precio",
+                reason: "no dice el motivo".into(),
+            }),
+            Err(_) => Ok(()),
+        }
+    }
+}
+
+/// Historial de un recurso, en orden de identificador. Solo se agrega.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PriceHistory(Vec<PriceRecord>);
+
+impl PriceHistory {
+    pub fn records(&self) -> &[PriceRecord] {
+        &self.0
+    }
+
+    pub fn last(&self) -> Option<&PriceRecord> {
+        self.0.last()
+    }
+
+    /// Agrega un registro al final. Su identificador debe ser mayor que los demás.
+    pub fn push(&mut self, r: PriceRecord) -> Result<(), DomainError> {
+        r.check()?;
+        if let Some(last) = self.last()
+            && (r.id <= last.id || r.resource != last.resource)
+        {
+            return Err(DomainError::InvalidId { what: "historial de precios", id: r.id });
+        }
+        self.0.push(r);
+        Ok(())
+    }
+
+    /// Lo único que se puede cambiar de un registro (RN‑20).
+    pub fn set_note(&mut self, id: u64, note: &str) -> Result<(), DomainError> {
+        let r =
+            self.0.iter_mut().find(|r| r.id == id).ok_or(DomainError::NotFound { what: "historial de precios", id })?;
+        r.note = note.to_string();
+        Ok(())
+    }
+
+    /// RN‑19: compara **solo los datos capturados** del último registro con los
+    /// de la ficha, como valores decimales y fechas. Nunca mira los resultados.
+    pub fn matches(&self, current: Option<&CapturedPrice>) -> bool {
+        self.last().map(|r| &r.captured) == current
+    }
+
+    /// `true` si lo único que hay es el registro inicial (RN‑21, RN‑44).
+    pub fn only_initial(&self) -> bool {
+        match self.0.as_slice() {
+            [] => true,
+            [r] => r.origin.is_initial(),
+            _ => false,
+        }
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use rust_decimal_macros::dec;
+
+    pub(crate) fn date(y: i32, m: u32, d: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(y, m, d).unwrap()
+    }
+
+    fn snapshot() -> PriceSnapshot {
+        PriceSnapshot {
+            currency_project: "EUR".into(),
+            currency_national: "MXN".into(),
+            currency_foreign: Some("USD".into()),
+            factor_national: dec!(20),
+            factor_foreign: Some(dec!(1.10)),
+            formula_national: String::new(),
+            formula_national_source: FormulaSource::None,
+            formula_foreign: String::new(),
+            formula_foreign_source: FormulaSource::None,
+            indices: [None; 6],
+            rounding: RoundingStrategy::HalfAwayFromZero,
+            calc_version: CALC_VERSION,
+        }
+    }
+
+    fn record(id: u64, national: Decimal, origin: PriceChange) -> PriceRecord {
+        let captured = CapturedPrice { national: Some(Money(national)), foreign: None, date: date(2027, 1, 5) };
+        PriceRecord {
+            id,
+            resource: ResourceId(1),
+            captured,
+            previous: None,
+            snapshot: snapshot(),
+            base_cost: snapshot().base_cost(&captured).unwrap(),
+            final_cost: Ok(Money(dec!(1))),
+            recorded_at: DateTime::UNIX_EPOCH,
+            origin,
+            quote_line: None,
+            note: String::new(),
+        }
+    }
+
+    #[test]
+    fn base_cost_divides_by_the_factor_and_rounds_once() {
+        let p =
+            CapturedPrice { national: Some(Money(dec!(1000))), foreign: Some(Money(dec!(55))), date: date(2027, 1, 1) };
+        assert_eq!(snapshot().base_cost(&p).unwrap().0, dec!(100));
+        // 1/3 + 1/3 = 0.666666666667 con un solo redondeo de la suma (no 0.666666666666).
+        let s = PriceSnapshot { factor_national: dec!(3), factor_foreign: Some(dec!(3)), ..snapshot() };
+        let one = Some(Money(dec!(1)));
+        let p = CapturedPrice { national: one, foreign: one, date: p.date };
+        assert_eq!(s.base_cost(&p).unwrap().0, dec!(0.666666666667));
+        let s = PriceSnapshot { factor_foreign: None, ..snapshot() };
+        assert!(s.base_cost(&p).is_err(), "costo extranjero sin moneda extranjera");
+        let s = PriceSnapshot { factor_national: dec!(0.000000000001), ..snapshot() };
+        assert!(s.base_cost(&p).is_err(), "fuera de rango");
+    }
+
+    #[test]
+    fn history_only_grows_and_compares_captured_data() {
+        let mut h = PriceHistory::default();
+        assert!(h.matches(None) && h.only_initial());
+        h.push(record(3, dec!(10), PriceChange::Created)).unwrap();
+        assert!(h.only_initial());
+        // Mismo valor con otra escritura: iguales. Los resultados no se comparan.
+        let same = CapturedPrice { national: Some(Money(dec!(10.000))), foreign: None, date: date(2027, 1, 5) };
+        assert!(h.matches(Some(&same)));
+        for other in [
+            CapturedPrice { national: Some(Money(dec!(10.01))), ..same },
+            CapturedPrice { foreign: Some(Money::ZERO), ..same },
+            CapturedPrice { date: date(2027, 1, 6), ..same },
+        ] {
+            assert!(!h.matches(Some(&other)));
+        }
+        assert!(!h.matches(None));
+        assert!(h.push(record(3, dec!(11), PriceChange::Captured)).is_err(), "identificador repetido");
+        h.push(record(4, dec!(11), PriceChange::Captured)).unwrap();
+        assert!(!h.only_initial());
+        h.set_note(3, "revisado").unwrap();
+        assert_eq!(h.records()[0].note, "revisado");
+        assert!(h.set_note(9, "x").is_err());
+        // Un solo registro que no es inicial también es información relacionada.
+        let mut h = PriceHistory::default();
+        h.push(record(1, dec!(1), PriceChange::Captured)).unwrap();
+        assert!(!h.only_initial());
+    }
+
+    #[test]
+    fn invalid_records_are_rejected() {
+        let ok = record(1, dec!(10), PriceChange::Created);
+        ok.check().unwrap();
+        assert!(PriceRecord { id: 0, ..ok.clone() }.check().is_err());
+        assert!(PriceRecord { final_cost: Err(" ".into()), ..ok.clone() }.check().is_err());
+        PriceRecord { final_cost: Err("división entre cero".into()), ..ok.clone() }.check().unwrap();
+        let empty = CapturedPrice { national: None, ..ok.captured };
+        assert!(PriceRecord { captured: empty, ..ok.clone() }.check().is_err());
+        let s = PriceSnapshot { formula_national: "costo".into(), ..snapshot() };
+        assert!(PriceRecord { snapshot: s, ..ok.clone() }.check().is_err(), "texto sin origen");
+        let s = PriceSnapshot { factor_national: Decimal::ZERO, ..snapshot() };
+        assert!(PriceRecord { snapshot: s, ..ok }.check().is_err());
+    }
+
+    #[test]
+    fn keys_roundtrip() {
+        for o in PriceChange::ALL {
+            assert_eq!(PriceChange::from_key(o.key()), Some(o));
+        }
+        for s in FormulaSource::ALL {
+            assert_eq!(FormulaSource::from_key(s.key()), Some(s));
+        }
+    }
+}

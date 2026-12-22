@@ -122,7 +122,7 @@ fn m10_files_open_with_default_sheet_and_upgrade_on_save() {
     assert!(s.save(&SqliteStore).is_ok());
     assert!(!s.last_save().unwrap().incremental, "un archivo sin marca se reescribe completo");
     let v: i32 = Connection::open(&path).unwrap().query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-    assert_eq!(v, crate::migrations::latest_version());
+    assert_eq!(v, crate::migrations::latest_version(neodapus_domain::FileKind::Project));
     assert_eq!(reload(&path), doc);
 }
 
@@ -280,7 +280,7 @@ fn incremental_save_matches_full_save_under_random_edits() {
             let d = s.doc();
             assert_eq!(back.info, d.info, "info paso {step}");
             assert_eq!(back.sheet, d.sheet, "hoja paso {step}");
-            assert_eq!(back.resources, d.resources, "recursos paso {step}");
+            assert_eq!(back.catalog, d.catalog, "recursos paso {step}");
             for (a, b) in back.versions.all().iter().zip(d.versions.all()) {
                 assert_eq!(
                     (a.id, &a.name, &a.notes, a.frozen),
@@ -646,17 +646,10 @@ fn schema_3_files_keep_their_direct_cost() {
     // En el esquema 3 no existía el cero explícito: se quita del documento.
     let second = doc.budget.roots()[1];
     doc.budget.set_field(second, NodeField::Quantity, NodeValue::GroupQuantity(None)).unwrap();
-    SqliteStore.save(&path, &doc).unwrap();
-    {
-        // Como lo dejaba la versión anterior: sin la columna y con user_version 3.
-        let c = Connection::open(&path).unwrap();
-        c.execute_batch(
-            "ALTER TABLE budget_node DROP COLUMN quantity_set;
-             ALTER TABLE version_node DROP COLUMN quantity_set;
-             PRAGMA user_version = 3;",
-        )
-        .unwrap();
-    }
+    // Como lo dejaba la versión anterior: sin la columna y con user_version 3.
+    let current = dir.path().join("actual.neodapus");
+    SqliteStore.save(&current, &doc).unwrap();
+    crate::testkit::write_as_schema(&current, &path, 3);
     let back = reload(&path);
     let cost = |d: &ProjectDocument| neodapus_calc::BudgetTotals::compute(&d.budget, &d.info.rounding).direct_cost;
     assert_eq!(cost(&back), cost(&doc), "la migración no cambia el costo directo");

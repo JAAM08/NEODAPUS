@@ -4,22 +4,25 @@ use std::path::Path;
 use std::str::FromStr;
 
 use chrono::NaiveDate;
-use neodapus_app::{ProjectDocument, ProjectStore, SaveReport, SavedBase, StoreFailure};
+use neodapus_app::{Opened, ProjectDocument, ProjectStore, SaveReport, SavedBase, StoreFailure};
 use neodapus_domain::{
-    ContractInfo, CustomFieldKind, FinancialSettings, MAX_ID, Money, Party, Percent, ProjectInfo, Resource,
-    ResourceCatalog, ResourceId, ResourceKind, Responsible, RoundingPolicy, RoundingStrategy, TenderInfo, TenderKind,
-    WorkType,
+    Catalog, ContractInfo, CustomFieldKind, FileKind, FinancialSettings, MAX_ID, Party, Percent, ProjectInfo,
+    Responsible, RoundingPolicy, RoundingStrategy, TenderInfo, TenderKind, WorkType,
 };
-use rusqlite::{Connection, OpenFlags, OptionalExtension, Row, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior, params};
 use rust_decimal::Decimal;
 
-use crate::APPLICATION_ID;
+use crate::catalog_read::read_catalog;
+use crate::catalog_schema::{create_triggers, damaged, drop_triggers, tables_of, verify_data, verify_schema};
+use crate::catalog_write::{SaveError, compare_marks, write_all};
+use crate::connection::{copy, open_for_reading, open_in_memory, open_rw};
 use crate::migrations::{current_version, latest_version, migrate};
 use crate::nodes::{Tree, TreeWriter, read_tree};
 use crate::settings::{read_info_extra, read_sheet, read_versions, write_info_extra, write_sheet, write_version};
 
-/// Tablas de la obra, en el orden en que se vacían (respetando llaves foráneas).
-const TABLES: [&str; 16] = [
+/// Tablas propias de la obra (sin las del catálogo ni `app_meta`), en el orden en
+/// que se vacían respetando llaves foráneas.
+const PROJECT_TABLES: [&str; 14] = [
     "node_value",
     "version_node_value",
     "version_node",
@@ -30,16 +33,14 @@ const TABLES: [&str; 16] = [
     "division",
     "logo",
     "budget_node",
-    "resource",
     "responsible",
     "level_label",
     "party",
     "project",
-    "app_meta",
 ];
 
 /// Marca nueva para un guardado: hora en nanosegundos, proceso y contador.
-fn new_token() -> String {
+pub(crate) fn new_token() -> String {
     use std::sync::atomic::{AtomicU64, Ordering};
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
@@ -55,13 +56,19 @@ pub(crate) fn fail(context: &str) -> impl Fn(rusqlite::Error) -> StoreFailure + 
         Some(rusqlite::ErrorCode::DatabaseCorrupt) | Some(rusqlite::ErrorCode::NotADatabase) => StoreFailure(format!(
             "{context}: el archivo está dañado o no es una base de datos válida ({e}). Abra un respaldo de la obra"
         )),
-        _ => StoreFailure(format!("{context}: {e}")),
+        _ => {
+            // Los triggers del catálogo abortan con «neodapus: motivo». Si llegan
+            // aquí es un error del programa o un archivo cambiado por fuera.
+            let text = e.to_string();
+            let text = text.strip_prefix("neodapus: ").unwrap_or(&text);
+            StoreFailure(format!("{context}: {text}"))
+        }
     }
 }
 
 /// Revisión rápida de la estructura del archivo (`PRAGMA quick_check`): un
 /// archivo dañado se rechaza con un mensaje claro en vez de leerse a medias.
-fn check_integrity(conn: &Connection) -> Result<(), StoreFailure> {
+pub(crate) fn check_integrity(conn: &Connection) -> Result<(), StoreFailure> {
     let mut stmt = conn.prepare("PRAGMA quick_check(5)").map_err(fail("revisión del archivo"))?;
     let rows: Vec<String> = stmt
         .query_map([], |r| r.get::<_, String>(0))
@@ -92,13 +99,13 @@ pub(crate) fn id_to_sql(id: u64) -> rusqlite::Result<i64> {
     i64::try_from(id).map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
 }
 
-fn date_to_sql(d: Option<NaiveDate>) -> Option<String> {
+pub(crate) fn date_to_sql(d: Option<NaiveDate>) -> Option<String> {
     d.map(|d| d.format("%Y-%m-%d").to_string())
 }
 
 /// Lee una fecha guardada. Una fecha que no se puede interpretar es un error
 /// (no se descarta en silencio): el archivo está dañado o lo editó otro programa.
-fn date_from_sql(s: Option<String>, field: &str) -> Result<Option<NaiveDate>, StoreFailure> {
+pub(crate) fn date_from_sql(s: Option<String>, field: &str) -> Result<Option<NaiveDate>, StoreFailure> {
     match s {
         None => Ok(None),
         Some(s) if s.trim().is_empty() => Ok(None),
@@ -130,71 +137,27 @@ pub(crate) fn dec_from_sql(s: &str, field: &str) -> Result<Decimal, StoreFailure
 }
 
 impl SqliteStore {
-    fn open_rw(path: &Path) -> Result<Connection, StoreFailure> {
-        let conn = Connection::open(path).map_err(fail("no se pudo abrir el archivo"))?;
-        conn.pragma_update(None, "foreign_keys", true).map_err(fail("configuración"))?;
-        Ok(conn)
+    /// Escribe la obra completa en lugar de lo que hubiera en el archivo.
+    /// Devuelve los renglones escritos.
+    pub(crate) fn write(tx: &Transaction<'_>, doc: &ProjectDocument, token: &str) -> Result<usize, SaveError> {
+        clear_file(tx, FileKind::Project)?;
+        write_identity(tx, FileKind::Project, token)?;
+        let mut rows = write_all(tx, &doc.catalog)?;
+        rows += Self::write_project_tables(tx, doc)?;
+        create_triggers(tx, FileKind::Project)?;
+        Ok(rows)
     }
 
-    /// Abre en solo lectura. Si un guardado anterior se interrumpió (por ejemplo,
-    /// un corte de luz), SQLite necesita escribir una vez para deshacer esa
-    /// transacción a medias; en ese caso se abre en escritura solo para eso.
-    fn open_for_reading(path: &Path) -> Result<Connection, StoreFailure> {
-        let probe = |c: &Connection| c.query_row("PRAGMA schema_version", [], |r| r.get::<_, i64>(0)).map(|_| ());
-        let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
-            .map_err(fail("no se pudo abrir el archivo"))?;
-        match probe(&conn) {
-            Err(rusqlite::Error::SqliteFailure(e, _)) if e.code == rusqlite::ErrorCode::ReadOnly => {
-                drop(conn);
-                let rw = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)
-                    .map_err(fail("no se pudo recuperar el archivo tras un guardado interrumpido"))?;
-                probe(&rw).map_err(fail("no se pudo recuperar el archivo tras un guardado interrumpido"))?;
-                drop(rw);
-                Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
-                    .map_err(fail("no se pudo abrir el archivo"))
-            }
-            Err(e) => Err(fail("no se pudo leer el archivo")(e)),
-            Ok(()) => Ok(conn),
-        }
-    }
-
-    fn check_identity(conn: &Connection) -> Result<(), StoreFailure> {
-        let app_id: i32 = conn.query_row("PRAGMA application_id", [], |r| r.get(0)).map_err(fail("lectura"))?;
-        let version = current_version(conn).map_err(fail("lectura"))?;
-        if app_id != APPLICATION_ID {
-            let has_tables: i64 = conn
-                .query_row("SELECT count(*) FROM sqlite_master WHERE type = 'table'", [], |r| r.get(0))
-                .map_err(fail("lectura"))?;
-            if has_tables > 0 || version != 0 {
-                return Err(StoreFailure("el archivo no es una obra de NEODAPUS".into()));
-            }
-        }
-        if version > latest_version() {
-            return Err(StoreFailure(format!(
-                "la obra se guardó con una versión más reciente del programa (esquema {version}; esta versión conoce hasta {})",
-                latest_version()
-            )));
-        }
-        Ok(())
-    }
-
-    /// Escribe la obra completa (vacía antes todas las tablas). Devuelve los renglones escritos.
-    pub(crate) fn write(tx: &Transaction<'_>, doc: &ProjectDocument, token: &str) -> rusqlite::Result<usize> {
-        for t in TABLES {
+    /// Escribe todo menos el catálogo, en tablas que se vacían antes.
+    fn write_project_tables(tx: &Transaction<'_>, doc: &ProjectDocument) -> rusqlite::Result<usize> {
+        for t in PROJECT_TABLES {
             tx.execute(&format!("DELETE FROM {t}"), [])?;
         }
-        tx.execute(
-            "INSERT INTO app_meta (key, value) VALUES ('created_with', ?1), ('format', 'neodapus'), ('save_token', ?2)",
-            params![format!("{} {}", neodapus_app::APP_TECHNICAL_NAME, env!("CARGO_PKG_VERSION")), token],
-        )?;
         Self::write_counters(tx, doc)?;
         let mut rows = Self::write_info(tx, &doc.info)?;
         rows += write_info_extra(tx, &doc.info)?;
         rows += write_sheet(tx, &doc.sheet)?;
         rows += TreeWriter::new(tx, Tree::Working)?.insert_all(&doc.budget)?;
-        for r in doc.resources.all() {
-            rows += Self::insert_resource(tx, r)?;
-        }
         for (i, v) in doc.versions.all().iter().enumerate() {
             rows += write_version(tx, v, i)?;
         }
@@ -216,37 +179,6 @@ impl SqliteStore {
             )?;
         }
         Ok(rows)
-    }
-
-    fn read_counter(conn: &Connection, key: &str) -> Result<Option<u64>, StoreFailure> {
-        let v: Option<String> = conn
-            .query_row("SELECT value FROM app_meta WHERE key = ?1", [key], |r| r.get(0))
-            .optional()
-            .map_err(fail("lectura"))?;
-        v.map(|s| {
-            s.parse::<u64>()
-                .ok()
-                .filter(|n| (1..=MAX_ID + 1).contains(n))
-                .ok_or_else(|| StoreFailure(format!("contador inválido «{s}» en {key}")))
-        })
-        .transpose()
-    }
-
-    pub(crate) fn insert_resource(tx: &Transaction<'_>, r: &Resource) -> rusqlite::Result<usize> {
-        tx.execute(
-            "INSERT INTO resource (id, kind, code, description, unit, family, cost, cost_date)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-            params![
-                id_to_sql(r.id.0)?,
-                r.kind.key(),
-                r.code,
-                r.description,
-                r.unit,
-                r.family,
-                r.cost.0.to_string(),
-                date_to_sql(r.cost_date)
-            ],
-        )
     }
 
     /// Escribe datos generales, partes, responsables y etiquetas de nivel (tablas vacías).
@@ -505,48 +437,9 @@ impl SqliteStore {
             }
         }
 
-        let mut items = Vec::new();
-        {
-            let mut stmt = conn
-                .prepare("SELECT id, kind, code, description, unit, family, cost, cost_date FROM resource ORDER BY id")
-                .map_err(fail("lectura de recursos"))?;
-            let mapped = stmt
-                .query_map([], |r| {
-                    Ok((
-                        r.get::<_, i64>(0)?,
-                        r.get::<_, String>(1)?,
-                        [
-                            r.get::<_, String>(2)?,
-                            r.get::<_, String>(3)?,
-                            r.get::<_, String>(4)?,
-                            r.get::<_, String>(5)?,
-                        ],
-                        r.get::<_, String>(6)?,
-                        r.get::<_, Option<String>>(7)?,
-                    ))
-                })
-                .map_err(fail("lectura de recursos"))?;
-            for m in mapped {
-                let (id, kind, [code, description, unit, family], cost, date) =
-                    m.map_err(fail("lectura de recursos"))?;
-                let label = if code.is_empty() { format!("#{id}") } else { format!("«{code}»") };
-                items.push(Resource {
-                    id: ResourceId(id_from_sql(id, &format!("el recurso {label}"))?),
-                    kind: ResourceKind::from_key(&kind)
-                        .ok_or_else(|| StoreFailure(format!("tipo de recurso desconocido «{kind}»")))?,
-                    code,
-                    description,
-                    unit,
-                    family,
-                    cost: Money(dec_from_sql(&cost, "costo de recurso")?),
-                    cost_date: date_from_sql(date, "fecha de costo de recurso")?,
-                });
-            }
-        }
-        let resources = ResourceCatalog::from_items(items)
-            .map_err(|e| StoreFailure(format!("catálogo de recursos inconsistente: {e}")))?;
+        let catalog = read_catalog(conn, FileKind::Project)?;
         let mut versions = read_versions(conn)?;
-        if let Some(n) = Self::read_counter(conn, "next_node_id")? {
+        if let Some(n) = read_counter(conn, "next_node_id")? {
             if n < budget.next_id() {
                 return Err(StoreFailure(format!(
                     "el contador de elementos ({n}) es menor que un identificador en uso"
@@ -554,13 +447,13 @@ impl SqliteStore {
             }
             budget.ensure_next_id(n).map_err(|e| StoreFailure(e.to_string()))?;
         }
-        if let Some(n) = Self::read_counter(conn, "next_field_id")? {
+        if let Some(n) = read_counter(conn, "next_field_id")? {
             if n < sheet.next_field_id {
                 return Err(StoreFailure(format!("el contador de campos ({n}) es menor que un identificador en uso")));
             }
             sheet.next_field_id = n;
         }
-        if let Some(n) = Self::read_counter(conn, "next_version_id")? {
+        if let Some(n) = read_counter(conn, "next_version_id")? {
             if n < versions.next_id() {
                 return Err(StoreFailure(format!(
                     "el contador de versiones ({n}) es menor que un identificador en uso"
@@ -572,45 +465,232 @@ impl SqliteStore {
         if problems.iter().any(|p| p.contains("logotipo") || p.contains("división")) {
             return Err(StoreFailure(format!("datos de la obra inválidos: {}", problems.join(" "))));
         }
-        Ok(ProjectDocument { info, budget, resources, sheet, versions })
+        Ok(ProjectDocument { info, budget, catalog, sheet, versions })
+    }
+}
+
+/// Contador guardado en `app_meta`, si existe.
+pub(crate) fn read_counter(conn: &Connection, key: &str) -> Result<Option<u64>, StoreFailure> {
+    meta(conn, key)?
+        .map(|s| {
+            s.parse::<u64>()
+                .ok()
+                .filter(|n| (1..=MAX_ID + 1).contains(n))
+                .ok_or_else(|| StoreFailure(format!("contador inválido «{s}» en {key}")))
+        })
+        .transpose()
+}
+
+/// Valor de `app_meta`.
+pub(crate) fn meta(conn: &Connection, key: &str) -> Result<Option<String>, StoreFailure> {
+    conn.query_row("SELECT value FROM app_meta WHERE key = ?1", [key], |r| r.get(0)).optional().map_err(fail("lectura"))
+}
+
+/// Vacía el archivo para escribir un contenido completo. Quita antes los
+/// triggers: el contenido anterior se sustituye entero (es otro archivo con el
+/// mismo nombre, o una obra de un esquema anterior), y el nuevo trae sus marcas
+/// de repetición heredada. Quien la llama vuelve a crear los triggers y
+/// verifica todo antes de confirmar la transacción.
+pub(crate) fn clear_file(tx: &Transaction<'_>, kind: FileKind) -> rusqlite::Result<()> {
+    drop_triggers(tx)?;
+    if kind == FileKind::Project {
+        for t in PROJECT_TABLES {
+            tx.execute(&format!("DELETE FROM {t}"), [])?;
+        }
+    }
+    tx.execute("UPDATE resource SET merged_into = NULL", [])?;
+    for t in tables_of(kind) {
+        tx.execute(&format!("DELETE FROM {}", t.name), [])?;
+    }
+    tx.execute("DELETE FROM app_meta", [])?;
+    Ok(())
+}
+
+/// Identidad de un archivo recién escrito: tipo, `file_uid` nuevo y marca de
+/// guardado. Una copia hecha con «Guardar como» es otro archivo.
+pub(crate) fn write_identity(tx: &Transaction<'_>, kind: FileKind, token: &str) -> rusqlite::Result<()> {
+    for (key, value) in [
+        ("created_with", format!("{} {}", neodapus_app::APP_TECHNICAL_NAME, env!("CARGO_PKG_VERSION"))),
+        ("format", crate::format_of(kind).to_string()),
+        ("file_kind", kind.key().to_string()),
+        ("file_uid", neodapus_app::ids::new_uid()),
+        ("code_norm_version", neodapus_domain::CODE_NORM_VERSION.to_string()),
+        ("save_token", token.to_string()),
+    ] {
+        tx.execute("INSERT INTO app_meta (key, value) VALUES (?1, ?2)", params![key, value])?;
+    }
+    Ok(())
+}
+
+/// Reconoce el archivo por su contenido, no por su extensión (RN‑69):
+/// `application_id`, versión, `format` y `file_kind`. Un archivo vacío pasa.
+pub(crate) fn check_identity(conn: &Connection, expected: FileKind) -> Result<(), StoreFailure> {
+    let app_id: i32 = conn.query_row("PRAGMA application_id", [], |r| r.get(0)).map_err(fail("lectura"))?;
+    let version = current_version(conn).map_err(fail("lectura"))?;
+    let actual = match app_id {
+        crate::APPLICATION_ID => FileKind::Project,
+        crate::LIBRARY_APPLICATION_ID => FileKind::Library,
+        _ => {
+            let tables: i64 = conn
+                .query_row("SELECT count(*) FROM sqlite_master WHERE type = 'table'", [], |r| r.get(0))
+                .map_err(fail("lectura"))?;
+            if tables > 0 || version != 0 {
+                return Err(StoreFailure(match expected {
+                    FileKind::Project => "el archivo no es una obra de NEODAPUS".into(),
+                    FileKind::Library => "el archivo no es una biblioteca de NEODAPUS".into(),
+                }));
+            }
+            return Ok(());
+        }
+    };
+    if actual != expected {
+        return Err(StoreFailure(match actual {
+            FileKind::Library => "el archivo es una biblioteca de recursos (.neodapuslib), no es una obra; las bibliotecas se abren desde Insumos › Biblioteca".into(),
+            FileKind::Project => {
+                "el archivo es una obra (.neodapus), no es una biblioteca; ábrala desde Proyecto › Abrir".into()
+            }
+        }));
+    }
+    if version > latest_version(actual) {
+        let what = if actual == FileKind::Project { "la obra" } else { "la biblioteca" };
+        return Err(StoreFailure(format!(
+            "{what} se guardó con una versión más reciente del programa (esquema {version}; esta versión conoce hasta {})",
+            latest_version(actual)
+        )));
+    }
+    // Las obras de esquema 1 a 4 no tienen `file_kind`: son obras (RN‑70).
+    if version == latest_version(actual) {
+        let (format, kind) = (meta(conn, "format")?, meta(conn, "file_kind")?);
+        if format.as_deref() != Some(crate::format_of(actual)) || kind.as_deref() != Some(actual.key()) {
+            return Err(damaged("su tipo de archivo no corresponde a su contenido"));
+        }
+    }
+    Ok(())
+}
+
+/// Aviso cuando la extensión es la del otro tipo de archivo; manda el contenido.
+pub(crate) fn extension_notice(path: &Path, kind: FileKind) -> Option<String> {
+    let ext = path.extension()?.to_string_lossy().to_lowercase();
+    match kind {
+        FileKind::Project if ext == neodapus_app::LIBRARY_FILE_EXTENSION => {
+            Some("El archivo tiene extensión de biblioteca (.neodapuslib), pero es una obra.".into())
+        }
+        FileKind::Library if ext == neodapus_app::PROJECT_FILE_EXTENSION => {
+            Some("El archivo tiene extensión de obra (.neodapus), pero es una biblioteca.".into())
+        }
+        _ => None,
+    }
+}
+
+/// Abre un archivo para leerlo: comprueba identidad y estructura y, si es de un
+/// esquema anterior, lo actualiza **en memoria** (el archivo no cambia hasta
+/// guardar). Devuelve una conexión con el esquema actual ya verificado.
+pub(crate) fn open_checked(path: &Path, kind: FileKind, notices: &mut Vec<String>) -> Result<Connection, StoreFailure> {
+    if !path.exists() {
+        return Err(StoreFailure(format!("no existe el archivo {}", path.display())));
+    }
+    // Se abre en solo lectura: abrir o previsualizar una obra no modifica el
+    // archivo, y funciona aunque esté en una carpeta sin permiso de escritura.
+    let mut conn = open_for_reading(path)?;
+    check_identity(&conn, kind)?;
+    check_integrity(&conn)?;
+    if current_version(&conn).map_err(fail("lectura"))? < latest_version(kind) {
+        let mut mem = open_in_memory()?;
+        copy(&conn, &mut mem).map_err(fail("no se pudo leer el archivo"))?;
+        let tx = mem.transaction().map_err(fail("migración"))?;
+        migrate(&tx, kind, notices)?;
+        tx.commit().map_err(fail("migración"))?;
+        conn = mem;
+    }
+    verify_schema(&conn, kind)?;
+    verify_data(&conn)?;
+    notices.extend(extension_notice(path, kind));
+    Ok(conn)
+}
+
+/// Cómo se va a escribir en el archivo.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WriteMode {
+    /// El archivo es el que se leyó: solo los cambios.
+    Changes,
+    /// Es el mismo archivo, pero otra sesión lo guardó: el catálogo se compara
+    /// con lo que hay ahora y se actualiza en sitio, con todas sus protecciones.
+    Merge,
+    /// Archivo nuevo, otro archivo o un esquema anterior: contenido completo.
+    Replace,
+}
+
+/// Marca que se entrega a la sesión: identidad del archivo y su último guardado.
+pub(crate) fn full_token(conn: &Connection) -> Result<Option<String>, StoreFailure> {
+    let Some(token) = meta(conn, "save_token")? else { return Ok(None) };
+    Ok(Some(format!("{}/{token}", meta(conn, "file_uid")?.unwrap_or_default())))
+}
+
+/// Decide el modo comparando la marca del archivo con la de la base.
+pub(crate) fn write_mode(on_disk: Option<&str>, base: Option<&str>, migrated: bool) -> WriteMode {
+    let (Some(disk), Some(base), false) = (on_disk, base, migrated) else { return WriteMode::Replace };
+    let file = |t: &str| t.split_once('/').map(|(f, _)| f.to_string()).filter(|f| !f.is_empty());
+    match (disk == base, file(disk), file(base)) {
+        (true, Some(_), _) => WriteMode::Changes,
+        (false, Some(a), Some(b)) if a == b => WriteMode::Merge,
+        _ => WriteMode::Replace,
     }
 }
 
 impl SqliteStore {
-    /// Guarda completo o, si `base` corresponde al archivo, solo los cambios.
+    /// Guarda solo los cambios si `base` corresponde al archivo; si no, ver
+    /// [`WriteMode`]. Todo en una transacción: si algo falla, el archivo queda
+    /// como estaba.
     fn save_impl(
         &self,
         path: &Path,
         base: Option<&SavedBase>,
         doc: &ProjectDocument,
     ) -> Result<SaveReport, StoreFailure> {
-        let mut conn = Self::open_rw(path)?;
-        Self::check_identity(&conn)?;
-        let tx = conn.transaction().map_err(fail("no se pudo iniciar la transacción"))?;
-        let applied = migrate(&tx).map_err(fail("migración"))?;
+        const CONTEXT: &str = "no se pudo guardar la obra";
+        let kind = FileKind::Project;
+        doc.catalog.check().map_err(|e| StoreFailure(format!("{CONTEXT}: {e}")))?;
+        let mut conn = open_rw(path)?;
+        check_identity(&conn, kind)?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(fail("no se pudo iniciar la transacción"))?;
+        let applied = migrate(&tx, kind, &mut Vec::new())?;
         if !applied.is_empty() {
             tracing::info!("esquema actualizado a {:?} en {}", applied, path.display());
         }
-        tx.pragma_update(None, "application_id", APPLICATION_ID).map_err(fail("configuración"))?;
-        let on_disk: Option<String> = tx
-            .query_row("SELECT value FROM app_meta WHERE key = 'save_token'", [], |r| r.get(0))
-            .optional()
-            .map_err(fail("lectura"))?;
+        tx.pragma_update(None, "application_id", crate::APPLICATION_ID).map_err(fail("configuración"))?;
+        let on_disk = full_token(&tx)?;
+        let base = base.filter(|b| !b.token.is_empty());
+        let mode = write_mode(on_disk.as_deref(), base.map(|b| b.token.as_str()), !applied.is_empty());
         let token = new_token();
-        let incremental = applied.is_empty()
-            && base.is_some_and(|b| !b.token.is_empty() && on_disk.as_deref() == Some(b.token.as_str()));
-        let rows = match (incremental, base) {
-            (true, Some(b)) => {
-                let rows =
-                    crate::incremental::write_changes(&tx, &b.doc, doc).map_err(fail("no se pudo guardar la obra"))?;
-                tx.execute("UPDATE app_meta SET value = ?1 WHERE key = 'save_token'", [&token])
-                    .map_err(fail("no se pudo guardar la obra"))?;
+        if mode != WriteMode::Replace {
+            // Si alguien quitó protecciones después de abrir, no se escribe.
+            verify_schema(&tx, kind)?;
+        }
+        let rows = match (mode, base) {
+            (WriteMode::Changes, Some(b)) => {
+                crate::incremental::write_changes(&tx, &b.doc, doc).map_err(|e| e.into_failure(CONTEXT))?
+            }
+            (WriteMode::Merge, _) => {
+                verify_data(&tx)?;
+                let current: Catalog = read_catalog(&tx, kind)?;
+                let rows = crate::catalog_write::write_changes(&tx, &current, &doc.catalog)
+                    .map_err(|e| e.into_failure(CONTEXT))?;
+                rows + Self::write_project_tables(&tx, doc).map_err(fail(CONTEXT))?
+            }
+            _ => {
+                let rows = Self::write(&tx, doc, &token).map_err(|e| e.into_failure(CONTEXT))?;
+                verify_schema(&tx, kind)?;
+                verify_data(&tx)?;
                 rows
             }
-            _ => Self::write(&tx, doc, &token).map_err(fail("no se pudo guardar la obra"))?,
         };
+        tx.execute("UPDATE app_meta SET value = ?1 WHERE key = 'save_token'", [&token]).map_err(fail(CONTEXT))?;
+        let token = full_token(&tx)?.unwrap_or_default();
         tx.commit().map_err(fail("no se pudo confirmar el guardado"))?;
-        Ok(SaveReport { incremental, rows_written: rows, token })
+        compare_marks(&conn, &doc.catalog);
+        Ok(SaveReport { incremental: mode == WriteMode::Changes, rows_written: rows, token })
     }
 }
 
@@ -629,50 +709,35 @@ impl ProjectStore for SqliteStore {
     }
 
     fn save_token(&self, path: &Path) -> Option<String> {
-        let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
-        conn.query_row("SELECT value FROM app_meta WHERE key = 'save_token'", [], |r| r.get(0)).optional().ok()?
+        full_token(&open_for_reading(path).ok()?).ok()?
     }
 
     fn load(&self, path: &Path) -> Result<ProjectDocument, StoreFailure> {
-        if !path.exists() {
-            return Err(StoreFailure(format!("no existe el archivo {}", path.display())));
-        }
-        // Se abre en solo lectura: abrir o previsualizar una obra no modifica el
-        // archivo, y funciona aunque esté en una carpeta sin permiso de escritura.
-        let conn = Self::open_for_reading(path)?;
-        Self::check_identity(&conn)?;
-        check_integrity(&conn)?;
-        if current_version(&conn).map_err(fail("lectura"))? >= latest_version() {
-            return Self::read(&conn);
-        }
-        // Obra de una versión anterior del esquema: se actualiza en memoria y el
-        // archivo no cambia hasta que el usuario guarde.
-        drop(conn);
-        let mut mem = Connection::open_in_memory().map_err(fail("migración"))?;
-        mem.restore(rusqlite::MAIN_DB, path, None::<fn(rusqlite::backup::Progress)>)
-            .map_err(fail("no se pudo leer el archivo"))?;
-        let tx = mem.transaction().map_err(fail("migración"))?;
-        migrate(&tx).map_err(fail("migración"))?;
-        tx.commit().map_err(fail("migración"))?;
-        Self::read(&mem)
+        self.open(path).map(|o| o.doc)
+    }
+
+    fn open(&self, path: &Path) -> Result<Opened, StoreFailure> {
+        let mut notices = Vec::new();
+        let conn = open_checked(path, FileKind::Project, &mut notices)?;
+        Ok(Opened { doc: Self::read(&conn)?, notices })
     }
 
     fn backup(&self, source: &Path, destination: &Path) -> Result<(), StoreFailure> {
         if source == destination {
             return Err(StoreFailure("el respaldo no puede sobrescribir la obra original".into()));
         }
-        let src = Connection::open_with_flags(source, OpenFlags::SQLITE_OPEN_READ_ONLY)
-            .map_err(fail("no se pudo abrir la obra"))?;
-        Self::check_identity(&src)?;
-        src.backup(rusqlite::MAIN_DB, destination, None::<fn(rusqlite::backup::Progress)>)
-            .map_err(fail("no se pudo crear el respaldo"))?;
-        Ok(())
+        let src = open_for_reading(source)?;
+        check_identity(&src, FileKind::Project)?;
+        let mut dst = open_rw(destination)?;
+        copy(&src, &mut dst).map_err(fail("no se pudo crear el respaldo"))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::APPLICATION_ID;
+    use crate::testkit::tamper;
     use neodapus_app::demo::demo_document;
     use neodapus_domain::NodeField;
 
@@ -756,7 +821,7 @@ mod tests {
         assert!(err.0.contains("fecha de costos") && err.0.contains("2026-02-31"), "{err}");
         // Una fecha de recurso dañada también se informa.
         SqliteStore.save(&path, &demo_document()).unwrap();
-        Connection::open(&path).unwrap().execute("UPDATE resource SET cost_date = 'ayer'", []).unwrap();
+        tamper(&path, "UPDATE resource SET cost_date = 'ayer'");
         assert!(SqliteStore.load(&path).unwrap_err().0.contains("fecha de costo de recurso"));
     }
 
@@ -798,11 +863,8 @@ mod tests {
         ];
         for (sql, expected) in cases {
             SqliteStore.save(&path, &demo_document()).unwrap();
-            let conn = Connection::open(&path).unwrap();
-            // Sin llaves foráneas para poder simular un archivo dañado.
-            conn.pragma_update(None, "foreign_keys", false).unwrap();
-            conn.execute(sql, []).unwrap();
-            drop(conn);
+            // Sin llaves foráneas ni triggers, para poder simular un archivo dañado.
+            tamper(&path, sql);
             let err = SqliteStore.load(&path).unwrap_err();
             assert!(err.0.contains("identificador inválido") && err.0.contains(expected), "{sql}: {err}");
         }
@@ -833,11 +895,11 @@ mod tests {
             ("UPDATE budget_node SET quantity = '-3' WHERE kind = 'concepto'", "negativa"),
             ("UPDATE budget_node SET unit_price = '5000000000000' WHERE kind = 'concepto'", "fuera de rango"),
             ("UPDATE budget_node SET sibling_index = sibling_index + 10 WHERE parent_id IS NULL", "salteadas"),
-            ("UPDATE resource SET cost = '-1'", "negativo"),
+            ("UPDATE resource SET cost_national = '-1'", "negativo"),
         ];
         for (sql, expected) in cases {
             SqliteStore.save(&path, &demo_document()).unwrap();
-            Connection::open(&path).unwrap().execute(sql, []).unwrap();
+            tamper(&path, sql);
             let err = SqliteStore.load(&path).unwrap_err();
             assert!(err.0.contains(expected), "{sql}: {err}");
         }
@@ -863,12 +925,12 @@ mod tests {
         for (sql, field) in [
             ("UPDATE budget_node SET quantity = '1.0000000000001' WHERE kind = 'concepto'", "cantidad"),
             ("UPDATE budget_node SET unit_price = '2.1234567890123' WHERE kind = 'concepto'", "precio"),
-            ("UPDATE resource SET cost = '3.0000000000000'", "costo"),
+            ("UPDATE resource SET cost_national = '3.0000000000000'", "costo"),
             ("UPDATE project SET tax_rate = '16.0000000000001'", "impuesto"),
             ("UPDATE project SET exchange_rate = '1.0000000000001'", "cambio"),
         ] {
             SqliteStore.save(&path, &demo_document()).unwrap();
-            Connection::open(&path).unwrap().execute(sql, []).unwrap();
+            tamper(&path, sql);
             let err = SqliteStore.load(&path).unwrap_err();
             assert!(err.0.contains("más de 12 decimales"), "{field}: {err}");
         }

@@ -869,16 +869,13 @@ mod tests {
         let mut b = Budget::default();
         assert_eq!(b.insert(None, None, BudgetNode::group("x", "x")).unwrap(), NodeId(1));
         let mut c = crate::ResourceCatalog::default();
-        let r = crate::Resource {
-            id: crate::ResourceId(0),
-            kind: crate::ResourceKind::Material,
-            code: "A".into(),
-            description: String::new(),
-            unit: String::new(),
-            family: String::new(),
-            cost: crate::Money::ZERO,
-            cost_date: None,
-        };
+        let r = crate::Resource::new(
+            "00000000-0000-4000-8000-000000000001",
+            crate::ResourceKind::Material,
+            "A",
+            "a",
+            "pza",
+        );
         assert_eq!(c.add(r).unwrap(), crate::ResourceId(1));
     }
 

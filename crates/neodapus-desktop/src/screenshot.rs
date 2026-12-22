@@ -323,6 +323,7 @@ impl ScreenshotScript {
                     app.dispatch(ctx, Action::ToggleUsagePanel);
                     let first = app.session.as_ref().and_then(|s| {
                         s.doc()
+                            .catalog
                             .resources
                             .of_kind(ResourceKind::Material)
                             .min_by(|a, b| a.code.cmp(&b.code))
