@@ -17,6 +17,7 @@
 mod catalog_read;
 mod catalog_schema;
 mod catalog_write;
+mod conflict;
 mod connection;
 mod fault;
 mod incremental;
@@ -46,6 +47,8 @@ pub(crate) fn format_of(kind: FileKind) -> &'static str {
 
 #[cfg(test)]
 mod testkit;
+#[cfg(test)]
+mod tests_conflict;
 #[cfg(test)]
 mod tests_files;
 #[cfg(test)]

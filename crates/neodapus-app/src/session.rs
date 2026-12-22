@@ -57,10 +57,11 @@ impl Session {
 
     /// Abre una obra desde un archivo.
     pub fn open(store: &dyn ProjectStore, path: &Path) -> Result<Self, AppError> {
-        let crate::ports::Opened { mut doc, mut notices } = store.open(path)?;
-        let token = store.save_token(path);
-        // La base es lo que hay en el archivo, sin las correcciones de abajo.
-        let base = token.map(|token| SavedBase { doc: doc.clone(), token });
+        let crate::ports::Opened { mut doc, mut notices, token } = store.open(path)?;
+        // La base es lo que hay en el archivo, sin las correcciones de abajo. Se
+        // conserva aunque el archivo no tenga marca: con ella se sabe si otra
+        // sesión lo cambió.
+        let base = Some(SavedBase { doc: doc.clone(), token: token.unwrap_or_default() });
         let (fixed, left) = doc.catalog.reconcile_prices(chrono::Utc::now(), doc.info.rounding.strategy);
         if !fixed.is_empty() {
             notices.push(format!(
@@ -95,7 +96,7 @@ impl Session {
 
     /// Guarda en un archivo nuevo (completo) y lo adopta como archivo de la obra.
     pub fn save_as(&mut self, store: &dyn ProjectStore, path: &Path) -> Result<(), AppError> {
-        let same = self.path.as_deref() == Some(path);
+        let same = self.path.as_deref().is_some_and(|own| same_file(own, path));
         let base = if same { self.base.as_ref() } else { None };
         let report = store.save_changes(path, base, &self.doc)?;
         self.path = Some(path.to_path_buf());
@@ -185,6 +186,12 @@ impl Session {
     pub fn title(&self) -> &str {
         &self.doc.info.name
     }
+}
+
+/// `true` si las dos rutas son el mismo archivo, aunque estén escritas distinto
+/// (mayúsculas en Windows, enlaces, `..`).
+fn same_file(a: &Path, b: &Path) -> bool {
+    a == b || matches!((a.canonicalize(), b.canonicalize()), (Ok(x), Ok(y)) if x == y)
 }
 
 /// Las primeras claves de una lista, para un aviso.

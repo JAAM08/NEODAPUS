@@ -6,8 +6,8 @@ use std::str::FromStr;
 use chrono::NaiveDate;
 use neodapus_app::{Opened, ProjectDocument, ProjectStore, SaveReport, SavedBase, StoreFailure};
 use neodapus_domain::{
-    Catalog, ContractInfo, CustomFieldKind, FileKind, FinancialSettings, MAX_ID, Party, Percent, ProjectInfo,
-    Responsible, RoundingPolicy, RoundingStrategy, TenderInfo, TenderKind, WorkType,
+    ContractInfo, CustomFieldKind, FileKind, FinancialSettings, MAX_ID, Party, Percent, ProjectInfo, Responsible,
+    RoundingPolicy, RoundingStrategy, TenderInfo, TenderKind, WorkType,
 };
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior, params};
 use rust_decimal::Decimal;
@@ -15,6 +15,7 @@ use rust_decimal::Decimal;
 use crate::catalog_read::read_catalog;
 use crate::catalog_schema::{create_triggers, damaged, drop_triggers, tables_of, verify_data, verify_schema};
 use crate::catalog_write::{SaveError, compare_marks, write_all};
+use crate::conflict;
 use crate::connection::{copy, open_for_reading, open_in_memory, open_rw};
 use crate::migrations::{current_version, latest_version, migrate};
 use crate::nodes::{Tree, TreeWriter, read_tree};
@@ -592,6 +593,9 @@ pub(crate) fn open_checked(path: &Path, kind: FileKind, notices: &mut Vec<String
     // Se abre en solo lectura: abrir o previsualizar una obra no modifica el
     // archivo, y funciona aunque esté en una carpeta sin permiso de escritura.
     let mut conn = open_for_reading(path)?;
+    // Todo se lee en una sola transacción: si otra sesión guarda mientras tanto,
+    // no se mezcla parte de lo anterior con parte de lo nuevo.
+    conn.execute_batch("BEGIN").map_err(fail("no se pudo leer el archivo"))?;
     check_identity(&conn, kind)?;
     check_integrity(&conn)?;
     if current_version(&conn).map_err(fail("lectura"))? < latest_version(kind) {
@@ -613,8 +617,9 @@ pub(crate) fn open_checked(path: &Path, kind: FileKind, notices: &mut Vec<String
 pub(crate) enum WriteMode {
     /// El archivo es el que se leyó: solo los cambios.
     Changes,
-    /// Es el mismo archivo, pero otra sesión lo guardó: el catálogo se compara
-    /// con lo que hay ahora y se actualiza en sitio, con todas sus protecciones.
+    /// Es el mismo archivo, pero otra sesión lo guardó sin tocar el catálogo
+    /// (si lo tocó, [`crate::conflict`] ya rechazó el guardado): el catálogo se
+    /// actualiza en sitio y el resto se reescribe (D-033).
     Merge,
     /// Archivo nuevo, otro archivo o un esquema anterior: contenido completo.
     Replace,
@@ -661,7 +666,13 @@ impl SqliteStore {
         }
         tx.pragma_update(None, "application_id", crate::APPLICATION_ID).map_err(fail("configuración"))?;
         let on_disk = full_token(&tx)?;
-        let base = base.filter(|b| !b.token.is_empty());
+        // Antes de escribir nada: lo que otra sesión haya cambiado en el catálogo
+        // no se borra ni se sobrescribe. Sin base es un archivo elegido por el
+        // usuario para sustituirlo («Guardar como», obra nueva).
+        if let Some(b) = base {
+            let known = conflict::Known { token: &b.token, catalog: &b.doc.catalog };
+            conflict::check(&tx, kind, on_disk.as_deref(), known, !applied.is_empty(), CONTEXT)?;
+        }
         let mode = write_mode(on_disk.as_deref(), base.map(|b| b.token.as_str()), !applied.is_empty());
         let token = new_token();
         if mode != WriteMode::Replace {
@@ -672,10 +683,9 @@ impl SqliteStore {
             (WriteMode::Changes, Some(b)) => {
                 crate::incremental::write_changes(&tx, &b.doc, doc).map_err(|e| e.into_failure(CONTEXT))?
             }
-            (WriteMode::Merge, _) => {
-                verify_data(&tx)?;
-                let current: Catalog = read_catalog(&tx, kind)?;
-                let rows = crate::catalog_write::write_changes(&tx, &current, &doc.catalog)
+            // El catálogo del archivo es el de la base: se acaba de comprobar.
+            (WriteMode::Merge, Some(b)) => {
+                let rows = crate::catalog_write::write_changes(&tx, &b.doc.catalog, &doc.catalog)
                     .map_err(|e| e.into_failure(CONTEXT))?;
                 rows + Self::write_project_tables(&tx, doc).map_err(fail(CONTEXT))?
             }
@@ -719,7 +729,11 @@ impl ProjectStore for SqliteStore {
     fn open(&self, path: &Path) -> Result<Opened, StoreFailure> {
         let mut notices = Vec::new();
         let conn = open_checked(path, FileKind::Project, &mut notices)?;
-        Ok(Opened { doc: Self::read(&conn)?, notices })
+        let doc = Self::read(&conn)?;
+        // De la misma lectura que el contenido: si otra sesión guarda justo
+        // ahora, la marca sigue siendo la de lo que se leyó.
+        let token = full_token(&conn)?;
+        Ok(Opened { doc, notices, token })
     }
 
     fn backup(&self, source: &Path, destination: &Path) -> Result<(), StoreFailure> {

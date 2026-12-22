@@ -41,6 +41,9 @@ CREATE TABLE family (
     sort_index INTEGER NOT NULL DEFAULT 0
 );
 CREATE UNIQUE INDEX family_sibling_name ON family (IFNULL(parent_id, 0), name_norm);
+-- El anterior es sobre una expresión: no sirve para buscar hijos por
+-- `parent_id`, que es lo que hace la llave foránea al borrar una familia.
+CREATE INDEX family_parent ON family (parent_id);
 
 CREATE TABLE supplier (
     id        INTEGER PRIMARY KEY,

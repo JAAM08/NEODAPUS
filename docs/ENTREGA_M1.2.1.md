@@ -1,7 +1,8 @@
 # Entrega M1.2.1 · Modelo de datos, migraciones y tipos de archivo
 
-> **Estado: lista para la revisión de Antonio. No está cerrada.** Diseño
-> aprobado: `DISEÑO_M1.2.md`, revisión 2.4 (`cd446ef`). M1.2.2 no está iniciada.
+> **Estado: corregida tras la auditoría (C30 y C31) y pendiente de aprobación.
+> No está cerrada.** Diseño aprobado: `DISEÑO_M1.2.md`, revisión 2.4
+> (`cd446ef`). M1.2.2 no está iniciada.
 
 ## 1. Resultado
 
@@ -16,9 +17,7 @@ nuevas ni forma de editar recursos desde el programa (eso llega en M1.2.3).
 ## 2. Criterios de aceptación (§10), prueba y resultado
 
 Las pruebas están en `crates/neodapus-store/src`; cada una guarda, cierra y
-vuelve a abrir el archivo. Los
-resultados son de la corrida 51113474292 de GitHub Actions (22/12/2026), sobre
-`a813442`; en Linux también se corrieron en el equipo de desarrollo.
+vuelve a abrir el archivo. Resultados de la CI: ver §4.
 
 | Criterio | Prueba | Linux | Windows |
 |---|---|---|---|
@@ -42,60 +41,152 @@ resultados son de la corrida 51113474292 de GitHub Actions (22/12/2026), sobre
 | **Apertura.** Trigger o índice quitado (uno por uno, todos), `code_norm` incoherente, clave temporal | `tests_files::a_file_changed_outside_the_program_is_rejected` | Pasa | Pasa |
 | Biblioteca abierta como obra y obra como biblioteca | `tests_files::a_library_is_not_a_project_and_the_other_way_around` | Pasa | Pasa |
 | Ida y vuelta sin pérdida de cada tabla con valores límite, en obra y en biblioteca | `tests_files::every_table_of_a_project_survives_with_its_limit_values`, `::a_library_is_created_read_and_saved_in_place` | Pasa | Pasa |
+| **Dos sesiones** sobre el mismo archivo (C31): ver §3 | `tests_conflict`, 13 pruebas | Pasa | En la CI de este commit |
+| **Índice utilizable en cada llave foránea** (C30): ver §3 | `tests_files::every_foreign_key_of_the_catalog_has_an_index`, `::deleting_a_family_uses_the_index_by_parent_and_names_stay_unique` | Pasa | En la CI de este commit |
 | Mismo catálogo en los dos tipos de archivo (§8.5) | `tests_files::the_catalog_schema_is_the_same_in_both_file_types` | Pasa | Pasa |
 
 **Comprobación pendiente del diseño (§8.7):** SQLite se comporta como se
 esperaba. Cuando la cascada borra el registro inicial o los bytes de un adjunto,
 la fila padre ya no existe. No hizo falta la variante B.
 
-## 3. Verificación general (22/12/2026)
+## 3. Correcciones de la auditoría
+
+### C30 · Índice de `family.parent_id`
+
+Se agregó `CREATE INDEX family_parent ON family (parent_id)`. El índice único
+`family_sibling_name` sigue igual: es sobre una expresión, garantiza nombres
+únicos entre hermanos y no sirve para buscar hijos. La prueba de índices ya no
+tiene la excepción y, además de exigir el índice, revisa con `EXPLAIN QUERY PLAN`
+que SQLite lo use en las 23 llaves foráneas de la obra y las 22 de la biblioteca.
+Otra prueba comprueba, en el programa que SQLite ejecuta para borrar una familia,
+que abre `family_parent`.
+
+### C31 · Datos perdidos entre sesiones
+
+**Causa.** Al guardar sobre un archivo que otra sesión había cambiado, se
+comparaba el archivo con el documento. Lo que el documento no conocía parecía
+eliminado por el usuario y se borraba. Se reprodujo en `a813442`: un adjunto
+agregado por B desaparecía cuando A guardaba.
+
+**Corrección** (`store/src/conflict.rs`). Dentro de la transacción y antes de
+escribir se comparan la base de la sesión, el catálogo del archivo y el documento.
+Si el del archivo no es exactamente el de la base, el guardado se rechaza. La
+comparación es del catálogo completo, incluidos los bytes de los adjuntos y los
+contadores, y no de una lista de tablas. Por eso lo que después se elimina es
+siempre algo que la sesión conocía y decidió quitar. No se fusiona nada.
+
+Mensaje, en el caso A: «otra sesión modificó el catálogo de este archivo y esta
+sesión no conoce esos cambios (documentos adjuntos: 1 alta). No se escribió nada
+y sus cambios siguen aquí, sin guardar. Abra nuevamente el archivo para resolver
+el conflicto; si no quiere perder lo suyo, antes guárdelo con otro nombre».
+
+**Otros caminos parecidos que se encontraron y se cerraron:**
+
+| Camino | Antes | Ahora |
+|---|---|---|
+| Recursos, familias, campos, monedas y fórmulas creados o cambiados por otra sesión, y cambios en el mismo registro | Se borraban o ganaba la última | Conflicto |
+| Dos sesiones abren una obra de esquema 1 a 4 y la otra la actualiza al guardar | Se reescribía completa, sin comparar | Conflicto |
+| El archivo se sustituyó por otra obra con el mismo nombre | Se reescribía completo | Conflicto, si el catálogo es otro |
+| La otra sesión guarda entre la lectura del contenido y la de su marca | La sesión tomaba la marca nueva con el contenido viejo | Contenido y marca salen de una sola transacción de lectura |
+| «Guardar como» sobre el propio archivo, con la ruta escrita de otra forma | Se trataba como otro archivo | Se reconoce y se compara |
+| Biblioteca abierta en dos sesiones | Igual que la obra | Conflicto, también por nombre o descripción |
+
+**Pruebas nuevas** (`tests_conflict`). En los casos A a D y en los demás del
+catálogo, `assert_conflict` comprueba que el archivo quede igual byte por byte,
+que los bytes de cada adjunto sean idénticos, que no haya registros huérfanos, que
+la sesión siga con sus cambios (se deshacen, se rehacen y se guardan con otro
+nombre) y que al reabrir se pueda seguir trabajando.
+
+| Prueba | Escenario |
+|---|---|
+| `case_a_an_attachment_added_by_another_session_is_kept` | Caso A |
+| `case_b_a_quote_and_its_lines_added_by_another_session_are_kept` | Caso B |
+| `case_c_the_attachment_of_a_new_quote_is_kept_with_its_bytes` | Caso C |
+| `case_d_a_supplier_with_a_new_attachment_is_not_deleted` | Caso D, con un proveedor libre y con uno que ya tenía cotización y adjunto |
+| `any_other_catalog_change_by_another_session_is_kept` | 22 altas, cambios y bajas en las demás tablas |
+| `both_sessions_changing_the_same_record_is_a_conflict` | Las dos cambian el mismo registro, o usan el mismo identificador para recursos distintos |
+| `two_sessions_that_open_a_file_of_a_previous_schema_do_not_overwrite_each_other` | Obras de esquema 1 a 4 |
+| `a_previous_version_of_the_program_saving_meanwhile_is_noticed` | La otra sesión es de una versión de M1.1 |
+| `a_file_replaced_by_another_project_is_not_overwritten` | Archivo sustituido o borrado |
+| `the_token_of_an_open_file_belongs_to_what_was_read` | Guardado ajeno durante la lectura |
+| `two_sessions_on_a_library_do_not_lose_data_either` | Biblioteca |
+| `a_change_outside_the_catalog_still_follows_the_rule_of_m1_1` | Presupuesto cambiado por otra sesión: regla D-033 |
+| `a_session_saved_twice_keeps_knowing_what_it_wrote` | Una sola sesión nunca recibe un conflicto por lo que ella misma guardó |
+
+Para comprobar que las pruebas detectan la falla se quitó cada corrección por
+separado: sin la comparación fallan 11 de las 13 (las otras dos cubren lo que no
+debe dar conflicto) y sin el índice fallan las dos de índices.
+
+`two_sessions_on_the_same_file_never_lose_history`, de `a813442`, se sustituyó por
+estas: aceptaba que un cambio ajeno en la ficha se perdiera.
+
+## 4. Verificación general
+
+**Commit auditado, `a813442078b24778b1c70de51692095b0f682d39`.** Corrida
+51113474292 de GitHub Actions, 4 de 4 trabajos correctos: compilación y pruebas de
+Windows; formato, Clippy y pruebas de Linux; recorrido de interfaz en Linux; y
+prueba del ejecutable real en Windows. 225 pruebas en Linux y 225 en Windows;
+recorrido 62 de 62 y prueba de uso 99 de 99 en los dos; ejecutable Release de
+Windows compilado.
+
+**Commit con las correcciones.** Su corrida de CI se anota al terminar.
+
+En el equipo de desarrollo (Linux, 22/12/2026):
 
 - Formato y Clippy con `-D warnings`: sin avisos.
-- `cargo test --workspace --locked`: 225 pruebas pasan, ninguna falla (dominio
-  71, cálculo 17, servicios 55, persistencia 70, escritorio 12). Al cierre de
-  M1.1 eran 158. Otras 3 no corren en esa orden: la ayuda de la prueba del corte,
-  que la lanza la propia prueba; una medición de tiempos; y la del Mini Súper.
-- Aceptación del Mini Súper con los datos privados: pasa, cuadra al centavo igual
-  que al cierre de M1.1.
-- Recorrido automático 62 de 62 y prueba de uso 99 de 99 con el ejecutable. Las
-  capturas nuevas se compararon con las del repositorio: solo cambian las horas,
-  los tamaños de archivo y la posición de la hoja en la 38, así que se conservan
-  las que había y se agrega la 39.
-- **CI (corrida 51113474292, `a813442`): 4 de 4 trabajos en verde.** Las mismas
-  225 pruebas pasan en Linux y en Windows; recorrido 62 de 62 y prueba de uso
-  99 de 99 en Linux y con el ejecutable Release de Windows.
-- **Solo en Linux:** la aceptación del Mini Súper (sus datos no están en el
-  repositorio), la medición de tiempos y la captura 39.
-- **Tiempo en Windows:** las pruebas de archivos tardan 234 s en la CI; en Linux,
-  9 s. Son cientos de guardados pequeños y ninguna falla. No se midió cuánto tarda
-  un guardado normal en un equipo con Windows; el rendimiento se revisa en M1.2.9.
+- `cargo test --workspace --locked`: 238 pruebas pasan, ninguna falla (dominio
+  71, cálculo 17, servicios 55, persistencia 83, escritorio 12). Las pruebas de
+  M1.1 siguen pasando. Otras 3 no corren en esa orden: la ayuda de la prueba del
+  corte, que la lanza la propia prueba; una medición de tiempos; y la del Mini
+  Súper.
+- Recorrido 62 de 62 y prueba de uso 99 de 99 con el ejecutable.
+- **Mini Súper:** depende de datos privados que no están en el repositorio. El
+  resultado (cuadra al centavo) es de la prueba local en Linux; no corre en la CI
+  ni se ha corrido en Windows.
+- Con 10,000 recursos (compilación optimizada): abrir 0.4 s, guardar un precio
+  0.05 s, cambiar las 10,000 claves 0.6 s, eliminar 3,000 0.6 s.
 
-Con 10,000 recursos (compilación optimizada, equipo de desarrollo): abrir 0.4 s,
-guardar un precio 0.05 s, cambiar las 10,000 claves 0.6 s, eliminar 3,000 0.6 s.
+**Rendimiento en Windows: pendiente de medir.** Las pruebas de persistencia de la
+corrida 51113474292 duraron 234 s en Windows. Es la duración de esa suite, con
+cientos de archivos y guardados; no mide un guardado. El tiempo de guardado en una
+PC con Windows se mide aparte, en M1.2.9.
 
-## 4. Cambios en pruebas de M1.1
+## 5. Cambios en pruebas de M1.1
 
 Siguen todas, con las mismas comprobaciones. Cambió la preparación de cuatro que
 dañaban el archivo escribiendo en `resource` desde fuera: ahora los triggers lo
 impiden, así que primero los quitan y luego los reponen. La de esquema 3 arma su
 archivo con las migraciones publicadas en vez de retroceder uno nuevo.
 
-## 5. Huecos del diseño que se resolvieron al programar
+## 6. Huecos del diseño que se resolvieron al programar
 
 Ninguno cambia una regla ni una garantía aprobada. Para confirmar en la revisión:
 
 1. **Guardar como con claves repetidas heredadas (D-052).** Escribe el archivo
    completo en una transacción, como la migración, y lo verifica antes de
    confirmar.
-2. **Dos sesiones sobre el mismo archivo (D-053).** Si la otra registró precios
-   u homologaciones que esta no conoce, no guarda y pide usar otro nombre.
+2. **Dos sesiones sobre el mismo archivo.** D-053 se sustituyó por D-058 con la
+   corrección de C31 (§3).
 3. **Costo sin fecha en obras anteriores (D-054).** Recibe la fecha del día, con
    aviso.
-4. **Ocho índices más (D-056).** Sin ellos, eliminar muchos recursos tardaba
+4. **Nueve índices más (D-056 y D-060).** Sin ellos, eliminar muchos recursos tardaba
    mucho.
 5. **Un archivo con triggers ajenos se rechaza (D-057).**
 
-## 6. Lo que no se puede hacer todavía
+## 7. Pendientes y limitaciones
+
+- **Presupuesto en dos sesiones, por decidir.** Si la otra sesión cambió solo el
+  presupuesto, la hoja, las versiones o los datos generales, la última que guarda
+  gana y lo otro se pierde sin aviso. Es la regla D-033, aprobada en M1.1, y una
+  prueba de M1.1 la fija; no se cambió (D-059). La misma comparación serviría
+  para rechazar también ese caso.
+- **Sin fusión.** Un conflicto se resuelve a mano: guardar lo propio con otro
+  nombre, abrir de nuevo el archivo y repetir el cambio.
+- **Archivos guardados con el ejecutable de `a813442`.** No tienen el índice nuevo
+  y este programa los rechaza al abrir. No afecta a las obras de M1.1.
+- **Rendimiento de guardado en Windows:** sin medir (§4).
+
+## 8. Lo que no se puede hacer todavía
 
 - Capturar, editar o eliminar recursos desde la interfaz: M1.2.3.
 - Evaluar fórmulas de costo y capturar las tres monedas: M1.2.2.

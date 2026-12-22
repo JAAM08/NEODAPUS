@@ -219,24 +219,76 @@ fn the_catalog_schema_is_the_same_in_both_file_types() {
 #[test]
 fn every_foreign_key_of_the_catalog_has_an_index() {
     // Sin índice, cada borrado recorre la tabla entera (3,000 de 10,000
-    // recursos tardaban 14 s; con ellos, menos de 1 s).
+    // recursos tardaban 14 s; con ellos, menos de 1 s). Un índice de expresión,
+    // como el de nombres entre hermanos, no cuenta: SQLite no lo usa para buscar
+    // por la columna. Por eso además se comprueba el plan de cada búsqueda.
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("i.neodapus");
-    SqliteStore.save(&path, &project(Catalog::default())).unwrap();
-    let c = external(&path);
-    let first = |sql: String| -> BTreeSet<String> {
-        c.prepare(&sql).unwrap().query_map([], |r| r.get(0)).unwrap().collect::<Result<_, _>>().unwrap()
-    };
-    for t in CATALOG_TABLES {
-        let t = t.name;
-        let mut indexed = first(format!("SELECT name FROM pragma_table_info('{t}') WHERE pk = 1"));
-        indexed.extend(first(format!(
-            "SELECT x.name FROM pragma_index_list('{t}') l JOIN pragma_index_info(l.name) x WHERE x.seqno = 0 AND x.name IS NOT NULL"
-        )));
-        for column in first(format!("SELECT \"from\" FROM pragma_foreign_key_list('{t}')")) {
-            // `family.parent_id` va en el índice de nombre entre hermanos, como expresión.
-            assert!(indexed.contains(&column) || (t, column.as_str()) == ("family", "parent_id"), "{t}.{column}");
+    let (obra, lib) = (dir.path().join("i.neodapus"), dir.path().join("i.neodapuslib"));
+    SqliteStore.save(&obra, &project(Catalog::default())).unwrap();
+    save_library(&lib, None, &LibraryDocument::default());
+    for (path, kind, expected) in [(&obra, FileKind::Project, 23), (&lib, FileKind::Library, 22)] {
+        let c = external(path);
+        let first = |sql: String| -> BTreeSet<String> {
+            c.prepare(&sql).unwrap().query_map([], |r| r.get(0)).unwrap().collect::<Result<_, _>>().unwrap()
+        };
+        let mut keys = 0;
+        for t in tables_of(kind) {
+            let t = t.name;
+            let mut indexed = first(format!("SELECT name FROM pragma_table_info('{t}') WHERE pk = 1"));
+            indexed.extend(first(format!(
+                "SELECT x.name FROM pragma_index_list('{t}') l JOIN pragma_index_info(l.name) x
+                  WHERE x.seqno = 0 AND x.name IS NOT NULL"
+            )));
+            for column in first(format!("SELECT \"from\" FROM pragma_foreign_key_list('{t}')")) {
+                assert!(indexed.contains(&column), "{t}.{column} no tiene índice");
+                // La misma búsqueda que hace SQLite al borrar la fila padre.
+                let plan: Vec<String> = c
+                    .prepare(&format!("EXPLAIN QUERY PLAN SELECT rowid FROM {t} WHERE {column} = ?1"))
+                    .unwrap()
+                    .query_map([1], |r| r.get("detail"))
+                    .unwrap()
+                    .collect::<Result<_, _>>()
+                    .unwrap();
+                let searches = plan.iter().all(|p| p.starts_with("SEARCH") && p.contains(&format!("({column}=?")));
+                let by_rowid = plan.iter().all(|p| p.contains("INTEGER PRIMARY KEY (rowid=?)"));
+                assert!(plan.len() == 1 && (searches || by_rowid), "{t}.{column}: {plan:?}");
+                keys += 1;
+            }
         }
+        assert_eq!(keys, expected, "llaves foráneas revisadas");
+    }
+}
+
+#[test]
+fn deleting_a_family_uses_the_index_by_parent_and_names_stay_unique() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("f.neodapus");
+    SqliteStore.save(&path, &project(rich_catalog(FileKind::Project))).unwrap();
+    let c = conn(&path);
+    // El programa que SQLite ejecuta al borrar abre el índice nuevo.
+    let root: i64 =
+        c.query_row("SELECT rootpage FROM sqlite_master WHERE name = 'family_parent'", [], |r| r.get(0)).unwrap();
+    let opened: Vec<i64> = c
+        .prepare("EXPLAIN DELETE FROM family WHERE id = 1")
+        .unwrap()
+        .query_map([], |r| Ok((r.get::<_, String>("opcode")?, r.get::<_, i64>("p2")?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .filter(|(op, _)| op == "OpenRead")
+        .map(|(_, page)| page)
+        .collect();
+    assert!(opened.contains(&root), "al borrar una familia se busca por family_parent: {opened:?}, {root}");
+    // Las dos garantías conviven: nombres únicos entre hermanos y RESTRICT.
+    let plain = external(&path);
+    crate::catalog_schema::drop_triggers(&plain).unwrap();
+    plain.pragma_update(None, "foreign_keys", true).unwrap();
+    for (sql, why) in [
+        ("INSERT INTO family (id, name, name_norm) VALUES (90, 'ACERO', 'acero')", "UNIQUE constraint failed"),
+        ("INSERT INTO family (id, parent_id, name, name_norm) VALUES (90, 2, 'v', 'varilla')", "UNIQUE constraint"),
+        ("DELETE FROM family WHERE id = 1", "FOREIGN KEY constraint failed"),
+    ] {
+        let e = plain.execute_batch(sql).unwrap_err().to_string();
+        assert!(e.contains(why), "{sql}: {e}");
     }
 }
 

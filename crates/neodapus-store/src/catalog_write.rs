@@ -708,7 +708,7 @@ fn check_append_only(base: &Catalog, doc: &Catalog) -> Result<(), SaveError> {
         };
         if new.len() < old.len() || old.iter().zip(new).any(|(a, b)| !same(a, b)) {
             return rule(format!(
-                "el historial de precios de «{}» en el archivo tiene registros que esta sesión no conoce; guarde con otro nombre para no perderlos",
+                "el historial de precios de «{}» solo se agrega; sus registros no se borran ni se modifican",
                 r.code
             ));
         }
@@ -719,9 +719,7 @@ fn check_append_only(base: &Catalog, doc: &Catalog) -> Result<(), SaveError> {
             && MergeRecord { reverted_at: m.reverted_at, note: m.note.clone(), ..o.clone() } == *m
     };
     if !merges.removed.is_empty() || merges.changed.iter().any(|(o, m)| !only_reverted(o, m)) {
-        return rule(
-            "los registros de homologación del archivo no se borran ni se modifican; guarde con otro nombre".into(),
-        );
+        return rule("los registros de homologación no se borran ni se modifican; solo se anota su reversión".into());
     }
     for (o, a) in diff(&base.attachments, &doc.attachments).changed {
         if (o.owner, &o.data, &o.hash, &o.hash_algorithm, o.added)
@@ -736,8 +734,10 @@ fn check_append_only(base: &Catalog, doc: &Catalog) -> Result<(), SaveError> {
     Ok(())
 }
 
-/// Guarda en sitio las diferencias entre `base` (lo que hay en el archivo) y
-/// `doc`, dentro de la transacción de quien la llama.
+/// Guarda en sitio las diferencias entre `base` y `doc`, dentro de la transacción
+/// de quien la llama. `base` debe ser lo que hay en el archivo **y** lo que la
+/// sesión conocía: lo que falta en `doc` se elimina como decisión del usuario.
+/// Quien la llama lo asegura con [`crate::conflict::check`].
 pub(crate) fn write_changes(tx: &Transaction<'_>, base: &Catalog, doc: &Catalog) -> Saved {
     if base == doc {
         return Ok(0);

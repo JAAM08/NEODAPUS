@@ -1,0 +1,563 @@
+//! Dos sesiones sobre el mismo archivo (C31): nada que una haya guardado en el
+//! catálogo se pierde cuando la otra, que no lo conoce, guarda después.
+//!
+//! En cada caso la sesión A y la B abren la misma obra, B guarda y A intenta
+//! guardar. Se comprueba que A recibe un conflicto, que el archivo queda igual
+//! **byte por byte**, que conserva todo lo de B y que A conserva lo suyo.
+
+use std::path::{Path, PathBuf};
+
+use neodapus_app::{Command, LibraryDocument, ProjectDocument, ProjectStore, SavedBase, Session};
+use neodapus_domain::*;
+use rusqlite::Connection;
+
+use crate::testkit::*;
+use crate::tests_in_place::{check_file, edit, open, set_codes};
+use crate::{SqliteLibraryStore, SqliteStore};
+use ResourceKind as K;
+
+type Change<'a> = &'a dyn Fn(&mut Catalog);
+/// Nombre, lo que hace la otra sesión y lo que debe nombrar el conflicto.
+type Case = (&'static str, Box<dyn Fn(&mut Catalog)>, &'static str);
+type LibraryCase = (Box<dyn Fn(&mut LibraryDocument)>, &'static str);
+
+/// El resultado de una operación del catálogo que la prueba no necesita.
+fn done<T>(_: T) {}
+
+const FOREIGN: &str = "otra sesión modificó el catálogo";
+
+fn mat(c: &Catalog, code: &str) -> ResourceId {
+    id_of(c, K::Material, code)
+}
+
+/// Obra con filas en todas las tablas y un recurso cuyo precio no coincide con
+/// su historial: al abrirla, la sesión real ya trae una corrección sin guardar
+/// (RN-19), que es un cambio de catálogo sin relación con los de las pruebas.
+fn shared_file() -> (tempfile::TempDir, PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("compartida.neodapus");
+    let mut doc = project(rich_catalog(FileKind::Project));
+    doc.budget.insert(None, None, BudgetNode::group("01", "Preliminares")).unwrap();
+    SqliteStore.save(&path, &doc).unwrap();
+    tamper(&path, "UPDATE resource SET cost_national = '1.25' WHERE code = 'L-AUX'");
+    (dir, path)
+}
+
+fn orphans(c: &Connection) -> i64 {
+    let broken: i64 = c.query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| r.get(0)).unwrap();
+    let blobs: i64 = c
+        .query_row(
+            "SELECT (SELECT count(*) FROM attachment WHERE id NOT IN (SELECT attachment_id FROM attachment_blob))
+                  + (SELECT count(*) FROM attachment_blob WHERE attachment_id NOT IN (SELECT id FROM attachment))",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    broken + blobs
+}
+
+/// B hace `theirs` y guarda; A hace `mine` e intenta guardar. `what` es lo que
+/// debe nombrar el conflicto.
+fn assert_conflict(case: &str, theirs: Change<'_>, mine: Change<'_>, what: &str) {
+    let (_dir, path) = shared_file();
+    let (a, b) = (open(&path), open(&path));
+    // Una sesión real, con un cambio propio en el presupuesto y otro en el catálogo.
+    let mut session = Session::open(&SqliteStore, &path).unwrap();
+    let id = session.doc().budget.roots()[0];
+    let text = NodeValue::Text("De la sesión A".into());
+    session.execute(Command::SetField { id, field: NodeField::Description, value: text }).unwrap();
+    let unsaved = session.doc().clone();
+    assert_ne!(unsaved.catalog, a.doc.catalog, "trae la corrección de precio sin guardar");
+
+    let mut b_doc = b.doc.clone();
+    theirs(&mut b_doc.catalog);
+    assert_ne!(b_doc.catalog, b.doc.catalog, "{case}: B cambia algo");
+    assert!(SqliteStore.save_changes(&path, Some(&b), &b_doc).unwrap().incremental, "{case}");
+    let bytes = std::fs::read(&path).unwrap();
+
+    let untouched = |who: &str, e: String| {
+        assert!(e.contains(FOREIGN) && e.contains(what), "{case} ({who}): {e}");
+        assert!(e.contains("Abra nuevamente el archivo") && e.contains("sin guardar"), "{case} ({who}): {e}");
+        assert_eq!(std::fs::read(&path).unwrap(), bytes, "{case} ({who}): el archivo no cambia ni un byte");
+    };
+    // A, con su cambio en el catálogo.
+    let mut a_doc = a.doc.clone();
+    mine(&mut a_doc.catalog);
+    assert_ne!(a_doc.catalog, a.doc.catalog, "{case}: A cambia algo");
+    let kept = a_doc.clone();
+    untouched("almacén", SqliteStore.save_changes(&path, Some(&a), &a_doc).unwrap_err().0);
+    assert_eq!(a_doc, kept);
+    // A, como la usa el programa: con Guardar y con «Guardar como» sobre su archivo.
+    untouched("Guardar", session.save(&SqliteStore).unwrap_err().to_string());
+    untouched("Guardar como", session.save_as(&SqliteStore, &path).unwrap_err().to_string());
+    assert!(session.is_dirty(), "{case}: siguen los cambios sin guardar");
+    assert_eq!(session.doc(), &unsaved);
+    assert_eq!(session.path(), Some(path.as_path()));
+
+    // Al reabrir está todo lo de B: relaciones, tablas y bytes de cada adjunto.
+    check_file(&path, &b_doc);
+    let c = conn(&path);
+    assert_eq!(orphans(&c), 0, "{case}: sin registros huérfanos");
+    for f in b_doc.catalog.attachments.all() {
+        let sql = "SELECT data FROM attachment_blob WHERE attachment_id = ?1";
+        let data: Vec<u8> = c.query_row(sql, [f.id as i64], |r| r.get(0)).unwrap();
+        assert_eq!(data, f.data.bytes(), "{case}: bytes de «{}»", f.file_name);
+    }
+    drop(c);
+
+    // Lo de A no se pierde: se deshace, se rehace y se guarda con otro nombre.
+    session.undo().unwrap();
+    session.redo().unwrap();
+    let copy = path.with_file_name("copia.neodapus");
+    session.save_as(&SqliteStore, &copy).unwrap();
+    check_file(&copy, &unsaved);
+    assert_eq!(std::fs::read(&path).unwrap(), bytes, "{case}: guardar la copia no toca el original");
+    // Y al abrir de nuevo el archivo se puede seguir trabajando.
+    let again = open(&path);
+    let mut doc = again.doc.clone();
+    edit(&mut doc.catalog, mat(&b_doc.catalog, "001"), |r| r.specs = "Después del conflicto".into());
+    assert!(SqliteStore.save_changes(&path, Some(&again), &doc).unwrap().incremental);
+    check_file(&path, &doc);
+}
+
+/// Cambio de A sin relación con lo que hace B.
+fn unrelated(c: &mut Catalog) {
+    let id = mat(c, "L-MAT");
+    edit(c, id, |r| r.description = "Otra descripción".into());
+}
+
+fn new_quote(c: &mut Catalog) -> u64 {
+    let q = Quote { id: 0, folio: "F-9".into(), voided: false, ..c.quotes.get(1).unwrap().clone() };
+    // El contador de las cotizaciones de prueba está en su límite.
+    let mut rows = c.quotes.all().to_vec();
+    rows.push(Quote { id: 3, ..q });
+    c.quotes = Table::from_stored(rows).unwrap();
+    c.quotes.set_next_id(MAX_ID + 1).unwrap();
+    let l = c.quote_lines.get(1).unwrap().clone();
+    c.quote_lines.add(QuoteLine { quote: 3, resource: mat(c, "L-MAT"), ..l }).unwrap();
+    3
+}
+
+fn pdf(owner: AttachmentOwner) -> Attachment {
+    attachment(owner, "de la otra sesión.pdf", (0..=255u8).rev().cycle().take(40_000).collect())
+}
+
+#[test]
+fn case_a_an_attachment_added_by_another_session_is_kept() {
+    let theirs = |c: &mut Catalog| {
+        let owner = AttachmentOwner::Resource(mat(c, "001"));
+        c.attachments.add(pdf(owner)).unwrap();
+    };
+    assert_conflict("caso A", &theirs, &unrelated, "documentos adjuntos: 1 alta");
+}
+
+#[test]
+fn case_b_a_quote_and_its_lines_added_by_another_session_are_kept() {
+    let theirs = |c: &mut Catalog| done(new_quote(c));
+    assert_conflict("caso B", &theirs, &unrelated, "cotizaciones: 1 alta; renglones de cotización: 1 alta");
+}
+
+#[test]
+fn case_c_the_attachment_of_a_new_quote_is_kept_with_its_bytes() {
+    let theirs = |c: &mut Catalog| {
+        let q = new_quote(c);
+        c.attachments.add(pdf(AttachmentOwner::Quote(q))).unwrap();
+    };
+    assert_conflict("caso C", &theirs, &unrelated, "documentos adjuntos: 1 alta");
+}
+
+#[test]
+fn case_d_a_supplier_with_a_new_attachment_is_not_deleted() {
+    // Un proveedor que A sí podría eliminar según lo que conoce: sin
+    // cotizaciones, adjuntos ni recursos.
+    let (_dir, path) = shared_file();
+    let first = open(&path);
+    let mut doc = first.doc.clone();
+    let free = doc.catalog.suppliers.add(Supplier::new("Proveedor libre")).unwrap();
+    SqliteStore.save_changes(&path, Some(&first), &doc).unwrap();
+    let (a, b) = (open(&path), open(&path));
+    let mut b_doc = b.doc.clone();
+    b_doc.catalog.attachments.add(pdf(AttachmentOwner::Supplier(free))).unwrap();
+    SqliteStore.save_changes(&path, Some(&b), &b_doc).unwrap();
+    let bytes = std::fs::read(&path).unwrap();
+    let mut a_doc = a.doc.clone();
+    a_doc.catalog.suppliers.remove(free).unwrap();
+    a_doc.catalog.check().unwrap();
+    let e = SqliteStore.save_changes(&path, Some(&a), &a_doc).unwrap_err().0;
+    assert!(e.contains(FOREIGN) && e.contains("documentos adjuntos: 1 alta"), "{e}");
+    assert!(!e.contains("FOREIGN KEY"), "se detecta antes de intentar borrar: {e}");
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    assert!(a_doc.catalog.suppliers.get(free).is_none(), "A conserva su cambio");
+    check_file(&path, &b_doc);
+    assert_eq!(orphans(&conn(&path)), 0);
+
+    // El mismo caso con un proveedor que ya tenía cotización y adjunto, y A
+    // quitando también todo lo que conocía de él.
+    let theirs = |c: &mut Catalog| {
+        c.attachments.add(pdf(AttachmentOwner::Supplier(2))).unwrap();
+    };
+    let mine = |c: &mut Catalog| {
+        c.quote_lines.remove(2).unwrap();
+        c.quotes.remove(2).unwrap();
+        c.attachments.remove(2).unwrap();
+        c.suppliers.remove(2).unwrap();
+        c.check().unwrap();
+    };
+    assert_conflict("caso D", &theirs, &mine, "documentos adjuntos: 1 alta");
+}
+
+#[test]
+fn any_other_catalog_change_by_another_session_is_kept() {
+    // Altas, cambios y bajas en cada tabla del catálogo.
+    let cases: Vec<Case> = vec![
+        (
+            "recurso nuevo",
+            Box::new(|c| done(add(c, res(8001, K::Material, "DE-B")))),
+            "recursos: 1 alta; historial de precios: 1 alta",
+        ),
+        (
+            "recurso cambiado",
+            Box::new(|c| {
+                let id = mat(c, "001");
+                edit(c, id, |r| r.specs = "De B".into())
+            }),
+            "recursos: 1 cambio",
+        ),
+        (
+            "claves intercambiadas",
+            Box::new(|c| {
+                let (a, b) = (mat(c, "001"), mat(c, "R-COTIZADO"));
+                set_codes(c, &[(a, "R-COTIZADO"), (b, "001")])
+            }),
+            "recursos: 2 cambios",
+        ),
+        (
+            "recurso eliminado",
+            Box::new(|c| {
+                let id = id_of(c, K::Labor, "001");
+                done(c.remove_resource(id).unwrap())
+            }),
+            "recursos: 1 baja; historial de precios: 1 baja",
+        ),
+        (
+            "precio nuevo",
+            Box::new(|c| {
+                let id = mat(c, "001");
+                reprice(c, id, price("150"), PriceChange::Captured, None)
+            }),
+            "historial de precios: 1 alta",
+        ),
+        (
+            "nota de un precio",
+            Box::new(|c| {
+                let id = mat(c, "001");
+                let r = c.prices.of(id).unwrap().records()[0].id;
+                c.prices.set_note(id, r, "De B").unwrap()
+            }),
+            "historial de precios: 1 cambio",
+        ),
+        ("familia nueva", Box::new(|c| done(c.families.add(None, "De B").unwrap())), "familias: 1 alta"),
+        (
+            "familia renombrada",
+            Box::new(|c| {
+                let f = c.families.get(1).unwrap().clone();
+                done(c.families.update(Family { name: "De B".into(), ..f }).unwrap())
+            }),
+            "familias: 1 cambio",
+        ),
+        ("familia eliminada", Box::new(|c| done(c.families.remove(3).unwrap())), "familias: 1 baja"),
+        ("proveedor nuevo", Box::new(|c| done(c.suppliers.add(Supplier::new("De B")).unwrap())), "proveedores: 1 alta"),
+        (
+            "proveedor cambiado",
+            Box::new(|c| {
+                let s = c.suppliers.get(1).unwrap().clone();
+                done(c.suppliers.replace(Supplier { phone: "1".into(), ..s }).unwrap())
+            }),
+            "proveedores: 1 cambio",
+        ),
+        (
+            "cotización anulada",
+            Box::new(|c| {
+                let q = c.quotes.get(1).unwrap().clone();
+                done(c.quotes.replace(Quote { voided: true, ..q }).unwrap())
+            }),
+            "cotizaciones: 1 cambio",
+        ),
+        (
+            "cotización eliminada",
+            Box::new(|c| {
+                c.quote_lines.remove(2).unwrap();
+                done(c.quotes.remove(2).unwrap())
+            }),
+            "cotizaciones: 1 baja; renglones de cotización: 1 baja",
+        ),
+        (
+            "renglón cambiado",
+            Box::new(|c| {
+                let l = c.quote_lines.get(2).unwrap().clone();
+                done(c.quote_lines.replace(QuoteLine { original_price: money("9"), ..l }).unwrap())
+            }),
+            "renglones de cotización: 1 cambio",
+        ),
+        (
+            "datos de un adjunto",
+            Box::new(|c| {
+                let a = c.attachments.get(1).unwrap().clone();
+                done(c.attachments.replace(Attachment { description: "De B".into(), ..a }).unwrap())
+            }),
+            "documentos adjuntos: 1 cambio",
+        ),
+        (
+            "adjunto sustituido por otro contenido",
+            Box::new(|c| {
+                let a = c.attachments.remove(1).unwrap();
+                done(
+                    c.attachments
+                        .add(Attachment { hash: "otra".into(), data: AttachmentBlob::new(vec![9; 50]), ..a })
+                        .unwrap(),
+                )
+            }),
+            "documentos adjuntos: 1 alta, 1 baja",
+        ),
+        ("adjunto eliminado", Box::new(|c| done(c.attachments.remove(3).unwrap())), "documentos adjuntos: 1 baja"),
+        (
+            "homologación revertida",
+            Box::new(|c| {
+                let m = c.merges.get(1).unwrap().clone();
+                done(c.merges.replace(MergeRecord { reverted_at: Some(at(40)), ..m }).unwrap())
+            }),
+            "homologaciones: 1 cambio",
+        ),
+        (
+            "campo nuevo",
+            Box::new(|c| {
+                let f = c.fields.get(1).unwrap().clone();
+                done(c.fields.add(ResourceField { name: "De B".into(), ..f }).unwrap())
+            }),
+            "campos del catálogo: 1 alta",
+        ),
+        (
+            "tipo de cambio",
+            Box::new(|c| c.currencies.foreign.as_mut().unwrap().factor = "0.06".parse().unwrap()),
+            "monedas o fórmulas",
+        ),
+        (
+            "fórmula general",
+            Box::new(|c| done(c.formulas.set(K::Tool, CostPart::National, "costo").unwrap())),
+            "monedas o fórmulas",
+        ),
+        // Alta y baja en la misma sesión: solo queda usado un identificador.
+        (
+            "identificador usado",
+            Box::new(|c| {
+                let id = c.suppliers.add(Supplier::new("X")).unwrap();
+                done(c.suppliers.remove(id).unwrap())
+            }),
+            "identificadores del catálogo",
+        ),
+    ];
+    for (name, theirs, what) in &cases {
+        assert_conflict(name, theirs.as_ref(), &unrelated, what);
+    }
+}
+
+#[test]
+fn both_sessions_changing_the_same_record_is_a_conflict() {
+    let both = |text: &'static str| {
+        move |c: &mut Catalog| {
+            let id = mat(c, "001");
+            edit(c, id, |r| r.description = text.into());
+            let s = c.suppliers.get(1).unwrap().clone();
+            c.suppliers.replace(Supplier { contact: text.into(), ..s }).unwrap();
+            let a = c.attachments.get(1).unwrap().clone();
+            c.attachments.replace(Attachment { file_name: format!("{text}.pdf"), ..a }).unwrap();
+        }
+    };
+    assert_conflict("mismo registro", &both("De B"), &both("De A"), "recursos: 1 cambio");
+    // Aunque A haya tomado el mismo identificador para otra cosa.
+    let new = |n: u64, code: &'static str| move |c: &mut Catalog| done(add(c, res(n, K::Material, code)));
+    assert_conflict("mismo identificador", &new(8101, "DE-B"), &new(8102, "DE-A"), "recursos: 1 alta");
+}
+
+#[test]
+fn a_change_outside_the_catalog_still_follows_the_rule_of_m1_1() {
+    // D-033, aprobada en M1.1: el presupuesto cambiado por otra sesión se
+    // reescribe. Nada del catálogo se pierde: en el archivo es el de la base.
+    let (_dir, path) = shared_file();
+    let (a, b) = (open(&path), open(&path));
+    let mut b_doc = b.doc.clone();
+    b_doc.budget.insert(None, None, BudgetNode::group("02", "De B")).unwrap();
+    SqliteStore.save_changes(&path, Some(&b), &b_doc).unwrap();
+    let mut a_doc = a.doc.clone();
+    unrelated(&mut a_doc.catalog);
+    let gone = mat(&a_doc.catalog, "L-MAT");
+    let r = SqliteStore.save_changes(&path, Some(&a), &a_doc).unwrap();
+    assert!(!r.incremental);
+    check_file(&path, &a_doc);
+    // Lo que A sí conocía se elimina porque A lo decidió.
+    let a = SavedBase { doc: a_doc.clone(), token: r.token };
+    a_doc.catalog.remove_resource(gone).unwrap();
+    assert!(SqliteStore.save_changes(&path, Some(&a), &a_doc).unwrap().incremental);
+    check_file(&path, &a_doc);
+}
+
+/// Obra de un esquema anterior escrita por su propia versión.
+fn legacy_file(version: i32) -> (tempfile::TempDir, PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("anterior.neodapus");
+    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/datos");
+    std::fs::copy(data.join(format!("esquema-{version}.neodapus")), &path).unwrap();
+    (dir, path)
+}
+
+fn edit_budget(s: &mut Session, text: &str) {
+    let id = s.doc().budget.roots()[0];
+    let value = NodeValue::Text(text.into());
+    s.execute(Command::SetField { id, field: NodeField::Description, value }).unwrap();
+}
+
+#[test]
+fn two_sessions_that_open_a_file_of_a_previous_schema_do_not_overwrite_each_other() {
+    for version in 1..=4 {
+        let (_dir, path) = legacy_file(version);
+        let mut a = Session::open(&SqliteStore, &path).unwrap();
+        // B la actualiza al esquema 5 al guardar y luego agrega un adjunto.
+        let mut b = Session::open(&SqliteStore, &path).unwrap();
+        edit_budget(&mut b, "De B");
+        b.save(&SqliteStore).unwrap();
+        let base = open(&path);
+        let mut doc = base.doc.clone();
+        let owner = AttachmentOwner::Resource(mat(&doc.catalog, "MAT-001"));
+        doc.catalog.attachments.add(pdf(owner)).unwrap();
+        SqliteStore.save_changes(&path, Some(&base), &doc).unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        // A tiene otros `uid` para los mismos recursos: no puede sustituirlos.
+        edit_budget(&mut a, "De A");
+        let e = a.save(&SqliteStore).unwrap_err().to_string();
+        assert!(e.contains(FOREIGN), "esquema {version}: {e}");
+        assert!(a.is_dirty());
+        assert_eq!(std::fs::read(&path).unwrap(), bytes, "esquema {version}");
+        check_file(&path, &doc);
+        assert_eq!(orphans(&conn(&path)), 0);
+    }
+}
+
+#[test]
+fn a_previous_version_of_the_program_saving_meanwhile_is_noticed() {
+    // La otra sesión es de una versión de M1.1: guarda sin subir el esquema.
+    let (_dir, path) = legacy_file(4);
+    let old_save = |sql: &str, token: &str| {
+        external(&path)
+            .execute_batch(&format!("{sql}; UPDATE app_meta SET value = '{token}' WHERE key = 'save_token'"))
+            .unwrap()
+    };
+    let mut a = Session::open(&SqliteStore, &path).unwrap();
+    edit_budget(&mut a, "De A");
+    old_save("UPDATE resource SET cost = '1' WHERE id = 1", "otra-1");
+    let bytes = std::fs::read(&path).unwrap();
+    let e = a.save(&SqliteStore).unwrap_err().to_string();
+    assert!(e.contains(FOREIGN) && a.is_dirty(), "{e}");
+    assert_eq!(std::fs::read(&path).unwrap(), bytes, "sigue en su esquema, sin cambios");
+    // Si solo cambió el presupuesto, vale la regla de M1.1.
+    let mut a = Session::open(&SqliteStore, &path).unwrap();
+    edit_budget(&mut a, "De A");
+    old_save("UPDATE budget_node SET description = 'De B' WHERE id = 1", "otra-2");
+    a.save(&SqliteStore).unwrap();
+    check_file(&path, a.doc());
+}
+
+#[test]
+fn a_file_replaced_by_another_project_is_not_overwritten() {
+    let (_dir, path) = shared_file();
+    let a = open(&path);
+    // Otra obra guardada con el mismo nombre mientras A la tenía abierta.
+    let mut other = project(Catalog::default());
+    add(&mut other.catalog, res(8201, K::Material, "OTRA-OBRA"));
+    SqliteStore.save(&path, &other).unwrap();
+    let bytes = std::fs::read(&path).unwrap();
+    let mut doc = a.doc.clone();
+    unrelated(&mut doc.catalog);
+    let e = SqliteStore.save_changes(&path, Some(&a), &doc).unwrap_err().0;
+    assert!(e.contains(FOREIGN), "{e}");
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    // Si el archivo se borró, no hay nada que perder: se vuelve a crear.
+    std::fs::remove_file(&path).unwrap();
+    SqliteStore.save_changes(&path, Some(&a), &doc).unwrap();
+    check_file(&path, &doc);
+}
+
+#[test]
+fn the_token_of_an_open_file_belongs_to_what_was_read() {
+    let (_dir, path) = shared_file();
+    let opened = SqliteStore.open(&path).unwrap();
+    assert_eq!(opened.token, SqliteStore.save_token(&path));
+    // B guarda después de que A leyó y antes de que A guarde: la marca de A
+    // sigue siendo la anterior, no la que tiene ahora el archivo.
+    let b = open(&path);
+    let mut doc = b.doc.clone();
+    doc.catalog.suppliers.add(Supplier::new("De B")).unwrap();
+    SqliteStore.save_changes(&path, Some(&b), &doc).unwrap();
+    assert_ne!(opened.token, SqliteStore.save_token(&path));
+    let a = SavedBase { doc: opened.doc.clone(), token: opened.token.unwrap() };
+    assert!(SqliteStore.save_changes(&path, Some(&a), &opened.doc).unwrap_err().0.contains("proveedores: 1 alta"));
+    // Mientras una conexión lee, otra no puede cambiar a la mitad lo que lee.
+    let reading = crate::sqlite::open_checked(&path, FileKind::Project, &mut Vec::new()).unwrap();
+    let writer = conn(&path);
+    writer.busy_timeout(std::time::Duration::from_millis(50)).unwrap();
+    let e = writer.execute("UPDATE app_meta SET value = 'x' WHERE key = 'save_token'", []).unwrap_err();
+    assert!(e.to_string().contains("locked"), "{e}");
+    drop(reading);
+    writer.execute("UPDATE app_meta SET value = 'x' WHERE key = 'save_token'", []).unwrap();
+}
+
+#[test]
+fn two_sessions_on_a_library_do_not_lose_data_either() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("compartida.neodapuslib");
+    let doc = LibraryDocument { info: LibraryInfo::default(), catalog: rich_catalog(FileKind::Library) };
+    SqliteLibraryStore.save(&path, None, &doc).unwrap();
+    let changes: Vec<LibraryCase> = vec![
+        (
+            Box::new(|d| done(d.catalog.attachments.add(pdf(AttachmentOwner::Supplier(1))).unwrap())),
+            "documentos adjuntos: 1 alta",
+        ),
+        (Box::new(|d| done(new_quote(&mut d.catalog))), "cotizaciones: 1 alta"),
+        (Box::new(|d| d.info.name = "De B".into()), "nombre o descripción"),
+    ];
+    for (theirs, what) in changes {
+        let (a, b) = (SqliteLibraryStore.open(&path).unwrap(), SqliteLibraryStore.open(&path).unwrap());
+        let mut b_doc = b.doc.clone();
+        theirs(&mut b_doc);
+        assert!(SqliteLibraryStore.save(&path, Some(&b), &b_doc).unwrap().incremental);
+        let bytes = std::fs::read(&path).unwrap();
+        let mut a_doc = a.doc.clone();
+        unrelated(&mut a_doc.catalog);
+        let e = SqliteLibraryStore.save(&path, Some(&a), &a_doc).unwrap_err().0;
+        assert!(e.contains(FOREIGN) && e.contains(what), "{e}");
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        assert_eq!(SqliteLibraryStore.open(&path).unwrap().doc, b_doc);
+        assert_eq!(orphans(&conn(&path)), 0);
+        // Vuelve a la original para el siguiente caso.
+        std::fs::remove_file(&path).unwrap();
+        SqliteLibraryStore.save(&path, None, &doc).unwrap();
+    }
+}
+
+#[test]
+fn a_session_saved_twice_keeps_knowing_what_it_wrote() {
+    // Guardar varias veces seguidas en la misma sesión nunca da un conflicto.
+    let (_dir, path) = shared_file();
+    let mut s = Session::open(&SqliteStore, &path).unwrap();
+    for i in 0..3 {
+        edit_budget(&mut s, &format!("Cambio {i}"));
+        s.save(&SqliteStore).unwrap();
+        assert!(s.last_save().unwrap().incremental);
+    }
+    // «Guardar como» sobre su propio archivo, escrito de otra forma.
+    edit_budget(&mut s, "Otra ruta");
+    let own = path.parent().unwrap().join(".").join(path.file_name().unwrap());
+    s.save_as(&SqliteStore, &own).unwrap();
+    assert!(s.last_save().unwrap().incremental, "es el mismo archivo");
+    let doc: ProjectDocument = s.doc().clone();
+    check_file(&path, &doc);
+}

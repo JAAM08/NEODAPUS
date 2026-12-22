@@ -23,7 +23,7 @@ struct File {
     base: SavedBase,
 }
 
-fn open(path: &Path) -> SavedBase {
+pub(crate) fn open(path: &Path) -> SavedBase {
     SavedBase { doc: SqliteStore.load(path).unwrap(), token: SqliteStore.save_token(path).unwrap() }
 }
 
@@ -70,7 +70,7 @@ fn content(path: &Path) -> Dump {
 
 /// El archivo es válido, abre igual a `doc`, no tiene claves temporales y cada
 /// tabla es idéntica a la de un archivo escrito de cero.
-fn check_file(path: &Path, doc: &ProjectDocument) {
+pub(crate) fn check_file(path: &Path, doc: &ProjectDocument) {
     let c = conn(path);
     verify_schema(&c, FileKind::Project).unwrap();
     verify_data(&c).unwrap();
@@ -91,7 +91,7 @@ fn check_file(path: &Path, doc: &ProjectDocument) {
 
 /// Claves nuevas para varios recursos a la vez, como las deja una serie de
 /// ediciones: cada uno pasa primero por una clave libre.
-fn set_codes(c: &mut Catalog, codes: &[(ResourceId, &str)]) {
+pub(crate) fn set_codes(c: &mut Catalog, codes: &[(ResourceId, &str)]) {
     for pass in 0..2 {
         for (i, (id, code)) in codes.iter().enumerate() {
             let mut r = c.resources.get(*id).unwrap().clone();
@@ -101,7 +101,7 @@ fn set_codes(c: &mut Catalog, codes: &[(ResourceId, &str)]) {
     }
 }
 
-fn edit(c: &mut Catalog, id: ResourceId, f: impl FnOnce(&mut Resource)) {
+pub(crate) fn edit(c: &mut Catalog, id: ResourceId, f: impl FnOnce(&mut Resource)) {
     let mut r = c.resources.get(id).unwrap().clone();
     f(&mut r);
     c.replace_resource(r).unwrap();
@@ -400,41 +400,6 @@ fn a_session_keeps_its_unsaved_changes_when_saving_fails() {
     check_file(&f.path, &doc);
     let again = Session::open(&SqliteStore, &f.path).unwrap();
     assert!(!again.is_dirty() && again.notices().is_empty());
-}
-
-#[test]
-fn two_sessions_on_the_same_file_never_lose_history() {
-    let c = rich_catalog(FileKind::Project);
-    let f = File::new(&c);
-    let id = id_of(&c, K::Material, "R-COTIZADO");
-    let (mine, theirs) = (f.base.clone(), f.base.clone());
-    // Otra sesión renombra un recurso y guarda.
-    let mut other = theirs.doc.clone();
-    set_codes(&mut other.catalog, &[(id, "R-OTRO")]);
-    let r = SqliteStore.save_changes(&f.path, Some(&theirs), &other).unwrap();
-    assert!(r.incremental);
-    // Esta guarda lo suyo: gana la última, comparando contra el archivo.
-    let mut doc = mine.doc.clone();
-    set_codes(&mut doc.catalog, &[(id_of(&c, K::Material, "L-MAT"), "L-MAT-2")]);
-    let r2 = SqliteStore.save_changes(&f.path, Some(&mine), &doc).unwrap();
-    assert!(!r2.incremental);
-    check_file(&f.path, &doc);
-
-    // Pero si la otra registró un precio, guardar encima lo borraría: se niega.
-    let theirs = open(&f.path);
-    let mut other = theirs.doc.clone();
-    reprice(&mut other.catalog, id, price("150"), PriceChange::Captured, None);
-    SqliteStore.save_changes(&f.path, Some(&theirs), &other).unwrap();
-    let before = dump_file(&f.path);
-    let mine = SavedBase { doc: doc.clone(), token: r2.token };
-    set_codes(&mut doc.catalog, &[(id, "R-MÍO")]);
-    let e = SqliteStore.save_changes(&f.path, Some(&mine), &doc).unwrap_err();
-    assert!(e.0.contains("registros que esta sesión no conoce") && e.0.contains("otro nombre"), "{e}");
-    assert_eq!(dump_file(&f.path), before);
-    // Con otro nombre sí se guarda completo.
-    let copy = f.path.with_file_name("copia.neodapus");
-    SqliteStore.save_changes(&copy, Some(&mine), &doc).unwrap();
-    check_file(&copy, &doc);
 }
 
 #[test]
