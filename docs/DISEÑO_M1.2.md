@@ -5,8 +5,8 @@
 > pruebas, dependencias ni datos. M1.2 no ha empezado: este documento se
 > revisa y aprueba antes de programar M1.2.1.
 >
-> Revisión 2.2 (correcciones de consistencia técnica) · 21/12/2026 · Base del
-> repositorio: `main` en `03e2ae6` (revisión 2.1 de este documento) sobre el
+> Revisión 2.3 (correcciones de consistencia técnica) · 22/12/2026 · Base del
+> repositorio: `main` en `51f1fac` (revisión 2.2 de este documento) sobre el
 > cierre de M1.1 (`e7ff9b7`, bitácora D-050) · Esquema de obra vigente: versión 4.
 > M1.2.1 no está autorizada: esta revisión queda lista para una nueva auditoría
 > y aprobación de Antonio.
@@ -19,6 +19,7 @@
 | 2 | 21/12/2026 | Se aplican los dictámenes de Antonio a las 16 decisiones (§14) y la corrección sobre «Matrices donde se usa»; se sincroniza todo el documento: clave única por naturaleza, biblioteca `.neodapuslib`, tres monedas con el tipo de cambio en la dirección de OPUS, fórmulas de costo de los recursos en M1.2, IVA en cotizaciones, eliminación que protege la información histórica, consulta de utilización con fuente simulada, entregas reorganizadas en nueve |
 | 2.1 | 21/12/2026 | Antonio aprueba DP‑17 (SHA‑256 con `sha2`) y DP‑18 (pestaña Monedas); se anotan como aprobadas. No queda ninguna decisión de diseño pendiente |
 | 2.2 | 21/12/2026 | **Correcciones de consistencia técnica** tras la auditoría de Antonio, sin cambiar DP‑1 a DP‑18. (1) La unicidad por naturaleza dependía de que `legacy_dup` y `code_norm` fueran honestos: ahora la garantizan en SQLite una función de normalización registrada en cada conexión, triggers que impiden falsear `code_norm` o poner la marca heredada, la promoción del ancla y el índice parcial (§8.4). (2) El guardado borraba y reinsertaba recursos, lo que rompe las llaves foráneas: ahora actualiza en sitio, con claves temporales para los intercambios (§8.4.6). (3) El costo final aplicaba la fórmula antes de convertir, al revés de la pág. 238: ahora se convierte, se aplica la fórmula a cada parte y se suma, con análisis por capas del manual y ejemplo numérico (§3.5, §4.3, RN‑15, RN‑23). (4) El historial y su invariante se contradecían al cambiar factores o fórmulas: ahora se separan datos capturados y derivados, cada registro guarda una fotografía de sus parámetros y la invariante compara solo lo capturado (RN‑16 a RN‑21). (5) Un recurso que estuvo en una homologación revertida podía tratarse como eliminable y las llaves foráneas no decían qué se borra: ahora cualquier registro de homologación impide eliminar, nada histórico cae en cascada y se define cómo se elimina el registro inicial (RN‑44 a RN‑48, §8.7). Además, el título de §2.3 y la revisión completa de consistencia (Anexo C, C18 a C25) |
+| 2.3 | 22/12/2026 | Tres hallazgos más de la auditoría de Antonio, sin cambiar DP‑1 a DP‑18. (A) `legacy_dup = NULL` eludía el trigger y el índice parcial, porque en SQLite una comparación con NULL no activa el `RAISE`: la columna pasa a `INTEGER NOT NULL DEFAULT 0` con `CHECK`, el trigger comprueba `IS NULL`, y las demás columnas que deciden un trigger quedan `NOT NULL` (§8.3, §8.4.4). (B) Un `DELETE` desde una conexión sin `neodapus_norm` podía borrar algunos recursos: `resource_protect_delete` llama a la función siempre y cada tabla del catálogo tiene una guardia de conexión (§8.4.3). (C) Los adjuntos de proveedores y cotizaciones podían quedar huérfanos: `attachment` pasa a tener una llave foránea real por dueño, un proveedor con adjuntos se desactiva y una cotización se elimina borrando primero sus adjuntos en la misma transacción (RN‑34, RN‑42, RN‑56, §8.7). Anexo C, C26 a C28 |
 
 ## Índice
 
@@ -949,8 +950,10 @@ Todas [P] salvo marca distinta. Las que vienen de un dictamen llevan [A].
 
 - **RN‑34** Proveedor: nombre obligatorio y único (normalizado); RFC opcional
   con validación de forma; contacto, teléfono, correo, ciudad y notas;
-  activo/inactivo. Se elimina solo si no tiene cotizaciones ni es proveedor por
-  omisión de algún recurso; si no, se desactiva.
+  activo/inactivo. Se elimina solo si no tiene cotizaciones, no es proveedor por
+  omisión de ningún recurso y **no tiene documentos adjuntos**; si no, se
+  desactiva, y sus documentos se conservan. SQLite lo garantiza con llaves
+  RESTRICT desde `quote`, `resource` y `attachment` (§8.7).
 - **RN‑35** Cotización: proveedor y fecha obligatorios; vigencia, folio,
   notas, adjuntos; moneda de la cotización (nacional o extranjera de la obra o
   biblioteca); **tratamiento de IVA por omisión** para sus renglones (sin IVA o
@@ -980,8 +983,18 @@ Todas [P] salvo marca distinta. Las que vienen de un dictamen llevan [A].
   de historial con origen `cotizacion`, ligado al renglón, y una nota que dice
   que se aplicó el precio comparable sin IVA.
 - **RN‑42** Una cotización con algún renglón aplicado no se elimina: se
-  **anula** (queda visible y marcada). Una sin renglones aplicados se elimina
-  con confirmación.
+  **anula** (queda visible y marcada, con sus renglones y documentos). Una sin
+  renglones aplicados se elimina con confirmación, junto con sus renglones y
+  sus documentos adjuntos, en este orden dentro de la misma transacción del
+  guardado: (1) `DELETE FROM attachment WHERE quote_id = ?`, que borra en
+  cascada sus `attachment_blob`; (2) `DELETE FROM quote_line WHERE quote_id =
+  ?`; (3) `DELETE FROM quote WHERE id = ?`. Si un renglón está aplicado, el
+  paso 2 falla por la llave RESTRICT de `price_record`; si quedara un adjunto o
+  un renglón, el paso 3 falla por las llaves RESTRICT; en ambos casos se
+  revierte la transacción entera. Deshacer después de guardar vuelve a insertar
+  la cotización, sus renglones y sus adjuntos con sus mismos ids; para eso el
+  comando conserva los bytes de los adjuntos borrados mientras siga en la pila
+  de deshacer.
 
 ### 5.7 Uso, información relacionada, baja y depuración [A DP‑15]
 
@@ -1058,7 +1071,9 @@ Todas [P] salvo marca distinta. Las que vienen de un dictamen llevan [A].
 
 ### 5.9 Adjuntos [A DP‑7]
 
-- **RN‑56** Pertenecen a un recurso, proveedor o cotización. Se guardan dentro
+- **RN‑56** Pertenecen a exactamente un recurso, proveedor o cotización, con
+  llave foránea real hacia su dueño (§8.3); un adjunto no cambia de dueño. Se
+  guardan dentro
   del archivo (obra o biblioteca). Límites: 25 MB por archivo y 300 MB por
   archivo de obra o biblioteca, medidos en bytes reales leídos (no el tamaño
   que informa el sistema); aviso al 80 %.
@@ -1088,8 +1103,11 @@ Todas [P] salvo marca distinta. Las que vienen de un dictamen llevan [A].
 - **RN‑61** Un adjunto agregado y no guardado vive en la carpeta temporal y se
   escribe en el archivo dentro de la transacción del guardado.
 - **RN‑62** Quitar un adjunto es una acción explícita sobre ese documento, con
-  confirmación, que se deshace en la sesión. Eliminar un recurso nunca quita sus
-  adjuntos: un recurso con adjuntos se desactiva (RN‑45).
+  confirmación, que se deshace en la sesión. Eliminar un recurso o un proveedor
+  nunca quita sus adjuntos: con adjuntos se desactivan (RN‑45, RN‑34). Solo al
+  eliminar una cotización sin renglones aplicados se borran sus adjuntos, de
+  forma explícita y antes que la cotización (RN‑42). Ninguna cascada borra un
+  adjunto; solo sus bytes caen con él.
 - **RN‑63** El respaldo `.zip` y la restauración conservan los adjuntos byte a
   byte (se comprueba el hash después de restaurar).
 
@@ -1589,7 +1607,8 @@ CREATE TABLE supplier (
 );
 
 -- resource: en la obra ya existe (migración 1) y se amplía con ALTER TABLE
--- (§8.5); en la biblioteca se crea completa. Columnas en ambos casos:
+-- (§8.5); en la biblioteca se crea completa. Las columnas que deciden un trigger
+-- o el índice parcial se declaran igual en los dos casos (ver abajo). Todas:
 --   id, kind, code, description, unit,
 --   uid, code_norm, legacy_dup (0/1), user_code, subkind, is_compound, percent_base,
 --   family_id → family, supplier_id → supplier,
@@ -1708,22 +1727,54 @@ CREATE TABLE resource_value (
 
 CREATE TABLE attachment (
     id INTEGER PRIMARY KEY,
-    owner_kind TEXT NOT NULL CHECK (owner_kind IN ('recurso','proveedor','cotizacion')),
-    owner_id INTEGER NOT NULL,
+    -- dueño: exactamente uno, con llave foránea real; nunca se borra en cascada
+    resource_id INTEGER REFERENCES resource (id) ON DELETE RESTRICT,
+    supplier_id INTEGER REFERENCES supplier (id) ON DELETE RESTRICT,
+    quote_id    INTEGER REFERENCES quote (id) ON DELETE RESTRICT,
     file_name TEXT NOT NULL,
     media_type TEXT NOT NULL,                       -- tipo comprobado por firma
     size_bytes INTEGER NOT NULL CHECK (size_bytes BETWEEN 0 AND 26214400),
     hash_algorithm TEXT NOT NULL,
     hash TEXT NOT NULL,
     added TEXT NOT NULL,
-    description TEXT NOT NULL DEFAULT ''
+    description TEXT NOT NULL DEFAULT '',
+    CHECK ((resource_id IS NOT NULL) + (supplier_id IS NOT NULL) + (quote_id IS NOT NULL) = 1)
 );
-CREATE INDEX attachment_owner ON attachment (owner_kind, owner_id);
+CREATE INDEX attachment_resource ON attachment (resource_id) WHERE resource_id IS NOT NULL;
+CREATE INDEX attachment_supplier ON attachment (supplier_id) WHERE supplier_id IS NOT NULL;
+CREATE INDEX attachment_quote ON attachment (quote_id) WHERE quote_id IS NOT NULL;
 CREATE TABLE attachment_blob (
     attachment_id INTEGER PRIMARY KEY REFERENCES attachment (id) ON DELETE CASCADE,
     data BLOB NOT NULL
 );
 ```
+
+Definición obligatoria de las columnas de `resource` que deciden un trigger o
+el índice parcial. En la obra son estas sentencias `ALTER TABLE` (válidas en
+SQLite: sin `UNIQUE` y con valor por omisión no nulo donde hay `NOT NULL`;
+SQLite comprueba cada `CHECK` contra las filas existentes al agregar la
+columna, y todas toman el valor por omisión). En la biblioteca, el `CREATE
+TABLE resource` lleva exactamente las mismas definiciones de columna.
+
+```sql
+ALTER TABLE resource ADD COLUMN uid TEXT NOT NULL DEFAULT '';        -- lo llena el paso de datos
+ALTER TABLE resource ADD COLUMN code_norm TEXT NOT NULL DEFAULT '';  -- lo llena el paso de datos
+ALTER TABLE resource ADD COLUMN legacy_dup INTEGER NOT NULL DEFAULT 0
+    CHECK (typeof(legacy_dup) = 'integer' AND legacy_dup IN (0, 1));
+ALTER TABLE resource ADD COLUMN status TEXT NOT NULL DEFAULT 'activo'
+    CHECK (status IN ('activo','inactivo','homologado'));
+ALTER TABLE resource ADD COLUMN is_compound INTEGER NOT NULL DEFAULT 0
+    CHECK (is_compound IN (0, 1));
+ALTER TABLE resource ADD COLUMN cost_origin TEXT NOT NULL DEFAULT 'capturado'
+    CHECK (cost_origin IN ('capturado','composicion'));
+ALTER TABLE resource ADD COLUMN merged_into INTEGER REFERENCES resource (id) ON DELETE RESTRICT;
+```
+
+En SQLite una comparación con NULL no es verdadera ni falsa, y un `RAISE` cuya
+condición da NULL no se ejecuta; un `CHECK` que da NULL tampoco rechaza. Por
+eso toda columna que interviene en una condición de trigger o en el `WHERE`
+del índice parcial es `NOT NULL`, y los triggers comparan con `IS` / `IS NOT`
+o comprueban `IS NULL` de forma explícita (§8.4.4).
 
 **Solo en la obra:**
 
@@ -1750,9 +1801,13 @@ CREATE INDEX resource_family ON resource (family_id);
 CREATE INDEX resource_status_kind ON resource (status, kind);
 ```
 
-`owner_id` de `attachment` no tiene llave foránea porque apunta a tres tablas;
-el dominio valida que exista, y el trigger `resource_protect_delete` impide
-eliminar un recurso que tenga adjuntos.
+Hasta la revisión 2.2, `attachment` tenía un `owner_id` sin llave foránea
+porque apuntaba a tres tablas, y un proveedor o una cotización podían
+borrarse dejando documentos huérfanos. Ahora tiene una columna con llave
+foránea real por cada tipo de dueño y un `CHECK` que exige exactamente una:
+ningún dueño con adjuntos se puede borrar desde ninguna conexión (RESTRICT), y
+la única cascada sobre documentos es la de los bytes (`attachment_blob`) de un
+adjunto que se está borrando.
 
 ### 8.4 Unicidad, guardado y protección de la historia en SQLite [A DP‑4, DP‑15]
 
@@ -1761,7 +1816,7 @@ eliminar un recurso que tenga adjuntos.
 | Capa | Qué garantiza |
 |---|---|
 | Dominio | `ResourceCatalog` mantiene un índice `(kind, code_norm) → ids`, el conjunto de heredados tal como se leyeron del archivo y la regla de promoción del ancla (RN‑05). Toda alta, edición, pegado, copia, conversión de tipo, restauración o renombre se valida contra **todos** los recursos de la naturaleza (incluidos inactivos, homologados y heredados), con mensajes para el usuario. |
-| SQLite | Las mismas reglas, de modo que ni un error del programa ni una sentencia SQL directa pueden romperlas: función de normalización registrada en cada conexión (§8.4.3), triggers de la clave (§8.4.4), índice único parcial y triggers de la historia y de la eliminación (§8.4.5). |
+| SQLite | Las mismas reglas, de modo que ni un error del programa ni una sentencia SQL directa pueden romperlas: columnas `NOT NULL` con `CHECK` (§8.3), función de normalización registrada en cada conexión y guardias de conexión (§8.4.3), triggers de la clave (§8.4.4), índice único parcial y triggers de la historia y de la eliminación (§8.4.5). |
 | Guardado | Actualiza en sitio, con claves temporales para los intercambios, dentro de una sola transacción (§8.4.6). |
 | Al abrir | Comprueba el esquema y los datos; un archivo incoherente se rechaza como dañado, no se corrige en silencio (§8.4.7). |
 
@@ -1824,10 +1879,33 @@ migración 5) y vuelva a crear los triggers.
   `trusted_schema` estuviera desactivado. Un argumento que no sea texto es
   error.
 - Una herramienta externa (por ejemplo, la consola `sqlite3`) no tiene la
-  función. Puede leer todo, porque `code_norm` es una columna guardada, pero
-  todo `INSERT`, `UPDATE` o `DELETE` sobre `resource` falla con «no such
-  function: neodapus_norm», porque los triggers que se disparan la usan. El
-  archivo falla cerrado: fuera de NEODAPUS no se puede alterar el catálogo.
+  función. Puede leer todo, porque `code_norm` es una columna guardada, pero no
+  puede escribir ninguna tabla del catálogo: cada sentencia dispara un trigger
+  que llama a la función, y SQLite la rechaza al prepararla con «no such
+  function: neodapus_norm». En `resource`, `INSERT` y `UPDATE` pasan por
+  `resource_key_insert` y `resource_key_update`, y `DELETE` por
+  `resource_protect_delete`, que llama a la función siempre, también cuando el
+  recurso no tiene relaciones ni hay heredados que promover (§8.4.5). Las
+  demás tablas del catálogo llevan **guardias de conexión** (abajo). El
+  archivo falla cerrado: fuera de NEODAPUS el catálogo solo se puede leer.
+- Guardias de conexión. Para cada tabla del catálogo (`currency`,
+  `cost_formula`, `family`, `supplier`, `resource_material`, `resource_labor`,
+  `resource_equipment`, `resource_work`, `quote`, `quote_line`,
+  `price_record`, `merge_record`, `merge_source`, `resource_field`,
+  `resource_value`, `attachment`, `attachment_blob`, `resource_origin`), el
+  esquema crea tres triggers, para `INSERT`, `UPDATE` y `DELETE`, generados por
+  el código desde una sola lista y verificados al abrir (§8.4.7). Por ejemplo:
+
+  ```sql
+  CREATE TRIGGER quote_guard_delete BEFORE DELETE ON quote
+  BEGIN SELECT neodapus_norm(''); END;
+  ```
+
+  Dentro de NEODAPUS la llamada no hace nada; fuera, impide preparar la
+  sentencia. También se disparan en las cascadas, que dentro de NEODAPUS
+  tienen la función registrada. `app_meta` y las tablas de M1.1 no llevan
+  guardias en M1.2; la verificación al abrir valida lo que el catálogo toma de
+  `app_meta`.
 - `PRAGMA foreign_keys = ON` en cada conexión, como hoy. `PRAGMA
   recursive_triggers` se deja en su valor por omisión (desactivado); los
   triggers están diseñados para eso.
@@ -1844,7 +1922,9 @@ BEGIN
     SELECT RAISE(ABORT, 'neodapus: code_norm no corresponde a la clave')
      WHERE NEW.code_norm IS NOT neodapus_norm(NEW.code);
     SELECT RAISE(ABORT, 'neodapus: un recurso nuevo no entra como repetición heredada')
-     WHERE NEW.legacy_dup IS NOT 0;
+     WHERE NEW.legacy_dup IS NOT 0;                -- también rechaza NULL
+    SELECT RAISE(ABORT, 'neodapus: uid inválido')
+     WHERE length(NEW.uid) IS NOT 36;
 END;
 
 CREATE TRIGGER resource_key_update BEFORE UPDATE ON resource
@@ -1854,7 +1934,8 @@ BEGIN
     SELECT RAISE(ABORT, 'neodapus: el uid no cambia')
      WHERE NEW.uid IS NOT OLD.uid;
     SELECT RAISE(ABORT, 'neodapus: la marca de repetición heredada no se pone')
-     WHERE NEW.legacy_dup NOT IN (0, 1) OR (OLD.legacy_dup = 0 AND NEW.legacy_dup = 1);
+     WHERE NEW.legacy_dup IS NULL OR NEW.legacy_dup NOT IN (0, 1)
+        OR (OLD.legacy_dup = 0 AND NEW.legacy_dup IS NOT 0);
     SELECT RAISE(ABORT, 'neodapus: un recurso que cambia de clave o de naturaleza deja de ser heredado')
      WHERE NEW.legacy_dup = 1 AND (NEW.kind IS NOT OLD.kind OR NEW.code_norm IS NOT OLD.code_norm);
     SELECT RAISE(ABORT, 'neodapus: una repetición heredada necesita el ancla de su grupo')
@@ -1887,6 +1968,12 @@ END;
 CREATE UNIQUE INDEX resource_kind_code_unique ON resource (kind, code_norm) WHERE legacy_dup = 0;
 ```
 
+Con `legacy_dup` `NOT NULL` y su `CHECK` (§8.3), un `NULL` ya lo rechaza la
+columna; el trigger lo comprueba además con `IS NULL`, porque `NULL NOT IN (0,
+1)` da NULL y no dispararía el `RAISE`. Así, ni un ancla (0 → NULL) ni un
+heredado (1 → NULL) pueden salir del índice parcial ni dejar un grupo sin
+ancla.
+
 Cómo se protege el **ancla**: no se le puede poner la marca (0 → 1 prohibido);
 no puede tener un gemelo sin marca (índice); los heredados de su grupo no
 pueden quedarse sin ella (último `RAISE` de `resource_key_update`); y si sale
@@ -1906,6 +1993,9 @@ La promoción solo cambia `legacy_dup`, así que no vuelve a disparar
 -- Eliminar un recurso: SQLite solo deja pasar el primer renglón de RN‑45.
 CREATE TRIGGER resource_protect_delete BEFORE DELETE ON resource
 BEGIN
+    -- Llama a la función siempre: sin ella (fuera de NEODAPUS) el DELETE no se prepara.
+    SELECT RAISE(ABORT, 'neodapus: code_norm no corresponde a la clave')
+     WHERE neodapus_norm(OLD.code) IS NOT OLD.code_norm;
     SELECT RAISE(ABORT, 'neodapus: recurso homologado; no se elimina')
      WHERE OLD.status = 'homologado';
     SELECT RAISE(ABORT, 'neodapus: el recurso tiene historial de precios; se desactiva')
@@ -1919,7 +2009,7 @@ BEGIN
         OR EXISTS (SELECT 1 FROM merge_source WHERE source_id = OLD.id)
         OR EXISTS (SELECT 1 FROM resource WHERE merged_into = OLD.id);
     SELECT RAISE(ABORT, 'neodapus: el recurso tiene documentos adjuntos; se desactiva')
-     WHERE EXISTS (SELECT 1 FROM attachment WHERE owner_kind = 'recurso' AND owner_id = OLD.id);
+     WHERE EXISTS (SELECT 1 FROM attachment WHERE resource_id = OLD.id);
 END;
 
 -- Historial: solo se agregan registros; de uno existente solo cambia la nota.
@@ -1950,6 +2040,15 @@ WHEN NEW.id IS NOT OLD.id OR NEW.target_id IS NOT OLD.target_id OR NEW.merged_at
 BEGIN SELECT RAISE(ABORT, 'neodapus: de una homologación solo se registra su reversión'); END;
 CREATE TRIGGER merge_source_no_update BEFORE UPDATE ON merge_source
 BEGIN SELECT RAISE(ABORT, 'neodapus: los registros de homologación no se modifican'); END;
+```
+
+```sql
+-- Adjuntos: el dueño no cambia, y los bytes solo se borran con su adjunto.
+CREATE TRIGGER attachment_owner_fixed BEFORE UPDATE OF resource_id, supplier_id, quote_id ON attachment
+BEGIN SELECT RAISE(ABORT, 'neodapus: un adjunto no cambia de dueño'); END;
+CREATE TRIGGER attachment_blob_no_delete BEFORE DELETE ON attachment_blob
+WHEN EXISTS (SELECT 1 FROM attachment WHERE id = OLD.attachment_id)
+BEGIN SELECT RAISE(ABORT, 'neodapus: los bytes de un adjunto solo se borran con él'); END;
 ```
 
 Cotizaciones: un renglón aplicado no se puede borrar porque
@@ -1990,11 +2089,13 @@ motivo. Las bibliotecas usan el mismo código.
 #### 8.4.7 Verificaciones al abrir
 
 1. Se registra la función (§8.4.3) antes de nada.
-2. Los triggers e índices de §8.4.4 y §8.4.5 existen y su SQL es exactamente
-   el esperado para la versión del esquema (comparación con `sqlite_master`).
+2. Los triggers e índices de §8.4.3 (guardias), §8.4.4 y §8.4.5 existen y su
+   SQL es exactamente el esperado para la versión del esquema (comparación con
+   `sqlite_master`), igual que las definiciones de columna de §8.3.
 3. Datos: `code_norm = neodapus_norm(code)` en todos los recursos; cada
-   heredado tiene ancla en su grupo; no hay claves temporales; `uid` válido y
-   único.
+   heredado tiene ancla en su grupo; `legacy_dup` vale 0 o 1 en todos; no hay
+   claves temporales; `uid` válido y único; cada adjunto tiene sus bytes y un
+   solo dueño.
 4. Si 2 o 3 fallan, el archivo se rechaza como dañado con el motivo («el
    catálogo fue modificado fuera de NEODAPUS»), con el mismo tratamiento que hoy
    reciben los datos ilegibles (D‑036). No se repara en silencio: hasta la
@@ -2022,6 +2123,13 @@ su migración, que las ejecuta al final dentro de la misma transacción (§8.5).
 | Intercambiar claves entre recursos | Se admite | Paso 2 del guardado (claves temporales) y paso 3 (claves finales) |
 | Borrar por SQL un registro de historial o de homologación | Se rechaza | `price_record_no_delete`, `merge_record_no_delete`, `merge_source_no_delete` |
 | Borrar por SQL un recurso que estuvo en una homologación revertida | Se rechaza | `resource_protect_delete` y llaves RESTRICT de `merge_record` y `merge_source` |
+| `INSERT` con `legacy_dup = NULL` | Se rechaza | `NOT NULL` y `CHECK` de la columna; además, `NEW.legacy_dup IS NOT 0` en `resource_key_insert` |
+| Cambiar un ancla de 0 a NULL, o un heredado de 1 a NULL | Se rechaza; las marcas del grupo quedan igual | `NOT NULL` y `CHECK`; además, `NEW.legacy_dup IS NULL` en `resource_key_update`. La sentencia se aborta completa |
+| `DELETE` desde una conexión sin la función: recurso sin relaciones, heredado o ancla sin repetidos | Se rechaza | `resource_protect_delete` llama siempre a `neodapus_norm`, así que la sentencia no se prepara |
+| `DELETE` o `UPDATE` desde una conexión sin la función en cualquier otra tabla del catálogo | Se rechaza | Guardias de conexión (§8.4.3) |
+| Eliminar desde NEODAPUS un recurso sin relaciones | Se admite | La función existe y `resource_protect_delete` no encuentra nada que lo impida |
+| Borrar por SQL un proveedor o una cotización con adjuntos | Se rechaza | `attachment.supplier_id` y `attachment.quote_id` son RESTRICT |
+| Borrar por SQL los bytes de un adjunto que sigue existiendo | Se rechaza | `attachment_blob_no_delete` |
 
 #### 8.4.9 Lo que SQLite no puede impedir
 
@@ -2045,8 +2153,9 @@ en una conexión que ya tiene registrada `neodapus_norm` (§8.4.3):
 1. *SQL 5a*, en este orden para que cada referencia exista: crear `currency`,
    `cost_formula`, `family`, `supplier`; luego `ALTER TABLE resource ADD
    COLUMN …` para cada columna nueva de §8.3 (las que referencian otra tabla,
-   con valor por omisión NULL; `status DEFAULT 'activo'`, `legacy_dup DEFAULT
-   0`, `cost_origin DEFAULT 'capturado'`); después las tablas que referencian a
+   con valor por omisión NULL; `uid`, `code_norm`, `legacy_dup`, `status`,
+   `is_compound` y `cost_origin` con la definición `NOT NULL` y `CHECK` de
+   §8.3); después las tablas que referencian a
    `resource`: tablas por tipo, `quote`, `quote_line`, `price_record`,
    `merge_record`, `merge_source`, `resource_field`, `resource_value`,
    `attachment`, `attachment_blob` y `resource_origin`, con las llaves
@@ -2119,6 +2228,9 @@ lo mismo; un archivo de esquema 6 (futuro) se rechaza como hoy.
 | Renglón aplicado y cotización con renglones no se borran | FK RESTRICT |
 | Renglón `con_iva` con tasa para tener precio comparable | Dominio |
 | Adjunto: tamaño, hash, tipo y nombre válidos | Servicio + CHECK de tamaño |
+| Adjunto con exactamente un dueño, que no cambia ni se borra mientras tenga adjuntos | FK RESTRICT + CHECK + trigger `attachment_owner_fixed` |
+| Columnas que deciden triggers o el índice: nunca NULL | `NOT NULL` + `CHECK` (§8.3) |
+| Fuera de NEODAPUS el catálogo solo se lee | Triggers que llaman a `neodapus_norm` y guardias de conexión (§8.4.3) |
 | Eliminación según RN‑45 | Dominio + trigger `resource_protect_delete` + FK RESTRICT (§8.4.5, §8.7) |
 | Llaves foráneas | `PRAGMA foreign_keys = ON` en cada conexión; CASCADE solo en datos dependientes de la ficha (§8.7) |
 | Números y fechas con la forma del programa | Lectura estricta existente (D‑036) |
@@ -2132,9 +2244,9 @@ lo mismo; un archivo de esquema 6 (futuro) se rechaza como hoy.
 | Recurso con usos | No | Se desactiva o se reemplaza |
 | Recurso homologado | No | Se conserva; se puede revertir |
 | Familia con recursos | Sí, tras elegir destino de sus recursos | — |
-| Proveedor con cotizaciones o asignado a recursos | No | Se desactiva |
+| Proveedor con cotizaciones, con documentos adjuntos o asignado a recursos | No | Se desactiva; sus documentos se conservan |
 | Cotización con renglones aplicados | No | Se anula |
-| Cotización sin renglones aplicados | Sí, con confirmación (sus adjuntos con ella) | — |
+| Cotización sin renglones aplicados | Sí, con confirmación: primero sus adjuntos, luego sus renglones y al final la cotización, en la misma transacción (RN‑42) | — |
 | Registro de historial | Solo el registro inicial, junto con su recurso | Se conserva |
 | Adjunto | Solo por acción explícita sobre él, con confirmación; se deshace en la sesión | — |
 | Campo personalizado | Sí, con sus valores y confirmación | — |
@@ -2168,10 +2280,11 @@ su mismo id y `uid`, sus datos y un registro inicial nuevo (origen `alta`, nota
 | `price_record` | `quote_line_id` → `quote_line` | RESTRICT | Un renglón aplicado no se borra |
 | `quote_line` | `resource_id`; `quote_id` → `quote` | RESTRICT en las dos | Ninguna cotización cae en cascada |
 | `quote` | `supplier_id` → `supplier` | RESTRICT | Proveedor con cotizaciones se desactiva |
+| `attachment` | `resource_id`, `supplier_id`, `quote_id` | RESTRICT en las tres | Ningún dueño con adjuntos se borra en ninguna conexión; los adjuntos de una cotización se borran antes y de forma explícita (RN‑42) |
 | `merge_record` | `target_id` | RESTRICT, y un trigger impide borrarlo | Auditoría permanente |
 | `merge_source` | `source_id`; `merge_id` | RESTRICT, y un trigger impide borrarlo | Auditoría permanente |
 | `resource` | `merged_into`, `family_id`, `supplier_id` | RESTRICT | El dominio reasigna antes |
-| `attachment` de recurso | Sin FK (apunta a tres tablas) | — | `resource_protect_delete` impide borrar un recurso con adjuntos |
+| `attachment_blob` (borrado directo) | — | — | `attachment_blob_no_delete` solo deja borrar los bytes cuando su adjunto ya no existe |
 
 Que el recurso ya no exista cuando la cascada borra su registro inicial es el
 comportamiento de SQLite (las acciones de llave foránea se ejecutan después de
@@ -2181,7 +2294,11 @@ RESTRICT, el guardado borra primero el registro inicial con una sentencia
 propia y `price_record_no_delete` lo deja pasar solo si es el único registro
 del recurso y su origen es `alta` o `migracion`. La diferencia es que entonces
 un SQL directo podría borrar un registro inicial suelto; la verificación al
-abrir (RN‑19) lo repondría como `correccion`.
+abrir (RN‑19) lo repondría como `correccion`. La misma prueba cubre
+`attachment_blob_no_delete`, que depende del mismo orden; su variante B es
+borrar primero los bytes con una sentencia propia y dejar pasar el borrado solo
+cuando el adjunto se borra en la misma transacción, condición que la
+verificación al abrir comprueba (cada adjunto tiene sus bytes).
 
 ---
 
@@ -2371,8 +2488,12 @@ siguiente.
     registro se admite; un recurso con solo el registro inicial se elimina y sus
     datos dependientes desaparecen en cascada; una prueba confirma el momento
     de la cascada del registro inicial (§8.7).
-  - *Herramienta externa:* sin la función registrada, las lecturas funcionan y
-    cualquier escritura sobre `resource` falla.
+  - *Marcas con NULL:* `INSERT` con `legacy_dup = NULL`, ancla de 0 a NULL y
+    heredado de 1 a NULL fallan y las marcas del grupo quedan intactas.
+  - *Herramienta externa:* sin la función registrada, las lecturas funcionan;
+    `DELETE` de un recurso sin relaciones, de un heredado y de un ancla sin
+    repetidos falla, igual que cualquier escritura en las demás tablas del
+    catálogo; desde NEODAPUS, la eliminación autorizada sigue funcionando.
   - *Apertura:* un archivo con un trigger quitado, una `code_norm` incoherente
     o una clave temporal se rechaza como dañado; una biblioteca abierta como
     obra y una obra abierta como biblioteca dan el error correcto; ida y vuelta
@@ -2483,8 +2604,10 @@ siguiente.
   queda incompleto, no se compara ni se aplica, y el programa no pone una tasa
   por su cuenta; aplicar deja un registro con la fotografía de parámetros y la
   nota; deshacer antes de guardar lo quita y después de guardar agrega un
-  registro `deshacer`; una cotización aplicada no se elimina, se anula; un proveedor con
-  cotizaciones no se elimina.
+  registro `deshacer`; una cotización aplicada no se elimina, se anula; una
+  cotización sin renglones aplicados se elimina junto con sus renglones y
+  adjuntos en una sola transacción (RN‑42); un proveedor con cotizaciones o
+  con adjuntos no se elimina, se desactiva.
 
 ### M1.2.6 · Biblioteca `.neodapuslib` y F5 contextual
 
@@ -2581,7 +2704,7 @@ siguiente.
 |---|---|
 | Alta y edición | Cada naturaleza y subtipo; clave vacía, con espacios, con salto de línea, de 31 caracteres; descripción o unidad vacía; costo negativo, 10¹², 13 decimales; fecha ilegible o futura |
 | Claves por naturaleza | `001` en material, mano de obra y equipo a la vez (válido); `001` y ` 001 ` en material (rechazado); `Ácido` y `acido` en material (rechazado); `Año` y `Ano` (distintas, válido); clave con espacio sin separación, con ancho completo o con acento escrito aparte; clave con U+E000 o con un carácter invisible (rechazada); repeticiones heredadas que abren y no permiten una tercera; renombrar un heredado a clave libre quita su marca; deshacer después de guardar ese renombre (rechazado con motivo); pegar en Todos con una clave que existe en dos naturalezas pide elegir |
-| Unicidad en SQLite (SQL directo) | Los doce casos de §8.4.8; promoción del ancla con dos y tres heredados al eliminar, renombrar o cambiar de naturaleza el ancla; escritura sin la función registrada (falla); archivo con un trigger quitado o una `code_norm` alterada (rechazado al abrir) |
+| Unicidad en SQLite (SQL directo) | Los casos de §8.4.8; `legacy_dup = NULL` al insertar, ancla de 0 a NULL y heredado de 1 a NULL (rechazados, con las marcas del grupo intactas); `legacy_dup = 2` o `'x'` (rechazado); `DELETE` sin la función de un recurso sin relaciones, de un heredado y de un ancla sin repetidos (rechazados) y el mismo borrado desde NEODAPUS (admitido); escritura sin la función en cada tabla del catálogo (rechazada); promoción del ancla con dos y tres heredados al eliminar, renombrar o cambiar de naturaleza el ancla; escritura sin la función registrada (falla); archivo con un trigger quitado o una `code_norm` alterada (rechazado al abrir) |
 | Guardado en sitio | Intercambio de claves de 2 recursos; rotación de 3 y de 50; cambio de clave de un heredado y de un ancla; recurso con historial, cotizaciones y adjuntos; recursos en homologaciones vigentes y revertidas; lote mixto; fallo provocado después de los pasos 2 y 4; corte del proceso; después de cada uno, cerrar y abrir y comparar ids, `uid` y todas las referencias |
 | Monedas | Obra = nacional; obra = extranjera; obra distinta de ambas; sin extranjera; factor 0, negativo, 10¹², 13 decimales; dirección comprobada con un caso donde multiplicar daría otro resultado; cambio de factor con historial intacto; obra de M1.1 con moneda secundaria migra con advertencia |
 | Fórmulas | Sin fórmula (final = base); general; particular que sustituye; vocabulario fuera de lugar (`indice4` o `costo_nacional` en la nacional); `costo_nacional` en la extranjera; referencia inexistente; ciclo; índice sin capturar; división entre cero; resultado negativo; desbordamiento; parte vacía que no evalúa su fórmula; idéntico en Linux y Windows |
@@ -2596,7 +2719,7 @@ siguiente.
 | Cotizaciones | Sin IVA; con IVA al 16 %; con IVA sin tasa (incompleto); tasa 0 %; tasa 100 %; factor 0 o negativo rechazado; moneda extranjera; vencida; anular aplicada; aplicar con y sin «otra parte en cero» |
 | Homologación | Naturalezas distintas; unidades distintas; origen = destino; ya homologado; destino homologado; revertir tras guardar (el registro se conserva); revertir dos veces (rechazado); deshacer una reversión guardada (homologación nueva); eliminar el destino o un origen después de revertir (se desactivan); usos simulados movidos y regresados |
 | Referencias históricas | Homologar, eliminar y cambiar factores no cambian versiones congeladas (comparación del árbol de versiones) |
-| Adjuntos | 0 bytes; 25 MB exactos; 25 MB + 1; firma que no coincide con la extensión; documento con macros; nombre reservado; blob alterado; respaldo y restauración; copia temporal borrada |
+| Adjuntos | Adjunto sin dueño o con dos (rechazado por `CHECK`); cambiar su dueño (rechazado); eliminar un proveedor con adjuntos (se desactiva; por SQL, rechazado); eliminar una cotización sin renglones aplicados con adjuntos (adjuntos, bytes, renglones y cotización se borran en una transacción; fallo provocado entre pasos deja todo igual); borrar por SQL los bytes de un adjunto existente (rechazado); deshacer la eliminación de la cotización después de guardar (regresa con sus adjuntos y los mismos ids); 0 bytes; 25 MB exactos; 25 MB + 1; firma que no coincide con la extensión; documento con macros; nombre reservado; blob alterado; respaldo y restauración; copia temporal borrada |
 | Campos | Nombre que choca con un campo fijo; calculado sobre costo final; calculado usado en fórmula de costo (rechazado); borrar con valores |
 | Persistencia y migraciones | Cerrar y abrir tras cada operación; migración en memoria sin tocar el archivo hasta guardar; archivos de esquema 1, 2, 3 y 4; esquema 6 rechazado; biblioteca de esquema 1 |
 | Recuperación | Corte durante el guardado de muchos registros, de un intercambio de claves y de un adjunto grande |
@@ -2705,7 +2828,8 @@ impresa (PDF = impresa + 2, según la revisión visual).
 | R12 | Homologación inconsistente cuando lleguen las matrices | Media / alto | Misma naturaleza y unidad; registro de usos movidos; contrato `UsageSource` probado con fuente simulada |
 | R13 | Diseñar de más para M1.3–M1.5 | Media / medio | Solo contrato de usos y tablas por tipo; motores en su etapa |
 | R14 | F5 interfiere con la escritura | Baja / medio | Regla de foco y prueba de uso con teclas reales |
-| R15 | Una conexión sin `neodapus_norm` registrada | Baja / alto | Todas las conexiones se abren en un solo punto del código; prueba que abre obra y biblioteca y escribe; sin la función, la escritura falla cerrada |
+| R15 | Una conexión sin `neodapus_norm` registrada | Baja / alto | Todas las conexiones se abren en un solo punto del código; prueba que abre obra y biblioteca y escribe; sin la función, toda escritura del catálogo falla cerrada (§8.4.3) |
+| R20 | Un valor NULL que una condición de trigger no detecte | Baja / alto | Columnas de decisión `NOT NULL` con `CHECK`; condiciones con `IS` / `IS NOT`; pruebas con NULL en cada trigger |
 | R16 | Momento de la cascada del registro inicial distinto del esperado | Baja / medio | Prueba en M1.2.1; variante B definida (§8.7) |
 | R17 | Normalización incompleta para algún alfabeto, o cambio futuro del algoritmo | Baja / medio | Tabla fija e independiente del compilador; `code_norm_version`; ampliarla exige una migración que recalcula y marca heredadas |
 | R18 | Orden de fórmulas distinto del que aplica OPUS en la práctica | Media / medio | Se sigue el texto literal de la pág. 238; el ejemplo de §4.3 queda como prueba; si una comparación con OPUS mostrara otro orden, se cambia con una nueva `calc_version` sin tocar el historial, que guarda su fotografía |
@@ -2881,7 +3005,7 @@ Revisión 2.2 (auditoría técnica de Antonio):
 
 | # | Contradicción o error | Resolución |
 |---|---|---|
-| C18 | El índice parcial dependía de que `legacy_dup` y `code_norm` fueran honestos: un `INSERT` con `legacy_dup = 1` o una `code_norm` falsa lo eludían, contra el criterio de M1.2.1 de rechazar un duplicado por SQL directo; además, al abrir se «corregían» marcas incoherentes | Función `neodapus_norm` en cada conexión, triggers que validan `code_norm`, prohíben poner la marca, exigen ancla y la promueven; marcas solo desde la migración; un archivo incoherente se rechaza (§8.4, RN‑04, RN‑05) |
+| C18 | El índice parcial dependía de que `legacy_dup` y `code_norm` fueran honestos: un `INSERT` con `legacy_dup = 1` o una `code_norm` falsa lo eludían, contra el criterio de M1.2.1 de rechazar un duplicado por SQL directo; además, al abrir se «corregían» marcas incoherentes | Función `neodapus_norm` en cada conexión, triggers que validan `code_norm`, prohíben poner la marca, exigen ancla y la promueven; marcas solo desde la migración; un archivo incoherente se rechaza (§8.4, RN‑04, RN‑05). Quedó abierto por el caso NULL y se completó en la 2.3 (C26) |
 | C19 | §3.5 y §4.3 aplicaban la fórmula antes de convertir (`F = f_N(C_N)/TC_N + …`), al revés de la pág. 238 | Convertir, aplicar y sumar (RN‑15); análisis por capas del manual (§3.5); ejemplo con los dos órdenes (§4.3); `costo_nacional` para la lectura literal de la fórmula extranjera (RN‑23) |
 | C20 | El guardado en dos pasadas borraba y reinsertaba recursos: con llaves foráneas falla o se lleva datos dependientes, y cambiar ids rompe referencias | Guardado en sitio con claves temporales (§8.4.6) |
 | C21 | RN‑16 decía que cambiar un factor recalcula los costos y no reescribe el historial, y RN‑19 exigía que el último registro coincidiera con la ficha sin decir qué se compara: tras cambiar un factor o una fórmula aparecerían correcciones falsas | Datos capturados contra derivados (RN‑16); fotografía de parámetros y resultados en cada registro (RN‑18); invariante solo sobre lo capturado (RN‑19) |
@@ -2889,3 +3013,11 @@ Revisión 2.2 (auditoría técnica de Antonio):
 | C23 | RN‑20 quitaba el registro al deshacer un cambio de precio también después de guardar, lo que choca con un historial que SQLite protege | Antes de guardar se quita; después se agrega un registro `deshacer` (RN‑20); reglas de deshacer después de guardar en §9.2 |
 | C24 | C4 de la revisión 2.1 afirmaba que leer «cantidad» en los índices 4–6 era un error, pero el texto de la pág. 72 está cortado y sí menciona fórmulas que dan la cantidad en los desgloses | Se presenta como ambigüedad: en M1.2 son variables de la fórmula extranjera; el uso en desgloses se revisa en M1.3 (§3.5 c, T17) |
 | C25 | El título de §2.3 decía «una excepción por decidir» cuando DP‑9 y DP‑18 ya estaban aprobadas | Título y texto corregidos; no queda ninguna mención de decisiones pendientes |
+
+Revisión 2.3 (segunda auditoría de Antonio):
+
+| # | Contradicción o error | Resolución |
+|---|---|---|
+| C26 | `legacy_dup` admitía NULL: `NULL NOT IN (0, 1)` da NULL y no dispara el `RAISE`, y el índice parcial (`WHERE legacy_dup = 0`) deja fuera la fila, así que un ancla podía salir del índice y permitir otro duplicado | `legacy_dup INTEGER NOT NULL DEFAULT 0 CHECK (…)` en obra y biblioteca; `IS NULL` en el trigger; las demás columnas que deciden triggers también `NOT NULL` (§8.3, §8.4.4) |
+| C27 | §8.4.3 afirmaba que fuera de NEODAPUS no se podía borrar en `resource`, pero `resource_protect_delete` no usaba la función y la promoción solo la usaba si había heredados | `resource_protect_delete` llama siempre a `neodapus_norm`; guardias de conexión en las demás tablas del catálogo (§8.4.3, §8.4.5) |
+| C28 | `attachment.owner_id` sin llave foránea: RN‑34 permitía eliminar un proveedor con adjuntos y RN‑42 eliminaba una cotización «con sus adjuntos» sin orden ni garantía en SQLite | Una llave foránea RESTRICT por dueño con `CHECK` de un solo dueño; proveedor con adjuntos se desactiva; cotización: adjuntos, renglones y cotización en ese orden y en una transacción; los bytes solo caen con su adjunto (RN‑34, RN‑42, RN‑56, RN‑62, §8.7) |
