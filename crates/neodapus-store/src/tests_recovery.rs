@@ -12,11 +12,13 @@ use std::path::{Path, PathBuf};
 use std::process::Command as Process;
 
 use neodapus_app::demo::demo_document;
-use neodapus_app::{ProjectDocument, ProjectStore};
-use neodapus_domain::{BudgetNode, Money, Quantity};
+use neodapus_app::{ProjectDocument, ProjectStore, SavedBase};
+use neodapus_domain::{BudgetNode, FileKind, Money, Quantity, Resource, ResourceKind};
 use rust_decimal::Decimal;
 
 use crate::SqliteStore;
+use crate::fault::testing::{Fault, arm};
+use crate::testkit::{add, dump_file, id_of, project, res, rich_catalog};
 
 const ENV_FILE: &str = "NEODAPUS_CRASH_FILE";
 const ENV_MODE: &str = "NEODAPUS_CRASH_MODE";
@@ -39,6 +41,25 @@ fn big_document() -> ProjectDocument {
     doc
 }
 
+/// Obra con 400 recursos cuyas claves están rotadas `shift` lugares; al rotar,
+/// además se elimina uno y se da de alta otro.
+fn keys(shift: usize) -> ProjectDocument {
+    let mut c = rich_catalog(FileKind::Project);
+    let ids: Vec<_> =
+        (0..400).map(|i| add(&mut c, res(6000 + i, ResourceKind::Material, &format!("CORTE-{i:03}")))).collect();
+    if shift > 0 {
+        for pass in ["PASO", "CORTE"] {
+            for (i, id) in ids.iter().enumerate() {
+                let r = c.resources.get(*id).unwrap().clone();
+                c.replace_resource(Resource { code: format!("{pass}-{:03}", (i + shift) % 400), ..r }).unwrap();
+            }
+        }
+        c.remove_resource(id_of(&c, ResourceKind::Material, "L-MAT")).unwrap();
+        add(&mut c, res(7000, ResourceKind::Material, "L-MAT"));
+    }
+    project(c)
+}
+
 /// Lo que hace el proceso hijo. Solo corre si la prueba lo lanza con las
 /// variables de entorno; en una corrida normal se ignora.
 #[test]
@@ -50,6 +71,12 @@ fn crash_helper() {
     // (después de asegurar el diario) antes de confirmar.
     conn.pragma_update(None, "cache_size", 1).unwrap();
     let tx = conn.transaction().unwrap();
+    if let Some(step) = mode.strip_prefix("catálogo, paso ") {
+        // Muere dentro del guardado en sitio, justo después de ese paso.
+        arm(Fault::Abort(step.parse().unwrap()));
+        let _ = crate::catalog_write::write_changes(&tx, &keys(0).catalog, &keys(1).catalog);
+        unreachable!("la falla provocada termina el proceso");
+    }
     let big = big_document();
     match mode.as_str() {
         "completo" => {
@@ -103,6 +130,26 @@ fn crash_during_save_keeps_previous_version() {
         let big = big_document();
         SqliteStore.save(&path, &big).unwrap();
         assert_eq!(SqliteStore.load(&path).unwrap(), big, "{mode}");
+    }
+}
+
+#[test]
+fn crash_inside_the_in_place_save_keeps_previous_version() {
+    // §10 de M1.2: un corte del proceso después de poner las claves temporales
+    // (paso 2) o de las altas (paso 4) deja el catálogo exactamente como estaba.
+    for step in [2, 4] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("corte.neodapus");
+        let original = keys(0);
+        SqliteStore.save(&path, &original).unwrap();
+        let tables = dump_file(&path);
+        crash_while_saving(&path, &format!("catálogo, paso {step}"));
+        assert_eq!(SqliteStore.load(&path).unwrap(), original, "paso {step}");
+        assert_eq!(dump_file(&path), tables, "paso {step}: cada tabla");
+        // El mismo guardado, sin el corte, termina.
+        let base = SavedBase { doc: original, token: SqliteStore.save_token(&path).unwrap() };
+        assert!(SqliteStore.save_changes(&path, Some(&base), &keys(1)).unwrap().incremental);
+        assert_eq!(SqliteStore.load(&path).unwrap(), keys(1), "paso {step}");
     }
 }
 

@@ -47,6 +47,14 @@ pub(crate) fn format_of(kind: FileKind) -> &'static str {
 #[cfg(test)]
 mod testkit;
 #[cfg(test)]
+mod tests_files;
+#[cfg(test)]
+mod tests_in_place;
+#[cfg(test)]
+mod tests_integrity;
+#[cfg(test)]
 mod tests_m11;
+#[cfg(test)]
+mod tests_migration;
 #[cfg(test)]
 mod tests_recovery;

@@ -339,7 +339,7 @@ impl Catalog {
             snapshot,
             base_cost,
             final_cost: Ok(base_cost),
-            recorded_at: meta.at,
+            recorded_at: whole_second(meta.at),
             origin: meta.origin,
             quote_line: meta.quote_line,
             note: meta.note.to_string(),
@@ -355,8 +355,8 @@ impl Catalog {
     ) -> Result<ResourceId, DomainError> {
         let mut r = r;
         r.id = ResourceId(self.resources.next_id());
-        r.created.get_or_insert(at);
-        r.updated.get_or_insert(at);
+        r.created = Some(whole_second(r.created.unwrap_or(at)));
+        r.updated = Some(whole_second(r.updated.unwrap_or(at)));
         self.check_links(&r)?;
         let meta = PriceMeta { rounding, ..PriceMeta::new(PriceChange::Created, at) };
         let record = r.price.map(|p| self.record(&r, p, None, meta)).transpose()?;
@@ -394,6 +394,15 @@ impl Catalog {
                 field: "precio",
                 reason: "un cambio de precio debe dejar historial".into(),
             });
+        }
+        // §8.6: un homologado y el que lo sustituye son de la misma naturaleza.
+        if self.resources.get(r.id).is_some_and(|old| old.kind != r.kind)
+            && let Some(x) = self.resources.all().iter().find(|x| x.merged_into == Some(r.id))
+        {
+            return Err(DomainError::Protected(format!(
+                "«{}» no cambia de naturaleza: «{}» está homologado en él",
+                r.code, x.code
+            )));
         }
         self.resources.replace(r)
     }
@@ -583,6 +592,13 @@ impl Catalog {
     }
 }
 
+/// Fecha y hora sin fracciones de segundo, como se guarda en el archivo: así lo
+/// que hay en memoria es igual a lo que se lee después.
+pub fn whole_second(t: DateTime<Utc>) -> DateTime<Utc> {
+    use chrono::SubsecRound;
+    t.trunc_subsecs(0)
+}
+
 /// Datos que acompañan a un registro de precio.
 #[derive(Clone, Copy, Debug)]
 pub struct PriceMeta<'a> {
@@ -647,6 +663,32 @@ mod tests {
         c.currencies.foreign = Some(Currency::new("USD", dec!(0.05)));
         c.set_price(a, foreign, meta).unwrap();
         assert_eq!(c.prices.of(a).unwrap().last().unwrap().base_cost.0, dec!(400));
+    }
+
+    #[test]
+    fn times_are_kept_in_whole_seconds_as_in_the_file() {
+        let at = DateTime::from_timestamp(1_800_000_000, 987_654_321).unwrap();
+        let mut c = Catalog::default();
+        let r = Resource { price: Some(price(dec!(10))), ..res(1, ResourceKind::Material, "A") };
+        let id = c.add_resource(r, at, R).unwrap();
+        let whole = DateTime::from_timestamp(1_800_000_000, 0).unwrap();
+        let r = c.resources.get(id).unwrap();
+        assert_eq!((r.created, r.updated), (Some(whole), Some(whole)));
+        assert_eq!(c.prices.of(id).unwrap().records()[0].recorded_at, whole);
+    }
+
+    #[test]
+    fn the_target_of_a_merge_does_not_change_its_kind() {
+        let (mut c, a, b) = with_two();
+        let merged =
+            Resource { status: ResourceStatus::Merged, merged_into: Some(a), ..c.resources.get(b).unwrap().clone() };
+        c.replace_resource(merged).unwrap();
+        let before = c.clone();
+        let labor = Resource { kind: ResourceKind::Labor, ..c.resources.get(a).unwrap().clone() };
+        let e = c.replace_resource(labor).unwrap_err().to_string();
+        assert!(e.contains("«B» está homologado en él"), "{e}");
+        assert_eq!(c, before);
+        c.check().unwrap();
     }
 
     #[test]
