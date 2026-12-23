@@ -122,6 +122,8 @@ pub enum ViewId {
     AllResources,
     Catalog(ResourceKind),
     Families,
+    /// Fórmulas generales de costo por naturaleza y moneda.
+    CostFormulas,
     ResourceExplosion,
     ResourceLoad,
     MatrixEditor,
@@ -220,6 +222,7 @@ impl ViewId {
         v.extend(ResourceKind::ALL.iter().map(|k| ViewId::Catalog(*k)));
         v.extend([
             ViewId::Families,
+            ViewId::CostFormulas,
             // Análisis
             ViewId::MatrixEditor,
             ViewId::LaborFactor,
@@ -386,6 +389,13 @@ impl ViewId {
                 Stage::M1_2,
                 "Clasificación jerárquica de recursos para filtrar, depurar y homologar.",
             ),
+            ViewId::CostFormulas => i(
+                "Fórmulas de costo",
+                T::Resources,
+                Some(G::Resources),
+                Stage::M1_2,
+                "Fórmula general de cada naturaleza para la parte nacional y la extranjera del costo, con prueba sobre un recurso.",
+            ),
             ViewId::MatrixEditor => i(
                 "Matriz de precio unitario",
                 T::Analysis,
@@ -541,6 +551,7 @@ impl ViewId {
                 | ViewId::ConceptBreakdown(_)
                 | ViewId::ProjectLibrary
                 | ViewId::CustomFields
+                | ViewId::CostFormulas
         )
     }
 
@@ -586,7 +597,9 @@ mod tests {
     #[test]
     fn only_available_views_claim_to_work() {
         for v in ViewId::all() {
-            if v.has_working_content() && !matches!(v, ViewId::Catalog(_) | ViewId::AllResources) {
+            // Las de M1.2 que ya tienen contenido parcial; su etapa sigue en curso.
+            if v.has_working_content() && !matches!(v, ViewId::Catalog(_) | ViewId::AllResources | ViewId::CostFormulas)
+            {
                 assert!(v.info().stage.is_available(), "{v:?}");
             }
             if v.is_other_module() {

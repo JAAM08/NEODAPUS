@@ -9,8 +9,8 @@ use std::str::FromStr;
 
 use chrono::NaiveDate;
 use neodapus_domain::{
-    BudgetNode, CapturedPrice, Money, NodeId, Party, ProjectInfo, Quantity, Resource, ResourceKind, Responsible,
-    WorkType,
+    BudgetNode, CapturedPrice, Currency, Money, NodeId, Party, ProjectInfo, Quantity, Resource, ResourceKind,
+    Responsible, WorkType,
 };
 use rust_decimal::Decimal;
 
@@ -52,6 +52,8 @@ pub fn demo_document() -> ProjectDocument {
         ..Default::default()
     };
     let mut doc = ProjectDocument::new(info);
+    // Tipo de cambio inventado: 0.05 dólares por peso (20 pesos por dólar).
+    doc.catalog.currencies.foreign = Some(Currency::described("USD", d("0.05")));
     let b = &mut doc.budget;
     let group = |b: &mut neodapus_domain::Budget, parent: Option<NodeId>, code: &str, desc: &str| {
         b.insert(parent, None, BudgetNode::group(code, desc)).expect("árbol de demostración válido")
@@ -210,7 +212,7 @@ pub fn demo_document() -> ProjectDocument {
     // Catálogo de recursos de demostración.
     // Los `uid` y la hora de los registros son fijos: la demostración es siempre igual.
     let registered = chrono::DateTime::from_timestamp(1_796_104_800, 0).expect("fecha válida");
-    let rounding = doc.info.rounding.strategy;
+    let costing = neodapus_calc::costing(doc.info.rounding.strategy);
     let catalog = &mut doc.catalog;
     let mut count = 0;
     let mut add = |kind: ResourceKind, code: &str, desc: &str, unit: &str, family: &str, cost: &str| {
@@ -226,7 +228,7 @@ pub fn demo_document() -> ProjectDocument {
             }),
             ..Resource::new(format!("00000000-0000-4000-8000-{count:012}"), kind, code, desc, unit)
         };
-        catalog.add_resource(r, registered, rounding).expect("recurso de demostración válido");
+        catalog.add_resource(r, registered, costing).expect("recurso de demostración válido");
     };
     use ResourceKind as K;
     add(K::Material, "MAT-001", "Cemento gris CPC 30R en saco de 50 kg", "ton", "Cementantes", "3950.00");
@@ -250,6 +252,23 @@ pub fn demo_document() -> ProjectDocument {
     add(K::Auxiliary, "AUX-002", "Concreto hecho en obra f'c=200 kg/cm²", "m3", "Concretos", "0.00");
     add(K::Freight, "FLE-001", "Flete de material pétreo en camión de 7 m³", "viaje", "Fletes", "1450.00");
     add(K::Subcontract, "TRA-001", "Impermeabilización de losa (subcontrato)", "m2", "Subcontratos", "165.00");
+    // Uno con parte en cada moneda: 35 pesos + 42 dólares.
+    let mixed = Resource {
+        family: catalog.families.all().iter().find(|f| f.name == "Eléctrico").map(|f| f.id),
+        price: Some(CapturedPrice {
+            national: Some(Money(d("35.00"))),
+            foreign: Some(Money(d("42.00"))),
+            date: NaiveDate::from_ymd_opt(2026, 12, 1).expect("fecha válida"),
+        }),
+        ..Resource::new(
+            "00000000-0000-4000-8000-000000000900",
+            K::Material,
+            "MAT-009",
+            "Luminaria LED importada de 60×60 cm",
+            "pza",
+        )
+    };
+    catalog.add_resource(mixed, registered, costing).expect("recurso de demostración válido");
     doc
 }
 
@@ -264,5 +283,10 @@ mod tests {
         assert!(doc.budget.len() > 20);
         assert!(doc.catalog.resources.count_of(ResourceKind::Material) > 0);
         assert!(doc.info.problems().is_empty());
+        doc.catalog.check().unwrap();
+        // 35 pesos + 42 dólares entre 0.05 dólares por peso.
+        let costs = neodapus_calc::CostTable::compute(&doc.catalog, doc.info.rounding.strategy);
+        let id = doc.catalog.resources.find_code(ResourceKind::Material, "MAT-009").unwrap();
+        assert_eq!(costs.get(id).unwrap().final_cost, Ok(Money(d("875"))));
     }
 }

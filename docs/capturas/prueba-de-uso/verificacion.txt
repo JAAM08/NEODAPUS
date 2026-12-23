@@ -99,5 +99,27 @@ Prueba de uso de NEODAPUS
 [OK] Abrir otra vez: la obra vuelve idéntica
 [OK] Abrir otra vez: agrupador con 2 y subagrupador con 0 explícito
 [OK] Abrir otra vez: costo directo $50,491.00
+[OK] Monedas: con 1 USD = 20 MXN, $35.00 + US$42.00 = $875.00
+[OK] Monedas: la vista previa enseña $875.00 → $707.00 antes de aceptar
+[OK] Monedas: solo cambia el recurso con costo en USD
+[OK] Monedas: la obra no cambia mientras no se acepta
+[OK] Monedas › Aceptar: factor 0.0625 (1 USD = 16 MXN)
+[OK] Monedas › Aceptar: 35 + 42 ÷ 0.0625 = $707.00
+[OK] Monedas › Aceptar: precios capturados e historial intactos
+[OK] Tipo de cambio 0: se rechaza y el diálogo sigue abierto
+[OK] Tipo de cambio 0: la obra conserva el suyo
+[OK] Tipo de cambio 0 › Cancelar: se cierra el diálogo
+[OK] Fórmula de costo: la prueba da 35 × 1.1 + 672 = $710.50 antes de guardar
+[OK] Fórmula de costo: escribir no la guarda
+[OK] Fórmula de costo: Enter la guarda
+[OK] Fórmula de costo: MAT-009 pasa a $710.50
+[OK] Fórmula de costo: precios capturados e historial intactos
+[OK] Fórmula inválida: no se guarda y sigue en edición
+[OK] Ctrl+Z dos veces: sin fórmula, factor 0.05 y MAT-009 en $875.00
+[OK] Ctrl+Z: la obra queda sin cambios pendientes
+[OK] Ctrl+Y dos veces: MAT-009 regresa a $710.50
+[OK] Guardar monedas y fórmula: sin cambios pendientes
+[OK] Abrir otra vez: monedas, fórmulas y precios idénticos
+[OK] Abrir otra vez: MAT-009 en $710.50
 
-99 de 99 comprobaciones correctas.
+121 de 121 comprobaciones correctas.

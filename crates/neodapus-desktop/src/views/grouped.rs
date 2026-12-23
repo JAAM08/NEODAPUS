@@ -8,6 +8,8 @@ use neodapus_domain::{Catalog, Resource, ResourceKind};
 
 use crate::app::NeoApp;
 use crate::icons::{self, Icon};
+use crate::state::CatalogColumn;
+use crate::views::catalog::{CostCell, cost_cell, cost_ui};
 use crate::widgets::stage_badge;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -57,6 +59,7 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui, mode: Mode) {
     let Some(session) = app.session.as_ref() else { return };
     let doc = session.doc();
     let decimals = doc.info.rounding.unit_price_decimals;
+    let currencies = &doc.catalog.currencies;
     let direct_cost = session.totals().direct_cost.format(2);
 
     ui.horizontal(|ui| {
@@ -109,9 +112,10 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui, mode: Mode) {
     ui.allocate_ui(egui::vec2(ui.available_width(), table_h), |ui| {
         egui::ScrollArea::horizontal().id_salt(("grouped_h", mode as u8)).auto_shrink([false, false]).show(ui, |ui| {
             ui.set_min_width(760.0);
-            let cols: &[&str] = match mode {
-                Mode::AllResources => &["Clave", "Descripción", "Unidad", "Familia", "Costo", "Fecha de costo"],
-                Mode::Explosion => &["Clave", "Descripción", "Unidad", "Cantidad", "Costo", "Importe", "Porcentaje"],
+            let cost = format!("Costo final {}", currencies.project.code);
+            let cols: Vec<&str> = match mode {
+                Mode::AllResources => vec!["Clave", "Descripción", "Unidad", "Familia", &cost, "Fecha de costo"],
+                Mode::Explosion => vec!["Clave", "Descripción", "Unidad", "Cantidad", &cost, "Importe", "Porcentaje"],
             };
             let mut tb = TableBuilder::new(ui)
                 .id_salt(("grouped", mode as u8))
@@ -125,7 +129,7 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui, mode: Mode) {
                 tb = tb.column(Column::initial(100.0).clip(true));
             }
             tb.header(22.0, |mut h| {
-                for t in cols {
+                for t in &cols {
                     h.col(|ui| {
                         ui.label(RichText::new(*t).strong().size(11.5).color(pal.text));
                     });
@@ -181,30 +185,13 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui, mode: Mode) {
                         row.col(|ui| {
                             ui.label(&r.unit);
                         });
-                        let cost = if r.national_cost().is_zero()
-                            && matches!(
-                                r.kind,
-                                ResourceKind::Equipment | ResourceKind::Auxiliary | ResourceKind::Matrix
-                            ) {
-                            "por analizar".to_string()
-                        } else {
-                            r.national_cost().format(decimals)
-                        };
-                        let right = |ui: &mut egui::Ui, t: &str, muted: bool| {
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                ui.label(RichText::new(t).monospace().color(if muted {
-                                    pal.text_muted
-                                } else {
-                                    pal.text
-                                }));
-                            });
-                        };
+                        let cost = cost_cell(r, session.costs(), currencies, CatalogColumn::FinalCost, decimals);
                         match mode {
                             Mode::AllResources => {
                                 row.col(|ui| {
                                     ui.label(RichText::new(doc.catalog.families.label(r.family)).color(pal.text_muted));
                                 });
-                                row.col(|ui| right(ui, &cost, false));
+                                row.col(|ui| cost_ui(ui, &pal, &cost));
                                 row.col(|ui| {
                                     ui.label(
                                         r.cost_date().map(|d| d.format("%d/%m/%Y").to_string()).unwrap_or_default(),
@@ -212,10 +199,10 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui, mode: Mode) {
                                 });
                             }
                             Mode::Explosion => {
-                                row.col(|ui| right(ui, "—", true));
-                                row.col(|ui| right(ui, &cost, false));
-                                row.col(|ui| right(ui, "—", true));
-                                row.col(|ui| right(ui, "—", true));
+                                row.col(|ui| cost_ui(ui, &pal, &CostCell::Empty));
+                                row.col(|ui| cost_ui(ui, &pal, &cost));
+                                row.col(|ui| cost_ui(ui, &pal, &CostCell::Empty));
+                                row.col(|ui| cost_ui(ui, &pal, &CostCell::Empty));
                             }
                         }
                     }

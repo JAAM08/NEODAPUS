@@ -66,6 +66,36 @@ impl FormulaSource {
     }
 }
 
+/// Partes capturadas ya convertidas a la moneda de la obra (`B_N` y `B_E`), sin
+/// redondear. `None` = sin capturar: vale cero y su fórmula no se evalúa (RN‑14).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ConvertedPrice {
+    pub national: Option<Decimal>,
+    pub foreign: Option<Decimal>,
+}
+
+/// Costos derivados de un precio con ciertos parámetros (RN‑15).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CostResult {
+    /// Costo base `B`, en la moneda de la obra.
+    pub base: Money,
+    /// Costo final `F`, o el motivo por el que su fórmula falló.
+    pub final_cost: Result<Money, String>,
+}
+
+/// Regla que calcula los costos de un precio. La de NEODAPUS vive en
+/// `neodapus-calc` (`resource_cost`), que es quien interpreta las fórmulas; el
+/// dominio la recibe para que ningún registro del historial se arme sin ella.
+/// Es error solo si no hay costo base (sin él no hay nada que registrar).
+pub type CostRule = fn(&PriceSnapshot, &CapturedPrice) -> Result<CostResult, DomainError>;
+
+/// Con qué se calculan los costos: el redondeo de la obra y la regla.
+#[derive(Clone, Copy, Debug)]
+pub struct Costing {
+    pub rounding: RoundingStrategy,
+    pub rule: CostRule,
+}
+
 /// Fotografía de los parámetros con que se calculó un registro (RN‑18).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PriceSnapshot {
@@ -84,32 +114,50 @@ pub struct PriceSnapshot {
     pub calc_version: u32,
 }
 
+fn base_out_of_range() -> DomainError {
+    DomainError::InvalidValue { field: "costo base", reason: "está fuera de rango al convertir".into() }
+}
+
 impl PriceSnapshot {
     /// `true` si ninguna parte lleva fórmula.
     pub fn is_plain(&self) -> bool {
         self.formula_national_source == FormulaSource::None && self.formula_foreign_source == FormulaSource::None
     }
 
-    /// Costo base: `B = C_N / TC_N + C_E / TC_E`, con un solo redondeo a 12
-    /// decimales (RN‑15). Sin fórmulas es también el costo final (RN‑27). El
-    /// cálculo con fórmulas es de M1.2.2.
-    pub fn base_cost(&self, price: &CapturedPrice) -> Result<Money, DomainError> {
-        let out_of_range =
-            || DomainError::InvalidValue { field: "costo base", reason: "está fuera de rango al convertir".into() };
-        let mut total = Decimal::ZERO;
-        for (cost, factor) in [(price.national, Some(self.factor_national)), (price.foreign, self.factor_foreign)] {
-            let Some(cost) = cost else { continue };
+    /// Paso 1 de RN‑15: cada parte capturada, **dividida** entre su factor, sin
+    /// redondear.
+    pub fn convert(&self, price: &CapturedPrice) -> Result<ConvertedPrice, DomainError> {
+        let part = |cost: Option<Money>, factor: Option<Decimal>| {
+            let Some(cost) = cost else { return Ok(None) };
             let factor = factor.ok_or_else(|| DomainError::InvalidValue {
                 field: "costo extranjero",
                 reason: "no hay moneda extranjera definida".into(),
             })?;
             // Factor 1: el valor queda tal cual (dividir quitaría los ceros a la derecha).
-            let part =
-                if factor == Decimal::ONE { cost.0 } else { cost.0.checked_div(factor).ok_or_else(out_of_range)? };
-            total = total.checked_add(part).ok_or_else(out_of_range)?;
-        }
-        let rounded = Money(total).round(MAX_INPUT_DECIMALS as u32, self.rounding);
-        if rounded.in_range() { Ok(rounded) } else { Err(out_of_range()) }
+            if factor == Decimal::ONE {
+                return Ok(Some(cost.0));
+            }
+            cost.0.checked_div(factor).map(Some).ok_or_else(base_out_of_range)
+        };
+        Ok(ConvertedPrice {
+            national: part(price.national, Some(self.factor_national))?,
+            foreign: part(price.foreign, self.factor_foreign)?,
+        })
+    }
+
+    /// Costo base: `B = B_N + B_E`, con un solo redondeo a 12 decimales (RN‑15).
+    pub fn base_cost(&self, price: &CapturedPrice) -> Result<Money, DomainError> {
+        let c = self.convert(price)?;
+        let (national, foreign) = (c.national.unwrap_or_default(), c.foreign.unwrap_or_default());
+        let total = national.checked_add(foreign).ok_or_else(base_out_of_range)?;
+        self.round_sum(total).ok_or_else(base_out_of_range)
+    }
+
+    /// Paso 4 de RN‑15: redondeo único de una suma a 12 decimales con el criterio
+    /// de la obra. `None` si queda fuera de rango.
+    pub fn round_sum(&self, total: Decimal) -> Option<Money> {
+        let m = Money(total).round(MAX_INPUT_DECIMALS as u32, self.rounding);
+        m.in_range().then_some(m)
     }
 
     fn check(&self) -> Result<(), DomainError> {

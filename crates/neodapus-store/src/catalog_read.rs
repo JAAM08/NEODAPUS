@@ -393,6 +393,11 @@ pub(crate) fn read_catalog(conn: &Connection, kind: FileKind) -> Res<Catalog> {
     for (k, p, e) in rows(conn, "fórmulas de costo", "SELECT * FROM cost_formula", |f| {
         Ok((f.key("kind", ResourceKind::from_key)?, f.key("part", CostPart::from_key)?, f.text("expression")?))
     })? {
+        // «Sin fórmula» es no tener renglón: uno vacío significa que la fórmula se perdió.
+        if e.trim().is_empty() {
+            let what = format!("la fórmula {} de {} está vacía", p.key(), k.catalog_label());
+            return Err(StoreFailure(format!("catálogo de recursos inconsistente: {what}")));
+        }
         formulas.set(k, p, &e).map_err(inconsistent)?;
     }
     let families = rows(conn, "familias", "SELECT * FROM family", |f| {

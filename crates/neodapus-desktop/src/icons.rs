@@ -647,6 +647,7 @@ pub fn view_icon(view: neodapus_app::ViewId) -> Icon {
         V::Catalog(K::Freight) => Icon::Truck,
         V::Catalog(K::Subcontract) => Icon::Hammer,
         V::Families => Icon::Family,
+        V::CostFormulas => Icon::Formula,
         V::ResourceExplosion => Icon::Import,
         V::ResourceLoad => Icon::Chart,
         V::MatrixEditor => Icon::Matrix,

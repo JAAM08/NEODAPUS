@@ -5,7 +5,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 
 use neodapus_app::filters::ColumnFilter;
-use neodapus_domain::{ColumnKey, NodeId, ResourceId, ResourceKind, VersionId};
+use neodapus_domain::{ColumnKey, CostPart, NodeId, ResourceId, ResourceKind, VersionId};
 use serde::{Deserialize, Serialize};
 
 use crate::theme::ThemeMode;
@@ -212,21 +212,25 @@ pub enum CatalogColumn {
     Code,
     Description,
     Unit,
-    Cost,
-    SecondaryCost,
-    UnitCost,
+    /// Costos capturados, cada uno en su moneda.
+    NationalCost,
+    ForeignCost,
+    /// Costos derivados, en la moneda de la obra.
+    BaseCost,
+    FinalCost,
     Date,
     Family,
 }
 
 impl CatalogColumn {
-    pub const ALL: [CatalogColumn; 8] = [
+    pub const ALL: [CatalogColumn; 9] = [
         Self::Code,
         Self::Description,
         Self::Unit,
-        Self::Cost,
-        Self::SecondaryCost,
-        Self::UnitCost,
+        Self::NationalCost,
+        Self::ForeignCost,
+        Self::BaseCost,
+        Self::FinalCost,
         Self::Date,
         Self::Family,
     ];
@@ -235,9 +239,10 @@ impl CatalogColumn {
             Self::Code => "Clave",
             Self::Description => "Descripción",
             Self::Unit => "Unidad",
-            Self::Cost => "Costo base",
-            Self::SecondaryCost => "Costo base 2ª moneda",
-            Self::UnitCost => "Costo unitario",
+            Self::NationalCost => "Costo nacional",
+            Self::ForeignCost => "Costo extranjero",
+            Self::BaseCost => "Costo base",
+            Self::FinalCost => "Costo final",
             Self::Date => "Fecha",
             Self::Family => "Familia",
         }
@@ -314,6 +319,21 @@ pub struct ViewStates {
     pub versions: VersionsViewState,
     pub library: LibraryViewState,
     pub fields: FieldsViewState,
+    pub cost_formulas: CostFormulasState,
+}
+
+/// Estado de «Fórmulas de costo»: la fórmula en edición y los datos de la prueba.
+#[derive(Clone, Debug, Default)]
+pub struct CostFormulasState {
+    pub editing: Option<(ResourceKind, CostPart)>,
+    pub text: String,
+    pub request_focus: bool,
+    /// Recurso del que se tomaron los datos de la prueba.
+    pub sample: Option<ResourceId>,
+    /// Costo nacional, costo extranjero e índices 1 a 6, como se escriben.
+    pub national: String,
+    pub foreign: String,
+    pub indices: [String; 6],
 }
 
 /// Estado de la vista de versiones.

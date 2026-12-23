@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use neodapus_calc::{BudgetTotals, CustomValues};
+use neodapus_calc::{BudgetTotals, CostTable, CustomValues, costing};
 use neodapus_domain::ProjectInfo;
 
 use crate::command::{Command, Effect};
@@ -21,6 +21,8 @@ pub struct Session {
     path: Option<PathBuf>,
     totals: BudgetTotals,
     custom: CustomValues,
+    /// Costo base y final de cada recurso con la configuración vigente (RN‑16).
+    costs: CostTable,
     issues: Vec<Issue>,
     /// Estado del archivo en el último guardado o lectura (para guardar solo cambios).
     base: Option<SavedBase>,
@@ -45,6 +47,7 @@ impl Session {
             path,
             totals: BudgetTotals::default(),
             custom: CustomValues::default(),
+            costs: CostTable::default(),
             issues: Vec::new(),
             base: None,
             last_save: None,
@@ -62,7 +65,7 @@ impl Session {
         // conserva aunque el archivo no tenga marca: con ella se sabe si otra
         // sesión lo cambió.
         let base = Some(SavedBase { doc: doc.clone(), token: token.unwrap_or_default() });
-        let (fixed, left) = doc.catalog.reconcile_prices(chrono::Utc::now(), doc.info.rounding.strategy);
+        let (fixed, left) = doc.catalog.reconcile_prices(chrono::Utc::now(), costing(doc.info.rounding.strategy));
         if !fixed.is_empty() {
             notices.push(format!(
                 "El precio de {} recurso(s) no coincidía con su historial ({}): se agregó un registro de corrección con el precio de la ficha, sin cambiarlo.",
@@ -141,7 +144,9 @@ impl Session {
     fn refresh(&mut self) {
         self.totals = BudgetTotals::compute(&self.doc.budget, &self.doc.info.rounding);
         self.custom = CustomValues::compute(&self.doc.budget, &self.doc.sheet, &self.totals, &self.doc.info.rounding);
+        self.costs = CostTable::compute(&self.doc.catalog, self.doc.info.rounding.strategy);
         self.issues = validate(&self.doc);
+        self.issues.extend(crate::cost_ops::cost_issues(&self.doc, &self.costs));
         self.issues.extend(self.notices.iter().map(|n| crate::validation::Issue {
             severity: crate::validation::Severity::Warning,
             node: None,
@@ -169,6 +174,10 @@ impl Session {
     /// Valores de los campos calculados.
     pub fn custom_values(&self) -> &CustomValues {
         &self.custom
+    }
+    /// Costos derivados de los recursos con las monedas y fórmulas vigentes.
+    pub fn costs(&self) -> &CostTable {
+        &self.costs
     }
     pub fn issues(&self) -> &[Issue] {
         &self.issues

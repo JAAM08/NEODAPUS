@@ -21,7 +21,7 @@ pub struct ProjectDocument {
 
 impl ProjectDocument {
     pub fn new(info: ProjectInfo) -> Self {
-        let currencies = CurrencySet::from_financial(&info.financial).0;
+        let currencies = CurrencySet::from_financial(&info.financial).0.described();
         Self {
             info,
             budget: Budget::new(),

@@ -5,7 +5,8 @@
 //! Enter, Ctrl+A), pegar desde el portapapeles del sistema un bloque copiado
 //! de Excel, deshacer y rehacer con Ctrl+Z y Ctrl+Y, guardar con Ctrl+S,
 //! cerrar, abrir y respaldar; importar parámetros de otra obra, respaldar
-//! en un .zip y restaurarlo, y enviar una obra a la papelera. Las teclas entran por la misma entrada de egui
+//! en un .zip y restaurarlo, enviar una obra a la papelera, y cambiar el tipo
+//! de cambio y una fórmula de costo de los recursos. Las teclas entran por la misma entrada de egui
 //! que el teclado real (`raw_input_hook`), una por cuadro; el portapapeles es
 //! el del sistema operativo (el que llena Excel). Los diálogos de archivo del
 //! sistema no se pueden guiar, así que crear, abrir y respaldar usan la ruta
@@ -19,7 +20,7 @@ use std::sync::Mutex;
 
 use egui::{Event, Key, Modifiers};
 use neodapus_app::{ProjectDocument, ProjectStore, ViewId};
-use neodapus_domain::{ProjectInfo, RoundingPolicy};
+use neodapus_domain::{CostPart, ProjectInfo, ResourceKind, RoundingPolicy};
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
 
@@ -135,6 +136,15 @@ pub fn steps() -> (Vec<Step>, Vec<Option<Setup>>) {
         ("u27_apagar_la_opcion", option_off, option_off_check),
         ("u28_deshacer_apagar", option_undo, option_undo_check),
         ("u29_guardar_cerrar_abrir", persist, persist_check),
+        ("u30_monedas_vista_previa", currency_type, currency_type_check),
+        ("u31_monedas_aceptar", currency_accept, currency_accept_check),
+        ("u32_tipo_de_cambio_cero", currency_zero, currency_zero_check),
+        ("u33_formula_de_costo", formula_type, formula_type_check),
+        ("u34_formula_guardada", formula_save, formula_save_check),
+        ("u35_formula_invalida", formula_bad, formula_bad_check),
+        ("u36_deshacer_monedas_y_formula", costs_undo, costs_undo_check),
+        ("u37_rehacer_monedas_y_formula", costs_redo, costs_redo_check),
+        ("u38_guardar_cerrar_abrir_costos", costs_persist, costs_persist_check),
     ];
     let mut steps = Vec::new();
     let mut verifies = Vec::new();
@@ -847,4 +857,205 @@ fn persist_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
         group_qty(app, group_id(app)) == Some(Some(dec!(2))) && group_qty(app, sub_id(app)) == Some(Some(dec!(0))),
     );
     check(c, "Abrir otra vez: costo directo $50,491.00", direct_cost(app) == Some(dec!(2) * WITHOUT_C2));
+}
+
+// ------------------------- 30 a 38. monedas y fórmulas de costo (M1.2.2)
+
+/// MAT-009 de la obra fuente: $35.00 + US$42.00.
+const LAMP: &str = "MAT-009";
+
+fn lamp(app: &NeoApp) -> Option<neodapus_domain::Resource> {
+    let c = &app.session.as_ref()?.doc().catalog;
+    c.resources.get(c.resources.find_code(ResourceKind::Material, LAMP)?).cloned()
+}
+
+/// Costo final de MAT-009, como lo muestra el catálogo.
+fn lamp_cost(app: &NeoApp) -> Option<Decimal> {
+    let costs = app.session.as_ref()?.costs();
+    costs.get(lamp(app)?.id)?.final_cost.clone().ok().map(|m| m.0)
+}
+
+fn usd_factor(app: &NeoApp) -> Option<Decimal> {
+    app.session.as_ref()?.doc().catalog.currencies.foreign.as_ref().map(|f| f.factor)
+}
+
+fn material_formula(app: &NeoApp) -> Option<String> {
+    let f = &app.session.as_ref()?.doc().catalog.formulas;
+    f.get(ResourceKind::Material, CostPart::National).map(str::to_string)
+}
+
+/// Precios capturados e historial, para comprobar que no cambian nunca.
+fn captured(app: &NeoApp) -> Option<(Vec<Option<neodapus_domain::CapturedPrice>>, neodapus_domain::PriceBook)> {
+    let c = &app.session.as_ref()?.doc().catalog;
+    Some((c.resources.all().iter().map(|r| r.price).collect(), c.prices.clone()))
+}
+
+fn captured_is_intact(app: &NeoApp) -> bool {
+    let source = app.store.load(&paths().0.join(ext("Obra fuente"))).ok();
+    let original = source.map(|d| (d.catalog.resources.all().iter().map(|r| r.price).collect(), d.catalog.prices));
+    original.is_some() && captured(app) == original
+}
+
+/// Hace clic en un campo y reemplaza su texto.
+fn type_field(app: &mut NeoApp, key: &str, text: &str) {
+    click(app, key);
+    type_cell(app, text);
+    idle(app, 3);
+}
+
+fn currency_type(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    let (dir, _, _) = paths();
+    app.dispatch(ctx, Action::CloseProject);
+    app.dispatch(ctx, Action::OpenPath(dir.join(ext("Obra fuente"))));
+    open_params(app);
+    click(app, "datos.Monedas");
+    type_field(app, "datos.factor.extranjera", "0.0625");
+}
+
+fn currency_type_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "Monedas: con 1 USD = 20 MXN, $35.00 + US$42.00 = $875.00", lamp_cost(app) == Some(dec!(875)));
+    let seen = app.dialogs.project.as_ref().and_then(|d| d.preview()).cloned();
+    let lamp_row = seen.as_ref().and_then(|p| p.samples.iter().find(|r| r.label.starts_with(LAMP)));
+    check(
+        c,
+        "Monedas: la vista previa enseña $875.00 → $707.00 antes de aceptar",
+        lamp_row.is_some_and(|r| {
+            r.before == Ok(neodapus_domain::Money(dec!(875))) && r.after == Ok(neodapus_domain::Money(dec!(707)))
+        }),
+    );
+    check(c, "Monedas: solo cambia el recurso con costo en USD", seen.is_some_and(|p| p.changed == 1));
+    check(c, "Monedas: la obra no cambia mientras no se acepta", usd_factor(app) == Some(dec!(0.05)));
+}
+
+fn currency_accept(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    click(app, "datos.aceptar");
+    idle(app, 5);
+}
+
+fn currency_accept_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    check(c, "Monedas › Aceptar: factor 0.0625 (1 USD = 16 MXN)", usd_factor(app) == Some(dec!(0.0625)));
+    check(c, "Monedas › Aceptar: 35 + 42 ÷ 0.0625 = $707.00", lamp_cost(app) == Some(dec!(707)));
+    check(c, "Monedas › Aceptar: precios capturados e historial intactos", captured_is_intact(app));
+    app.dispatch(ctx, Action::OpenView(ViewId::Catalog(ResourceKind::Material)));
+}
+
+fn currency_zero(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    open_params(app);
+    click(app, "datos.Monedas");
+    type_field(app, "datos.factor.extranjera", "0");
+    click(app, "datos.aceptar");
+}
+
+fn currency_zero_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "Tipo de cambio 0: se rechaza y el diálogo sigue abierto", app.dialogs.project.is_some());
+    check(c, "Tipo de cambio 0: la obra conserva el suyo", usd_factor(app) == Some(dec!(0.0625)));
+}
+
+fn formula_type(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    click(app, "datos.cancelar");
+    app.dispatch(ctx, Action::OpenView(ViewId::CostFormulas));
+    click(app, "formulas.material.nacional");
+    idle(app, 3);
+    type_cell(app, "costo * 1.1");
+    // Prueba con los datos de MAT-009, escritos a mano.
+    type_field(app, "formulas.prueba.nacional", "35");
+    type_field(app, "formulas.prueba.extranjero", "42");
+}
+
+fn formula_type_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "Tipo de cambio 0 › Cancelar: se cierra el diálogo", app.dialogs.project.is_none());
+    let st = &app.views.cost_formulas;
+    let trial = app.session.as_ref().and_then(|s| {
+        let r = crate::views::cost_formulas::compute(s.doc(), st, ResourceKind::Material, CostPart::National, &st.text);
+        r.ok()?.1.result.final_cost.ok()
+    });
+    check(
+        c,
+        "Fórmula de costo: la prueba da 35 × 1.1 + 672 = $710.50 antes de guardar",
+        trial.map(|m| m.0) == Some(dec!(710.5)),
+    );
+    check(
+        c,
+        "Fórmula de costo: escribir no la guarda",
+        material_formula(app).is_none() && lamp_cost(app) == Some(dec!(707)),
+    );
+}
+
+fn formula_save(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    click(app, "formulas.texto");
+    push(app, key(Key::Enter, Modifiers::NONE));
+    idle(app, 5);
+}
+
+fn formula_save_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "Fórmula de costo: Enter la guarda", material_formula(app).as_deref() == Some("costo * 1.1"));
+    check(c, "Fórmula de costo: MAT-009 pasa a $710.50", lamp_cost(app) == Some(dec!(710.5)));
+    check(c, "Fórmula de costo: precios capturados e historial intactos", captured_is_intact(app));
+}
+
+fn formula_bad(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    // El índice 4 es de la parte extranjera: en la nacional no existe.
+    click(app, "formulas.material.nacional");
+    idle(app, 3);
+    type_cell(app, "costo * indice4");
+    push(app, key(Key::Enter, Modifiers::NONE));
+    idle(app, 5);
+}
+
+fn formula_bad_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(
+        c,
+        "Fórmula inválida: no se guarda y sigue en edición",
+        material_formula(app).as_deref() == Some("costo * 1.1")
+            && app.views.cost_formulas.editing.is_some()
+            && app.views.cost_formulas.text == "costo * indice4",
+    );
+}
+
+fn costs_undo(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    app.views.cost_formulas.editing = None;
+    app.dispatch(ctx, Action::OpenView(ViewId::Catalog(ResourceKind::Material)));
+    idle(app, 5);
+    push(app, key(Key::Z, ctrl()));
+    idle(app, 3);
+    push(app, key(Key::Z, ctrl()));
+    idle(app, 3);
+}
+
+fn costs_undo_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(
+        c,
+        "Ctrl+Z dos veces: sin fórmula, factor 0.05 y MAT-009 en $875.00",
+        material_formula(app).is_none() && usd_factor(app) == Some(dec!(0.05)) && lamp_cost(app) == Some(dec!(875)),
+    );
+    check(c, "Ctrl+Z: la obra queda sin cambios pendientes", !app.is_dirty());
+}
+
+fn costs_redo(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    push(app, key(Key::Y, ctrl()));
+    idle(app, 3);
+    push(app, key(Key::Y, ctrl()));
+    idle(app, 3);
+}
+
+fn costs_redo_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "Ctrl+Y dos veces: MAT-009 regresa a $710.50", lamp_cost(app) == Some(dec!(710.5)));
+}
+
+fn costs_persist(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    idle(app, 3);
+    push(app, key(Key::S, ctrl()));
+    idle(app, 5);
+}
+
+fn costs_persist_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    let (dir, _, _) = paths();
+    check(c, "Guardar monedas y fórmula: sin cambios pendientes", !app.is_dirty());
+    let before = app.session.as_ref().map(|s| s.doc().clone());
+    app.dispatch(ctx, Action::CloseProject);
+    app.dispatch(ctx, Action::OpenPath(dir.join(ext("Obra fuente"))));
+    let after = app.session.as_ref().map(|s| s.doc().clone());
+    check(c, "Abrir otra vez: monedas, fórmulas y precios idénticos", before.is_some() && after == before);
+    check(c, "Abrir otra vez: MAT-009 en $710.50", lamp_cost(app) == Some(dec!(710.5)));
+    app.dispatch(ctx, Action::OpenView(ViewId::CostFormulas));
 }

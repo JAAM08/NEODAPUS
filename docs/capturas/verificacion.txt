@@ -1,4 +1,4 @@
-Verificación automática de la interfaz M1.1
+Verificación automática de la interfaz M1.2
 
 [OK] La obra de demostración se abrió al iniciar
 [OK] Selección del concepto 02-004 desde la navegación
@@ -62,5 +62,11 @@ Verificación automática de la interfaz M1.1
 [OK] Primer guardado completo
 [OK] Segundo guardado incremental (solo lo que cambió)
 [OK] La obra guardada en dos pasos se vuelve a abrir idéntica
+[OK] MAT-009: 35 MXN + 42 USD ÷ 0.05 = 875 MXN
+[OK] Monedas: la vista previa cuenta un recurso que cambia
+[OK] Fórmula extranjera general: MAT-009 = 1,001 MXN
+[OK] Vista «Fórmulas de costo» abierta
+[OK] Índice 4 sin capturar: MAT-009 queda sin costo final
+[OK] El panel de validación dice qué recurso y por qué
 
-62 de 62 comprobaciones correctas.
+68 de 68 comprobaciones correctas.

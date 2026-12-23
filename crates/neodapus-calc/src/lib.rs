@@ -10,6 +10,12 @@
 //! política de redondeo de la obra, la suma jerárquica por agrupador y, desde
 //! M1.1, las fórmulas de los campos calculados de la hoja ([`formula`]).
 //!
+//! ## M1.2.2
+//!
+//! Costo base y costo final de los recursos en tres monedas, con las fórmulas de
+//! costo ([`resource_cost`]). El motor de [`formula`] es el mismo de la hoja, con
+//! otro vocabulario.
+//!
 //! **No** contiene todavía análisis de precios unitarios, salario real (FSR),
 //! costo horario, sobrecostos ni programación. Cada uno se incorporará como
 //! módulo propio de este crate en su etapa (ver `docs/ROADMAP_M1.md`), y cada
@@ -18,7 +24,9 @@
 pub mod amounts;
 pub mod custom;
 pub mod formula;
+pub mod resource_cost;
 
 pub use amounts::{BudgetTotals, concept_amount};
 pub use custom::{CustomValues, check_formula, formula_problems};
 pub use formula::{Formula, FormulaError};
+pub use resource_cost::{CostSteps, CostTable, DerivedCost, cost_steps, cost_words, costing, parse_cost_formula};

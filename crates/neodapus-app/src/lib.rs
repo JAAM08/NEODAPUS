@@ -15,6 +15,7 @@
 pub mod budget_ops;
 pub mod clipboard;
 pub mod command;
+pub mod cost_ops;
 pub mod demo;
 pub mod document;
 pub mod edit_ops;

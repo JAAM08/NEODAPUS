@@ -1,11 +1,15 @@
-//! Fórmulas de los campos calculados de la hoja.
+//! Motor de fórmulas: campos calculados de la hoja y fórmulas de costo.
+//!
+//! El lector, el árbol y la evaluación son los mismos; cada uso declara qué
+//! nombres admite con un [`Vocabulary`]. El de la hoja es [`SheetWords`] (el que
+//! usa [`Formula::parse`]); el de los costos está en [`crate::resource_cost`].
 //!
 //! Sintaxis (criterio propio, bitácora D-031):
 //!
 //! - Números con punto decimal: `2`, `0.16`, `1250.5` (sin separador de miles).
-//! - Columnas del programa: `cantidad`, `pu`, `importe` (sin distinguir
-//!   mayúsculas ni acentos).
-//! - Campos personalizados numéricos entre corchetes: `[Peso kg]`.
+//! - Nombres del vocabulario, sin distinguir mayúsculas ni acentos. En la hoja:
+//!   `cantidad`, `pu`, `importe`.
+//! - En la hoja, campos personalizados numéricos entre corchetes: `[Peso kg]`.
 //! - Operadores `+ - * /`, paréntesis y signo menos.
 //! - Funciones: `redondear(x, n)`, `abs(x)`, `min(a, b, …)`, `max(a, b, …)`.
 //!
@@ -45,17 +49,63 @@ pub enum FormulaError {
     Overflow,
     #[error("{0}")]
     Reference(String),
+    /// Un nombre que este uso no tiene.
+    #[error("referencia inexistente «{name}» en la posición {pos}: {allowed}")]
+    Unknown { pos: usize, name: String, allowed: &'static str },
+    /// Un nombre que es resultado de una fórmula.
+    #[error(
+        "ciclo en la posición {pos}: «{name}» es un resultado; una fórmula de costo solo lee costos ya convertidos e índices"
+    )]
+    Cycle { pos: usize, name: String },
     #[error("la función «{name}» espera {expected}")]
     Arity { name: String, expected: &'static str },
 }
 
+/// Nombres que admite una fórmula según dónde se usa.
+pub trait Vocabulary {
+    /// Valor al que apunta un nombre.
+    type Var: Clone + fmt::Debug + PartialEq;
+    /// Un nombre suelto. `pos` es su posición (desde 1), para el mensaje.
+    fn word(&self, pos: usize, word: &str) -> Result<Self::Var, FormulaError>;
+    /// Un nombre entre corchetes.
+    fn field(&self, pos: usize, name: &str) -> Result<Self::Var, FormulaError>;
+    /// `true` si las dos palabras seguidas son un solo nombre (`costo final`).
+    fn joins(&self, _first: &str, _second: &str) -> bool {
+        false
+    }
+}
+
+/// Vocabulario de la hoja: `cantidad`, `pu`, `importe` y `[campo]`.
+#[derive(Clone, Copy, Debug)]
+pub struct SheetWords;
+
+impl Vocabulary for SheetWords {
+    type Var = Ref;
+    fn word(&self, pos: usize, word: &str) -> Result<Ref, FormulaError> {
+        Ok(Ref::Builtin(match fold(word).as_str() {
+            "cantidad" => BuiltinRef::Quantity,
+            "pu" => BuiltinRef::UnitPrice,
+            "importe" => BuiltinRef::Amount,
+            _ => {
+                return Err(FormulaError::Syntax {
+                    pos,
+                    msg: format!("«{word}» no es una columna; use cantidad, pu, importe o un campo entre corchetes"),
+                });
+            }
+        }))
+    }
+    fn field(&self, _pos: usize, name: &str) -> Result<Ref, FormulaError> {
+        Ok(Ref::Field(name.to_string()))
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
-enum Node {
+enum Node<R> {
     Number(Decimal),
-    Ref(Ref),
-    Neg(Box<Node>),
-    Bin(Op, Box<Node>, Box<Node>),
-    Call(Func, Vec<Node>),
+    Ref(R),
+    Neg(Box<Node<R>>),
+    Bin(Op, Box<Node<R>>, Box<Node<R>>),
+    Call(Func, Vec<Node<R>>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -74,14 +124,15 @@ enum Func {
     Max,
 }
 
-/// Fórmula ya interpretada.
+/// Fórmula ya interpretada, con las referencias de su vocabulario (por omisión,
+/// el de la hoja).
 #[derive(Clone, Debug, PartialEq)]
-pub struct Formula {
-    root: Node,
+pub struct Formula<R = Ref> {
+    root: Node<R>,
     source: String,
 }
 
-impl fmt::Display for Formula {
+impl<R> fmt::Display for Formula<R> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.source)
     }
@@ -92,14 +143,15 @@ const MAX_DEPTH: usize = 64;
 /// Longitud máxima de una fórmula.
 pub const MAX_FORMULA_LEN: usize = 500;
 
-struct Parser<'a> {
+struct Parser<'a, V> {
     chars: Vec<(usize, char)>,
     pos: usize,
     depth: usize,
     _src: &'a str,
+    words: &'a V,
 }
 
-impl<'a> Parser<'a> {
+impl<V: Vocabulary> Parser<'_, V> {
     fn err<T>(&self, msg: impl Into<String>) -> Result<T, FormulaError> {
         let pos = self.chars.get(self.pos).map(|(i, _)| *i).unwrap_or(self._src.chars().count());
         Err(FormulaError::Syntax { pos: pos + 1, msg: msg.into() })
@@ -126,7 +178,7 @@ impl<'a> Parser<'a> {
         if self.depth > MAX_DEPTH { self.err("la fórmula tiene demasiados niveles de paréntesis") } else { Ok(()) }
     }
 
-    fn expr(&mut self) -> Result<Node, FormulaError> {
+    fn expr(&mut self) -> Result<Node<V::Var>, FormulaError> {
         self.enter()?;
         let mut left = self.term()?;
         loop {
@@ -144,7 +196,7 @@ impl<'a> Parser<'a> {
         Ok(left)
     }
 
-    fn term(&mut self) -> Result<Node, FormulaError> {
+    fn term(&mut self) -> Result<Node<V::Var>, FormulaError> {
         let mut left = self.factor()?;
         loop {
             let op = if self.eat('*') {
@@ -160,7 +212,7 @@ impl<'a> Parser<'a> {
         Ok(left)
     }
 
-    fn factor(&mut self) -> Result<Node, FormulaError> {
+    fn factor(&mut self) -> Result<Node<V::Var>, FormulaError> {
         if self.eat('-') {
             self.enter()?;
             let inner = self.factor()?;
@@ -173,7 +225,7 @@ impl<'a> Parser<'a> {
         self.primary()
     }
 
-    fn primary(&mut self) -> Result<Node, FormulaError> {
+    fn primary(&mut self) -> Result<Node<V::Var>, FormulaError> {
         match self.peek() {
             None => self.err("falta un valor al final"),
             Some('(') => {
@@ -200,7 +252,7 @@ impl<'a> Parser<'a> {
                 if name.is_empty() {
                     return self.err("el nombre del campo entre corchetes está vacío");
                 }
-                Ok(Node::Ref(Ref::Field(name)))
+                self.words.field(start, &name).map(Node::Ref)
             }
             Some(c) if c.is_ascii_digit() || c == '.' => self.number(),
             Some(c) if c.is_alphabetic() => {
@@ -249,24 +301,26 @@ impl<'a> Parser<'a> {
                     }
                     return Ok(Node::Call(func, args));
                 }
-                let r = match w.as_str() {
-                    "cantidad" => BuiltinRef::Quantity,
-                    "pu" => BuiltinRef::UnitPrice,
-                    "importe" => BuiltinRef::Amount,
-                    _ => {
-                        self.pos = start;
-                        return self.err(format!(
-                            "«{word}» no es una columna; use cantidad, pu, importe o un campo entre corchetes"
-                        ));
-                    }
-                };
-                Ok(Node::Ref(Ref::Builtin(r)))
+                let word = self.second_word(&word).unwrap_or(word);
+                self.words.word(start + 1, &word).map(Node::Ref)
             }
             Some(c) => self.err(format!("carácter inesperado «{c}»")),
         }
     }
 
-    fn number(&mut self) -> Result<Node, FormulaError> {
+    /// Si lo que sigue forma un solo nombre con `first`, lo consume y devuelve los dos.
+    fn second_word(&mut self, first: &str) -> Option<String> {
+        self.skip_ws();
+        let next: String =
+            self.chars[self.pos..].iter().map(|(_, c)| *c).take_while(|c| c.is_alphanumeric() || *c == '_').collect();
+        if next.is_empty() || !self.words.joins(first, &next) {
+            return None;
+        }
+        self.pos += next.chars().count();
+        Some(format!("{first} {next}"))
+    }
+
+    fn number(&mut self) -> Result<Node<V::Var>, FormulaError> {
         let start = self.pos;
         while self.chars.get(self.pos).is_some_and(|(_, c)| c.is_ascii_digit() || *c == '.') {
             self.pos += 1;
@@ -291,11 +345,19 @@ impl<'a> Parser<'a> {
 }
 
 impl Formula {
+    /// Lee una fórmula de la hoja.
     pub fn parse(text: &str) -> Result<Self, FormulaError> {
+        Self::parse_with(text, &SheetWords)
+    }
+}
+
+impl<R: Clone + PartialEq> Formula<R> {
+    /// Lee una fórmula con el vocabulario de su uso.
+    pub fn parse_with<V: Vocabulary<Var = R>>(text: &str, words: &V) -> Result<Self, FormulaError> {
         if text.chars().count() > MAX_FORMULA_LEN {
             return Err(FormulaError::Syntax { pos: MAX_FORMULA_LEN, msg: "la fórmula es demasiado larga".into() });
         }
-        let mut p = Parser { chars: text.chars().enumerate().collect(), pos: 0, depth: 0, _src: text };
+        let mut p = Parser { chars: text.chars().enumerate().collect(), pos: 0, depth: 0, _src: text, words };
         if p.peek().is_none() {
             return p.err("la fórmula está vacía");
         }
@@ -307,8 +369,8 @@ impl Formula {
     }
 
     /// Valores que usa la fórmula, sin repetir.
-    pub fn references(&self) -> Vec<Ref> {
-        fn walk(n: &Node, out: &mut Vec<Ref>) {
+    pub fn references(&self) -> Vec<R> {
+        fn walk<R: Clone + PartialEq>(n: &Node<R>, out: &mut Vec<R>) {
             match n {
                 Node::Number(_) => {}
                 Node::Ref(r) => {
@@ -330,8 +392,8 @@ impl Formula {
     }
 
     /// Calcula la fórmula. `resolve` da el valor de cada referencia.
-    pub fn eval(&self, resolve: &dyn Fn(&Ref) -> Result<Decimal, FormulaError>) -> Result<Decimal, FormulaError> {
-        fn ev(n: &Node, r: &dyn Fn(&Ref) -> Result<Decimal, FormulaError>) -> Result<Decimal, FormulaError> {
+    pub fn eval(&self, resolve: &dyn Fn(&R) -> Result<Decimal, FormulaError>) -> Result<Decimal, FormulaError> {
+        fn ev<R>(n: &Node<R>, r: &dyn Fn(&R) -> Result<Decimal, FormulaError>) -> Result<Decimal, FormulaError> {
             let v = match n {
                 Node::Number(d) => *d,
                 Node::Ref(x) => r(x)?,

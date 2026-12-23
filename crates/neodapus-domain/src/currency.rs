@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::check::{check_number, check_text};
 use crate::error::DomainError;
-use crate::money::{MAX_INPUT_DECIMALS, RoundingStrategy};
+use crate::money::{MAX_INPUT_DECIMALS, Money, RoundingStrategy, group_thousands};
 use crate::project::FinancialSettings;
 use crate::resource::ResourceKind;
 
@@ -83,7 +83,52 @@ impl Currency {
             factor,
         }
     }
+
+    /// Moneda usual con su nombre, símbolo, abreviatura y fracción ya escritos.
+    /// Otra moneda solo trae su código.
+    pub fn described(code: impl Into<String>, factor: Decimal) -> Self {
+        let c = Self::new(code, factor);
+        match KNOWN.iter().find(|k| k.0 == c.code) {
+            Some((_, name, symbol, abbreviation, fraction)) => Self {
+                name: (*name).into(),
+                symbol: (*symbol).into(),
+                abbreviation: (*abbreviation).into(),
+                fraction: (*fraction).into(),
+                ..c
+            },
+            None => c,
+        }
+    }
+
+    /// Importe con el símbolo de la moneda; sin símbolo capturado usa el usual y,
+    /// si no lo hay, el código.
+    pub fn format(&self, v: Money, decimals: u32) -> String {
+        let number = group_thousands(v.0, decimals);
+        let symbol = if self.symbol.trim().is_empty() {
+            Self::described(&self.code, self.factor).symbol
+        } else {
+            self.symbol.trim().to_string()
+        };
+        if symbol.is_empty() { format!("{number} {}", self.code) } else { format!("{symbol}{number}") }
+    }
+
+    /// Código en mayúsculas y textos sin espacios en los extremos.
+    fn tidy(mut self) -> Self {
+        self.code = self.code.trim().to_uppercase();
+        for t in [&mut self.name, &mut self.symbol, &mut self.abbreviation, &mut self.fraction] {
+            *t = t.trim().to_string();
+        }
+        self
+    }
 }
+
+/// Monedas usuales: código, nombre, símbolo, abreviatura y fracción. Solo son
+/// textos propuestos al capturar; se pueden cambiar.
+const KNOWN: [(&str, &str, &str, &str, &str); 3] = [
+    ("MXN", "Pesos", "$", "M.N.", "centavos"),
+    ("USD", "Dólares", "US$", "USD", "centavos"),
+    ("EUR", "Euros", "€", "EUR", "céntimos"),
+];
 
 /// Monedas de la obra, nacional y, opcional, extranjera.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -135,7 +180,54 @@ impl CurrencySet {
                 });
             }
         }
+        if let Some(f) = &self.foreign
+            && f.code == self.national.code
+            && f.factor != self.national.factor
+        {
+            return Err(DomainError::InvalidValue {
+                field: "tipo de cambio",
+                reason: format!("la nacional y la extranjera son la misma moneda ({}) con dos factores", f.code),
+            });
+        }
         Ok(())
+    }
+
+    /// Monedas listas para guardarse desde una captura: códigos en mayúsculas y
+    /// factor 1 en la que sea la misma que la de la obra (RN‑14).
+    pub fn tidy(self) -> Self {
+        let project = Currency { factor: Decimal::ONE, ..self.project.tidy() };
+        let fix = |c: Currency| {
+            let c = c.tidy();
+            if c.code == project.code { Currency { factor: Decimal::ONE, ..c } } else { c }
+        };
+        let (national, foreign) = (fix(self.national), self.foreign.map(fix));
+        Self { project, national, foreign }
+    }
+
+    /// Reglas de una captura, además de las de [`Self::check`]: código ISO 4217
+    /// (tres letras) y textos de un largo razonable. Una obra de M1.1 puede no
+    /// cumplirlas; se corrigen al cambiar sus monedas.
+    pub fn check_form(&self) -> Result<(), DomainError> {
+        self.check()?;
+        for c in CurrencyRole::ALL.iter().filter_map(|r| self.get(*r)) {
+            if c.code.len() != 3 || !c.code.bytes().all(|b| b.is_ascii_uppercase()) {
+                return Err(DomainError::InvalidValue {
+                    field: "código de moneda",
+                    reason: format!("son tres letras, como MXN, USD o EUR («{}»)", c.code),
+                });
+            }
+            check_text("nombre de la moneda", &c.name, 0, 60)?;
+            check_text("símbolo de la moneda", &c.symbol, 0, 8)?;
+            check_text("abreviatura de la moneda", &c.abbreviation, 0, 12)?;
+            check_text("fracción de la moneda", &c.fraction, 0, 40)?;
+        }
+        Ok(())
+    }
+
+    /// Con el nombre, símbolo, abreviatura y fracción usuales de cada moneda.
+    pub fn described(self) -> Self {
+        let d = |c: Currency| Currency::described(c.code, c.factor);
+        Self { project: d(self.project), national: d(self.national), foreign: self.foreign.map(d) }
     }
 
     /// Monedas que corresponden a los datos financieros de M1.0/M1.1: obra y
@@ -170,7 +262,7 @@ impl CurrencySet {
 }
 
 /// Fórmulas generales de costo: a lo más una por naturaleza y parte (RN‑22).
-/// Aquí solo se guardan; su vocabulario y evaluación son de M1.2.2.
+/// Aquí solo se guardan; su vocabulario y evaluación están en `neodapus-calc`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CostFormulaSet(BTreeMap<(ResourceKind, CostPart), String>);
 
@@ -217,6 +309,41 @@ mod tests {
         s.foreign = None;
         s.project.factor = dec!(2);
         assert!(s.check().is_err());
+    }
+
+    #[test]
+    fn captured_currencies_are_tidied_and_validated() {
+        let set =
+            |code: &str, factor| CurrencySet { foreign: Some(Currency::new(code, factor)), ..CurrencySet::default() };
+        let s = set(" usd ", dec!(0.05)).tidy();
+        assert_eq!(s.foreign.as_ref().unwrap().code, "USD");
+        s.check_form().unwrap();
+        // Misma moneda que la de la obra: factor 1, escriba lo que escriba.
+        assert_eq!(set("mxn", dec!(7)).tidy().foreign.unwrap().factor, Decimal::ONE);
+        for bad in ["", "US", "USDT", "U$D", "ÑÑÑ", "123"] {
+            assert!(set(bad, dec!(0.05)).tidy().check_form().is_err(), "{bad}");
+        }
+        // Las de M1.1 abren aunque el código no sea ISO.
+        set("DOLARES", dec!(0.05)).check().unwrap();
+        // Nacional y extranjera iguales, con dos factores: no se sabe cuál vale.
+        let twice = CurrencySet {
+            project: Currency::new("EUR", Decimal::ONE),
+            national: Currency::new("USD", dec!(1.10)),
+            foreign: Some(Currency::new("USD", dec!(1.20))),
+        };
+        assert!(twice.check().unwrap_err().to_string().contains("dos factores"));
+        let long = CurrencySet { project: Currency { symbol: "x".repeat(9), ..s.project.clone() }, ..s };
+        assert!(long.check_form().is_err());
+    }
+
+    #[test]
+    fn amounts_show_the_symbol_of_their_currency() {
+        let v = Money(dec!(1234.5));
+        assert_eq!(Currency::new("MXN", Decimal::ONE).format(v, 2), "$1,234.50");
+        assert_eq!(Currency::described("USD", dec!(0.05)).format(v, 2), "US$1,234.50");
+        assert_eq!(Currency::new("CAD", dec!(0.07)).format(v, 2), "1,234.50 CAD");
+        let own = Currency { symbol: "Dlls ".into(), ..Currency::new("USD", dec!(0.05)) };
+        assert_eq!(own.format(v, 2), "Dlls1,234.50");
     }
 
     #[test]

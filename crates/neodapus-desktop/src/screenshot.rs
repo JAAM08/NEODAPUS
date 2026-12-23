@@ -339,9 +339,9 @@ impl ScreenshotScript {
                 size: None,
                 setup: |app, _ctx, c| {
                     check(c, "Panel «Matrices donde se usa» visible", app.views.usage_panel);
-                    if let Some(info) = app.session.as_ref().map(|s| s.doc().info.clone()) {
-                        app.dialogs.project =
-                            Some(crate::dialogs::ProjectDialog::new(info).at(crate::dialogs::ParamsPage::Calculation));
+                    if let Some(s) = app.session.as_ref() {
+                        let dialog = crate::dialogs::ProjectDialog::for_doc(s.doc());
+                        app.dialogs.project = Some(dialog.at(crate::dialogs::ParamsPage::Calculation));
                     }
                 },
             },
@@ -405,6 +405,9 @@ impl ScreenshotScript {
             Step { name: "36_obras_en_carpeta", size: None, setup: m11::library },
             Step { name: "37_divisiones_y_logotipo", size: None, setup: m11::divisions },
             Step { name: "38_guardado_incremental", size: None, setup: m11::incremental_save },
+            Step { name: "40_monedas", size: None, setup: m12::currencies },
+            Step { name: "41_formulas_de_costo", size: None, setup: m12::cost_formulas },
+            Step { name: "42_costo_final_con_error", size: None, setup: m12::cost_error },
         ];
         Self {
             dir,
@@ -420,7 +423,7 @@ impl ScreenshotScript {
             setup_flag: false,
             verifies: Vec::new(),
             verified: false,
-            title: "Verificación automática de la interfaz M1.1",
+            title: "Verificación automática de la interfaz M1.2",
             opens_demo: true,
         }
     }
@@ -908,9 +911,10 @@ mod m11 {
         ];
         let png = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0].to_vec();
         info.client_logo = neodapus_domain::Logo::from_bytes(png).ok();
-        let ok = app.execute(neodapus_app::Command::SetProjectInfo(Box::new(info.clone()))).is_some();
+        let ok = app.execute(neodapus_app::Command::SetProjectInfo(Box::new(info))).is_some();
         check(c, "Divisiones y logotipo del cliente guardados en la obra", ok);
-        app.dialogs.project = Some(crate::dialogs::ProjectDialog::new(info).at(crate::dialogs::ParamsPage::Client));
+        let dialog = crate::dialogs::ProjectDialog::for_doc(app.session.as_ref().expect("obra").doc());
+        app.dialogs.project = Some(dialog.at(crate::dialogs::ParamsPage::Client));
         let _ = ctx;
     }
 
@@ -938,5 +942,78 @@ mod m11 {
         );
         let back = neodapus_app::ProjectStore::load(&store, &path).map(|d| &d == s.doc()).unwrap_or(false);
         check(c, "La obra guardada en dos pasos se vuelve a abrir idéntica", back);
+    }
+}
+
+/// Pasos del recorrido para lo que agrega M1.2.2.
+mod m12 {
+    use neodapus_app::{Command, ViewId};
+    use neodapus_domain::{CostPart, Money, ResourceKind};
+    use rust_decimal::Decimal;
+
+    use super::check;
+    use crate::actions::Action;
+    use crate::app::NeoApp;
+    use crate::state::ContextTab;
+
+    type C = Vec<(String, bool)>;
+
+    /// Costo final de un material, como lo muestra el catálogo.
+    fn final_cost(app: &NeoApp, code: &str) -> Option<Result<Money, String>> {
+        let s = app.session.as_ref()?;
+        let id = s.doc().catalog.resources.find_code(ResourceKind::Material, code)?;
+        s.costs().get(id).map(|c| c.final_cost.clone())
+    }
+
+    fn set_formula(app: &mut NeoApp, part: CostPart, expression: &str) {
+        let kind = ResourceKind::Material;
+        app.execute(Command::SetCostFormula { kind, part, expression: expression.into() });
+    }
+
+    pub fn currencies(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+        let cost = final_cost(app, "MAT-009");
+        check(c, "MAT-009: 35 MXN + 42 USD ÷ 0.05 = 875 MXN", cost == Some(Ok(Money(Decimal::from(875)))));
+        let Some(s) = app.session.as_ref() else { return check(c, "Obra abierta", false) };
+        let mut d = crate::dialogs::ProjectDialog::for_doc(s.doc()).at(crate::dialogs::ParamsPage::Currencies);
+        d.set_foreign_factor("0.0625");
+        app.dialogs.project = Some(d);
+    }
+
+    pub fn cost_formulas(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+        let changed = app.dialogs.project.take().and_then(|d| d.preview().map(|p| p.changed));
+        check(c, "Monedas: la vista previa cuenta un recurso que cambia", changed == Some(1));
+        set_formula(app, CostPart::Foreign, "redondear(costo * 1.15, 0)");
+        // 35 + redondear(840 × 1.15, 0) = 35 + 966.
+        let cost = final_cost(app, "MAT-009");
+        check(c, "Fórmula extranjera general: MAT-009 = 1,001 MXN", cost == Some(Ok(Money(Decimal::from(1001)))));
+        app.dispatch(ctx, Action::OpenView(ViewId::CostFormulas));
+        let open = app.session.as_ref().and_then(|s| {
+            let c = &s.doc().catalog;
+            c.resources.find_code(ResourceKind::Material, "MAT-009")
+        });
+        if let Some(s) = app.session.as_ref() {
+            let st = &mut app.views.cost_formulas;
+            crate::views::cost_formulas::edit(st, s.doc(), ResourceKind::Material, CostPart::Foreign);
+            crate::views::cost_formulas::load_sample(st, open.and_then(|id| s.doc().catalog.resources.get(id)));
+        }
+    }
+
+    pub fn cost_error(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+        check(
+            c,
+            "Vista «Fórmulas de costo» abierta",
+            app.dock.as_ref().and_then(|d| d.find_tab(&ViewId::CostFormulas)).is_some(),
+        );
+        app.views.cost_formulas.editing = None;
+        // Un índice sin capturar no se toma como cero ni como uno: es un error visible.
+        set_formula(app, CostPart::Foreign, "costo * (1 + indice4)");
+        let failed = matches!(final_cost(app, "MAT-009"), Some(Err(e)) if e.contains("índice 4"));
+        check(c, "Índice 4 sin capturar: MAT-009 queda sin costo final", failed);
+        let reported = app.session.as_ref().is_some_and(|s| s.issues().iter().any(|i| i.message.contains("«MAT-009»")));
+        check(c, "El panel de validación dice qué recurso y por qué", reported);
+        app.views.usage_panel = false;
+        app.dispatch(ctx, Action::OpenView(ViewId::Catalog(ResourceKind::Material)));
+        app.dispatch(ctx, Action::ShowValidation);
+        app.prefs.context_tab = ContextTab::Validation;
     }
 }

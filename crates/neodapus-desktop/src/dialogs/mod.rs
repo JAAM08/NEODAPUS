@@ -52,7 +52,7 @@ pub struct Dialogs {
     pub settings: bool,
     pub explosion: bool,
     pub project: Option<ProjectDialog>,
-    project_result: Option<(ProjectInfo, Option<neodapus_domain::SheetSettings>)>,
+    project_result: Option<neodapus_app::Command>,
     pub sheet: sheet::SheetDialogs,
     pub about: bool,
     pub shortcuts: bool,
@@ -70,13 +70,13 @@ impl Dialogs {
     pub fn take_open(&mut self) -> Option<OpenRequest> {
         self.open_result.take()
     }
-    pub fn open_project_params(&mut self, info: ProjectInfo) {
-        self.project = Some(ProjectDialog::new(info));
+    pub fn open_project_params(&mut self, doc: &neodapus_app::ProjectDocument) {
+        self.project = Some(ProjectDialog::for_doc(doc));
     }
     pub fn take_new_project(&mut self) -> Option<NewProjectRequest> {
         self.new_project_result.take()
     }
-    pub fn take_project_params(&mut self) -> Option<(ProjectInfo, Option<neodapus_domain::SheetSettings>)> {
+    pub fn take_project_params(&mut self) -> Option<neodapus_app::Command> {
         self.project_result.take()
     }
     pub fn take_confirm(&mut self) -> Option<ConfirmAnswer> {
@@ -96,8 +96,11 @@ pub fn show(app: &mut NeoApp, ctx: &egui::Context) {
     }
     settings(app, ctx);
     explosion(app, ctx);
-    if let Some(mut dlg) = app.dialogs.project.take() {
-        match dlg.show(ctx, &app.palette) {
+    // Sin obra abierta el diálogo no tiene sobre qué trabajar: se cierra.
+    if let Some(mut dlg) = app.dialogs.project.take()
+        && let Some(outcome) = app.session.as_ref().map(|s| dlg.show(ctx, &app.palette, s.doc()))
+    {
+        match outcome {
             project::Outcome::Open => {
                 if std::mem::take(&mut dlg.fields_requested) {
                     app.queue.push(crate::actions::Action::OpenView(neodapus_app::ViewId::CustomFields));
@@ -113,7 +116,7 @@ pub fn show(app: &mut NeoApp, ctx: &egui::Context) {
                 }
                 app.dialogs.project = Some(dlg);
             }
-            project::Outcome::Accept(info, sheet) => app.dialogs.project_result = Some((*info, sheet.map(|s| *s))),
+            project::Outcome::Accept(cmd) => app.dialogs.project_result = Some(*cmd),
             project::Outcome::Cancel => {}
         }
     }
@@ -369,8 +372,8 @@ fn explosion(app: &mut NeoApp, ctx: &egui::Context) {
                 });
             });
         });
-    if open_params_explosion && let Some(info) = app.session.as_ref().map(|s| s.doc().info.clone()) {
-        app.dialogs.project = Some(ProjectDialog::new(info).at(ParamsPage::Explosion));
+    if open_params_explosion && let Some(s) = app.session.as_ref() {
+        app.dialogs.project = Some(ProjectDialog::for_doc(s.doc()).at(ParamsPage::Explosion));
     }
     if accept {
         app.views.explosion = opts;

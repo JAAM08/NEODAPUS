@@ -46,7 +46,7 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
             errors,
             warns: s.issues().len() - errors,
             counts: format!("{} conceptos · {} agrupadores", t.concept_count, t.group_count),
-            direct: format!("Costo directo {} {}", t.direct_cost.format(2), s.doc().info.financial.currency),
+            direct: format!("Costo directo {} {}", t.direct_cost.format(2), s.doc().catalog.currencies.project.code),
             file: s.path().map(|p| {
                 (p.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default(), p.display().to_string())
             }),

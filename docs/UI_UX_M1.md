@@ -267,7 +267,7 @@ copió la organización; íconos, colores y textos son propios.
 | Análisis de presupuesto por tipo de insumo y sobrecosto | Vista con todas las columnas; solo el PU total es real, el reparto muestra «—» | estructura ✓, reparto M1.3/M1.6 |
 | Opciones de la explosión de insumos | Diálogo con alcance, nivel, tipos a incluir y opciones de la obra; hoy se aplica qué tipos aparecen | ✓ parcial |
 | Editor de matriz bajo el concepto | Panel «Desglose» con fichas por tipo y columnas #, Clave, Descripción, Unidad, Cantidad, Rendimiento, Costo unitario, Total, Define rend. | estructura ✓, M1.3 |
-| Catálogo con costo base en dos monedas y «Matrices donde se usa» | Columnas Clave, Descripción, Unidad, Costo base, Costo base 2ª moneda, Costo unitario, Fecha, Familia; panel inferior de uso | estructura ✓, uso en M1.3 |
+| Catálogo con costo base en dos monedas y «Matrices donde se usa» | Columnas Clave, Descripción, Unidad, Costo nacional, Costo extranjero, Costo base, Costo final, Fecha, Familia; panel inferior de uso | estructura ✓, uso en M1.3 |
 | Explorador de reportes en árbol con barra de íconos | Árbol de carpetas de formatos con casillas y barra de íconos | estructura ✓, M1.8 |
 | Pestañas «Informe de auditoría / ejecución» y ubicación de la obra en la barra de estado | «Auditoría» y «Bitácora» abajo a la izquierda; nombre del archivo en la barra de estado | ✓ |
 
@@ -329,7 +329,8 @@ Guardar pide la ubicación.
 | Responsables | Tabla Función / Nombre / Cargo; agregar y quitar |
 | Licitación | Procedimiento (no aplica, licitación pública, invitación a cuando menos tres, adjudicación directa), número, convocatoria, descripción, publicación, apertura |
 | Contrato | Número, firma, inicio, término, % de anticipo (lo usará el financiamiento en M1.6) |
-| Moneda e impuestos | Moneda ISO, nombre y tasa del impuesto (IVA 16 %), indicador económico y tasa, segunda moneda y tipo de cambio (completo en M1.9) |
+| Información financiera | Nombre y tasa del impuesto (IVA 16 %), indicador económico y tasa |
+| Monedas (M1.2.2) | De la obra, nacional y extranjera: código, nombre, símbolo, abreviatura, fracción y factor; vista previa (§17) |
 | Cálculo y redondeo | Decimales de cantidad, PU e importe (0–8), estrategia (comercial, bancario, truncar), etiquetas de niveles |
 | [M1.1] Divisiones y logotipos | Dependencia → dirección → departamento para encabezados; logotipos de cliente y concursante |
 | [M1.1] Campos personalizados | Ver §10.8 |
@@ -733,3 +734,22 @@ Capturas 24 a 38 en `docs/capturas`.
   La restauración revisa todo el .zip, lo prueba en una carpeta temporal y
   solo al final deja las obras en el destino; si algo falla, el destino no
   cambia.
+
+## 17. Lo que agregó M1.2.2 (23/12/2026)
+
+- **Datos de la obra › Monedas:** reemplaza el campo «Tipo de cambio» (DP‑18).
+  Cada moneda lleva código, nombre, símbolo, abreviatura, fracción y factor. El
+  de una moneda igual a la de la obra es 1 y no se edita. Al cambiar un código se
+  proponen los demás textos (pesos, dólares, euros) y se vacía el factor, porque
+  valía para otro par. Debajo se lee al derecho («1 USD = 16 MXN») y, si algo
+  cambió, el costo base de tres recursos antes y después.
+- **Insumos › Fórmulas de costo:** tabla por naturaleza y moneda; al elegir una
+  celda se abre el editor con validación en vivo, a cuántos recursos llega y una
+  prueba paso por paso con datos que se pueden cambiar sin tocar la ficha. Enter
+  guarda; una fórmula inválida se queda en edición.
+- **Catálogos:** costo nacional y extranjero en su moneda, costo base y final en
+  la de la obra. Sin moneda extranjera, su columna no aparece. Un recurso cuya
+  fórmula falla dice «Error», con el motivo al pasar el ratón y en Validación.
+- **Todos los insumos y Explosión:** su columna de costo es el costo final.
+
+Capturas 40 a 42 en `docs/capturas`.

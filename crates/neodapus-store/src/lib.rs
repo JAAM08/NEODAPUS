@@ -50,6 +50,8 @@ mod testkit;
 #[cfg(test)]
 mod tests_conflict;
 #[cfg(test)]
+mod tests_costs;
+#[cfg(test)]
 mod tests_files;
 #[cfg(test)]
 mod tests_in_place;

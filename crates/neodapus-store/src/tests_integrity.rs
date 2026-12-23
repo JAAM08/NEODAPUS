@@ -72,7 +72,7 @@ fn keys_are_unique_within_a_kind_by_domain_and_by_sql() {
     let before = c.clone();
     for (code, why) in [("001", "ya existe"), (" 001 ", "espacios"), ("acido", "ya existe"), ("ÁCIDO", "ya existe")] {
         let r = res(9, K::Material, code);
-        let e = c.add_resource(r, at(0), Default::default()).unwrap_err().to_string();
+        let e = c.add_resource(r, at(0), rule()).unwrap_err().to_string();
         assert!(e.contains(why), "{code}: {e}");
     }
     assert_eq!(c, before);

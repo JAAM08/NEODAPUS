@@ -3,14 +3,29 @@
 //! Aplicar un comando devuelve su inverso: el comando que deja el documento
 //! como estaba. El historial guarda esos inversos para deshacer y rehacer.
 
+use chrono::{DateTime, Utc};
 use neodapus_domain::{
-    Budget, BudgetNode, BudgetVersion, ColumnSpec, CustomField, FieldId, FieldValue, NodeField, NodeId, NodeValue,
-    ProjectInfo, RemovedSubtree, SheetSettings, VersionId,
+    Budget, BudgetNode, BudgetVersion, ColumnSpec, CostPart, CurrencySet, CustomField, DomainError, FieldId,
+    FieldValue, NodeField, NodeId, NodeValue, ProjectInfo, RemovedSubtree, ResourceId, ResourceKind, ResourceStatus,
+    SheetSettings, VersionId,
 };
+use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 use crate::document::ProjectDocument;
 use crate::error::AppError;
+
+/// Fórmulas particulares e índices de un recurso (RN‑16, RN‑22).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResourceFormulas {
+    pub id: ResourceId,
+    /// Vacía = se usa la general de su naturaleza.
+    pub national: String,
+    pub foreign: String,
+    pub indices: [Option<Decimal>; 6],
+    /// Fecha de modificación que queda en la ficha.
+    pub updated: Option<DateTime<Utc>>,
+}
 
 /// Modificación de una obra.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -72,6 +87,21 @@ pub enum Command {
     FreezeVersion { id: VersionId, frozen: bool },
     /// Reemplaza el presupuesto de trabajo completo (restaurar una versión).
     ReplaceBudget(Box<Budget>),
+    /// Cambia las monedas de la obra y sus tipos de cambio. Recalcula los costos
+    /// derivados; no toca precios capturados ni historial (RN‑16).
+    SetCurrencies(Box<CurrencySet>),
+    /// Inverso de `SetCurrencies`: regresa las anteriores aunque su código no
+    /// cumpla la forma de una captura (obras de M1.1).
+    RestoreCurrencies(Box<CurrencySet>),
+    /// Fija la fórmula general de una naturaleza y parte; vacía la quita.
+    SetCostFormula { kind: ResourceKind, part: CostPart, expression: String },
+    /// Inverso de `SetCostFormula`, sin volver a validar.
+    RestoreCostFormula { kind: ResourceKind, part: CostPart, expression: String },
+    /// Cambia las fórmulas particulares y los índices de un recurso. Su pantalla
+    /// es la ficha, de M1.2.3.
+    SetResourceFormulas(Box<ResourceFormulas>),
+    /// Inverso de `SetResourceFormulas`, sin volver a validar.
+    RestoreResourceFormulas(Box<ResourceFormulas>),
 }
 
 /// Efecto visible de un comando, útil para que la interfaz ajuste la selección.
@@ -119,6 +149,13 @@ impl Command {
             Command::RenameVersion { .. } => "Renombrar versión".into(),
             Command::FreezeVersion { .. } => "Congelar versión".into(),
             Command::ReplaceBudget(_) => "Restaurar versión como presupuesto de trabajo".into(),
+            Command::SetCurrencies(_) | Command::RestoreCurrencies(_) => "Cambiar monedas de la obra".into(),
+            Command::SetCostFormula { kind, .. } | Command::RestoreCostFormula { kind, .. } => {
+                format!("Cambiar fórmula de costo de {}", kind.catalog_label())
+            }
+            Command::SetResourceFormulas(_) | Command::RestoreResourceFormulas(_) => {
+                "Cambiar fórmulas e índices del recurso".into()
+            }
         }
     }
 
@@ -205,17 +242,20 @@ impl Command {
                 let (old_parent, old_index) = budget.move_node(id, parent, index)?;
                 (Command::Move { id, parent: old_parent, index: old_index }, Effect::default())
             }
-            Command::SetProjectInfo(info) => {
+            Command::SetProjectInfo(mut info) => {
+                // El tipo de cambio de M1.1 ya no se usa ni se captura (DP‑18): uno
+                // inválido no debe impedir guardar los demás datos.
+                if info.financial.exchange_rate <= Decimal::ZERO {
+                    info.financial.exchange_rate = Decimal::ONE;
+                }
                 let problems = info.problems();
                 if !problems.is_empty() {
                     return Err(AppError::Invalid(problems.join(" ")));
                 }
-                sync_currencies(doc, &info);
                 let old = std::mem::replace(&mut doc.info, *info);
                 (Command::RestoreProjectInfo(Box::new(old)), Effect::default())
             }
             Command::RestoreProjectInfo(info) => {
-                sync_currencies(doc, &info);
                 let old = std::mem::replace(&mut doc.info, *info);
                 (Command::RestoreProjectInfo(Box::new(old)), Effect::default())
             }
@@ -364,18 +404,70 @@ impl Command {
                 let created: Vec<NodeId> = doc.budget.ids().collect();
                 (Command::ReplaceBudget(Box::new(old)), Effect { created, removed })
             }
+            Command::SetCurrencies(new) => {
+                let new = new.tidy();
+                new.check_form()?;
+                let old = doc.catalog.set_currencies(new)?;
+                (Command::RestoreCurrencies(Box::new(old)), Effect::default())
+            }
+            Command::RestoreCurrencies(new) => {
+                let old = doc.catalog.set_currencies(*new)?;
+                (Command::RestoreCurrencies(Box::new(old)), Effect::default())
+            }
+            Command::SetCostFormula { kind, part, expression } => {
+                check_cost_formula(part, &expression)?;
+                let old = doc.catalog.formulas.set(kind, part, &expression)?.unwrap_or_default();
+                (Command::RestoreCostFormula { kind, part, expression: old }, Effect::default())
+            }
+            Command::RestoreCostFormula { kind, part, expression } => {
+                let old = doc.catalog.formulas.set(kind, part, &expression)?.unwrap_or_default();
+                (Command::RestoreCostFormula { kind, part, expression: old }, Effect::default())
+            }
+            Command::SetResourceFormulas(new) => {
+                let new = ResourceFormulas {
+                    national: new.national.trim().to_string(),
+                    foreign: new.foreign.trim().to_string(),
+                    ..*new
+                };
+                check_cost_formula(CostPart::National, &new.national)?;
+                check_cost_formula(CostPart::Foreign, &new.foreign)?;
+                if doc.catalog.resources.get(new.id).is_some_and(|r| r.status == ResourceStatus::Merged) {
+                    return Err(AppError::Invalid(
+                        "un recurso homologado no se edita; revierta la homologación".into(),
+                    ));
+                }
+                (Command::RestoreResourceFormulas(Box::new(set_resource_formulas(doc, new)?)), Effect::default())
+            }
+            Command::RestoreResourceFormulas(new) => {
+                (Command::RestoreResourceFormulas(Box::new(set_resource_formulas(doc, *new)?)), Effect::default())
+            }
         })
     }
 }
 
-/// Mantiene las monedas del catálogo iguales a los datos financieros de la obra
-/// mientras se capturan ahí (la pestaña Monedas los reemplaza en M1.2.2, DP‑18).
-/// Solo actúa si cambia algo de moneda, y es su propio inverso.
-fn sync_currencies(doc: &mut ProjectDocument, new: &ProjectInfo) {
-    let (a, b) = (&doc.info.financial, &new.financial);
-    if (&a.currency, &a.secondary_currency, a.exchange_rate) != (&b.currency, &b.secondary_currency, b.exchange_rate) {
-        doc.catalog.currencies = neodapus_domain::CurrencySet::from_financial(b).0;
+/// Una fórmula de costo que se captura debe poder leerse; vacía es «sin fórmula».
+fn check_cost_formula(part: CostPart, expression: &str) -> Result<(), AppError> {
+    if expression.trim().is_empty() {
+        return Ok(());
     }
+    neodapus_calc::parse_cost_formula(part, expression)
+        .map(drop)
+        .map_err(|e| AppError::Invalid(format!("fórmula {}: {e}", part.key())))
+}
+
+/// Aplica fórmulas e índices a la ficha y devuelve los anteriores.
+fn set_resource_formulas(doc: &mut ProjectDocument, new: ResourceFormulas) -> Result<ResourceFormulas, AppError> {
+    let missing = DomainError::NotFound { what: "recursos", id: new.id.0 };
+    let mut r = doc.catalog.resources.get(new.id).cloned().ok_or(missing)?;
+    let old = ResourceFormulas {
+        id: r.id,
+        national: std::mem::replace(&mut r.formula_national, new.national),
+        foreign: std::mem::replace(&mut r.formula_foreign, new.foreign),
+        indices: std::mem::replace(&mut r.indices, new.indices),
+        updated: std::mem::replace(&mut r.updated, new.updated.map(neodapus_domain::catalog::whole_second)),
+    };
+    doc.catalog.replace_resource(r)?;
+    Ok(old)
 }
 
 /// Valida una configuración de hoja completa (estructura y fórmulas).
@@ -511,24 +603,19 @@ mod tests {
     }
 
     #[test]
-    fn catalog_currencies_follow_the_project_data() {
-        let mut d = ProjectDocument::default();
-        let mut h = crate::history::History::new();
-        let before = d.clone();
+    fn project_data_no_longer_touches_the_currencies() {
+        let mut d = ProjectDocument::new(ProjectInfo::default());
+        let currencies = d.catalog.currencies.clone();
         let mut info = d.info.clone();
         info.financial.secondary_currency = Some("USD".into());
-        info.financial.exchange_rate = dec!(20);
-        h.execute(Command::SetProjectInfo(Box::new(info)), &mut d).unwrap();
-        assert_eq!(d.catalog.currencies.foreign.as_ref().unwrap().factor, dec!(0.05));
-        h.undo(&mut d).unwrap();
-        assert_eq!(d, before);
-        h.redo(&mut d).unwrap();
-        assert!(d.catalog.currencies.foreign.is_some());
-        // Un cambio que no es de moneda no las toca.
-        d.catalog.currencies.national.name = "Peso mexicano".into();
-        let info = ProjectInfo { city: "Salamanca".into(), ..d.info.clone() };
-        h.execute(Command::SetProjectInfo(Box::new(info)), &mut d).unwrap();
-        assert_eq!(d.catalog.currencies.national.name, "Peso mexicano");
+        // Un tipo de cambio inválido de M1.1 no estorba: ya no se usa.
+        info.financial.exchange_rate = dec!(0);
+        info.city = "Salamanca".into();
+        let (inverse, _) = Command::SetProjectInfo(Box::new(info)).apply(&mut d).unwrap();
+        assert_eq!((d.info.city.as_str(), d.info.financial.exchange_rate), ("Salamanca", dec!(1)));
+        assert_eq!(d.catalog.currencies, currencies);
+        inverse.apply(&mut d).unwrap();
+        assert_eq!(d, ProjectDocument::new(ProjectInfo::default()));
     }
 
     #[test]

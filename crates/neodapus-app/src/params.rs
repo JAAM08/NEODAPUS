@@ -4,11 +4,13 @@
 //! Se copian los datos que no son de esta obra en particular: los del
 //! concursante y sus responsables, la información financiera, los
 //! decimales y el redondeo, y las etiquetas de los niveles de agrupación.
+//! Del catálogo se traen las monedas con sus tipos de cambio y las fórmulas
+//! generales de costo (`docs/DISEÑO_M1.2.md` §9.6), no los recursos.
 //! De la hoja se traen los campos personalizados (con
 //! [`crate::fields::import_fields`]) y los estilos por nivel. Lo propio de la
 //! obra (nombre, cliente, fechas, licitación, contrato, divisiones) no se toca.
 
-use neodapus_domain::{ProjectInfo, SheetSettings};
+use neodapus_domain::{CostFormulaSet, CurrencySet, FinancialSettings, ProjectInfo, SheetSettings};
 
 use crate::document::ProjectDocument;
 use crate::error::AppError;
@@ -19,6 +21,8 @@ use crate::fields::import_fields;
 pub struct ImportedParams {
     pub info: ProjectInfo,
     pub sheet: SheetSettings,
+    pub currencies: CurrencySet,
+    pub formulas: CostFormulaSet,
     /// Campos personalizados que se agregaron.
     pub fields_imported: Vec<String>,
     /// Campos que no se trajeron, con el motivo.
@@ -35,7 +39,13 @@ pub fn import_parameters(
     out.contractor = src.contractor.clone();
     out.contractor_logo = src.contractor_logo.clone();
     out.responsibles = src.responsibles.clone();
-    out.financial = src.financial.clone();
+    // La moneda y el tipo de cambio de M1.1 ya no se usan: cada obra conserva los suyos.
+    out.financial = FinancialSettings {
+        currency: info.financial.currency.clone(),
+        secondary_currency: info.financial.secondary_currency.clone(),
+        exchange_rate: info.financial.exchange_rate,
+        ..src.financial.clone()
+    };
     out.rounding = src.rounding;
     out.level_labels = src.level_labels.clone();
     let fields = import_fields(sheet, &source.sheet)?;
@@ -47,7 +57,14 @@ pub fn import_parameters(
         new_sheet.level_styles = source.sheet.level_styles.clone();
     }
     crate::command::check_sheet(&new_sheet)?;
-    Ok(ImportedParams { info: out, sheet: new_sheet, fields_imported: fields.imported, fields_skipped: fields.skipped })
+    Ok(ImportedParams {
+        info: out,
+        sheet: new_sheet,
+        currencies: source.catalog.currencies.clone(),
+        formulas: source.catalog.formulas.clone(),
+        fields_imported: fields.imported,
+        fields_skipped: fields.skipped,
+    })
 }
 
 #[cfg(test)]
@@ -90,6 +107,7 @@ mod tests {
         assert_eq!(r.fields_imported, vec!["Peso".to_string()]);
         assert!(r.sheet.field_by_name("Peso").is_some());
         assert_eq!(r.sheet.level_styles.len(), 1);
+        assert_eq!((&r.currencies, &r.formulas), (&source.catalog.currencies, &source.catalog.formulas));
         assert!(r.info.problems().is_empty(), "{:?}", r.info.problems());
     }
 }

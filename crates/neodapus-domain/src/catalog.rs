@@ -20,7 +20,10 @@ use crate::error::DomainError;
 use crate::family::FamilyTree;
 use crate::money::RoundingStrategy;
 use crate::norm::norm_v1;
-use crate::price::{CALC_VERSION, CapturedPrice, FormulaSource, PriceChange, PriceHistory, PriceRecord, PriceSnapshot};
+use crate::price::{
+    CALC_VERSION, CapturedPrice, CostResult, Costing, FormulaSource, PriceChange, PriceHistory, PriceRecord,
+    PriceSnapshot,
+};
 use crate::purchasing::{Attachment, AttachmentOwner, Quote, QuoteLine, Supplier};
 use crate::resource::{Resource, ResourceCatalog, ResourceId, ResourceKind, ResourceStatus, ResourceValue};
 use crate::table::{Entity, Table};
@@ -312,9 +315,8 @@ impl Catalog {
         }
     }
 
-    /// Arma un registro con la fotografía vigente. Las fórmulas de costo se
-    /// evalúan a partir de M1.2.2: hasta entonces, un recurso con fórmula
-    /// efectiva no se puede registrar (no se guarda un resultado inventado).
+    /// Arma un registro con la fotografía vigente y sus resultados. Si la fórmula
+    /// falla, el registro guarda el motivo en lugar del costo final (RN‑18, RN‑26).
     fn record(
         &self,
         r: &Resource,
@@ -323,14 +325,8 @@ impl Catalog {
         meta: PriceMeta<'_>,
     ) -> Result<PriceRecord, DomainError> {
         price.check()?;
-        let snapshot = self.price_snapshot(r, meta.rounding);
-        if !snapshot.is_plain() {
-            return Err(DomainError::InvalidValue {
-                field: "fórmula de costo",
-                reason: format!("todavía no se evalúa (recurso «{}»)", r.code),
-            });
-        }
-        let base_cost = snapshot.base_cost(&price)?;
+        let snapshot = self.price_snapshot(r, meta.costing.rounding);
+        let CostResult { base: base_cost, final_cost } = (meta.costing.rule)(&snapshot, &price)?;
         Ok(PriceRecord {
             id: 0,
             resource: r.id,
@@ -338,7 +334,7 @@ impl Catalog {
             previous,
             snapshot,
             base_cost,
-            final_cost: Ok(base_cost),
+            final_cost,
             recorded_at: whole_second(meta.at),
             origin: meta.origin,
             quote_line: meta.quote_line,
@@ -351,14 +347,14 @@ impl Catalog {
         &mut self,
         r: Resource,
         at: DateTime<Utc>,
-        rounding: RoundingStrategy,
+        costing: Costing,
     ) -> Result<ResourceId, DomainError> {
         let mut r = r;
         r.id = ResourceId(self.resources.next_id());
         r.created = Some(whole_second(r.created.unwrap_or(at)));
         r.updated = Some(whole_second(r.updated.unwrap_or(at)));
         self.check_links(&r)?;
-        let meta = PriceMeta { rounding, ..PriceMeta::new(PriceChange::Created, at) };
+        let meta = PriceMeta::new(PriceChange::Created, at, costing);
         let record = r.price.map(|p| self.record(&r, p, None, meta)).transpose()?;
         let id = self.resources.add(r)?;
         if let Some(rec) = record {
@@ -410,9 +406,9 @@ impl Catalog {
     /// RN‑19: recursos cuyo último registro no coincide con los datos
     /// capturados de la ficha, o con precio y sin registros. Agrega un registro
     /// `correccion` a cada uno **sin cambiar el precio** y devuelve sus claves.
-    /// Los que no se pueden registrar (tienen fórmula, que se evalúa desde
-    /// M1.2.2) salen en la segunda lista.
-    pub fn reconcile_prices(&mut self, at: DateTime<Utc>, rounding: RoundingStrategy) -> (Vec<String>, Vec<String>) {
+    /// Los que no se pueden registrar (no hay precio en la ficha o su costo base
+    /// queda fuera de rango) salen en la segunda lista.
+    pub fn reconcile_prices(&mut self, at: DateTime<Utc>, costing: Costing) -> (Vec<String>, Vec<String>) {
         let empty = PriceHistory::default();
         let pending: Vec<ResourceId> = self
             .resources
@@ -425,7 +421,7 @@ impl Catalog {
         for id in pending {
             let r = self.resources.get(id).expect("existe");
             let previous = self.prices.of(id).and_then(PriceHistory::last).map(|x| x.captured);
-            let meta = PriceMeta { rounding, ..PriceMeta::new(PriceChange::Correction, at) };
+            let meta = PriceMeta::new(PriceChange::Correction, at, costing);
             // Sin precio en la ficha no hay nada que registrar: solo se avisa.
             let rec = r.price.and_then(|p| self.record(r, p, previous, meta).ok());
             let code = r.code.clone();
@@ -435,6 +431,40 @@ impl Catalog {
             }
         }
         (fixed, left)
+    }
+
+    /// Cambia las monedas y devuelve las anteriores. Solo cambian los costos
+    /// derivados: ni los precios capturados ni su historial (RN‑16). Se rechaza si
+    /// algo se quedaría sin su moneda o si un costo base ya no se podría expresar
+    /// en la moneda de la obra; entonces nada cambia.
+    pub fn set_currencies(&mut self, new: CurrencySet) -> Result<CurrencySet, DomainError> {
+        new.check()?;
+        let fail = |reason: String| Err(DomainError::InvalidValue { field: "monedas", reason });
+        if new.foreign.is_none() {
+            let mut used = self.resources.all().iter().filter(|r| r.price.is_some_and(|p| p.foreign.is_some()));
+            if let Some(r) = used.next() {
+                return fail(format!(
+                    "no se puede quitar la moneda extranjera: {} recurso(s) tienen costo en ella, como «{}»",
+                    1 + used.count(),
+                    r.code
+                ));
+            }
+            let quotes = self.quotes.all().iter().filter(|q| q.currency == CostPart::Foreign).count();
+            if quotes > 0 {
+                return fail(format!("no se puede quitar la moneda extranjera: {quotes} cotización(es) están en ella"));
+            }
+        }
+        let old = std::mem::replace(&mut self.currencies, new);
+        let lost = self.resources.all().iter().find(|r| {
+            let base = |p| self.price_snapshot(r, RoundingStrategy::default()).base_cost(&p);
+            r.price.is_some_and(|p| base(p).is_err())
+        });
+        if let Some(r) = lost {
+            let reason = format!("con esos tipos de cambio el costo base de «{}» queda fuera de rango", r.code);
+            self.currencies = old;
+            return fail(reason);
+        }
+        Ok(old)
     }
 
     // ------------------------------------------------ eliminación (RN‑44, RN‑45)
@@ -604,14 +634,14 @@ pub fn whole_second(t: DateTime<Utc>) -> DateTime<Utc> {
 pub struct PriceMeta<'a> {
     pub origin: PriceChange,
     pub at: DateTime<Utc>,
-    pub rounding: RoundingStrategy,
+    pub costing: Costing,
     pub quote_line: Option<u64>,
     pub note: &'a str,
 }
 
 impl PriceMeta<'_> {
-    pub fn new(origin: PriceChange, at: DateTime<Utc>) -> Self {
-        Self { origin, at, rounding: RoundingStrategy::default(), quote_line: None, note: "" }
+    pub fn new(origin: PriceChange, at: DateTime<Utc>, costing: Costing) -> Self {
+        Self { origin, at, costing, quote_line: None, note: "" }
     }
 }
 
@@ -626,7 +656,15 @@ mod tests {
     use rust_decimal_macros::dec;
 
     const NOW: DateTime<Utc> = DateTime::UNIX_EPOCH;
-    const R: RoundingStrategy = RoundingStrategy::HalfAwayFromZero;
+    /// Regla de prueba: el costo final de una fórmula es un error con su texto. La
+    /// de verdad está en `neodapus-calc`, que este crate no puede usar.
+    const R: Costing = Costing { rounding: RoundingStrategy::HalfAwayFromZero, rule };
+
+    fn rule(s: &PriceSnapshot, p: &CapturedPrice) -> Result<CostResult, DomainError> {
+        let base = s.base_cost(p)?;
+        let failed = || format!("sin evaluar: {}{}", s.formula_national, s.formula_foreign);
+        Ok(CostResult { base, final_cost: if s.is_plain() { Ok(base) } else { Err(failed()) } })
+    }
 
     fn price(v: rust_decimal::Decimal) -> CapturedPrice {
         CapturedPrice { national: Some(Money(v)), foreign: None, date: date(2027, 1, 5) }
@@ -646,7 +684,7 @@ mod tests {
         let (mut c, a, b) = with_two();
         assert_eq!(c.prices.of(a).unwrap().records()[0].origin, PriceChange::Created);
         assert!(c.prices.of(b).is_none(), "sin precio no hay registro");
-        let meta = PriceMeta::new(PriceChange::Captured, NOW);
+        let meta = PriceMeta::new(PriceChange::Captured, NOW, R);
         assert_eq!(c.set_price(a, price(dec!(10.0)), meta).unwrap(), None, "mismo valor: no cambia");
         c.set_price(a, price(dec!(12)), meta).unwrap().unwrap();
         let h = c.prices.of(a).unwrap();
@@ -692,18 +730,72 @@ mod tests {
     }
 
     #[test]
-    fn a_formula_never_records_an_invented_result() {
+    fn a_record_keeps_the_formula_and_the_result_of_its_rule() {
         let (mut c, a, _) = with_two();
         c.formulas.set(ResourceKind::Material, CostPart::National, "costo * 2").unwrap();
-        let before = c.clone();
-        let meta = PriceMeta::new(PriceChange::Captured, NOW);
-        assert!(c.set_price(a, price(dec!(12)), meta).is_err());
-        assert_eq!(c, before);
-        let snap = c.price_snapshot(c.resources.get(a).unwrap(), R);
+        let snap = c.price_snapshot(c.resources.get(a).unwrap(), R.rounding);
         assert_eq!(
             (snap.formula_national.as_str(), snap.formula_national_source),
             ("costo * 2", FormulaSource::General)
         );
+        // Con error de fórmula el precio sí se registra, con el motivo (RN‑26).
+        c.set_price(a, price(dec!(12)), PriceMeta::new(PriceChange::Captured, NOW, R)).unwrap().unwrap();
+        let last = c.prices.of(a).unwrap().last().unwrap();
+        assert_eq!((last.base_cost.0, &last.final_cost), (dec!(12), &Err("sin evaluar: costo * 2".to_string())));
+        assert_eq!(last.snapshot, snap);
+        assert_eq!(c.resources.get(a).unwrap().price, Some(price(dec!(12))), "el costo capturado queda intacto");
+        // Sin costo base no hay registro ni cambio.
+        let foreign = CapturedPrice { foreign: Some(Money(dec!(1))), ..price(dec!(12)) };
+        let before = c.clone();
+        assert!(c.set_price(a, foreign, PriceMeta::new(PriceChange::Captured, NOW, R)).is_err());
+        assert_eq!(c, before);
+    }
+
+    #[test]
+    fn currencies_change_without_touching_prices_or_history() {
+        let (mut c, a, _) = with_two();
+        let usd = CurrencySet { foreign: Some(Currency::new("USD", dec!(0.05))), ..CurrencySet::default() };
+        assert_eq!(c.set_currencies(usd.clone()).unwrap(), CurrencySet::default());
+        let both = CapturedPrice { foreign: Some(Money(dec!(5))), ..price(dec!(10)) };
+        c.set_price(a, both, PriceMeta::new(PriceChange::Captured, NOW, R)).unwrap();
+        let before = c.clone();
+        // Factor cero o negativo, sin la moneda en uso y fuera de rango: rechazados sin cambiar nada.
+        let euro = |n, f| CurrencySet {
+            project: Currency::new("EUR", rust_decimal::Decimal::ONE),
+            national: Currency::new("MXN", n),
+            foreign: Some(Currency::new("USD", f)),
+        };
+        let bad = [
+            (euro(dec!(0), dec!(1)), "mayor que cero"),
+            (euro(dec!(20), dec!(-1)), "negativo"),
+            (CurrencySet::default(), "1 recurso(s) tienen costo en ella, como «A»"),
+            (euro(dec!(0.000000000001), dec!(1)), "costo base de «A» queda fuera de rango"),
+        ];
+        for (set, why) in bad {
+            let e = c.set_currencies(set).unwrap_err().to_string();
+            assert!(e.contains(why), "{e}");
+            assert_eq!(c, before);
+        }
+        c.set_currencies(euro(dec!(20), dec!(1.10))).unwrap();
+        assert_eq!((&c.resources, &c.prices), (&before.resources, &before.prices));
+        c.check().unwrap();
+        // Una cotización en moneda extranjera también la necesita.
+        let mut c = Catalog { currencies: usd, ..Catalog::default() };
+        let s = c.suppliers.add(Supplier::new("P")).unwrap();
+        let quote = Quote {
+            id: 0,
+            supplier: s,
+            date: date(2027, 1, 1),
+            valid_until: None,
+            folio: String::new(),
+            currency: CostPart::Foreign,
+            default_tax_mode: TaxMode::Without,
+            default_tax_rate: None,
+            voided: false,
+            notes: String::new(),
+        };
+        c.quotes.add(quote).unwrap();
+        assert!(c.set_currencies(CurrencySet::default()).unwrap_err().to_string().contains("1 cotización(es)"));
     }
 
     #[test]
@@ -736,7 +828,7 @@ mod tests {
         c.check().unwrap();
         // Con cambio de precio.
         let mut c = base.clone();
-        c.set_price(a, price(dec!(12)), PriceMeta::new(PriceChange::Captured, NOW)).unwrap();
+        c.set_price(a, price(dec!(12)), PriceMeta::new(PriceChange::Captured, NOW, R)).unwrap();
         assert_eq!(c.related_info(a), [RelatedInfo::PriceHistory]);
         assert!(c.remove_resource(a).unwrap_err().to_string().contains("se desactiva"));
         // Con cotización.

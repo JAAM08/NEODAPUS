@@ -161,7 +161,9 @@ fn keys_of_a_legacy_duplicate_and_of_an_anchor_change() {
     assert!(f.base.doc.catalog.resources.legacy_duplicates().is_empty());
     // Editar un heredado sin mover su clave conserva la marca.
     let mut f = File::new(&c);
-    f.edit(|c| c.set_price(group[3], price("55"), PriceMeta::new(PriceChange::Captured, at(3))).map(drop).unwrap());
+    f.edit(|c| {
+        c.set_price(group[3], price("55"), PriceMeta::new(PriceChange::Captured, at(3), rule())).map(drop).unwrap()
+    });
     assert_eq!(f.base.doc.catalog.resources.legacy_duplicates(), c.resources.legacy_duplicates());
 }
 
@@ -297,7 +299,7 @@ fn a_large_series_of_random_edits_always_matches_a_full_save() {
                     uids += 1;
                     let kind = [K::Material, K::Labor, K::Auxiliary][next(3)];
                     let r = res(uids, kind, &format!("AZAR-{}", next(40)));
-                    c.add_resource(r, at(0), Default::default()).is_ok()
+                    c.add_resource(r, at(0), rule()).is_ok()
                 }
                 3 => {
                     let (ca, cb) = (c.resources.get(a).unwrap().code.clone(), c.resources.get(b).unwrap().code.clone());
@@ -317,7 +319,7 @@ fn a_large_series_of_random_edits_always_matches_a_full_save() {
                 }
                 4 => {
                     let p = price(&format!("{}.{:03}", next(5000), next(1000)));
-                    c.set_price(a, p, PriceMeta::new(PriceChange::Captured, at(1))).is_ok()
+                    c.set_price(a, p, PriceMeta::new(PriceChange::Captured, at(1), rule())).is_ok()
                 }
                 5 => {
                     let mut r = c.resources.get(a).unwrap().clone();

@@ -6,8 +6,11 @@ use std::str::FromStr;
 
 use chrono::NaiveDate;
 use egui::RichText;
+use neodapus_app::cost_ops::{CurrencyPreview, preview_currencies, reading};
+use neodapus_app::{Command, ProjectDocument};
 use neodapus_domain::{
-    Party, Percent, ProjectInfo, Responsible, RoundingPolicy, RoundingStrategy, TenderKind, WorkType,
+    CostFormulaSet, Currency, CurrencySet, Party, Percent, ProjectInfo, Responsible, RoundingPolicy, RoundingStrategy,
+    TenderKind, WorkType,
 };
 use rust_decimal::Decimal;
 
@@ -79,10 +82,76 @@ enum ProjectTab {
 
 pub enum Outcome {
     Open,
-    /// Datos aceptados y, si se importaron parámetros, la hoja nueva.
-    Accept(Box<ProjectInfo>, Option<Box<SheetSettings>>),
+    /// Datos aceptados, como una sola acción.
+    Accept(Box<Command>),
     Cancel,
 }
+
+/// Monedas en captura. Los factores se escriben como texto.
+#[derive(Clone, Debug, PartialEq)]
+struct CurrencyDraft {
+    project: Currency,
+    national: Currency,
+    national_factor: String,
+    has_foreign: bool,
+    foreign: Currency,
+    foreign_factor: String,
+}
+
+impl CurrencyDraft {
+    fn new(set: &CurrencySet) -> Self {
+        let foreign = set.foreign.clone();
+        Self {
+            project: set.project.clone(),
+            national: set.national.clone(),
+            national_factor: set.national.factor.to_string(),
+            has_foreign: foreign.is_some(),
+            foreign_factor: foreign.as_ref().map(|f| f.factor.to_string()).unwrap_or_default(),
+            // Al activarla se propone el dólar, sin tipo de cambio: ese lo pone quien captura.
+            foreign: foreign.unwrap_or_else(|| Currency::described("USD", Decimal::ONE)),
+        }
+    }
+
+    /// `true` si esa moneda es la misma que la de la obra: su factor es 1 y no se edita.
+    fn is_project(&self, c: &Currency) -> bool {
+        c.code.trim().to_uppercase() == self.project.code.trim().to_uppercase()
+    }
+
+    /// Monedas capturadas, listas para comprobarse.
+    fn build(&self) -> Result<CurrencySet, Vec<String>> {
+        let mut errs = Vec::new();
+        let mut with_factor = |c: &Currency, text: &str| {
+            let factor = if self.is_project(c) {
+                Decimal::ONE
+            } else if text.trim().is_empty() {
+                errs.push(format!("Factor de {}: falta capturarlo en Monedas.", c.code.trim()));
+                Decimal::ONE
+            } else {
+                match neodapus_domain::Quantity::from_str(text) {
+                    Ok(q) if q.0 > Decimal::ZERO => q.0,
+                    Ok(_) => {
+                        errs.push(format!("Factor de {}: debe ser mayor que cero.", c.code.trim()));
+                        Decimal::ONE
+                    }
+                    Err(e) => {
+                        errs.push(format!("Factor de {}: {}.", c.code.trim(), e.reason));
+                        Decimal::ONE
+                    }
+                }
+            };
+            Currency { factor, ..c.clone() }
+        };
+        let national = with_factor(&self.national, &self.national_factor);
+        let foreign = self.has_foreign.then(|| with_factor(&self.foreign, &self.foreign_factor));
+        if !errs.is_empty() {
+            return Err(errs);
+        }
+        Ok(CurrencySet { project: self.project.clone(), national, foreign }.tidy())
+    }
+}
+
+/// Efecto de las monedas en captura, o por qué no se pueden aplicar.
+type CurrencyCheck = Result<CurrencyPreview, Vec<String>>;
 
 /// Campos numéricos y de fecha se editan como texto y se validan al aceptar.
 pub struct ProjectDialog {
@@ -95,6 +164,13 @@ pub struct ProjectDialog {
     /// Hoja con los campos y estilos traídos por «Importar parámetros»; se
     /// aplica al aceptar, en la misma acción que los datos.
     imported_sheet: Option<SheetSettings>,
+    /// Fórmulas generales traídas de otra obra; se aplican al aceptar.
+    imported_formulas: Option<CostFormulaSet>,
+    /// Monedas de la obra y las que se están capturando.
+    currencies: CurrencySet,
+    money: CurrencyDraft,
+    /// Última vista previa calculada y las monedas con que se calculó.
+    preview: Option<(CurrencyDraft, CurrencyCheck)>,
     import_note: Option<String>,
     /// Se pidió elegir la obra de la que se importan parámetros.
     pub import_requested: bool,
@@ -120,9 +196,13 @@ impl ProjectDialog {
         text.insert("advance", info.contract.advance_percent.0.to_string());
         text.insert("tax", info.financial.tax_rate.0.to_string());
         text.insert("indicator", info.financial.indicator_rate.0.to_string());
-        text.insert("fx", info.financial.exchange_rate.to_string());
         text.insert("levels", info.level_labels.join(", "));
+        let currencies = CurrencySet::from_financial(&info.financial).0.described();
         Self {
+            money: CurrencyDraft::new(&currencies),
+            currencies,
+            preview: None,
+            imported_formulas: None,
             draft: info,
             section: Section::Project,
             project_tab: ProjectTab::General,
@@ -134,6 +214,68 @@ impl ProjectDialog {
             import_requested: false,
             fields_requested: false,
         }
+    }
+
+    /// Diálogo con los datos y las monedas de una obra abierta.
+    pub fn for_doc(doc: &ProjectDocument) -> Self {
+        let currencies = doc.catalog.currencies.clone();
+        Self { money: CurrencyDraft::new(&currencies), currencies, ..Self::new(doc.info.clone()) }
+    }
+
+    /// Monedas que se aplicarían. `None` = no cambiaron, así que no se exige nada a
+    /// las que ya traía una obra anterior.
+    fn build_currencies(&self) -> Result<Option<CurrencySet>, Vec<String>> {
+        if self.money == CurrencyDraft::new(&self.currencies) {
+            return Ok(None);
+        }
+        self.money.build().map(|set| (set != self.currencies).then_some(set))
+    }
+
+    /// Lo que cambiarían las monedas en captura, contra la obra. Solo se calcula
+    /// otra vez cuando algo cambia.
+    fn check_currencies(&mut self, doc: &ProjectDocument) -> CurrencyCheck {
+        if let Some((money, check)) = &self.preview
+            && *money == self.money
+        {
+            return check.clone();
+        }
+        let check = self.money.build().and_then(|set| preview_currencies(doc, &set).map_err(|e| vec![e.to_string()]));
+        self.preview = Some((self.money.clone(), check.clone()));
+        check
+    }
+
+    /// Escribe el tipo de cambio de la moneda extranjera (recorrido de la interfaz).
+    pub fn set_foreign_factor(&mut self, text: &str) {
+        self.money.foreign_factor = text.to_string();
+    }
+
+    /// Vista previa que se está mostrando en Monedas (la usa la prueba de uso).
+    pub fn preview(&self) -> Option<&CurrencyPreview> {
+        self.preview.as_ref().filter(|(m, _)| *m == self.money).and_then(|(_, c)| c.as_ref().ok())
+    }
+
+    /// Todo lo aceptado como un solo comando.
+    fn accept(&mut self, doc: &ProjectDocument) -> Result<Command, Vec<String>> {
+        let (info, currencies) = match (self.build(), self.build_currencies()) {
+            (Ok(i), Ok(c)) => (i, c),
+            (i, c) => return Err([i.err(), c.err()].into_iter().flatten().flatten().collect()),
+        };
+        if currencies.is_some() {
+            self.check_currencies(doc)?;
+        }
+        let imported = self.imported_sheet.is_some();
+        let mut commands = vec![Command::SetProjectInfo(Box::new(info))];
+        commands.extend(self.imported_sheet.clone().map(|s| Command::SetSheet(Box::new(s))));
+        commands.extend(neodapus_app::cost_ops::apply_settings(
+            &doc.catalog,
+            currencies.as_ref().unwrap_or(&doc.catalog.currencies),
+            self.imported_formulas.as_ref().unwrap_or(&doc.catalog.formulas),
+        ));
+        if commands.len() == 1 {
+            return Ok(commands.remove(0));
+        }
+        let label = if imported { "Importar parámetros" } else { "Modificar datos de la obra" };
+        Ok(Command::Batch { label: label.into(), commands })
     }
 
     /// Importa los parámetros de `source` sobre lo capturado en el diálogo
@@ -149,6 +291,9 @@ impl ProjectDialog {
         let r = neodapus_app::params::import_parameters(&current, &base_sheet, source).map_err(|e| e.to_string())?;
         let section = self.section;
         let mut fresh = ProjectDialog::new(r.info).at(section);
+        fresh.currencies = self.currencies.clone();
+        fresh.money = CurrencyDraft::new(&r.currencies);
+        fresh.imported_formulas = Some(r.formulas);
         let mut note = format!("Parámetros importados de «{}».", source.info.name);
         if !r.fields_imported.is_empty() {
             note.push_str(&format!(" Campos nuevos: {}.", r.fields_imported.join(", ")));
@@ -182,17 +327,10 @@ impl ProjectDialog {
                 .map_err(|_| errs.push(format!("{label}: use el formato AAAA-MM-DD.")))
                 .ok()
         };
-        // Porcentajes y tipo de cambio con la misma lectura estricta del resto del programa.
+        // Porcentajes con la misma lectura estricta del resto del programa.
         let pct = |k: &str, label: &str, errs: &mut Vec<String>| -> Option<Decimal> {
             let s = self.text.get(k).map(|s| s.as_str()).unwrap_or("");
             Percent::from_str(s).map(|p| p.0).map_err(|e| errs.push(format!("{label}: {}.", e.reason))).ok()
-        };
-        let num = |k: &str, label: &str, errs: &mut Vec<String>| -> Option<Decimal> {
-            let s = self.text.get(k).map(|s| s.as_str()).unwrap_or("");
-            neodapus_domain::Quantity::from_str(s)
-                .map(|q| q.0)
-                .map_err(|e| errs.push(format!("{label}: {}.", e.reason)))
-                .ok()
         };
         info.cost_date = date("cost_date", "Fecha de costos", &mut errs);
         info.start_date = date("start_date", "Fecha de inicio", &mut errs);
@@ -211,11 +349,10 @@ impl ProjectDialog {
         if let Some(v) = pct("indicator", "Tasa del indicador", &mut errs) {
             info.financial.indicator_rate = Percent(v);
         }
-        if let Some(v) = num("fx", "Tipo de cambio", &mut errs) {
-            if v <= Decimal::ZERO {
-                errs.push("Tipo de cambio: debe ser mayor que cero.".into());
-            }
-            info.financial.exchange_rate = v;
+        // El tipo de cambio de M1.1 ya no se usa ni se captura (DP‑18): si el que
+        // traía la obra es inválido, no impide aceptar lo demás.
+        if info.financial.exchange_rate <= Decimal::ZERO {
+            info.financial.exchange_rate = Decimal::ONE;
         }
         let levels: Vec<String> = self
             .text
@@ -236,7 +373,7 @@ impl ProjectDialog {
         if errs.is_empty() { Ok(info) } else { Err(errs) }
     }
 
-    pub fn show(&mut self, ctx: &egui::Context, pal: &Palette) -> Outcome {
+    pub fn show(&mut self, ctx: &egui::Context, pal: &Palette, doc: &ProjectDocument) -> Outcome {
         let mut outcome = Outcome::Open;
         let mut open = true;
         let title = format!("Parámetros generales de la obra [{}]", self.draft.name);
@@ -281,7 +418,7 @@ impl ProjectDialog {
                             .id_salt("pp_body")
                             .max_height(body.y - 24.0)
                             .auto_shrink([false, false])
-                            .show(ui, |ui| self.section_ui(ui, pal));
+                            .show(ui, |ui| self.section_ui(ui, pal, doc));
                     });
                 });
                 ui.separator();
@@ -294,8 +431,9 @@ impl ProjectDialog {
                 ui.horizontal(|ui| {
                     let import = ui.button("Importar parámetros…").on_hover_text(
                         "Copia de otra obra el concursante y sus responsables, la información financiera, \
-                         los decimales y el redondeo, los niveles de agrupación, los campos personalizados \
-                         y los estilos por nivel. Lo propio de esta obra no cambia.",
+                         las monedas y sus tipos de cambio, las fórmulas generales de costo, los decimales y \
+                         el redondeo, los niveles de agrupación, los campos personalizados y los estilos por \
+                         nivel. Lo propio de esta obra no cambia.",
                     );
                     crate::script::mark(ui.ctx(), "datos.importar", import.rect);
                     if import.clicked() {
@@ -315,10 +453,8 @@ impl ProjectDialog {
                         let accept = ui.button(RichText::new("Aceptar").strong());
                         crate::script::mark(ui.ctx(), "datos.aceptar", accept.rect);
                         if accept.clicked() {
-                            match self.build() {
-                                Ok(info) => {
-                                    outcome = Outcome::Accept(Box::new(info), self.imported_sheet.take().map(Box::new))
-                                }
+                            match self.accept(doc) {
+                                Ok(cmd) => outcome = Outcome::Accept(Box::new(cmd)),
                                 Err(e) => self.errors = e,
                             }
                         }
@@ -425,11 +561,94 @@ impl ProjectDialog {
         }
     }
 
+    /// Página «Monedas» (`docs/DISEÑO_M1.2.md` §7.4).
+    fn currencies_ui(&mut self, ui: &mut egui::Ui, pal: &Palette, doc: &ProjectDocument) {
+        let saved = CurrencyDraft::new(&self.currencies);
+        let mut changed_code = [false; 3];
+        egui::Grid::new("pmon").num_columns(7).spacing([8.0, 5.0]).show(ui, |ui| {
+            for h in ["", "Código", "Nombre", "Símbolo", "Abrev.", "Fracción", "Factor"] {
+                ui.label(RichText::new(h).strong().color(pal.text_muted));
+            }
+            ui.end_row();
+            let fixed = |ui: &mut egui::Ui, text: &str| ui.label(RichText::new(text).color(pal.text_muted));
+            let m = &mut self.money;
+            changed_code[0] = currency_row(ui, "De la obra", "obra", &mut m.project);
+            fixed(ui, "1 (fijo)");
+            ui.end_row();
+            changed_code[1] = currency_row(ui, "Nacional", "nacional", &mut m.national);
+            if m.is_project(&m.national) {
+                fixed(ui, "1 (= obra)");
+            } else {
+                factor_field(ui, "nacional", &mut m.national_factor);
+            }
+            ui.end_row();
+            if m.has_foreign {
+                changed_code[2] = currency_row(ui, "Extranjera", "extranjera", &mut m.foreign);
+                if m.is_project(&m.foreign) {
+                    fixed(ui, "1 (= obra)");
+                } else {
+                    factor_field(ui, "extranjera", &mut m.foreign_factor);
+                }
+                ui.end_row();
+            }
+        });
+        let m = &mut self.money;
+        // Un tipo de cambio vale para un par de monedas: si una cambia, el capturado
+        // ya no aplica y se pide otro. Al regresar a la moneda guardada, regresa.
+        let same = |a: &Currency, b: &Currency| a.code.trim().eq_ignore_ascii_case(b.code.trim());
+        if changed_code[0] || changed_code[1] {
+            let back = same(&m.project, &saved.project) && same(&m.national, &saved.national);
+            m.national_factor = if back { saved.national_factor.clone() } else { String::new() };
+        }
+        if changed_code[0] || changed_code[2] {
+            let back = saved.has_foreign && same(&m.project, &saved.project) && same(&m.foreign, &saved.foreign);
+            m.foreign_factor = if back { saved.foreign_factor.clone() } else { String::new() };
+        }
+        let r = ui.checkbox(&mut m.has_foreign, "Usar moneda extranjera");
+        crate::script::mark(ui.ctx(), "datos.moneda_extranjera", r.rect);
+        let code = self.money.project.code.trim().to_uppercase();
+        ui.label(
+            RichText::new(format!(
+                "El factor es cuántas unidades de esa moneda equivalen a 1 {code}: el tipo de cambio al revés de \
+                 como se acostumbra. Costo base = nacional ÷ su factor + extranjero ÷ su factor.",
+            ))
+            .small()
+            .color(pal.text_muted),
+        );
+        if let Ok(set) = self.money.build() {
+            let readings: Vec<String> = [Some(&set.national), set.foreign.as_ref()]
+                .into_iter()
+                .flatten()
+                .filter(|c| c.code != set.project.code)
+                .filter_map(|c| reading(c, &set.project))
+                .collect();
+            if !readings.is_empty() {
+                ui.label(RichText::new(format!("Es decir: {}.", readings.join(" · "))).strong());
+            }
+        }
+        if self.money == saved {
+            return;
+        }
+        ui.add_space(4.0);
+        crate::widgets::section(ui, pal, "Vista previa del costo base");
+        match self.check_currencies(doc) {
+            Err(e) => {
+                for e in e {
+                    ui.colored_label(pal.error, e);
+                }
+            }
+            Ok(p) => {
+                let after = self.money.build().map(|s| s.project).unwrap_or_else(|_| self.money.project.clone());
+                preview_ui(ui, pal, &p, &self.currencies.project, &after, doc.info.rounding.unit_price_decimals);
+            }
+        }
+    }
+
     fn pending(ui: &mut egui::Ui, pal: &Palette, stage: neodapus_app::Stage, text: &str) {
         ui.label(RichText::new(format!("{text} Disponible en {} · {}.", stage.code(), stage.title())).color(pal.brand));
     }
 
-    fn section_ui(&mut self, ui: &mut egui::Ui, pal: &Palette) {
+    fn section_ui(&mut self, ui: &mut egui::Ui, pal: &Palette, doc: &ProjectDocument) {
         use neodapus_app::Stage;
         match self.section {
             Section::Project => {
@@ -554,9 +773,13 @@ impl ProjectDialog {
             }
             Section::Financial => {
                 egui::Grid::new("pf").num_columns(2).spacing([10.0, 5.0]).show(ui, |ui| {
-                    let f = &mut self.draft.financial;
-                    Self::field(ui, "Moneda (ISO)", &mut f.currency, 60.0);
-                    Self::field(ui, "Impuesto", &mut f.tax_name, 100.0);
+                    ui.label("Moneda de la obra");
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(&self.money.project.code).strong());
+                        ui.label(RichText::new("Se cambia en Monedas.").small().color(pal.text_muted));
+                    });
+                    ui.end_row();
+                    Self::field(ui, "Impuesto", &mut self.draft.financial.tax_name, 100.0);
                 });
                 egui::Grid::new("pf2").num_columns(2).spacing([10.0, 5.0]).show(ui, |ui| {
                     self.text_field(ui, "Tasa del impuesto (%)", "tax", "16");
@@ -572,25 +795,8 @@ impl ProjectDialog {
                 );
             }
             Section::Currencies => {
-                egui::Grid::new("pmon").num_columns(2).spacing([10.0, 5.0]).show(ui, |ui| {
-                    ui.label("Moneda de la obra");
-                    ui.label(RichText::new(&self.draft.financial.currency).strong());
-                    ui.end_row();
-                    let mut has2 = self.draft.financial.secondary_currency.is_some();
-                    ui.label("Segunda moneda");
-                    ui.horizontal(|ui| {
-                        if ui.checkbox(&mut has2, "Usar").changed() {
-                            self.draft.financial.secondary_currency = if has2 { Some("USD".into()) } else { None };
-                        }
-                        if let Some(c) = self.draft.financial.secondary_currency.as_mut() {
-                            ui.add(egui::TextEdit::singleline(c).desired_width(60.0));
-                        }
-                    });
-                    ui.end_row();
-                    if self.draft.financial.secondary_currency.is_some() {
-                        self.text_field(ui, "Tipo de cambio", "fx", "1");
-                    }
-                });
+                self.currencies_ui(ui, pal, doc);
+                ui.add_space(6.0);
                 Self::pending(ui, pal, Stage::M1_9, "Precios y reportes en dos monedas.");
             }
             Section::Calculation => {
@@ -725,6 +931,75 @@ impl ProjectDialog {
     }
 }
 
+/// Textos de una moneda. Devuelve `true` si cambió su código; entonces, si los
+/// demás textos eran los usuales, se ponen los de la nueva.
+fn currency_row(ui: &mut egui::Ui, label: &str, key: &str, c: &mut Currency) -> bool {
+    ui.label(label);
+    let before = c.clone();
+    let r = ui.add_sized([44.0, 20.0], egui::TextEdit::singleline(&mut c.code).char_limit(3));
+    crate::script::mark(ui.ctx(), format!("datos.moneda.{key}"), r.rect);
+    let texts = |c: &Currency| [&c.name, &c.symbol, &c.abbreviation, &c.fraction].map(Clone::clone);
+    if c.code != before.code {
+        c.code = c.code.to_uppercase();
+        let usual = Currency::described(before.code.trim(), before.factor);
+        if texts(&before) == texts(&usual) || texts(&before).iter().all(String::is_empty) {
+            *c = Currency::described(c.code.clone(), c.factor);
+        }
+    }
+    let usual = Currency::described(c.code.trim(), c.factor);
+    for (value, hint, width) in [
+        (&mut c.name, &usual.name, 110.0),
+        (&mut c.symbol, &usual.symbol, 40.0),
+        (&mut c.abbreviation, &usual.abbreviation, 44.0),
+        (&mut c.fraction, &usual.fraction, 74.0),
+    ] {
+        ui.add_sized([width, 20.0], egui::TextEdit::singleline(value).hint_text(hint.as_str()));
+    }
+    c.code != before.code
+}
+
+fn factor_field(ui: &mut egui::Ui, key: &str, v: &mut String) {
+    let r = ui.add_sized([104.0, 20.0], egui::TextEdit::singleline(v).hint_text("capturar"));
+    crate::script::mark(ui.ctx(), format!("datos.factor.{key}"), r.rect);
+}
+
+/// Recursos de muestra con su costo base antes y después.
+fn preview_ui(ui: &mut egui::Ui, pal: &Palette, p: &CurrencyPreview, old: &Currency, new: &Currency, decimals: u32) {
+    if p.priced == 0 {
+        ui.label(RichText::new("La obra todavía no tiene recursos con precio.").color(pal.text_muted));
+        return;
+    }
+    let cost = |ui: &mut egui::Ui, c: &Currency, v: &Result<neodapus_domain::Money, String>| match v {
+        Ok(m) => ui.label(RichText::new(c.format(*m, decimals)).monospace()),
+        Err(e) => ui.colored_label(pal.error, "Error").on_hover_text(e),
+    };
+    egui::Grid::new("pmon_preview").num_columns(3).striped(true).spacing([14.0, 4.0]).show(ui, |ui| {
+        for h in ["Recurso".to_string(), format!("Antes ({})", old.code), format!("Después ({})", new.code)] {
+            ui.label(RichText::new(h).strong().color(pal.text_muted));
+        }
+        ui.end_row();
+        for r in &p.samples {
+            let short: String = r.label.chars().take(42).collect();
+            let cut = if short.len() < r.label.len() { "…" } else { "" };
+            ui.label(format!("{short}{cut}")).on_hover_text(&r.label);
+            cost(ui, old, &r.before);
+            cost(ui, new, &r.after);
+            ui.end_row();
+        }
+    });
+    ui.label(
+        RichText::new(format!(
+            "Cambia el costo base de {} de {} recurso(s) con precio. Los precios capturados y su historial no cambian.",
+            p.changed, p.priced
+        ))
+        .small()
+        .color(pal.text_muted),
+    );
+    for w in &p.warnings {
+        ui.colored_label(pal.warn, w);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -757,5 +1032,75 @@ mod tests {
         let errs = d.build().unwrap_err();
         assert!(errs.iter().any(|e| e.contains("contrato")));
         assert!(errs.iter().any(|e| e.contains("nombre")));
+    }
+
+    fn demo() -> ProjectDocument {
+        neodapus_app::demo::demo_document()
+    }
+
+    #[test]
+    fn accepting_without_touching_the_currencies_does_not_change_them() {
+        let mut doc = demo();
+        // Una obra de M1.1 puede traer un código que hoy no se aceptaría y un tipo de cambio inválido.
+        doc.catalog.currencies.foreign.as_mut().unwrap().code = "DLS".into();
+        doc.catalog.currencies.project.code = "pesos".into();
+        doc.catalog.currencies.national.code = "pesos".into();
+        doc.info.financial.exchange_rate = Decimal::ZERO;
+        let mut d = ProjectDialog::for_doc(&doc);
+        d.draft.city = "Salamanca".into();
+        let cmd = d.accept(&doc).unwrap();
+        assert!(matches!(cmd, Command::SetProjectInfo(_)));
+        let currencies = doc.catalog.currencies.clone();
+        cmd.apply(&mut doc).unwrap();
+        assert_eq!((doc.info.city.as_str(), doc.catalog.currencies), ("Salamanca", currencies));
+    }
+
+    #[test]
+    fn currencies_are_captured_checked_and_undone_with_the_rest() {
+        let mut doc = demo();
+        let before = doc.clone();
+        let mut d = ProjectDialog::for_doc(&doc);
+        // Obra en euros: hace falta el tipo de cambio de las dos monedas.
+        d.money.project = Currency::described("EUR", Decimal::ONE);
+        d.money.national_factor = String::new();
+        d.money.foreign_factor = "1,10".into();
+        let e = d.accept(&doc).unwrap_err();
+        assert!(e.len() == 2 && e[0].contains("MXN: falta") && e[1].contains("USD"), "{e:?}");
+        for (bad, why) in [("0", "mayor que cero"), ("-20", "mayor que cero"), ("0.1234567890123", "12 decimales")] {
+            (d.money.national_factor, d.money.foreign_factor) = (bad.into(), "1.10".into());
+            let e = d.accept(&doc).unwrap_err();
+            assert!(e[0].contains(why), "{e:?}");
+        }
+        d.money.national_factor = "20".into();
+        d.draft.city = "Salamanca".into();
+        let (inverse, _) = d.accept(&doc).unwrap().apply(&mut doc).unwrap();
+        let c = &doc.catalog.currencies;
+        assert_eq!((c.project.code.as_str(), c.project.symbol.as_str()), ("EUR", "€"));
+        assert_eq!(c.foreign.as_ref().unwrap().factor.to_string(), "1.10");
+        assert_eq!(doc.info.city, "Salamanca");
+        inverse.apply(&mut doc).unwrap();
+        assert_eq!(doc, before, "un solo deshacer regresa datos y monedas");
+        // Quitar la extranjera con un costo en ella se rechaza en el diálogo, sin cerrarlo.
+        let mut d = ProjectDialog::for_doc(&doc);
+        d.money.has_foreign = false;
+        assert!(d.accept(&doc).unwrap_err()[0].contains("MAT-009"));
+    }
+
+    #[test]
+    fn imported_currencies_and_formulas_are_applied_on_accept() {
+        use neodapus_domain::{CostPart, ResourceKind};
+        let mut source = demo();
+        source.catalog.currencies.foreign.as_mut().unwrap().factor = "0.04".parse().unwrap();
+        source.catalog.formulas.set(ResourceKind::Material, CostPart::Foreign, "costo * 1.05").unwrap();
+        let mut doc = ProjectDocument::new(ProjectInfo::default());
+        let before = doc.clone();
+        let mut d = ProjectDialog::for_doc(&doc);
+        d.apply_import(&source, &doc.sheet).unwrap();
+        let (inverse, _) = d.accept(&doc).unwrap().apply(&mut doc).unwrap();
+        assert_eq!(doc.catalog.currencies, source.catalog.currencies);
+        assert_eq!(doc.catalog.formulas, source.catalog.formulas);
+        assert_eq!(doc.catalog.resources.len(), 0, "los recursos no se importan");
+        inverse.apply(&mut doc).unwrap();
+        assert_eq!(doc, before);
     }
 }

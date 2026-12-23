@@ -113,6 +113,12 @@ depende de `egui`; sólo `store` depende de `rusqlite`.
 - M1.1: `formula` (analizador y evaluador de fórmulas con decimales exactos,
   bitácora D-031) y `custom` (`CustomValues`: valores de los campos
   calculados por renglón y por agrupador, con sus errores).
+- M1.2.2: `resource_cost`: convierte cada parte del costo a la moneda de la obra,
+  le aplica su fórmula, suma y redondea una vez (RN‑15). `CostTable` tiene el
+  costo base y el final de todos los recursos. El motor de `formula` es genérico:
+  cada uso trae su vocabulario (`Vocabulary`), el de la hoja y el de los costos.
+- **La regla de costo entra al dominio como dato** (`Costing`, D-064): el registro
+  del historial guarda el resultado y el dominio no depende de `calc`.
 - Etapas siguientes agregan módulos: `matrix` (M1.3), `labor` (M1.4, FSR,
   RLOPSRM arts. 190–191), `equipment` (M1.5, arts. 194–206 y 210), `overhead`
   (M1.6, arts. 185, 211, 214, 219, 220), `schedule` (M1.7).
@@ -197,7 +203,7 @@ depende de `egui`; sólo `store` depende de `rusqlite`.
                       Session::execute → History → Command::apply(doc)
                                  │
                                  ▼
-                 refresh(): BudgetTotals::compute + validate
+                 refresh(): BudgetTotals + CostTable + validate
                                  │
                                  ▼
                      siguiente cuadro: la UI lee Session (solo lectura)
@@ -211,7 +217,7 @@ La UI **lee** la sesión para dibujar y **escribe** solo mediante comandos.
 |--------|-----------|--------------|
 | Datos de la obra | `Session::doc` | archivo `.neodapus` |
 | Historial | `Session::history` | solo la sesión |
-| Totales y validaciones | `Session` (derivados, se recalculan) | no se guardan |
+| Totales, costos de los recursos y validaciones | `Session` (derivados, se recalculan) | no se guardan |
 | Selección, contraídos, edición | `ViewStates` | solo la sesión |
 | Paneles, tema, columnas, recientes | `Prefs` | almacenamiento de eframe |
 | Pestañas y su acomodo | `DockState<ViewId>` | almacenamiento de eframe |

@@ -484,8 +484,9 @@ impl NeoApp {
             }
             Action::Restore => self.restore(),
             Action::ProjectParams => {
-                let info = self.session.as_ref().map(|s| s.doc().info.clone()).unwrap_or_default();
-                self.dialogs.open_project_params(info);
+                if let Some(s) = self.session.as_ref() {
+                    self.dialogs.open_project_params(s.doc());
+                }
             }
             Action::Exit => {
                 self.allow_close = true;
@@ -986,18 +987,11 @@ impl eframe::App for NeoApp {
             Some(crate::dialogs::OpenRequest::Browse) => self.dispatch(&ctx, Action::BrowseProject),
             None => {}
         }
-        if let Some((info, sheet)) = self.dialogs.take_project_params() {
-            let cmd = match sheet {
-                // Datos y hoja importados en una sola acción (un solo Ctrl+Z).
-                Some(sheet) => Command::Batch {
-                    label: "Importar parámetros".into(),
-                    commands: vec![Command::SetProjectInfo(Box::new(info)), Command::SetSheet(Box::new(sheet))],
-                },
-                None => Command::SetProjectInfo(Box::new(info)),
-            };
-            if self.execute(cmd).is_some() {
-                self.log.success("Datos de la obra actualizados.");
-            }
+        // Datos, monedas y lo importado en una sola acción (un solo Ctrl+Z).
+        if let Some(cmd) = self.dialogs.take_project_params()
+            && self.execute(cmd).is_some()
+        {
+            self.log.success("Datos de la obra actualizados.");
         }
         if let Some(answer) = self.dialogs.take_confirm() {
             let pending = self.confirm_discard.take();

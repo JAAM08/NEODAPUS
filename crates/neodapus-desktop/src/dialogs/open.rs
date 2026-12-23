@@ -33,7 +33,7 @@ impl Summary {
             client: info.client.name.clone(),
             contractor: info.contractor.name.clone(),
             cost_date: info.cost_date.map(|d| d.format("%d/%m/%Y").to_string()).unwrap_or_default(),
-            direct_cost: format!("{} {}", s.totals().direct_cost.format(2), info.financial.currency),
+            direct_cost: format!("{} {}", s.totals().direct_cost.format(2), s.doc().catalog.currencies.project.code),
             work_type: info.work_type.label().to_string(),
         })
     }

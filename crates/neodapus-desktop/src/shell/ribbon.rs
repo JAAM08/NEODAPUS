@@ -61,7 +61,7 @@ impl ViewKind {
     pub fn of(view: Option<ViewId>) -> Self {
         match view {
             Some(ViewId::BudgetSheet) => Self::Budget,
-            Some(ViewId::Catalog(_) | ViewId::AllResources) => Self::Catalog,
+            Some(ViewId::Catalog(_) | ViewId::AllResources | ViewId::CostFormulas) => Self::Catalog,
             Some(ViewId::ResourceExplosion) => Self::Explosion,
             Some(ViewId::BudgetAnalysis) => Self::Analysis,
             _ => Self::Other,
@@ -662,6 +662,7 @@ fn principal(c: &mut Ctx<'_>, ui: &mut egui::Ui, kind: ViewKind, wrap: bool, gro
                     "Mostrar u ocultar las matrices que usan el insumo seleccionado",
                 );
                 c.view(ui, Icon::Family, "Familias", ViewId::Families);
+                c.view(ui, Icon::Formula, "Fórmulas\nde costo", ViewId::CostFormulas);
                 c.future(ui, Icon::Broom, "Depurar", Stage::M1_2, "Eliminar recursos sin uso");
                 c.future(ui, Icon::Equal, "Homologar", Stage::M1_2, "Homologar claves repetidas");
             });

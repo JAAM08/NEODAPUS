@@ -151,17 +151,22 @@ pub(crate) fn price(national: &str) -> CapturedPrice {
     CapturedPrice { national: Some(money(national)), foreign: None, date: day(1) }
 }
 
+/// La regla de cálculo del programa, con el redondeo por omisión.
+pub(crate) fn rule() -> Costing {
+    neodapus_calc::costing(RoundingStrategy::default())
+}
+
 /// Recurso sencillo con precio.
 pub(crate) fn res(n: u64, kind: ResourceKind, code: &str) -> Resource {
     Resource { price: Some(price("100")), ..Resource::new(uid(n), kind, code, format!("Recurso {n}"), "pza") }
 }
 
 pub(crate) fn add(c: &mut Catalog, r: Resource) -> ResourceId {
-    c.add_resource(r, at(0), RoundingStrategy::default()).unwrap()
+    c.add_resource(r, at(0), rule()).unwrap()
 }
 
 pub(crate) fn reprice(c: &mut Catalog, id: ResourceId, p: CapturedPrice, origin: PriceChange, line: Option<u64>) {
-    let meta = PriceMeta { quote_line: line, note: "Cambio de precio", ..PriceMeta::new(origin, at(5)) };
+    let meta = PriceMeta { quote_line: line, note: "Cambio de precio", ..PriceMeta::new(origin, at(5), rule()) };
     c.set_price(id, p, meta).unwrap().unwrap();
 }
 

@@ -11,7 +11,8 @@ y programación para México. Rust + egui. Licencia GPL-3.0-or-later.
 > claves, agrupar, filtros por columna, columnas y estilos configurables,
 > campos personalizados con fórmulas), versiones del presupuesto, datos de la
 > obra con divisiones y logotipos, obras en carpeta y respaldo de varias obras,
-> guardado incremental en SQLite y deshacer/rehacer. Las matrices, el salario real, el costo horario, los
+> guardado incremental en SQLite, deshacer/rehacer y costos de recursos en tres
+> monedas con sus fórmulas. Las matrices, el salario real, el costo horario, los
 > sobrecostos, el programa de obra y los informes llegan en etapas
 > posteriores (ver `docs/ROADMAP_M1.md`); sus vistas existen y lo indican.
 
@@ -36,7 +37,8 @@ Opciones: `--demo`, `--reset-layout` (restablece paneles), `--screenshot
 <carpeta>` (recorrido automático: ejecuta acciones reales, verifica su efecto,
 guarda capturas y `verificacion.txt`), `--prueba-de-uso <carpeta>` (crea una
 obra, captura con el teclado, pega desde el portapapeles como Excel, deshace,
-rehace, guarda, cierra, abre y respalda; termina con código 1 si algo falla).
+rehace, guarda, cierra, abre, respalda y cambia tipos de cambio y fórmulas de
+costo; termina con código 1 si algo falla).
 
 Prueba de aceptación con un caso real (datos fuera del repositorio):
 `NEODAPUS_ACEPTACION=<carpeta> cargo test -p neodapus-store --test aceptacion_presupuesto -- --ignored --nocapture`.
@@ -57,8 +59,8 @@ cargo clippy --workspace --all-targets
 
 Cada cambio que llega a GitHub pasa por el flujo `.github/workflows/ci.yml`:
 formato, compilación, Clippy sin advertencias y pruebas en Linux; el
-recorrido automático de la interfaz (62 comprobaciones) y la prueba de uso
-(32) en una pantalla virtual; y en Windows pruebas, compilación y las mismas
+recorrido automático de la interfaz (68 comprobaciones) y la prueba de uso
+(121) en una pantalla virtual; y en Windows pruebas, compilación y las mismas
 dos pruebas con el `.exe`. El ejecutable de Windows y las
 capturas del recorrido se descargan desde la pestaña Actions del repositorio
 (artefactos `neodapus-windows`, `capturas-del-recorrido` y `pruebas-windows`).

@@ -405,12 +405,12 @@ fn project_5_data(tx: &Transaction<'_>, notices: &mut Vec<String>) -> Result<(),
         let base = &set.project.code;
         notices.push(if converted {
             format!(
-                "Revise el tipo de cambio de {0}: ahora se guarda como {1} {0} por 1 {base} (antes, {rate} {base} por 1 {0}). Ningún importe cambia.",
+                "Revise el tipo de cambio de {0}: ahora se guarda como {1} {0} por 1 {base} (antes, {rate} {base} por 1 {0}). Ningún importe cambia. Se corrige en Datos de la obra › Monedas.",
                 f.code, f.factor
             )
         } else {
             format!(
-                "Revise el tipo de cambio de {0}: el anterior ({rate}) no se puede expresar en {0} por 1 {base} y quedó en 1. Ningún importe cambia.",
+                "Revise el tipo de cambio de {0}: el anterior ({rate}) no se puede expresar en {0} por 1 {base} y quedó en 1. Ningún importe cambia. Corríjalo en Datos de la obra › Monedas.",
                 f.code
             )
         });

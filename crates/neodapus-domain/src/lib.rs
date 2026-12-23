@@ -44,7 +44,10 @@ pub use money::{
     fits_decimals,
 };
 pub use norm::{CODE_NORM_VERSION, TEMP_CODE_MARK, norm_v1};
-pub use price::{CALC_VERSION, CapturedPrice, FormulaSource, PriceChange, PriceHistory, PriceRecord, PriceSnapshot};
+pub use price::{
+    CALC_VERSION, CapturedPrice, ConvertedPrice, CostResult, CostRule, Costing, FormulaSource, PriceChange,
+    PriceHistory, PriceRecord, PriceSnapshot,
+};
 pub use project::{
     ContractInfo, DEFAULT_DIVISION_LABELS, Division, FinancialSettings, ImageFormat, Logo, MAX_DIVISIONS,
     MAX_LOGO_BYTES, Party, ProjectInfo, Responsible, TenderInfo, TenderKind, WorkType,
