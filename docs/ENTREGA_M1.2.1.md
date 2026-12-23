@@ -1,9 +1,9 @@
 # Entrega M1.2.1 · Modelo de datos, migraciones y tipos de archivo
 
-> **Estado: corregida tras la auditoría (C30, C31 y C32, y el presupuesto
-> cambiado por otra sesión, D-061) y pendiente de aprobación.
-> No está cerrada.** Diseño aprobado: `DISEÑO_M1.2.md`, revisión 2.4
-> (`cd446ef`). M1.2.2 no está iniciada.
+> **Estado: APROBADA Y CERRADA por Antonio el 23/12/2026** (bitácora D-063).
+> Código de cierre: `c494625`. Incluye las correcciones C30, C31 y C32 y el
+> conflicto de presupuesto (D-061). Diseño aprobado: `DISEÑO_M1.2.md`,
+> revisión 2.4 (`cd446ef`). La siguiente entrega es M1.2.2.
 
 ## 1. Resultado
 
@@ -192,8 +192,18 @@ Actions, 4 de 4 trabajos correctos: 240 pruebas en Linux y 240 en Windows, ningu
 falla; ejecutable Release compilado; recorrido 62 de 62 y prueba de uso 99 de 99
 en Linux y con el .exe en Windows.
 
-**Commit con la corrección de C32 (D-062).** Probado en el equipo de desarrollo
-(Linux). En Windows y en la CI: pendiente de subir.
+**Commit de cierre, con la corrección de C32 (D-062),
+`c494625dd68ad5ecce186c64e8c794a59ac3f2f4`.** Corrida 51432074555 de GitHub
+Actions, 4 de 4 trabajos correctos:
+
+| Trabajo | Resultado |
+|---|---|
+| Formato, Clippy y pruebas (Linux) | 245 pruebas pasan, 0 fallan |
+| Compilación y pruebas (Windows) | 245 pruebas pasan, 0 fallan; ejecutable Release compilado |
+| Recorrido de la interfaz (Linux) | Recorrido 62 de 62; prueba de uso 99 de 99 |
+| Prueba del .exe en Windows | Recorrido 62 de 62; prueba de uso 99 de 99 |
+
+El commit que anota el cierre solo cambia documentación.
 
 En el equipo de desarrollo (Linux, 23/12/2026):
 
@@ -235,7 +245,8 @@ archivo con las migraciones publicadas en vez de retroceder uno nuevo.
 
 ## 6. Huecos del diseño que se resolvieron al programar
 
-Ninguno cambia una regla ni una garantía aprobada. Para confirmar en la revisión:
+Ninguno cambia una regla ni una garantía aprobada. Antonio los confirmó al cerrar
+la entrega (23/12/2026, D-063):
 
 1. **Guardar como con claves repetidas heredadas (D-052).** Escribe el archivo
    completo en una transacción, como la migración, y lo verifica antes de
