@@ -1160,6 +1160,13 @@ mod tests {
         neodapus_app::versions::snapshot(&doc, kind, "Contrato", "", now).unwrap().apply(&mut doc).unwrap();
         let id = doc.versions.all()[0].id;
         Command::FreezeVersion { id, frozen: true }.apply(&mut doc).unwrap();
+        // El tipo de cambio del dólar sí se cambia, y sin casilla: nada cambia de moneda.
+        let mut rate = ProjectDialog::for_doc(&doc);
+        rate.money.foreign_factor = "0.0625".into();
+        let mut copy = doc.clone();
+        rate.accept(&doc).unwrap().apply(&mut copy).unwrap();
+        assert_eq!(copy.catalog.currencies.foreign.unwrap().factor.to_string(), "0.0625");
+        assert_eq!((copy.catalog.currencies.project.code.as_str(), &copy.versions), ("PESOS", &doc.versions));
         // Escribiendo el código y con la casilla marcada.
         let mut typed = ProjectDialog::for_doc(&doc);
         typed.money.project = Currency::described("MXN", Decimal::ONE);

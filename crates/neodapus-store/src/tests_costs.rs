@@ -394,6 +394,56 @@ fn an_old_file_with_a_malformed_code_protects_its_documents_too() {
     assert_eq!(s.doc(), &before);
 }
 
+/// Una obra de M1.1 sin moneda no toma MXN en silencio: abre con un aviso que dice
+/// qué quedó en esa moneda, y ningún número cambia.
+#[test]
+fn an_old_project_without_a_currency_opens_with_a_warning() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut doc = rich_document();
+    doc.info.financial.secondary_currency = None;
+    let prices = |b: &Budget| b.concepts().iter().map(|n| n.unit_price).collect::<Vec<_>>();
+    let priced = |b: &Budget| prices(b).iter().filter(|p| !p.is_zero()).count();
+    let ids: Vec<_> = doc.versions.all().iter().map(|v| v.id).collect();
+    doc.versions.set_frozen(ids[0], true).unwrap();
+    for (i, code) in ["", "  ", "MXN"].into_iter().enumerate() {
+        doc.info.financial.currency = code.into();
+        let (new, old) = (dir.path().join(format!("n{i}.neodapus")), dir.path().join(format!("v{i}.neodapus")));
+        SqliteStore.save(&new, &doc).unwrap();
+        write_as_schema(&new, &old, 4);
+        let mut s = Session::open(&SqliteStore, &old).unwrap();
+        let notices: Vec<_> =
+            s.notices().iter().filter(|n| n.contains("moneda: se tomó") || n.starts_with("En MXN")).cloned().collect();
+        let after = s.doc();
+        assert_eq!(after.catalog.currencies.project.code, "MXN");
+        assert_eq!(prices(&after.budget), prices(&doc.budget));
+        for (a, b) in after.versions.all().iter().zip(doc.versions.all()) {
+            assert_eq!((prices(&a.budget), a.frozen), (prices(&b.budget), b.frozen));
+        }
+        if code == "MXN" {
+            assert!(notices.is_empty(), "{notices:?}");
+            continue;
+        }
+        let [detail, n] = &notices[..] else { panic!("faltan avisos: {:?}", s.notices()) };
+        let (sheet, versions) =
+            (priced(&doc.budget), doc.versions.all().iter().map(|v| priced(&v.budget)).sum::<usize>());
+        let frozen = doc.versions.all().iter().filter(|v| v.frozen && priced(&v.budget) > 0).count();
+        assert!(sheet > 0 && versions > 0 && frozen > 0);
+        assert!(detail.contains(&format!("{sheet} precio(s) unitario(s) del presupuesto")), "{detail}");
+        assert!(detail.contains(&format!("{versions} de versiones guardadas")), "{detail}");
+        assert!(n.contains("La obra no tenía moneda: se tomó MXN"), "{n}");
+        assert!(
+            n.contains(&format!("{frozen} versión(es) congelada(s) con precios")) && n.contains("sin guardar"),
+            "{n}"
+        );
+        // Es el que se queda en la barra de estado; los dos se ven en Validación, y al
+        // guardar y abrir ya no se repiten.
+        assert_eq!(s.notices().last(), Some(n));
+        assert!(notices.iter().all(|n| s.issues().iter().any(|i| &i.message == n)));
+        s.save(&SqliteStore).unwrap();
+        reopen(&old);
+    }
+}
+
 /// Contenido de cada tabla del archivo, como texto.
 fn tables(path: &Path) -> std::collections::BTreeMap<String, Vec<String>> {
     let c = conn(path);

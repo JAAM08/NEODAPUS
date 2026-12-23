@@ -129,16 +129,39 @@ moneda ya no se puede corregir, aunque estuviera mal escrito. Guardar la moneda
 dentro de cada versión y de cada cotización quitaría esa limitación, pero cambia el
 formato del archivo.
 
-**Dos casos que se encontraron al revisar otras rutas y no se cambiaron,** porque
-están fuera de lo pedido:
+**Dos casos más, corregidos a petición de Antonio (23/12/2026, D-071).** Salieron al
+revisar otras rutas. Cada uno se reprodujo con una prueba que falló antes de
+corregirlo:
 
-1. **Obra con código mal escrito y documentos protegidos.** Todo cambio de monedas
-   exige códigos de tres letras. Como el de esa obra ya no se puede corregir,
-   tampoco puede cambiar sus factores ni agregar una moneda extranjera. Se
-   resolvería exigiendo las tres letras solo a los códigos que cambian.
-2. **Obra de M1.1 con la moneda vacía.** Al abrirla queda en MXN sin aviso, desde
-   M1.2.1. No sustituye a otra moneda, pero le pone una a los precios de una versión
-   congelada. Se resolvería con un aviso al abrir.
+1. **Obra con código mal escrito y documentos protegidos.** Una obra en «PESOS» con
+   una cotización o una versión congelada no podía cambiar un tipo de cambio ni
+   agregar otra moneda: se exigían tres letras a todos los códigos, también al que no
+   se puede corregir. Ahora se exigen solo al código que cambia o se agrega. Los dos
+   rechazos siguen igual.
+2. **Obra de M1.1 con la moneda vacía.** Pasaba a MXN sin decirlo. Ahora abre con dos
+   avisos, que se ven en Validación y en Mensajes; el segundo queda además en la barra
+   de estado: «La obra no tenía moneda: se tomó MXN». El otro cuenta los importes que
+   quedan en MXN. No se repiten después de guardar.
+
+**Qué alcanza el MXN que se toma en el caso 2.** Ningún número cambia y el archivo no
+se toca hasta guardar, pero sí les pone moneda a importes que no la decían:
+
+| Importe | Qué pasa |
+|---|---|
+| Precios unitarios de la hoja y de versiones sin congelar; costos de recursos | Se leen en MXN. Si es otra moneda, se cambia en Datos de la obra › Monedas, con la casilla |
+| Precios de versiones congeladas | También se leen en MXN, y **ya no se puede cambiar**, porque la regla de D-070 protege esa versión. El aviso lo dice y pide cerrar sin guardar si la obra está en otra moneda |
+| Primer registro del historial de cada recurso | Se crea al abrir, con MXN como moneda de su momento. Cambiar después la moneda de la obra no lo corrige |
+
+Para una obra con versión congelada que no esté en MXN, la salida hoy es capturar la
+moneda con M1.1 en el archivo original y volver a abrirlo. Preguntar la moneda al abrir
+lo resolvería dentro del programa; no se hizo porque no se pidió.
+
+| Prueba | Qué demuestra | Linux | Windows |
+|---|---|---|---|
+| app `a_malformed_code_that_stays_does_not_stop_the_other_changes` | Con «PESOS», una cotización y una versión congelada: cambia un factor y se agrega el dólar, sin mover documentos; corregir «PESOS» sigue rechazado; un código nuevo mal escrito también; deshacer | Pasa | Pendiente |
+| dominio `captured_currencies_are_tidied_and_validated` | El código se respeta solo en el papel que ya tenía | Pasa | Pendiente |
+| escritorio `a_frozen_version_with_a_malformed_code_stops_the_dialog_and_the_import` | El cambio de factor también pasa desde Datos de la obra | Pasa | Pendiente |
+| store `an_old_project_without_a_currency_opens_with_a_warning` | Moneda vacía o con espacios: los dos avisos con sus cuentas, ningún precio cambia en la hoja ni en las versiones, y no se repiten. Con «MXN» escrito no hay aviso | Pasa | Pendiente |
 
 ## 4. Revisión propia contra los hallazgos anteriores
 
@@ -172,11 +195,11 @@ Corrida 51456180347: los dos trabajos de Linux, correctos (283 pruebas, recorrid
 de 70 y prueba de uso 126 de 126). Los de Windows quedaron corriendo y no se
 esperaron, por indicación de Antonio.
 
-**Con la segunda corrección,** en el equipo de desarrollo (Linux, 23/12/2026):
+**Con la segunda corrección y los dos casos de D-071,** en el equipo de desarrollo (Linux, 23/12/2026):
 
 - Formato y Clippy con `-D warnings`: sin avisos.
-- `cargo test --workspace --locked`: 286 pruebas pasan, ninguna falla (dominio 74,
-  cálculo 26, servicios 69, persistencia 98, escritorio 19). M1.2.1 cerró con 245.
+- `cargo test --workspace --locked`: 288 pruebas pasan, ninguna falla (dominio 74,
+  cálculo 26, servicios 70, persistencia 99, escritorio 19). M1.2.1 cerró con 245.
 - Recorrido de la interfaz 70 de 70 y prueba de uso 126 de 126 con el ejecutable
   (M1.2.1 cerró con 62 y 99).
 - **Mini Súper:** 47 conceptos, $402,567.80, al centavo. Usa datos privados que no
@@ -184,7 +207,7 @@ esperaron, por indicación de Antonio.
 - Con 10,000 recursos y fórmulas en las dos partes, recalcular todos los costos
   tarda 12 ms (compilación optimizada, medido antes de la corrección, que no toca
   ese cálculo).
-- **Windows: sin revisar** para ninguna de las dos correcciones.
+- **Windows: sin revisar** para ninguna de las correcciones.
 
 Las pruebas de persistencia duraron 726 s en Windows. Es la duración de esa suite,
 no la de un guardado (ver `ENTREGA_M1.2.1.md` §4).
@@ -227,6 +250,10 @@ Ninguno cambia una regla aprobada, aunque el 3 limita un comando de RN‑16. Fal
 7. **La prueba del editor admite datos escritos a mano.** El diseño pide probar con
    un recurso; se puede partir de uno y cambiar los números, porque los índices aún
    no se capturan en ninguna pantalla.
+
+8. **Una obra de M1.1 sin moneda se toma en MXN, con aviso (D-071).** Falta decidir si
+   basta el aviso o si se debe preguntar la moneda al abrir, que es lo que serviría a
+   una obra con versión congelada en otra moneda.
 
 ## 8. Lo que no se puede hacer todavía
 

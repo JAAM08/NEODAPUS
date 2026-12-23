@@ -408,7 +408,7 @@ impl Command {
             }
             Command::SetCurrencies { set, keep_amounts } => {
                 let new = set.tidy();
-                new.check_form()?;
+                new.check_form(&doc.catalog.currencies)?;
                 crate::cost_ops::check_currency_change(doc, &new, keep_amounts)?;
                 let old = doc.catalog.set_currencies(new)?;
                 (Command::RestoreCurrencies(Box::new(old)), Effect::default())

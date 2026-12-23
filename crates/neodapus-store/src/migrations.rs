@@ -343,6 +343,34 @@ fn project_5(tx: &Transaction<'_>, notices: &mut Vec<String>) -> Result<(), Stor
     verify_data(tx)
 }
 
+/// Avisos de una obra que no decía su moneda (M1.1 dejaba el campo vacío): qué
+/// importes quedan en la que se tomó. Ningún número cambia (D-071).
+fn missing_currency_notice(tx: &Transaction<'_>, taken: &str) -> Result<[String; 2], StoreFailure> {
+    let count = |sql: &str| tx.query_row(sql, [], |r| r.get::<_, i64>(0)).map_err(fail("migración 5"));
+    let sheet = count("SELECT count(*) FROM budget_node WHERE CAST(unit_price AS REAL) <> 0")?;
+    let versions = count("SELECT count(*) FROM version_node WHERE CAST(unit_price AS REAL) <> 0")?;
+    let costs = count("SELECT count(*) FROM resource WHERE CAST(cost AS REAL) <> 0")?;
+    let frozen = count(
+        "SELECT count(*) FROM budget_version v WHERE v.frozen <> 0 AND EXISTS
+            (SELECT 1 FROM version_node n WHERE n.version_id = v.id AND CAST(n.unit_price AS REAL) <> 0)",
+    )?;
+    let advice = if frozen > 0 {
+        format!(
+            "Ya no se puede cambiar, porque hay {frozen} versión(es) congelada(s) con precios: si es otra, cierre sin \
+             guardar."
+        )
+    } else {
+        "Si es otra, cámbiela en Datos de la obra › Monedas.".to_string()
+    };
+    Ok([
+        format!(
+            "En {taken} quedan {sheet} precio(s) unitario(s) del presupuesto, {versions} de versiones guardadas y \
+             {costs} costo(s) de recursos. Ningún número cambia."
+        ),
+        format!("La obra no tenía moneda: se tomó {taken}. {advice}"),
+    ])
+}
+
 struct OldResource {
     id: i64,
     kind: String,
@@ -401,6 +429,8 @@ fn project_5_data(tx: &Transaction<'_>, notices: &mut Vec<String>) -> Result<(),
         )
         .map_err(sql())?;
     }
+    let missing_currency =
+        if financial.currency.trim().is_empty() { Some(missing_currency_notice(tx, &set.project.code)?) } else { None };
     if let Some(f) = &set.foreign {
         let base = &set.project.code;
         notices.push(if converted {
@@ -514,6 +544,8 @@ fn project_5_data(tx: &Transaction<'_>, notices: &mut Vec<String>) -> Result<(),
             if undated.len() > 5 { "…" } else { "" }
         ));
     }
+    // Al final: la barra de estado enseña el último aviso, y este es el que más pesa.
+    notices.extend(missing_currency.into_iter().flatten());
     Ok(())
 }
 

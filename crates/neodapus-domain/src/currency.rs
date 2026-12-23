@@ -213,12 +213,16 @@ impl CurrencySet {
     }
 
     /// Reglas de una captura, además de las de [`Self::check`]: código ISO 4217
-    /// (tres letras) y textos de un largo razonable. Una obra de M1.1 puede no
-    /// cumplirlas; se corrigen al cambiar sus monedas.
-    pub fn check_form(&self) -> Result<(), DomainError> {
+    /// (tres letras) en las monedas que cambian respecto a `previous` o se agregan,
+    /// y textos de un largo razonable. El código que ya tenía una obra de M1.1 se
+    /// respeta: puede que un documento no deje corregirlo, y lo demás tiene que
+    /// poder cambiarse (D-071).
+    pub fn check_form(&self, previous: &Self) -> Result<(), DomainError> {
         self.check()?;
-        for c in CurrencyRole::ALL.iter().filter_map(|r| self.get(*r)) {
-            if c.code.len() != 3 || !c.code.bytes().all(|b| b.is_ascii_uppercase()) {
+        for role in CurrencyRole::ALL {
+            let Some(c) = self.get(role) else { continue };
+            let stays = previous.get(role).is_some() && previous.replaced(self, role).is_none();
+            if !stays && (c.code.len() != 3 || !c.code.bytes().all(|b| b.is_ascii_uppercase())) {
                 return Err(DomainError::InvalidValue {
                     field: "código de moneda",
                     reason: format!("son tres letras, como MXN, USD o EUR («{}»)", c.code),
@@ -325,11 +329,11 @@ mod tests {
             |code: &str, factor| CurrencySet { foreign: Some(Currency::new(code, factor)), ..CurrencySet::default() };
         let s = set(" usd ", dec!(0.05)).tidy();
         assert_eq!(s.foreign.as_ref().unwrap().code, "USD");
-        s.check_form().unwrap();
+        s.check_form(&CurrencySet::default()).unwrap();
         // Misma moneda que la de la obra: factor 1, escriba lo que escriba.
         assert_eq!(set("mxn", dec!(7)).tidy().foreign.unwrap().factor, Decimal::ONE);
         for bad in ["", "US", "USDT", "U$D", "ÑÑÑ", "123"] {
-            assert!(set(bad, dec!(0.05)).tidy().check_form().is_err(), "{bad}");
+            assert!(set(bad, dec!(0.05)).tidy().check_form(&CurrencySet::default()).is_err(), "{bad}");
         }
         // Las de M1.1 abren aunque el código no sea ISO.
         set("DOLARES", dec!(0.05)).check().unwrap();
@@ -341,7 +345,12 @@ mod tests {
         };
         assert!(twice.check().unwrap_err().to_string().contains("dos factores"));
         let long = CurrencySet { project: Currency { symbol: "x".repeat(9), ..s.project.clone() }, ..s };
-        assert!(long.check_form().is_err());
+        assert!(long.check_form(&long).is_err());
+        // El código que ya estaba se respeta en su papel; en otro, es una captura.
+        let old = set("DOLARES", dec!(0.05));
+        set(" dolares ", dec!(0.06)).tidy().check_form(&old).unwrap();
+        let moved = CurrencySet { national: Currency::new("DOLARES", dec!(0.05)), ..old.clone() };
+        assert!(moved.check_form(&old).is_err());
     }
 
     #[test]

@@ -446,6 +446,53 @@ mod tests {
         assert_blocked(&d, &mxn, &["cotización", "congelada"]);
     }
 
+    /// Que un código mal escrito no se pueda corregir no congela lo demás: los factores
+    /// y las otras monedas se cambian, y ningún documento cambia de moneda.
+    #[test]
+    fn a_malformed_code_that_stays_does_not_stop_the_other_changes() {
+        for with_foreign in [true, false] {
+            let mut d = pesos();
+            if !with_foreign {
+                let mut empty = pesos();
+                empty.catalog.currencies.foreign = None;
+                (d.catalog, d.sheet) =
+                    (Catalog { currencies: empty.catalog.currencies, ..Catalog::default() }, empty.sheet);
+                let r = Resource::new(crate::ids::new_uid(), ResourceKind::Material, "M1", "M1", "pza");
+                d.catalog.add_resource(r, Utc::now(), costing(RoundingStrategy::default())).unwrap();
+            }
+            version(&mut d, "Contrato", true);
+            quote(&mut d, CostPart::National);
+            // Otro tipo de cambio, o una moneda extranjera que no tenía.
+            let mut new = d.catalog.currencies.clone();
+            new.foreign = Some(Currency::described("USD", dec!(0.0625)));
+            assert!(kept(&d, &new).is_empty());
+            preview_currencies(&d, &new).unwrap();
+            let before = d.clone();
+            let (inverse, _) = change(new.clone(), false).apply(&mut d).unwrap();
+            assert_eq!(d.catalog.currencies.foreign, new.foreign);
+            assert_eq!(d.catalog.currencies.project.code, "PESOS");
+            assert_eq!(
+                (&d.catalog.quotes, &d.catalog.quote_lines),
+                (&before.catalog.quotes, &before.catalog.quote_lines)
+            );
+            assert_eq!((&d.versions, &d.budget), (&before.versions, &before.budget));
+            // El código de los documentos sigue sin poder cambiar.
+            let mxn = currencies("MXN", ("MXN", dec!(1)), ("USD", dec!(0.0625)));
+            assert_blocked(&d, &mxn, &["1 cotización(es) están en PESOS", "congelada"]);
+            // Uno que se agrega o cambia sí tiene que ser de tres letras.
+            for bad in ["DOLAR", "PESOS", "US"] {
+                let mut wrong = new.clone();
+                wrong.foreign = Some(Currency::described(bad, dec!(1)));
+                let mut copy = d.clone();
+                let e = change(wrong, true).apply(&mut copy).unwrap_err().to_string();
+                assert!(e.contains("tres letras"), "{bad}: {e}");
+                assert_eq!(copy, d);
+            }
+            inverse.apply(&mut d).unwrap();
+            assert_eq!(d, before);
+        }
+    }
+
     /// Sin cotizaciones en esa moneda ni versiones congeladas con precios, el código
     /// se puede corregir, con la casilla.
     #[test]

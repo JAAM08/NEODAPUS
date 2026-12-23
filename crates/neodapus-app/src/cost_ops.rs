@@ -45,7 +45,7 @@ pub struct CurrencyPreview {
 /// Comprueba unas monedas contra la obra y calcula su vista previa. `new` debe
 /// venir ya ordenada ([`CurrencySet::tidy`]). Es error si no se podrían aplicar.
 pub fn preview_currencies(doc: &ProjectDocument, new: &CurrencySet) -> Result<CurrencyPreview, AppError> {
-    new.check_form()?;
+    new.check_form(&doc.catalog.currencies)?;
     // Lo que solo hace falta aceptar no impide ver la vista previa.
     check_currency_change(doc, new, true)?;
     let rounding = doc.info.rounding.strategy;

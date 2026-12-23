@@ -746,6 +746,8 @@ Capturas 24 a 38 en `docs/capturas`.
   importes en otra moneda sin convertirlos, los enumera y pide marcar una casilla;
   la marca se borra si algo cambia. Con cotizaciones en esa moneda o una versión
   congelada, dice por qué no se puede (D-070).
+- **Al abrir una obra de M1.1 sin moneda:** la barra de estado y Validación avisan que se
+  tomó MXN y cuántos importes quedan en esa moneda (D-071).
 - **Insumos › Fórmulas de costo:** tabla por naturaleza y moneda; al elegir una
   celda se abre el editor con validación en vivo, a cuántos recursos llega y una
   prueba paso por paso con datos que se pueden cambiar sin tocar la ficha. Enter
