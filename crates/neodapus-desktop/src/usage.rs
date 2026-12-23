@@ -145,6 +145,9 @@ pub fn steps() -> (Vec<Step>, Vec<Option<Setup>>) {
         ("u36_deshacer_monedas_y_formula", costs_undo, costs_undo_check),
         ("u37_rehacer_monedas_y_formula", costs_redo, costs_redo_check),
         ("u38_guardar_cerrar_abrir_costos", costs_persist, costs_persist_check),
+        ("u39_moneda_sin_aceptar", code_type, code_type_check),
+        ("u40_moneda_aceptada", code_accept, code_accept_check),
+        ("u41_deshacer_moneda", code_undo, code_undo_check),
     ];
     let mut steps = Vec::new();
     let mut verifies = Vec::new();
@@ -1058,4 +1061,75 @@ fn costs_persist_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
     check(c, "Abrir otra vez: monedas, fórmulas y precios idénticos", before.is_some() && after == before);
     check(c, "Abrir otra vez: MAT-009 en $710.50", lamp_cost(app) == Some(dec!(710.5)));
     app.dispatch(ctx, Action::OpenView(ViewId::CostFormulas));
+}
+
+// ------------- 39 a 41. cambiar el código de la moneda de la obra (D-070)
+
+fn project_code(app: &NeoApp) -> Option<String> {
+    Some(app.session.as_ref()?.doc().catalog.currencies.project.code.clone())
+}
+
+/// Precios unitarios de la hoja.
+fn unit_prices(app: &NeoApp) -> Vec<Decimal> {
+    app.session.as_ref().map(|s| s.doc().budget.concepts().iter().map(|n| n.unit_price.0).collect()).unwrap_or_default()
+}
+
+/// Importes y registros tal como están en el archivo recién guardado.
+fn amounts_as_saved(app: &NeoApp) -> bool {
+    let Ok(saved) = app.store.load(&paths().0.join(ext("Obra fuente"))) else { return false };
+    let prices: Vec<_> = saved.budget.concepts().iter().map(|n| n.unit_price.0).collect();
+    let captured_saved = (saved.catalog.resources.all().iter().map(|r| r.price).collect(), saved.catalog.prices);
+    prices.len() == 18 && unit_prices(app) == prices && captured(app) == Some(captured_saved)
+}
+
+fn code_type(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    // La obra pasa de MXN a USD sin marcar la casilla.
+    open_params(app);
+    click(app, "datos.Monedas");
+    type_field(app, "datos.moneda.obra", "USD");
+    type_field(app, "datos.factor.nacional", "20");
+    click(app, "datos.aceptar");
+    idle(app, 5);
+}
+
+fn code_type_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let kept = app.dialogs.project.as_ref().and_then(|d| d.preview()).map(|p| p.kept.clone()).unwrap_or_default();
+    check(
+        c,
+        "Moneda de la obra MXN → USD: avisa de los 18 precios unitarios que no se convierten",
+        kept.iter().any(|k| k.count == 18 && k.from == "MXN" && k.to == "USD"),
+    );
+    check(
+        c,
+        "Moneda de la obra sin marcar la casilla: no se acepta y la obra no cambia",
+        app.dialogs.project.is_some() && project_code(app).as_deref() == Some("MXN") && !app.is_dirty(),
+    );
+}
+
+fn code_accept(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    click(app, "datos.conservar_importes");
+    click(app, "datos.aceptar");
+    idle(app, 5);
+}
+
+fn code_accept_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(
+        c,
+        "Moneda de la obra con la casilla marcada: queda en USD",
+        app.dialogs.project.is_none() && project_code(app).as_deref() == Some("USD"),
+    );
+    check(c, "Moneda de la obra: ningún precio unitario, costo ni registro cambió", amounts_as_saved(app));
+}
+
+fn code_undo(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    push(app, key(Key::Z, ctrl()));
+    idle(app, 5);
+}
+
+fn code_undo_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(
+        c,
+        "Ctrl+Z: la obra regresa a MXN, igual que en el archivo",
+        project_code(app).as_deref() == Some("MXN") && amounts_as_saved(app) && !app.is_dirty(),
+    );
 }

@@ -59,8 +59,8 @@ cargo clippy --workspace --all-targets
 
 Cada cambio que llega a GitHub pasa por el flujo `.github/workflows/ci.yml`:
 formato, compilación, Clippy sin advertencias y pruebas en Linux; el
-recorrido automático de la interfaz (68 comprobaciones) y la prueba de uso
-(121) en una pantalla virtual; y en Windows pruebas, compilación y las mismas
+recorrido automático de la interfaz (70 comprobaciones) y la prueba de uso
+(126) en una pantalla virtual; y en Windows pruebas, compilación y las mismas
 dos pruebas con el `.exe`. El ejecutable de Windows y las
 capturas del recorrido se descargan desde la pestaña Actions del repositorio
 (artefactos `neodapus-windows`, `capturas-del-recorrido` y `pruebas-windows`).

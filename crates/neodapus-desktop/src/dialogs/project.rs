@@ -150,6 +150,8 @@ impl CurrencyDraft {
     }
 }
 
+const KEEP_AMOUNTS: &str = "hay importes que no se convierten y cambiarían de moneda; revíselos";
+
 /// Efecto de las monedas en captura, o por qué no se pueden aplicar.
 type CurrencyCheck = Result<CurrencyPreview, Vec<String>>;
 
@@ -171,6 +173,9 @@ pub struct ProjectDialog {
     money: CurrencyDraft,
     /// Última vista previa calculada y las monedas con que se calculó.
     preview: Option<(CurrencyDraft, CurrencyCheck)>,
+    /// Monedas con las que se aceptó conservar los importes que no se convierten.
+    /// Si después cambia algo, hay que aceptarlo otra vez.
+    kept_for: Option<CurrencyDraft>,
     import_note: Option<String>,
     /// Se pidió elegir la obra de la que se importan parámetros.
     pub import_requested: bool,
@@ -202,6 +207,7 @@ impl ProjectDialog {
             money: CurrencyDraft::new(&currencies),
             currencies,
             preview: None,
+            kept_for: None,
             imported_formulas: None,
             draft: info,
             section: Section::Project,
@@ -249,6 +255,13 @@ impl ProjectDialog {
         self.money.foreign_factor = text.to_string();
     }
 
+    /// Escribe otro código para la moneda de la obra y el factor de la nacional
+    /// (recorrido de la interfaz).
+    pub fn set_project_code(&mut self, code: &str, national_factor: &str) {
+        self.money.project = Currency::described(code, Decimal::ONE);
+        self.money.national_factor = national_factor.to_string();
+    }
+
     /// Vista previa que se está mostrando en Monedas (la usa la prueba de uso).
     pub fn preview(&self) -> Option<&CurrencyPreview> {
         self.preview.as_ref().filter(|(m, _)| *m == self.money).and_then(|(_, c)| c.as_ref().ok())
@@ -260,8 +273,15 @@ impl ProjectDialog {
             (Ok(i), Ok(c)) => (i, c),
             (i, c) => return Err([i.err(), c.err()].into_iter().flatten().flatten().collect()),
         };
+        let mut keep_amounts = false;
         if currencies.is_some() {
-            self.check_currencies(doc)?;
+            let kept = self.check_currencies(doc)?.kept;
+            keep_amounts = self.kept_for.as_ref() == Some(&self.money);
+            if !kept.is_empty() && !keep_amounts {
+                // También llega aquí un cambio traído de otra obra que no se ha visto.
+                self.section = Section::Currencies;
+                return Err(vec![format!("Monedas: {KEEP_AMOUNTS} y marque la casilla para aceptarlo.")]);
+            }
         }
         let imported = self.imported_sheet.is_some();
         let mut commands = vec![Command::SetProjectInfo(Box::new(info))];
@@ -270,6 +290,7 @@ impl ProjectDialog {
             &doc.catalog,
             currencies.as_ref().unwrap_or(&doc.catalog.currencies),
             self.imported_formulas.as_ref().unwrap_or(&doc.catalog.formulas),
+            keep_amounts,
         ));
         if commands.len() == 1 {
             return Ok(commands.remove(0));
@@ -640,6 +661,21 @@ impl ProjectDialog {
             Ok(p) => {
                 let after = self.money.build().map(|s| s.project).unwrap_or_else(|_| self.money.project.clone());
                 preview_ui(ui, pal, &p, &self.currencies.project, &after, doc.info.rounding.unit_price_decimals);
+                if !p.kept.is_empty() {
+                    ui.add_space(4.0);
+                    ui.colored_label(pal.warn, "Estos importes conservan su número y cambian de moneda:");
+                    for k in &p.kept {
+                        ui.label(format!("• {k}"));
+                    }
+                    let mut accepted = self.kept_for.as_ref() == Some(&self.money);
+                    let text = "Entiendo que no se convierten y se leerán en la moneda nueva";
+                    let r = ui.checkbox(&mut accepted, text);
+                    crate::script::mark(ui.ctx(), "datos.conservar_importes", r.rect);
+                    self.kept_for = accepted.then(|| self.money.clone());
+                }
+                for n in &p.notes {
+                    ui.label(RichText::new(n).small().color(pal.text_muted));
+                }
             }
         }
     }
@@ -995,9 +1031,6 @@ fn preview_ui(ui: &mut egui::Ui, pal: &Palette, p: &CurrencyPreview, old: &Curre
         .small()
         .color(pal.text_muted),
     );
-    for w in &p.warnings {
-        ui.colored_label(pal.warn, w);
-    }
 }
 
 #[cfg(test)]
@@ -1073,6 +1106,12 @@ mod tests {
         }
         d.money.national_factor = "20".into();
         d.draft.city = "Salamanca".into();
+        // Los precios de la hoja no se convierten: hay que aceptarlo, y otra vez si algo cambia.
+        assert!(d.accept(&doc).unwrap_err()[0].contains("no se convierten"));
+        d.kept_for = Some(d.money.clone());
+        d.money.national_factor = "21".into();
+        assert!(d.accept(&doc).unwrap_err()[0].contains("no se convierten"));
+        d.money.national_factor = "20".into();
         let (inverse, _) = d.accept(&doc).unwrap().apply(&mut doc).unwrap();
         let c = &doc.catalog.currencies;
         assert_eq!((c.project.code.as_str(), c.project.symbol.as_str()), ("EUR", "€"));
@@ -1084,6 +1123,30 @@ mod tests {
         let mut d = ProjectDialog::for_doc(&doc);
         d.money.has_foreign = false;
         assert!(d.accept(&doc).unwrap_err()[0].contains("MAT-009"));
+    }
+
+    #[test]
+    fn importing_another_currency_does_not_change_the_prices_silently() {
+        let source = {
+            let mut s = ProjectDocument::new(ProjectInfo { name: "Fuente".into(), ..ProjectInfo::default() });
+            s.catalog.currencies.project = Currency::described("USD", Decimal::ONE);
+            s.catalog.currencies.national = Currency::described("MXN", Decimal::from(20));
+            s.catalog.currencies.foreign = Some(Currency::described("USD", Decimal::ONE));
+            s
+        };
+        let mut doc = demo();
+        let prices = |d: &ProjectDocument| d.budget.concepts().iter().map(|n| n.unit_price).collect::<Vec<_>>();
+        let before = prices(&doc);
+        let mut d = ProjectDialog::for_doc(&doc).at(Section::Project);
+        d.apply_import(&source, &doc.sheet).unwrap();
+        let e = d.accept(&doc).unwrap_err();
+        assert!(e[0].contains("no se convierten"), "{e:?}");
+        assert!(d.section == Section::Currencies, "lleva a donde se ve qué cambiaría");
+        assert!(d.preview().unwrap().kept.iter().any(|k| k.count == 18 && k.from == "MXN" && k.to == "USD"));
+        d.kept_for = Some(d.money.clone());
+        d.accept(&doc).unwrap().apply(&mut doc).unwrap();
+        assert_eq!(doc.catalog.currencies.project.code, "USD");
+        assert_eq!(prices(&doc), before);
     }
 
     #[test]

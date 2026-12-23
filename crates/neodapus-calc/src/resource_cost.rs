@@ -238,6 +238,18 @@ impl CostTable {
     }
 }
 
+/// Fórmulas generales y particulares con algún número que está en la moneda de la
+/// obra, como el mínimo de `max(costo, 60)`: al cambiar de moneda dirían otra
+/// cosa. Una que no se puede leer también cuenta, porque no se sabe.
+pub fn formulas_tied_to_the_currency(catalog: &Catalog) -> usize {
+    let tied = |part: CostPart, text: &str| {
+        let amount = |v: &CostVar| matches!(v, CostVar::Cost | CostVar::NationalCost);
+        !text.trim().is_empty() && !parse_cost_formula(part, text).is_ok_and(|f| f.is_proportional(&amount))
+    };
+    let own = catalog.resources.all().iter().flat_map(|r| CostPart::ALL.map(|p| (p, r.own_formula(p).unwrap_or(""))));
+    catalog.formulas.iter().map(|(_, p, e)| (p, e)).chain(own).filter(|(p, e)| tied(*p, e)).count()
+}
+
 /// Fórmulas generales que no se pueden leer, con el motivo. Desde la interfaz no
 /// se puede guardar una así; un archivo podría traerla.
 pub fn general_formula_problems(catalog: &Catalog) -> Vec<(ResourceKind, CostPart, FormulaError)> {
@@ -253,6 +265,26 @@ mod tests {
     use super::*;
     use neodapus_domain::{CALC_VERSION, Currency, CurrencySet, Resource};
     use rust_decimal_macros::dec;
+
+    #[test]
+    fn a_formula_is_tied_to_the_currency_unless_it_is_proportional() {
+        let mut c = Catalog::default();
+        let mut tied = |part, text| {
+            c.formulas = Default::default();
+            c.formulas.set(ResourceKind::Material, part, text).unwrap();
+            formulas_tied_to_the_currency(&c) == 1
+        };
+        for text in ["costo", "costo * 1.1", "costo * (1 + indice4) / 2", "costo + costo_nacional * 0.5"] {
+            assert!(!tied(CostPart::Foreign, text), "{text}");
+        }
+        for text in ["-(-costo)", "max(costo, costo * indice1)", "costo * redondear(1.155, 2)", "abs(costo)"] {
+            assert!(!tied(CostPart::National, text), "{text}");
+        }
+        for text in ["max(costo, 60)", "costo + 5", "costo + indice1", "redondear(costo, 0)", "100", "costo * costo"] {
+            assert!(tied(CostPart::National, text), "{text}");
+        }
+        assert!(tied(CostPart::National, "precio * 2"), "si no se entiende, se revisa");
+    }
 
     fn date() -> chrono::NaiveDate {
         chrono::NaiveDate::from_ymd_opt(2027, 1, 5).unwrap()

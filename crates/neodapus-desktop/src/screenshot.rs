@@ -408,6 +408,8 @@ impl ScreenshotScript {
             Step { name: "40_monedas", size: None, setup: m12::currencies },
             Step { name: "41_formulas_de_costo", size: None, setup: m12::cost_formulas },
             Step { name: "42_costo_final_con_error", size: None, setup: m12::cost_error },
+            Step { name: "43_monedas_version_congelada", size: None, setup: m12::frozen_version },
+            Step { name: "44_monedas_importes_que_no_se_convierten", size: None, setup: m12::other_currency },
         ];
         Self {
             dir,
@@ -996,6 +998,42 @@ mod m12 {
             crate::views::cost_formulas::edit(st, s.doc(), ResourceKind::Material, CostPart::Foreign);
             crate::views::cost_formulas::load_sample(st, open.and_then(|id| s.doc().catalog.resources.get(id)));
         }
+    }
+
+    /// Cambia la moneda de la obra a dólares en el diálogo, sin aceptar. Devuelve lo
+    /// que pasaría con los importes guardados.
+    fn open_with_dollars(app: &mut NeoApp) -> neodapus_app::currency_change::CurrencyImpact {
+        let Some(s) = app.session.as_ref() else { return Default::default() };
+        let mut d = crate::dialogs::ProjectDialog::for_doc(s.doc()).at(crate::dialogs::ParamsPage::Currencies);
+        d.set_project_code("USD", "20");
+        app.dialogs.project = Some(d);
+        let mut set = s.doc().catalog.currencies.clone();
+        set.project.code = "USD".into();
+        set.national.factor = Decimal::from(20);
+        neodapus_app::currency_change::currency_impact(s.doc(), &set.tidy())
+    }
+
+    /// Congela o descongela todas las versiones de la obra.
+    fn freeze_versions(app: &mut NeoApp, frozen: bool) {
+        let ids: Vec<_> = app.session.iter().flat_map(|s| s.doc().versions.all().iter().map(|v| v.id)).collect();
+        for id in ids {
+            app.execute(Command::FreezeVersion { id, frozen });
+        }
+    }
+
+    pub fn frozen_version(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+        freeze_versions(app, true);
+        let blocked = open_with_dollars(app).blocked;
+        let ok = blocked.len() == 1 && blocked[0].contains("versión congelada");
+        check(c, "Con una versión congelada, la moneda de la obra no se puede cambiar", ok);
+    }
+
+    pub fn other_currency(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+        freeze_versions(app, false);
+        set_formula(app, CostPart::National, "max(costo, 10)");
+        let impact = open_with_dollars(app);
+        let ok = impact.blocked.is_empty() && impact.kept.len() == 3;
+        check(c, "Moneda de la obra a USD: enumera precios de la hoja, de versiones y fórmulas", ok);
     }
 
     pub fn cost_error(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {

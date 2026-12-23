@@ -5,12 +5,13 @@
 use std::path::Path;
 
 use neodapus_app::command::ResourceFormulas;
-use neodapus_app::{Command, ProjectStore, Session};
+use neodapus_app::{Command, ProjectDocument, ProjectStore, Session};
 use neodapus_domain::*;
 
 use crate::SqliteStore;
 use crate::testkit::*;
 use crate::tests_in_place::check_file;
+use crate::tests_m11::rich_document;
 use ResourceKind as K;
 
 fn euros(tc_n: &str, tc_e: &str) -> CurrencySet {
@@ -44,7 +45,7 @@ fn own(id: ResourceId, national: &str, index4: &str) -> Command {
 }
 
 fn currencies(tc_n: &str, tc_e: &str) -> Command {
-    Command::SetCurrencies(Box::new(euros(tc_n, tc_e)))
+    Command::SetCurrencies { set: Box::new(euros(tc_n, tc_e)), keep_amounts: false }
 }
 
 /// Abre la obra y comprueba que no trae avisos ni correcciones.
@@ -155,11 +156,11 @@ fn currencies_and_formulas_are_saved_in_place_and_undone_after_saving() {
     let usd = Currency { name: "Dólar 'EE. UU.' ñ".into(), ..Currency::described("USD", "0.05".parse().unwrap()) };
     let with_usd = CurrencySet { foreign: Some(usd), ..CurrencySet::default() };
     let steps = [
-        (Command::SetCurrencies(Box::new(with_usd)), 1),
+        (Command::SetCurrencies { set: Box::new(with_usd), keep_amounts: false }, 1),
         (general(CostPart::Foreign, "costo_nacional + costo"), 1),
         (general(CostPart::Foreign, "costo"), 1),
         (general(CostPart::Foreign, ""), 1),
-        (Command::SetCurrencies(Box::default()), 1),
+        (Command::SetCurrencies { set: Box::default(), keep_amounts: false }, 1),
     ];
     let count = steps.len();
     for (cmd, rows) in steps {
@@ -199,7 +200,7 @@ fn a_previous_project_keeps_its_costs_and_its_rate_can_be_corrected() {
     let legacy = s.doc().info.financial.clone();
     let mut set = s.doc().catalog.currencies.clone();
     set.foreign.as_mut().unwrap().factor = "0.054054054054".parse().unwrap();
-    s.execute(Command::SetCurrencies(Box::new(set.clone()))).unwrap();
+    s.execute(Command::SetCurrencies { set: Box::new(set.clone()), keep_amounts: false }).unwrap();
     s.save(&SqliteStore).unwrap();
     let s = reopen(&old);
     assert_eq!((&s.doc().catalog.currencies, &s.doc().info.financial), (&set, &legacy), "lo de M1.1 queda sin uso");
@@ -276,4 +277,76 @@ fn a_tampered_factor_or_formula_never_gives_an_invented_cost() {
         let errors = s.issues().iter().filter(|i| i.severity == neodapus_app::Severity::Error).count();
         assert_eq!(errors, 2, "{bad}: la fórmula general y el recurso: {:?}", s.issues());
     }
+}
+
+/// D-070: un cambio de código aceptado no mueve ningún importe del archivo, y las
+/// cotizaciones y versiones congeladas lo impiden también después de abrir.
+#[test]
+fn an_accepted_change_of_currency_code_leaves_every_stored_amount_as_it_was() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("codigo.neodapus");
+    let mut doc = ProjectDocument { catalog: rich_catalog(FileKind::Project), ..rich_document() };
+    let quotes = doc.catalog.quotes.len();
+    assert!(quotes == 2 && doc.versions.all().iter().any(|v| !v.budget.concepts().is_empty()));
+    let old = doc.catalog.currencies.clone();
+    // Las dos cotizaciones, una en cada moneda, impiden sustituir la nacional y la extranjera.
+    let code = |role: CurrencyRole| {
+        let mut new = old.clone();
+        let c = match role {
+            CurrencyRole::Project => &mut new.project,
+            CurrencyRole::National => &mut new.national,
+            CurrencyRole::Foreign => new.foreign.as_mut().unwrap(),
+        };
+        c.code = "CAD".into();
+        if role == CurrencyRole::National {
+            new.national.factor = "0.07".parse().unwrap();
+        }
+        if role == CurrencyRole::Project && new.national.factor == 1.into() {
+            new.national.factor = "13.5".parse().unwrap();
+        }
+        Command::SetCurrencies { set: Box::new(new), keep_amounts: true }
+    };
+    for v in doc.versions.all().iter().map(|v| v.id).collect::<Vec<_>>() {
+        doc.versions.set_frozen(v, false).unwrap();
+    }
+    SqliteStore.save(&path, &doc).unwrap();
+    let mut s = Session::open(&SqliteStore, &path).unwrap();
+    for role in [CurrencyRole::National, CurrencyRole::Foreign] {
+        let e = s.execute(code(role)).unwrap_err().to_string();
+        assert!(e.contains("1 cotización(es)"), "{e}");
+    }
+    let before = tables(&path);
+    s.execute(code(CurrencyRole::Project)).unwrap();
+    s.save(&SqliteStore).unwrap();
+    check_file(&path, s.doc());
+    let after = tables(&path);
+    for (table, rows) in &before {
+        match table.as_str() {
+            "currency" => assert_ne!(rows, &after[table]),
+            "app_meta" => {}
+            _ => assert_eq!(rows, &after[table], "{table} queda idéntica"),
+        }
+    }
+    // Una versión congelada con precios en la moneda anterior lo impide.
+    let mut doc = SqliteStore.load(&path).unwrap();
+    let id = doc.versions.all().iter().find(|v| !v.budget.concepts().is_empty()).unwrap().id;
+    doc.versions.set_frozen(id, true).unwrap();
+    SqliteStore.save(&path, &doc).unwrap();
+    let mut s = Session::open(&SqliteStore, &path).unwrap();
+    let back = Command::SetCurrencies { set: Box::new(old), keep_amounts: true };
+    assert!(s.execute(back).unwrap_err().to_string().contains("versión congelada"));
+}
+
+/// Contenido de cada tabla del archivo, como texto.
+fn tables(path: &Path) -> std::collections::BTreeMap<String, Vec<String>> {
+    let c = conn(path);
+    let list = |sql: &str, f: &dyn Fn(&rusqlite::Row<'_>) -> String| -> Vec<String> {
+        let mut st = c.prepare(sql).unwrap();
+        st.query_map([], |r| Ok(f(r))).unwrap().map(Result::unwrap).collect()
+    };
+    let names = list("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name", &|r| r.get(0).unwrap());
+    let row = |r: &rusqlite::Row<'_>| {
+        (0..r.as_ref().column_count()).map(|i| format!("{:?}|", r.get_ref(i).unwrap())).collect::<String>()
+    };
+    names.into_iter().map(|n| (n.clone(), list(&format!("SELECT * FROM \"{n}\" ORDER BY rowid"), &row))).collect()
 }

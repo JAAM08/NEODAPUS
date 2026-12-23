@@ -1,7 +1,8 @@
 # Entrega M1.2.2 · Tres monedas y fórmulas de costo
 
-> **Estado: pendiente de probar en Windows y de la revisión de Antonio.**
-> Diseño aprobado: `DISEÑO_M1.2.md`, revisión 2.4 (`cd446ef`), §10. M1.2.3 no
+> **Estado: pendiente de la nueva revisión de Antonio.** El commit `6078d0f` pasó
+> la CI en Linux y Windows. La corrección de D-066 (§3) está probada en Linux y
+> falta probarla en Windows. Diseño aprobado: `DISEÑO_M1.2.md`, revisión 2.4 (`cd446ef`), §10. M1.2.3 no
 > está iniciada.
 
 ## 1. Resultado
@@ -29,30 +30,93 @@ El formato del archivo no cambia: M1.2.1 ya tenía las tablas.
 
 ## 2. Criterios de aceptación (§10), prueba y resultado
 
-`calc`, `domain`, `app` y `store` son los `crates/neodapus-*`. La columna de
-Windows se llena con la CI.
+`calc`, `domain`, `app` y `store` son los `crates/neodapus-*`. Las columnas son las
+de la CI de `6078d0f` (§5).
 
 | Criterio | Prueba | Linux | Windows |
 |---|---|---|---|
-| Resultados calculados a mano: obra = nacional, obra = extranjera, obra distinta de ambas, sin extranjera | calc `each_currency_setup_gives_the_result_worked_out_by_hand` | Pasa | Pendiente |
-| Dirección del tipo de cambio: se divide | La anterior y `the_base_cost_matches_an_integer_calculation` (20,000 casos contra un cálculo aparte con enteros) | Pasa | Pendiente |
-| Factor 0 y negativo rechazados | domain `factors_are_validated`; escritorio `currencies_are_captured_checked_and_undone_with_the_rest`; prueba de uso, paso u32 | Pasa | Pendiente |
-| `C_E` sin moneda extranjera rechazado | app `invalid_changes_are_rejected_and_nothing_moves`; domain `currencies_change_without_touching_prices_or_history` | Pasa | Pendiente |
-| Fórmula general y particular que la sustituye | calc `the_table_uses_the_own_formula_before_the_general_one`; store `parameters_change_the_result_but_never_the_history` | Pasa | Pendiente |
-| Índice sin capturar y división entre cero: error, no cero | calc `failing_formulas_say_why_and_keep_the_base_cost` | Pasa | Pendiente |
-| Referencia inexistente; `costo final` como ciclo | calc `formulas_are_checked_before_they_are_saved` | Pasa | Pendiente |
-| El error no cambia los costos capturados | calc `failing_formulas_say_why_and_keep_the_base_cost`; app `a_price_with_a_failing_formula_is_registered_with_the_reason` | Pasa | Pendiente |
-| Deshacer regresa todo | app `every_change_recalculates_and_undoes_without_touching_prices_or_history`; store `currencies_and_formulas_are_saved_in_place_and_undone_after_saving`; prueba de uso, pasos u36 y u37 | Pasa | Pendiente |
-| Resultados idénticos en Linux y Windows | Todas comparan valores decimales exactos | Pasa | Pendiente |
-| **Orden del cálculo.** Ejemplo 2 de §4.3: base `100.000000000000`, final `114.000000000000`; contraste con el orden inverso, `103.636363636364` | calc `example_2_converts_first_and_then_applies_each_formula` | Pasa | Pendiente |
-| `costo_nacional` en la extranjera y no en la nacional; parte vacía que no evalúa su fórmula; constantes en moneda de la obra | calc `each_part_reads_its_own_words_in_the_currency_of_the_project`, `formulas_are_checked_before_they_are_saved` | Pasa | Pendiente |
-| Un solo redondeo, con el criterio de la obra | calc `the_sum_is_rounded_once_with_the_rule_of_the_project` | Pasa | Pendiente |
-| **Historial y parámetros.** Cambiar `TC_N`, `TC_E`, fórmula general, fórmula particular e índice, cerrando y abriendo en cada paso: el precio, los registros y su número no cambian; ninguna `correccion` | store `parameters_change_the_result_but_never_the_history` | Pasa | Pendiente |
-| La ficha distinta del último registro sí recibe una `correccion` | store `a_sheet_that_differs_from_its_history_is_corrected_with_its_formula` | Pasa | Pendiente |
-| Vista previa de `SetCurrencies` | app `preview_shows_what_would_change`; prueba de uso, paso u30 | Pasa | Pendiente |
-| La generalización del motor no cambia la hoja | Las pruebas de fórmulas de M1.1, sin tocarse | Pasa | Pendiente |
+| Resultados calculados a mano: obra = nacional, obra = extranjera, obra distinta de ambas, sin extranjera | calc `each_currency_setup_gives_the_result_worked_out_by_hand` | Pasa | Pasa |
+| Dirección del tipo de cambio: se divide | La anterior y `the_base_cost_matches_an_integer_calculation` (20,000 casos contra un cálculo aparte con enteros) | Pasa | Pasa |
+| Factor 0 y negativo rechazados | domain `factors_are_validated`; escritorio `currencies_are_captured_checked_and_undone_with_the_rest`; prueba de uso, paso u32 | Pasa | Pasa |
+| `C_E` sin moneda extranjera rechazado | app `invalid_changes_are_rejected_and_nothing_moves`; domain `currencies_change_without_touching_prices_or_history` | Pasa | Pasa |
+| Fórmula general y particular que la sustituye | calc `the_table_uses_the_own_formula_before_the_general_one`; store `parameters_change_the_result_but_never_the_history` | Pasa | Pasa |
+| Índice sin capturar y división entre cero: error, no cero | calc `failing_formulas_say_why_and_keep_the_base_cost` | Pasa | Pasa |
+| Referencia inexistente; `costo final` como ciclo | calc `formulas_are_checked_before_they_are_saved` | Pasa | Pasa |
+| El error no cambia los costos capturados | calc `failing_formulas_say_why_and_keep_the_base_cost`; app `a_price_with_a_failing_formula_is_registered_with_the_reason` | Pasa | Pasa |
+| Deshacer regresa todo | app `every_change_recalculates_and_undoes_without_touching_prices_or_history`; store `currencies_and_formulas_are_saved_in_place_and_undone_after_saving`; prueba de uso, pasos u36 y u37 | Pasa | Pasa |
+| Resultados idénticos en Linux y Windows | Todas comparan valores decimales exactos | Pasa | Pasa |
+| **Orden del cálculo.** Ejemplo 2 de §4.3: base `100.000000000000`, final `114.000000000000`; contraste con el orden inverso, `103.636363636364` | calc `example_2_converts_first_and_then_applies_each_formula` | Pasa | Pasa |
+| `costo_nacional` en la extranjera y no en la nacional; parte vacía que no evalúa su fórmula; constantes en moneda de la obra | calc `each_part_reads_its_own_words_in_the_currency_of_the_project`, `formulas_are_checked_before_they_are_saved` | Pasa | Pasa |
+| Un solo redondeo, con el criterio de la obra | calc `the_sum_is_rounded_once_with_the_rule_of_the_project` | Pasa | Pasa |
+| **Historial y parámetros.** Cambiar `TC_N`, `TC_E`, fórmula general, fórmula particular e índice, cerrando y abriendo en cada paso: el precio, los registros y su número no cambian; ninguna `correccion` | store `parameters_change_the_result_but_never_the_history` | Pasa | Pasa |
+| La ficha distinta del último registro sí recibe una `correccion` | store `a_sheet_that_differs_from_its_history_is_corrected_with_its_formula` | Pasa | Pasa |
+| Vista previa de `SetCurrencies` | app `preview_shows_what_would_change`; prueba de uso, paso u30 | Pasa | Pasa |
+| La generalización del motor no cambia la hoja | Las pruebas de fórmulas de M1.1, sin tocarse | Pasa | Pasa |
 
-## 3. Revisión propia contra los hallazgos anteriores
+## 3. Corrección de D-066: importes que cambiarían de moneda en silencio
+
+**Hallazgo de Antonio (23/12/2026).** La vista previa solo advertía de los costos de
+los recursos. Se reprodujo en `6078d0f` con la obra de demostración: al pasar la
+moneda de la obra de MXN a USD, los 18 precios unitarios de la hoja quedaban en
+dólares con el mismo número, sin ningún aviso. Lo mismo pasaba con las
+cotizaciones y con las versiones guardadas.
+
+**Regla (D-070).** Ningún importe se convierte, como ya decía D-066. Se advierte y se
+cuenta lo que el usuario puede volver a capturar, y hay que aceptarlo con una
+casilla. Se rechaza cuando el importe es un documento y no guarda su moneda.
+
+| Importe guardado | Su moneda la da | Al cambiar ese código | Por qué |
+|---|---|---|---|
+| Costos capturados de un recurso (`cost_national`, `cost_foreign`) | Nacional o extranjera | Se advierte, se cuenta y hay que aceptarlo | Son del usuario y se pueden volver a capturar |
+| Cotización: `original_price`, `net_price` y `comparable_price` | Nacional o extranjera, según `quote.currency` | **Se rechaza** | Es lo que ofreció el proveedor. Solo guarda el papel de su moneda, no el código. Cambiarlo equivale a quitar esa moneda, que ya se rechazaba |
+| Precio unitario de la hoja, capturado | Obra | Se advierte, se cuenta y hay que aceptarlo | Es del usuario y se puede volver a capturar |
+| Precio unitario de la hoja, calculado con su matriz | Obra | Igual, contado aparte | En M1.2 nada lo recalcula; M1.3 lo hará con los costos ya convertidos |
+| Precios de una versión sin congelar | Obra | Se advierte, se cuenta y hay que aceptarlo | La versión no guarda su moneda, pero todavía se puede cambiar o eliminar |
+| Precios de una versión congelada | Obra | **Se rechaza** | Es el presupuesto que se presentó o se contrató, y no guarda su moneda |
+| Números de una fórmula de costo (`max(costo, 60)`), general o particular | Obra | Se advierte, se cuenta y hay que aceptarlo | El 60 sería de otra moneda. Una proporcional, como `costo * 1.1`, no cuenta |
+| Costo de la biblioteca guardado en la liga del recurso | Nacional o extranjera | Se advierte, se cuenta y hay que aceptarlo | Sirve de referencia para comparar en M1.2.6 |
+| Historial de precios: capturado, anterior, base y final | La de cada registro | Nada que advertir | Cada registro guarda los códigos de su momento |
+| Campos personalizados con números | No se sabe | Se menciona, sin exigir aceptación | Pueden ser dinero o kilos |
+| Totales, importes y costos base y final | Obra | Se recalculan | No se guardan |
+| Moneda y tipo de cambio de M1.1 | — | Nada | Quedaron sin uso (D-065) |
+
+Un importe en cero no cuenta. Impuestos, anticipo e indicador son porcentajes. Las
+monedas de una biblioteca siguen la misma regla para sus cotizaciones; todavía no
+se pueden cambiar desde el programa.
+
+**Dónde se exige.** En el comando, no solo en la pantalla. Así se cerró otro camino:
+«Importar parámetros» traía las monedas de otra obra y bastaba «Aceptar», sin pasar
+por la página Monedas.
+
+![Importes que no se convierten](capturas/44_monedas_importes_que_no_se_convierten.png)
+
+| Prueba | Qué demuestra | Linux | Windows |
+|---|---|---|---|
+| app `every_stored_amount_that_would_change_currency_is_counted` | Cada clase de importe se cuenta en su moneda y solo cuando cambia; los ceros no | Pasa | Pendiente |
+| app `amounts_change_currency_only_if_it_is_accepted_and_no_number_moves` | Sin aceptar no cambia nada, tampoco dentro de otra acción; aceptado, solo cambian las monedas; el historial sigue en la suya; deshacer y rehacer | Pasa | Pendiente |
+| app `a_quote_never_changes_its_currency` | Se rechaza con cotizaciones nacionales, extranjeras y anuladas; los factores y las otras monedas sí cambian; los tres precios quedan iguales | Pasa | Pendiente |
+| app `a_frozen_version_keeps_the_currency_of_the_project` | Se rechaza con una versión congelada con precios | Pasa | Pendiente |
+| app `a_code_of_a_previous_version_that_names_no_currency_can_be_corrected` | «PESOS» se puede corregir a MXN, con la casilla | Pasa | Pendiente |
+| app `numbers_that_may_be_money_are_mentioned` | Los campos con números se mencionan | Pasa | Pendiente |
+| calc `a_formula_is_tied_to_the_currency_unless_it_is_proportional` | Qué fórmulas cuentan | Pasa | Pendiente |
+| store `an_accepted_change_of_currency_code_leaves_every_stored_amount_as_it_was` | En el archivo, tabla por tabla, solo cambia `currency`; los rechazos se mantienen después de abrir | Pasa | Pendiente |
+| escritorio `importing_another_currency_does_not_change_the_prices_silently` | El camino de «Importar parámetros» | Pasa | Pendiente |
+| Prueba de uso, pasos u39 a u41 | Con teclado y ratón: aviso, rechazo sin casilla, aceptación y Ctrl+Z | Pasa | Pendiente |
+
+Se quitó cada parte de la corrección por separado, seis en total, y en todos los
+casos fallaron al menos dos pruebas.
+
+**Frente al diseño aprobado (rev. 2.4).** RN‑16 dice que cambiar una moneda «es un
+comando que se deshace» y no agrega registros al historial, y así sigue siendo. El
+diseño no prevé que ese comando se pueda rechazar: los dos rechazos nuevos lo
+limitan y Antonio tiene que confirmarlos. No se cambió el documento del diseño.
+
+**Consecuencia.** Si la obra tiene una versión congelada con precios, su código de
+moneda ya no se puede corregir, aunque estuviera mal escrito. Guardar la moneda
+dentro de cada versión y de cada cotización quitaría esa limitación, pero cambia el
+formato del archivo.
+
+## 4. Revisión propia contra los hallazgos anteriores
 
 | Hallazgo anterior | Qué se revisó aquí | Resultado |
 |---|---|---|
@@ -67,23 +131,36 @@ multiplicar en vez de dividir; evaluar la fórmula sin convertir; tomar como cer
 negativo; y quitar la moneda extranjera en uso. En cada caso fallaron al menos dos
 pruebas.
 
-## 4. Verificación general
+## 5. Verificación general
 
-Equipo de desarrollo, Linux, 23/12/2026:
+**Commit `6078d0fe0d8747372763d5cddb1c4195d8cdfbf0`,** antes de la corrección de §3.
+Corrida 51451566908 de GitHub Actions, 4 de 4 trabajos correctos:
+
+| Trabajo | Resultado |
+|---|---|
+| Formato, Clippy y pruebas (Linux) | 274 pruebas pasan, 0 fallan |
+| Compilación y pruebas (Windows) | 274 pruebas pasan, 0 fallan; ejecutable Release compilado |
+| Recorrido de la interfaz (Linux) | Recorrido 68 de 68; prueba de uso 121 de 121 |
+| Prueba del .exe en Windows | Recorrido 68 de 68; prueba de uso 121 de 121 |
+
+**Con la corrección de D-066,** en el equipo de desarrollo (Linux, 23/12/2026):
 
 - Formato y Clippy con `-D warnings`: sin avisos.
-- `cargo test --workspace --locked`: 274 pruebas pasan, ninguna falla (dominio 74,
-  cálculo 25, servicios 62, persistencia 96, escritorio 17). M1.2.1 cerró con 245.
-- Recorrido de la interfaz 68 de 68 y prueba de uso 121 de 121 con el ejecutable
-  (antes, 62 y 99).
+- `cargo test --workspace --locked`: 283 pruebas pasan, ninguna falla (dominio 74,
+  cálculo 26, servicios 68, persistencia 97, escritorio 18). M1.2.1 cerró con 245.
+- Recorrido de la interfaz 70 de 70 y prueba de uso 126 de 126 con el ejecutable
+  (M1.2.1 cerró con 62 y 99).
 - **Mini Súper:** 47 conceptos, $402,567.80, al centavo. Usa datos privados que no
   están en el repositorio; no corre en la CI ni en Windows.
 - Con 10,000 recursos y fórmulas en las dos partes, recalcular todos los costos
-  tarda 12 ms y la vista previa de monedas 54 ms (compilación optimizada).
+  tarda 12 ms (compilación optimizada, medido antes de la corrección, que no toca
+  ese cálculo).
+- **Windows: pendiente.** Se prueba en la CI al subir el commit de la corrección.
 
-**Windows: pendiente.** Se prueba en la CI al subir el commit.
+Las pruebas de persistencia duraron 726 s en Windows. Es la duración de esa suite,
+no la de un guardado (ver `ENTREGA_M1.2.1.md` §4).
 
-## 5. Cambios en pruebas anteriores
+## 6. Cambios en pruebas anteriores
 
 Ninguna comprobación de cálculo ni de guardado se quitó. Cambiaron cuatro pruebas,
 porque fijaban lo provisional de D-055 o una lista de vistas:
@@ -100,18 +177,19 @@ porque fijaban lo provisional de D-055 o una lista de vistas:
 
 Las demás solo cambiaron la forma de llamar a dos funciones.
 
-## 6. Huecos del diseño que se resolvieron al programar
+## 7. Huecos del diseño que se resolvieron al programar
 
-Ninguno cambia una regla aprobada. Faltan por confirmar:
+Ninguno cambia una regla aprobada, aunque el 3 limita un comando de RN‑16. Faltan por confirmar:
 
 1. **Los campos de moneda de M1.1 quedan guardados sin uso (D-065).** Las monedas
    se capturan en un solo lugar.
 2. **Cambios de moneda que se rechazan (D-066).** Quitar la extranjera mientras un
    costo o una cotización la use; dos monedas con el mismo código y factores
    distintos; un factor que saque de rango el costo de algún recurso.
-3. **Cambiar el código de una moneda no convierte los números (D-066).** 100
-   capturados en MXN se leerían como 100 de la moneda nueva; la vista previa lo
-   advierte y dice cuántos recursos son.
+3. **Cambiar el código de una moneda no convierte los números (D-066 y D-070).** Se
+   advierte, se cuenta y hay que aceptarlo; con cotizaciones en esa moneda, o con
+   una versión congelada si es la de la obra, se rechaza. Es la corrección de §3 y
+   los dos rechazos no están en el diseño.
 4. **`redondear` dentro de una fórmula siempre es comercial (D-067),** como en la
    hoja. El criterio de la obra se usa en la suma final.
 5. **Un cero capturado sí evalúa su fórmula (D-067).** Solo la parte vacía no.
@@ -121,7 +199,7 @@ Ninguno cambia una regla aprobada. Faltan por confirmar:
    un recurso; se puede partir de uno y cambiar los números, porque los índices aún
    no se capturan en ninguna pantalla.
 
-## 7. Lo que no se puede hacer todavía
+## 8. Lo que no se puede hacer todavía
 
 - Capturar costos en moneda extranjera, índices y fórmulas particulares: van en la
   ficha, que es de M1.2.3. El modelo, el cálculo y los comandos ya están probados.

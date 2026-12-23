@@ -89,7 +89,9 @@ pub enum Command {
     ReplaceBudget(Box<Budget>),
     /// Cambia las monedas de la obra y sus tipos de cambio. Recalcula los costos
     /// derivados; no toca precios capturados ni historial (RN‑16).
-    SetCurrencies(Box<CurrencySet>),
+    /// Si un importe guardado pasaría a leerse en otra moneda, solo se acepta con
+    /// `keep_amounts`: quien lo pide sabe que los números no se convierten (D-070).
+    SetCurrencies { set: Box<CurrencySet>, keep_amounts: bool },
     /// Inverso de `SetCurrencies`: regresa las anteriores aunque su código no
     /// cumpla la forma de una captura (obras de M1.1).
     RestoreCurrencies(Box<CurrencySet>),
@@ -149,7 +151,7 @@ impl Command {
             Command::RenameVersion { .. } => "Renombrar versión".into(),
             Command::FreezeVersion { .. } => "Congelar versión".into(),
             Command::ReplaceBudget(_) => "Restaurar versión como presupuesto de trabajo".into(),
-            Command::SetCurrencies(_) | Command::RestoreCurrencies(_) => "Cambiar monedas de la obra".into(),
+            Command::SetCurrencies { .. } | Command::RestoreCurrencies(_) => "Cambiar monedas de la obra".into(),
             Command::SetCostFormula { kind, .. } | Command::RestoreCostFormula { kind, .. } => {
                 format!("Cambiar fórmula de costo de {}", kind.catalog_label())
             }
@@ -404,14 +406,15 @@ impl Command {
                 let created: Vec<NodeId> = doc.budget.ids().collect();
                 (Command::ReplaceBudget(Box::new(old)), Effect { created, removed })
             }
-            Command::SetCurrencies(new) => {
-                let new = new.tidy();
+            Command::SetCurrencies { set, keep_amounts } => {
+                let new = set.tidy();
                 new.check_form()?;
+                crate::cost_ops::check_currency_change(doc, &new, keep_amounts)?;
                 let old = doc.catalog.set_currencies(new)?;
                 (Command::RestoreCurrencies(Box::new(old)), Effect::default())
             }
             Command::RestoreCurrencies(new) => {
-                let old = doc.catalog.set_currencies(*new)?;
+                let old = doc.catalog.restore_currencies(*new);
                 (Command::RestoreCurrencies(Box::new(old)), Effect::default())
             }
             Command::SetCostFormula { kind, part, expression } => {

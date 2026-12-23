@@ -742,7 +742,10 @@ Capturas 24 a 38 en `docs/capturas`.
   de una moneda igual a la de la obra es 1 y no se edita. Al cambiar un código se
   proponen los demás textos (pesos, dólares, euros) y se vacía el factor, porque
   valía para otro par. Debajo se lee al derecho («1 USD = 16 MXN») y, si algo
-  cambió, el costo base de tres recursos antes y después.
+  cambió, el costo base de tres recursos antes y después. Si el cambio dejaría
+  importes en otra moneda sin convertirlos, los enumera y pide marcar una casilla;
+  la marca se borra si algo cambia. Con cotizaciones en esa moneda o una versión
+  congelada, dice por qué no se puede (D-070).
 - **Insumos › Fórmulas de costo:** tabla por naturaleza y moneda; al elegir una
   celda se abre el editor con validación en vivo, a cuántos recursos llega y una
   prueba paso por paso con datos que se pueden cambiar sin tocar la ficha. Enter
@@ -752,4 +755,4 @@ Capturas 24 a 38 en `docs/capturas`.
   fórmula falla dice «Error», con el motivo al pasar el ratón y en Validación.
 - **Todos los insumos y Explosión:** su columna de costo es el costo final.
 
-Capturas 40 a 42 en `docs/capturas`.
+Capturas 40 a 44 en `docs/capturas`.

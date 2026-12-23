@@ -119,6 +119,9 @@ depende de `egui`; sólo `store` depende de `rusqlite`.
   cada uso trae su vocabulario (`Vocabulary`), el de la hoja y el de los costos.
 - **La regla de costo entra al dominio como dato** (`Costing`, D-064): el registro
   del historial guarda el resultado y el dominio no depende de `calc`.
+- **Cambio de moneda** (`app::currency_change`, D-070): `currency_impact` revisa
+  todos los importes guardados. Un tipo de importe nuevo (matrices en M1.3, por
+  ejemplo) se agrega ahí.
 - Etapas siguientes agregan módulos: `matrix` (M1.3), `labor` (M1.4, FSR,
   RLOPSRM arts. 190–191), `equipment` (M1.5, arts. 194–206 y 210), `overhead`
   (M1.6, arts. 185, 211, 214, 219, 220), `schedule` (M1.7).

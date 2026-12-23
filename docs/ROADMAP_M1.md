@@ -81,7 +81,7 @@ orden, cada una con la revisión de Antonio antes de la siguiente:
 | Entrega | Estado |
 |---|---|
 | M1.2.1 Modelo de datos, migraciones y tipos de archivo | **APROBADA Y CERRADA** (23/12/2026), `c494625` (`ENTREGA_M1.2.1.md`) |
-| M1.2.2 Tres monedas y fórmulas de costo | Programada y probada en Linux (23/12/2026); falta Windows y la revisión de Antonio (`ENTREGA_M1.2.2.md`) |
+| M1.2.2 Tres monedas y fórmulas de costo | `6078d0f` en verde en Linux y Windows; corrección de D-066 probada en Linux (23/12/2026), falta Windows y la revisión de Antonio (`ENTREGA_M1.2.2.md`) |
 | M1.2.3 a M1.2.9 | Sin iniciar |
 
 ## M1.3 · Matrices y análisis de precios unitarios

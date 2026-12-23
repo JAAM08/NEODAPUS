@@ -5,12 +5,13 @@ use std::collections::BTreeMap;
 
 use neodapus_calc::{CostSteps, CostTable, cost_steps, resource_cost::general_formula_problems};
 use neodapus_domain::{
-    CapturedPrice, Catalog, CostFormulaSet, CostPart, Currency, CurrencyRole, CurrencySet, FormulaSource, Money,
-    PriceSnapshot, Resource, ResourceId, ResourceKind,
+    CapturedPrice, Catalog, CostFormulaSet, CostPart, Currency, CurrencySet, FormulaSource, Money, PriceSnapshot,
+    Resource, ResourceId, ResourceKind,
 };
 use rust_decimal::Decimal;
 
 use crate::command::Command;
+use crate::currency_change::{CurrencyImpact, KeptAmounts, currency_impact};
 use crate::document::ProjectDocument;
 use crate::error::AppError;
 use crate::validation::{Issue, Severity};
@@ -35,19 +36,24 @@ pub struct CurrencyPreview {
     /// Recursos cuyo costo base cambia y total de recursos con precio.
     pub changed: usize,
     pub priced: usize,
-    /// Avisos: una moneda con costos capturados cambia de código.
-    pub warnings: Vec<String>,
+    /// Importes que no se convierten y se leerían en otra moneda.
+    pub kept: Vec<KeptAmounts>,
+    /// Lo que conviene revisar a mano.
+    pub notes: Vec<String>,
 }
 
 /// Comprueba unas monedas contra la obra y calcula su vista previa. `new` debe
 /// venir ya ordenada ([`CurrencySet::tidy`]). Es error si no se podrían aplicar.
 pub fn preview_currencies(doc: &ProjectDocument, new: &CurrencySet) -> Result<CurrencyPreview, AppError> {
     new.check_form()?;
+    // Lo que solo hace falta aceptar no impide ver la vista previa.
+    check_currency_change(doc, new, true)?;
     let rounding = doc.info.rounding.strategy;
     let mut after_catalog = doc.catalog.clone();
     after_catalog.set_currencies(new.clone())?;
     let (before, after) = (CostTable::compute(&doc.catalog, rounding), CostTable::compute(&after_catalog, rounding));
-    let mut out = CurrencyPreview { priced: before.len(), ..CurrencyPreview::default() };
+    let CurrencyImpact { kept, notes, .. } = currency_impact(doc, new);
+    let mut out = CurrencyPreview { priced: before.len(), kept, notes, ..CurrencyPreview::default() };
     let (mut changed, mut same) = (Vec::new(), Vec::new());
     for r in doc.catalog.resources.all() {
         let (Some(b), Some(a)) = (before.get(r.id), after.get(r.id)) else { continue };
@@ -71,33 +77,40 @@ pub fn preview_currencies(doc: &ProjectDocument, new: &CurrencySet) -> Result<Cu
         }
     }
     out.samples = changed.into_iter().map(|(_, r)| r).chain(same).take(PREVIEW_SAMPLES).collect();
-    for role in [CurrencyRole::National, CurrencyRole::Foreign] {
-        let (Some(old), Some(new)) = (doc.catalog.currencies.get(role), new.get(role)) else { continue };
-        let count = doc.catalog.resources.all().iter().filter(|r| captured_in(r, role)).count();
-        if old.code != new.code && count > 0 {
-            out.warnings.push(format!(
-                "{count} recurso(s) tienen costo capturado en {}: el número no se convierte, se leerá como {}.",
-                old.code, new.code
-            ));
-        }
-    }
     Ok(out)
 }
 
-fn captured_in(r: &Resource, role: CurrencyRole) -> bool {
-    r.price.is_some_and(|p| match role {
-        CurrencyRole::National => p.national.is_some(),
-        CurrencyRole::Foreign => p.foreign.is_some(),
-        CurrencyRole::Project => false,
-    })
+/// Rechaza un cambio de monedas que no se puede hacer, o uno que dejaría importes
+/// en otra moneda sin que se haya aceptado. Lo comprueba el propio comando, así
+/// que ningún camino (diálogo, importar parámetros) lo hace en silencio.
+pub fn check_currency_change(doc: &ProjectDocument, new: &CurrencySet, keep_amounts: bool) -> Result<(), AppError> {
+    let impact = currency_impact(doc, new);
+    if !impact.blocked.is_empty() {
+        return Err(AppError::Invalid(format!("{}.", capitalized(&impact.blocked.join("; ")))));
+    }
+    if impact.kept.is_empty() || keep_amounts {
+        return Ok(());
+    }
+    let list = impact.kept.iter().map(ToString::to_string).collect::<Vec<_>>().join("; ");
+    Err(AppError::Invalid(format!("Hay importes que no se convierten y cambiarían de moneda: {list}.")))
+}
+
+fn capitalized(s: &str) -> String {
+    let mut c = s.chars();
+    c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
 }
 
 /// Comandos que dejan en la obra esas monedas y fórmulas generales; ninguno si ya
-/// son las que tiene.
-pub fn apply_settings(catalog: &Catalog, currencies: &CurrencySet, formulas: &CostFormulaSet) -> Vec<Command> {
+/// son las que tiene. `keep_amounts`: ver [`Command::SetCurrencies`].
+pub fn apply_settings(
+    catalog: &Catalog,
+    currencies: &CurrencySet,
+    formulas: &CostFormulaSet,
+    keep_amounts: bool,
+) -> Vec<Command> {
     let mut out = Vec::new();
     if *currencies != catalog.currencies {
-        out.push(Command::SetCurrencies(Box::new(currencies.clone())));
+        out.push(Command::SetCurrencies { set: Box::new(currencies.clone()), keep_amounts });
     }
     for kind in ResourceKind::ALL {
         for part in CostPart::ALL {
@@ -251,9 +264,21 @@ mod tests {
             ),
             (own(index4, ""), Ok(dec!(114))),
             // TC_N = 10: B_N = 100 y max(100, 60) = 100.
-            (Command::SetCurrencies(Box::new(set("EUR", ("MXN", dec!(10)), Some(("USD", dec!(1.10)))))), Ok(dec!(154))),
+            (
+                Command::SetCurrencies {
+                    set: Box::new(set("EUR", ("MXN", dec!(10)), Some(("USD", dec!(1.10))))),
+                    keep_amounts: false,
+                },
+                Ok(dec!(154)),
+            ),
             // TC_E = 2.2: B_E = 25 y redondear(27, 0) = 27.
-            (Command::SetCurrencies(Box::new(set("EUR", ("MXN", dec!(10)), Some(("USD", dec!(2.2)))))), Ok(dec!(127))),
+            (
+                Command::SetCurrencies {
+                    set: Box::new(set("EUR", ("MXN", dec!(10)), Some(("USD", dec!(2.2))))),
+                    keep_amounts: false,
+                },
+                Ok(dec!(127)),
+            ),
             // La particular sustituye a la general: 100 × 2 + 27.
             (own(index4, "costo * 2"), Ok(dec!(227))),
             (formula(CostPart::National, ""), Ok(dec!(227))),
@@ -301,7 +326,7 @@ mod tests {
                 updated,
             }))
         };
-        let money = |s| Command::SetCurrencies(Box::new(s));
+        let money = |s| Command::SetCurrencies { set: Box::new(s), keep_amounts: false };
         let cases = [
             (material(CostPart::National, "costo * indice4"), "referencia inexistente «indice4»"),
             (material(CostPart::Foreign, "costo final * 2"), "ciclo"),
@@ -355,14 +380,15 @@ mod tests {
         // Solo cambia TC_E: M1 pasa de 50 + 50 a 50 + 25.
         let new = set("EUR", ("MXN", dec!(20)), Some(("USD", dec!(2.20))));
         let p = preview_currencies(&d, &new).unwrap();
-        assert_eq!((p.changed, p.priced, p.warnings.len()), (1, 3, 0));
+        assert_eq!((p.changed, p.priced, p.kept.len(), p.notes.len()), (1, 3, 0, 0));
         assert_eq!(p.samples.iter().map(|r| r.id).collect::<Vec<_>>(), ids[..3]);
         assert_eq!((&p.samples[0].before, &p.samples[0].after), (&Ok(Money(dec!(100))), &Ok(Money(dec!(75)))));
         assert_eq!(p.samples[1].before, p.samples[1].after);
         // Otro código: el número capturado no se convierte y se avisa.
         let p = preview_currencies(&d, &set("EUR", ("MXN", dec!(20)), Some(("CAD", dec!(1.10))))).unwrap();
-        assert_eq!((p.changed, p.warnings.len()), (0, 1));
-        assert!(p.warnings[0].contains("1 recurso(s)") && p.warnings[0].contains("USD"), "{:?}", p.warnings);
+        assert_eq!(p.changed, 0);
+        let kept: Vec<String> = p.kept.iter().map(ToString::to_string).collect();
+        assert_eq!(kept, ["1 costo(s) de recursos: de USD a CAD"]);
         assert!(preview_currencies(&d, &set("EUR", ("MXN", dec!(20)), None)).is_err());
         assert_eq!(reading(&new.national, &new.project).unwrap(), "1 MXN = 0.05 EUR");
     }
@@ -371,7 +397,7 @@ mod tests {
     fn settings_are_applied_only_where_they_differ() {
         let (mut d, _) = doc();
         let (currencies, formulas) = (d.catalog.currencies.clone(), d.catalog.formulas.clone());
-        assert!(apply_settings(&d.catalog, &currencies, &formulas).is_empty());
+        assert!(apply_settings(&d.catalog, &currencies, &formulas, false).is_empty());
         d.catalog.formulas.set(ResourceKind::Freight, CostPart::National, "costo * 2").unwrap();
         let mut new = CostFormulaSet::default();
         new.set(ResourceKind::Material, CostPart::Foreign, "costo * 1.05").unwrap();
@@ -379,6 +405,7 @@ mod tests {
             &d.catalog,
             &CurrencySet { project: Currency::described("EUR", dec!(1)), ..currencies },
             &new,
+            false,
         );
         assert_eq!(cmds.len(), 3, "monedas, quitar la de fletes y poner la de materiales");
         Command::Batch { label: "x".into(), commands: cmds }.apply(&mut d).unwrap();

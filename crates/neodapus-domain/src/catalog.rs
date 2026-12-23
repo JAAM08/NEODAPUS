@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::budget::MAX_ID;
 use crate::check::check_text;
-use crate::currency::{CostFormulaSet, CostPart, CurrencySet};
+use crate::currency::{CostFormulaSet, CostPart, CurrencyRole, CurrencySet, names_a_currency};
 use crate::error::DomainError;
 use crate::family::FamilyTree;
 use crate::money::RoundingStrategy;
@@ -433,6 +433,46 @@ impl Catalog {
         (fixed, left)
     }
 
+    /// Motivos por los que no se pueden poner esas monedas: algo se quedaría sin la
+    /// suya. Una cotización es lo que ofreció un proveedor y solo guarda si está
+    /// en la nacional o en la extranjera; con otro código diría algo que nadie
+    /// ofreció, igual que si se quitara su moneda (D-070).
+    pub fn currency_blocks(&self, new: &CurrencySet) -> Vec<String> {
+        let mut out = Vec::new();
+        let removed = new.foreign.is_none();
+        if removed {
+            let mut used = self.resources.all().iter().filter(|r| r.price.is_some_and(|p| p.foreign.is_some()));
+            if let Some(r) = used.next() {
+                out.push(format!(
+                    "no se puede quitar la moneda extranjera: {} recurso(s) tienen costo en ella, como «{}»",
+                    1 + used.count(),
+                    r.code
+                ));
+            }
+        }
+        for (part, role) in [(CostPart::National, CurrencyRole::National), (CostPart::Foreign, CurrencyRole::Foreign)] {
+            let quotes = self.quotes.all().iter().filter(|q| q.currency == part).count();
+            if quotes == 0 {
+                continue;
+            }
+            if removed && part == CostPart::Foreign {
+                out.push(format!("no se puede quitar la moneda extranjera: {quotes} cotización(es) están en ella"));
+            } else if let Some((old, new)) = self.currencies.replaced(new, role).filter(|(o, _)| names_a_currency(o)) {
+                out.push(format!(
+                    "no se puede cambiar la moneda {} de {old} a {new}: {quotes} cotización(es) están en {old}",
+                    part.key()
+                ));
+            }
+        }
+        out
+    }
+
+    /// Regresa unas monedas que la obra ya tuvo (deshacer), sin volver a
+    /// comprobarlas, y devuelve las que había.
+    pub fn restore_currencies(&mut self, old: CurrencySet) -> CurrencySet {
+        std::mem::replace(&mut self.currencies, old)
+    }
+
     /// Cambia las monedas y devuelve las anteriores. Solo cambian los costos
     /// derivados: ni los precios capturados ni su historial (RN‑16). Se rechaza si
     /// algo se quedaría sin su moneda o si un costo base ya no se podría expresar
@@ -440,19 +480,9 @@ impl Catalog {
     pub fn set_currencies(&mut self, new: CurrencySet) -> Result<CurrencySet, DomainError> {
         new.check()?;
         let fail = |reason: String| Err(DomainError::InvalidValue { field: "monedas", reason });
-        if new.foreign.is_none() {
-            let mut used = self.resources.all().iter().filter(|r| r.price.is_some_and(|p| p.foreign.is_some()));
-            if let Some(r) = used.next() {
-                return fail(format!(
-                    "no se puede quitar la moneda extranjera: {} recurso(s) tienen costo en ella, como «{}»",
-                    1 + used.count(),
-                    r.code
-                ));
-            }
-            let quotes = self.quotes.all().iter().filter(|q| q.currency == CostPart::Foreign).count();
-            if quotes > 0 {
-                return fail(format!("no se puede quitar la moneda extranjera: {quotes} cotización(es) están en ella"));
-            }
+        let blocks = self.currency_blocks(&new);
+        if !blocks.is_empty() {
+            return fail(blocks.join("; "));
         }
         let old = std::mem::replace(&mut self.currencies, new);
         let lost = self.resources.all().iter().find(|r| {

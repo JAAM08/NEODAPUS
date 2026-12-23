@@ -68,5 +68,7 @@ Verificación automática de la interfaz M1.2
 [OK] Vista «Fórmulas de costo» abierta
 [OK] Índice 4 sin capturar: MAT-009 queda sin costo final
 [OK] El panel de validación dice qué recurso y por qué
+[OK] Con una versión congelada, la moneda de la obra no se puede cambiar
+[OK] Moneda de la obra a USD: enumera precios de la hoja, de versiones y fórmulas
 
-68 de 68 comprobaciones correctas.
+70 de 70 comprobaciones correctas.

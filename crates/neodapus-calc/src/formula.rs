@@ -391,6 +391,35 @@ impl<R: Clone + PartialEq> Formula<R> {
         out
     }
 
+    /// `true` si el resultado crece en la misma proporción que los importes que lee,
+    /// así que la fórmula dice lo mismo en cualquier moneda (`costo * 1.1`). Un
+    /// número sumado, comparado o redondeado con un importe la ata a su moneda
+    /// (`max(costo, 60)`). `is_amount` dice qué referencias son importes.
+    pub fn is_proportional(&self, is_amount: &dyn Fn(&R) -> bool) -> bool {
+        // Grado en la moneda de cada parte: 1 un importe, 0 un número suelto.
+        fn degree<R>(n: &Node<R>, is_amount: &dyn Fn(&R) -> bool) -> Option<i32> {
+            match n {
+                Node::Number(_) => Some(0),
+                Node::Ref(r) => Some(i32::from(is_amount(r))),
+                Node::Neg(a) => degree(a, is_amount),
+                Node::Bin(op, a, b) => {
+                    let (a, b) = (degree(a, is_amount)?, degree(b, is_amount)?);
+                    match op {
+                        Op::Mul => Some(a + b),
+                        Op::Div => Some(a - b),
+                        Op::Add | Op::Sub => (a == b).then_some(a),
+                    }
+                }
+                Node::Call(Func::Round, args) => args.iter().all(|a| degree(a, is_amount) == Some(0)).then_some(0),
+                Node::Call(_, args) => {
+                    let first = degree(args.first()?, is_amount)?;
+                    args.iter().all(|a| degree(a, is_amount) == Some(first)).then_some(first)
+                }
+            }
+        }
+        degree(&self.root, is_amount) == Some(1)
+    }
+
     /// Calcula la fórmula. `resolve` da el valor de cada referencia.
     pub fn eval(&self, resolve: &dyn Fn(&R) -> Result<Decimal, FormulaError>) -> Result<Decimal, FormulaError> {
         fn ev<R>(n: &Node<R>, r: &dyn Fn(&R) -> Result<Decimal, FormulaError>) -> Result<Decimal, FormulaError> {

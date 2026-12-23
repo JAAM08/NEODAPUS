@@ -121,5 +121,10 @@ Prueba de uso de NEODAPUS
 [OK] Guardar monedas y fórmula: sin cambios pendientes
 [OK] Abrir otra vez: monedas, fórmulas y precios idénticos
 [OK] Abrir otra vez: MAT-009 en $710.50
+[OK] Moneda de la obra MXN → USD: avisa de los 18 precios unitarios que no se convierten
+[OK] Moneda de la obra sin marcar la casilla: no se acepta y la obra no cambia
+[OK] Moneda de la obra con la casilla marcada: queda en USD
+[OK] Moneda de la obra: ningún precio unitario, costo ni registro cambió
+[OK] Ctrl+Z: la obra regresa a MXN, igual que en el archivo
 
-121 de 121 comprobaciones correctas.
+126 de 126 comprobaciones correctas.
