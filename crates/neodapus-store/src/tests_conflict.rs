@@ -1,5 +1,5 @@
-//! Dos sesiones sobre el mismo archivo (C31): nada que una haya guardado en el
-//! catálogo se pierde cuando la otra, que no lo conoce, guarda después.
+//! Dos sesiones sobre el mismo archivo (C31 y D-061): nada que una haya guardado
+//! se pierde cuando la otra, que no lo conoce, guarda después.
 //!
 //! En cada caso la sesión A y la B abren la misma obra, B guarda y A intenta
 //! guardar. Se comprueba que A recibe un conflicto, que el archivo queda igual
@@ -13,18 +13,21 @@ use rusqlite::Connection;
 
 use crate::testkit::*;
 use crate::tests_in_place::{check_file, edit, open, set_codes};
+use crate::tests_m11::rich_document;
 use crate::{SqliteLibraryStore, SqliteStore};
 use ResourceKind as K;
 
 type Change<'a> = &'a dyn Fn(&mut Catalog);
+type DocChange<'a> = &'a dyn Fn(&mut ProjectDocument);
 /// Nombre, lo que hace la otra sesión y lo que debe nombrar el conflicto.
 type Case = (&'static str, Box<dyn Fn(&mut Catalog)>, &'static str);
+type DocCase = (&'static str, Box<dyn Fn(&mut ProjectDocument)>, &'static str);
 type LibraryCase = (Box<dyn Fn(&mut LibraryDocument)>, &'static str);
 
 /// El resultado de una operación del catálogo que la prueba no necesita.
 fn done<T>(_: T) {}
 
-const FOREIGN: &str = "otra sesión modificó el catálogo";
+const FOREIGN: &str = "otra sesión modificó este archivo";
 
 fn mat(c: &Catalog, code: &str) -> ResourceId {
     id_of(c, K::Material, code)
@@ -36,8 +39,10 @@ fn mat(c: &Catalog, code: &str) -> ResourceId {
 fn shared_file() -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("compartida.neodapus");
-    let mut doc = project(rich_catalog(FileKind::Project));
-    doc.budget.insert(None, None, BudgetNode::group("01", "Preliminares")).unwrap();
+    // Presupuesto con campos propios, versiones, divisiones y logotipo.
+    let ProjectDocument { info, catalog, .. } = project(rich_catalog(FileKind::Project));
+    let mut doc = ProjectDocument { catalog, ..rich_document() };
+    doc.info.financial = info.financial;
     SqliteStore.save(&path, &doc).unwrap();
     tamper(&path, "UPDATE resource SET cost_national = '1.25' WHERE code = 'L-AUX'");
     (dir, path)
@@ -56,9 +61,14 @@ fn orphans(c: &Connection) -> i64 {
     broken + blobs
 }
 
+/// Como [`assert_doc_conflict`], con cambios del catálogo.
+fn assert_conflict(case: &str, theirs: Change<'_>, mine: Change<'_>, what: &str) {
+    assert_doc_conflict(case, &|d| theirs(&mut d.catalog), &|d| mine(&mut d.catalog), what);
+}
+
 /// B hace `theirs` y guarda; A hace `mine` e intenta guardar. `what` es lo que
 /// debe nombrar el conflicto.
-fn assert_conflict(case: &str, theirs: Change<'_>, mine: Change<'_>, what: &str) {
+fn assert_doc_conflict(case: &str, theirs: DocChange<'_>, mine: DocChange<'_>, what: &str) {
     let (_dir, path) = shared_file();
     let (a, b) = (open(&path), open(&path));
     // Una sesión real, con un cambio propio en el presupuesto y otro en el catálogo.
@@ -70,8 +80,8 @@ fn assert_conflict(case: &str, theirs: Change<'_>, mine: Change<'_>, what: &str)
     assert_ne!(unsaved.catalog, a.doc.catalog, "trae la corrección de precio sin guardar");
 
     let mut b_doc = b.doc.clone();
-    theirs(&mut b_doc.catalog);
-    assert_ne!(b_doc.catalog, b.doc.catalog, "{case}: B cambia algo");
+    theirs(&mut b_doc);
+    assert_ne!(b_doc, b.doc, "{case}: B cambia algo");
     assert!(SqliteStore.save_changes(&path, Some(&b), &b_doc).unwrap().incremental, "{case}");
     let bytes = std::fs::read(&path).unwrap();
 
@@ -80,10 +90,10 @@ fn assert_conflict(case: &str, theirs: Change<'_>, mine: Change<'_>, what: &str)
         assert!(e.contains("Abra nuevamente el archivo") && e.contains("sin guardar"), "{case} ({who}): {e}");
         assert_eq!(std::fs::read(&path).unwrap(), bytes, "{case} ({who}): el archivo no cambia ni un byte");
     };
-    // A, con su cambio en el catálogo.
+    // A, con su propio cambio.
     let mut a_doc = a.doc.clone();
-    mine(&mut a_doc.catalog);
-    assert_ne!(a_doc.catalog, a.doc.catalog, "{case}: A cambia algo");
+    mine(&mut a_doc);
+    assert_ne!(a_doc, a.doc, "{case}: A cambia algo");
     let kept = a_doc.clone();
     untouched("almacén", SqliteStore.save_changes(&path, Some(&a), &a_doc).unwrap_err().0);
     assert_eq!(a_doc, kept);
@@ -379,26 +389,189 @@ fn both_sessions_changing_the_same_record_is_a_conflict() {
     assert_conflict("mismo identificador", &new(8101, "DE-B"), &new(8102, "DE-A"), "recursos: 1 alta");
 }
 
+/// Primer agrupador y su primer concepto.
+fn first_concept(d: &ProjectDocument) -> (NodeId, NodeId) {
+    let c = d.budget.concepts()[0];
+    (c.parent.unwrap(), c.id)
+}
+
+fn new_concept(d: &mut ProjectDocument, index: Option<usize>) -> NodeId {
+    let (group, _) = first_concept(d);
+    let node = BudgetNode::concept("DE-B", "De B", "m", Quantity("2".parse().unwrap()), money("10"));
+    d.budget.insert(Some(group), index, node).unwrap()
+}
+
 #[test]
-fn a_change_outside_the_catalog_still_follows_the_rule_of_m1_1() {
-    // D-033, aprobada en M1.1: el presupuesto cambiado por otra sesión se
-    // reescribe. Nada del catálogo se pierde: en el archivo es el de la base.
+fn any_change_outside_the_catalog_by_another_session_is_kept() {
+    // Presupuesto, hoja, versiones y datos generales (D-061).
+    let set = |field: NodeField, value: NodeValue| {
+        move |d: &mut ProjectDocument| {
+            let (_, id) = first_concept(d);
+            done(d.budget.set_field(id, field, value.clone()).unwrap())
+        }
+    };
+    let quantity = |v: &str| NodeValue::Quantity(Quantity(v.parse().unwrap()));
+    let one_change = "elementos del presupuesto: 1 cambio)";
+    let (sheet, info) = ("configuración de la hoja)", "datos generales de la obra)");
+    let cases: Vec<DocCase> = vec![
+        ("concepto nuevo", Box::new(|d| done(new_concept(d, None))), "elementos del presupuesto: 1 alta)"),
+        ("concepto antes de los demás", Box::new(|d| done(new_concept(d, Some(0)))), "presupuesto: 1 alta)"),
+        ("cantidad", Box::new(set(NodeField::Quantity, quantity("987.65"))), one_change),
+        ("precio unitario", Box::new(set(NodeField::UnitPrice, NodeValue::Money(money("543.21")))), one_change),
+        ("descripción", Box::new(set(NodeField::Description, NodeValue::Text("De B".into()))), one_change),
+        ("notas", Box::new(set(NodeField::Notes, NodeValue::Text("De B".into()))), one_change),
+        (
+            "cantidad de un agrupador",
+            Box::new(move |d| {
+                let id = d.budget.roots()[0];
+                done(d.budget.set_field(id, NodeField::Quantity, quantity("7")).unwrap())
+            }),
+            one_change,
+        ),
+        (
+            "valor de un campo propio",
+            Box::new(|d| {
+                let (_, id) = first_concept(d);
+                done(d.budget.set_extra(id, FieldId(1), Some(FieldValue::Number("99".parse().unwrap()))).unwrap())
+            }),
+            one_change,
+        ),
+        (
+            "concepto eliminado",
+            Box::new(|d| {
+                let (_, id) = first_concept(d);
+                done(d.budget.remove_subtree(id).unwrap())
+            }),
+            "elementos del presupuesto: 1 baja)",
+        ),
+        (
+            "concepto en otro agrupador",
+            Box::new(|d| {
+                let (group, id) = first_concept(d);
+                let other = *d.budget.roots().iter().find(|r| !d.budget.is_ancestor_or_self(**r, group)).unwrap();
+                done(d.budget.move_node(id, Some(other), 0).unwrap())
+            }),
+            one_change,
+        ),
+        (
+            "orden de los capítulos",
+            Box::new(|d| {
+                let id = d.budget.roots()[0];
+                done(d.budget.move_node(id, None, 1).unwrap())
+            }),
+            "orden o identificadores del presupuesto)",
+        ),
+        (
+            "identificador usado",
+            Box::new(|d| {
+                let id = new_concept(d, None);
+                done(d.budget.remove_subtree(id).unwrap())
+            }),
+            "orden o identificadores del presupuesto)",
+        ),
+        ("ancho de una columna", Box::new(|d| d.sheet.columns[0].width = Some(77)), sheet),
+        (
+            "campo nuevo de la hoja",
+            Box::new(|d| {
+                let id = d.sheet.allocate_field_id().unwrap();
+                d.sheet.fields.push(CustomField { id, name: "De B".into(), kind: CustomFieldKind::Text });
+                d.sheet.columns.push(ColumnSpec { key: ColumnKey::Custom(id), visible: true, width: None });
+            }),
+            sheet,
+        ),
+        ("estilo de un nivel", Box::new(|d| d.sheet.level_styles[0].italic = true), sheet),
+        (
+            "versión nueva",
+            Box::new(|d| {
+                let v = BudgetVersion { name: "De B".into(), ..d.versions.all()[0].clone() };
+                done(d.versions.add(v).unwrap())
+            }),
+            "versiones del presupuesto: 1 alta)",
+        ),
+        (
+            "versión renombrada",
+            Box::new(|d| {
+                let id = d.versions.all()[0].id;
+                done(d.versions.rename(id, "De B".into(), String::new()).unwrap())
+            }),
+            "versiones del presupuesto: 1 cambio)",
+        ),
+        (
+            "versión eliminada",
+            Box::new(|d| {
+                let id = d.versions.all()[0].id;
+                done(d.versions.remove(id).unwrap())
+            }),
+            "versiones del presupuesto: 1 baja)",
+        ),
+        ("nombre de la obra", Box::new(|d| d.info.name = "De B".into()), info),
+        ("cliente", Box::new(|d| d.info.client.phone = "1".into()), info),
+        ("impuesto", Box::new(|d| d.info.financial.tax_rate = Percent("8".parse().unwrap())), info),
+        ("redondeo", Box::new(|d| d.info.rounding.unit_price_decimals = 4), info),
+        ("división", Box::new(|d| d.info.divisions[0].value = "De B".into()), info),
+        ("logotipo", Box::new(|d| d.info.client_logo = None), info),
+        (
+            "presupuesto y catálogo",
+            Box::new(|d| {
+                new_concept(d, None);
+                d.catalog.suppliers.add(Supplier::new("De B")).unwrap();
+            }),
+            "(proveedores: 1 alta; elementos del presupuesto: 1 alta)",
+        ),
+    ];
+    // Lo de A: un cambio en el presupuesto y otro en el catálogo.
+    let mine = |d: &mut ProjectDocument| {
+        let id = *d.budget.roots().last().unwrap();
+        d.budget.set_field(id, NodeField::Notes, NodeValue::Text("De A".into())).unwrap();
+        unrelated(&mut d.catalog);
+    };
+    for (name, theirs, what) in &cases {
+        assert_doc_conflict(name, theirs.as_ref(), &mine, what);
+    }
+    // Las dos cambian el mismo dato del mismo concepto.
+    let price = |v: &str| set(NodeField::UnitPrice, NodeValue::Money(money(v)));
+    assert_doc_conflict("mismo precio", &price("111"), &price("222"), one_change);
+}
+
+#[test]
+fn a_save_by_another_session_that_changes_nothing_is_not_a_conflict() {
+    // La marca es otra, pero el contenido es el que la sesión conoce.
     let (_dir, path) = shared_file();
     let (a, b) = (open(&path), open(&path));
-    let mut b_doc = b.doc.clone();
-    b_doc.budget.insert(None, None, BudgetNode::group("02", "De B")).unwrap();
-    SqliteStore.save_changes(&path, Some(&b), &b_doc).unwrap();
+    SqliteStore.save_changes(&path, Some(&b), &b.doc).unwrap();
+    assert_ne!(SqliteStore.save_token(&path).unwrap(), a.token);
     let mut a_doc = a.doc.clone();
+    new_concept(&mut a_doc, None);
     unrelated(&mut a_doc.catalog);
     let gone = mat(&a_doc.catalog, "L-MAT");
     let r = SqliteStore.save_changes(&path, Some(&a), &a_doc).unwrap();
-    assert!(!r.incremental);
+    assert!(r.incremental, "el contenido es el de la base: basta con escribir los cambios");
     check_file(&path, &a_doc);
     // Lo que A sí conocía se elimina porque A lo decidió.
     let a = SavedBase { doc: a_doc.clone(), token: r.token };
     a_doc.catalog.remove_resource(gone).unwrap();
+    let (_, id) = first_concept(&a_doc);
+    a_doc.budget.remove_subtree(id).unwrap();
     assert!(SqliteStore.save_changes(&path, Some(&a), &a_doc).unwrap().incremental);
     check_file(&path, &a_doc);
+}
+
+#[test]
+fn a_version_created_in_the_session_is_the_one_in_the_file() {
+    // La hora de la versión trae fracciones de segundo y el archivo no las
+    // guarda: no debe parecer un cambio de otra sesión.
+    let (_dir, path) = shared_file();
+    let mut s = Session::open(&SqliteStore, &path).unwrap();
+    let now = chrono::NaiveDate::from_ymd_opt(2027, 1, 4).unwrap().and_hms_nano_opt(9, 15, 0, 123_456_789).unwrap();
+    let cmd = neodapus_app::versions::snapshot(s.doc(), VersionKind::Tender, "Hoy", "", now).unwrap();
+    s.execute(cmd).unwrap();
+    s.save(&SqliteStore).unwrap();
+    assert_eq!(&SqliteStore.load(&path).unwrap(), s.doc());
+    let b = open(&path);
+    SqliteStore.save_changes(&path, Some(&b), &b.doc).unwrap();
+    edit_budget(&mut s, "Después");
+    s.save(&SqliteStore).unwrap();
+    check_file(&path, s.doc());
 }
 
 /// Obra de un esquema anterior escrita por su propia versión.
@@ -458,10 +631,18 @@ fn a_previous_version_of_the_program_saving_meanwhile_is_noticed() {
     let e = a.save(&SqliteStore).unwrap_err().to_string();
     assert!(e.contains(FOREIGN) && a.is_dirty(), "{e}");
     assert_eq!(std::fs::read(&path).unwrap(), bytes, "sigue en su esquema, sin cambios");
-    // Si solo cambió el presupuesto, vale la regla de M1.1.
+    // También si solo cambió el presupuesto.
     let mut a = Session::open(&SqliteStore, &path).unwrap();
     edit_budget(&mut a, "De A");
     old_save("UPDATE budget_node SET description = 'De B' WHERE id = 1", "otra-2");
+    let bytes = std::fs::read(&path).unwrap();
+    let e = a.save(&SqliteStore).unwrap_err().to_string();
+    assert!(e.contains("elementos del presupuesto: 1 cambio") && a.is_dirty(), "{e}");
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    // Y si guardó sin cambiar nada, no hay conflicto.
+    let mut a = Session::open(&SqliteStore, &path).unwrap();
+    edit_budget(&mut a, "De A");
+    old_save("UPDATE budget_node SET description = description", "otra-3");
     a.save(&SqliteStore).unwrap();
     check_file(&path, a.doc());
 }
@@ -480,6 +661,13 @@ fn a_file_replaced_by_another_project_is_not_overwritten() {
     let e = SqliteStore.save_changes(&path, Some(&a), &doc).unwrap_err().0;
     assert!(e.contains(FOREIGN), "{e}");
     assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    // Aunque las dos obras tengan el mismo catálogo.
+    let mut other = ProjectDocument { catalog: a.doc.catalog.clone(), ..project(Catalog::default()) };
+    other.info.name = "Otra obra".into();
+    SqliteStore.save(&path, &other).unwrap();
+    let e = SqliteStore.save_changes(&path, Some(&a), &doc).unwrap_err().0;
+    assert!(e.contains(FOREIGN) && e.contains("datos generales"), "{e}");
+    check_file(&path, &other);
     // Si el archivo se borró, no hay nada que perder: se vuelve a crear.
     std::fs::remove_file(&path).unwrap();
     SqliteStore.save_changes(&path, Some(&a), &doc).unwrap();

@@ -17,7 +17,7 @@ use crate::SqliteStore;
 const PNG: [u8; 12] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4];
 
 /// Obra de demostración con todo lo que agrega M1.1.
-fn rich_document() -> ProjectDocument {
+pub(crate) fn rich_document() -> ProjectDocument {
     let mut doc = demo_document();
     doc.info.divisions = vec![
         Division { label: "Dependencia".into(), value: "Comité de Agua".into() },
@@ -155,8 +155,10 @@ fn incremental_save_writes_only_changes() {
     }
 }
 
+/// Hasta M1.1 el archivo cambiado por otra sesión se reescribía completo. Desde
+/// la decisión de Antonio del 23/12/2026 (D-061), el guardado se rechaza.
 #[test]
-fn foreign_change_forces_full_rewrite() {
+fn foreign_change_is_a_conflict() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("ajena.neodapus");
     SqliteStore.save(&path, &rich_document()).unwrap();
@@ -170,9 +172,10 @@ fn foreign_change_forces_full_rewrite() {
     other.save(&SqliteStore).unwrap();
     let c = mine.doc().budget.concepts()[0].id;
     mine.execute(Command::SetField { id: c, field: NodeField::Notes, value: NodeValue::Text("mía".into()) }).unwrap();
-    mine.save(&SqliteStore).unwrap();
-    assert!(!mine.last_save().unwrap().incremental, "la marca no coincide: se reescribe completo");
-    assert_eq!(&reload(&path), mine.doc());
+    let e = mine.save(&SqliteStore).unwrap_err().to_string();
+    assert!(e.contains("otra sesión modificó este archivo"), "{e}");
+    assert!(mine.is_dirty(), "conserva lo suyo sin guardar");
+    assert_eq!(&reload(&path), other.doc(), "el archivo conserva lo de la otra sesión");
 }
 
 /// Generador pseudoaleatorio determinista (xorshift) para la prueba de propiedades.
@@ -310,7 +313,12 @@ fn base_from_another_file_is_ignored() {
     SqliteStore.save(&b, &demo_document()).unwrap();
     let token = SqliteStore.save_token(&a).unwrap();
     let base = SavedBase { doc: rich_document(), token };
-    let r = SqliteStore.save_changes(&b, Some(&base), &rich_document()).unwrap();
+    // Desde D-061 tampoco se reescribe: para la sesión, en su lugar hay otra obra.
+    let e = SqliteStore.save_changes(&b, Some(&base), &rich_document()).unwrap_err().0;
+    assert!(e.contains("otra sesión modificó este archivo"), "{e}");
+    assert_eq!(reload(&b), demo_document());
+    // Sin base (el usuario eligió sustituirlo) se escribe completo.
+    let r = SqliteStore.save_changes(&b, None, &rich_document()).unwrap();
     assert!(!r.incremental);
     assert_eq!(reload(&b), rich_document());
 }

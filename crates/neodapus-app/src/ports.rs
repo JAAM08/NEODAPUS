@@ -17,8 +17,8 @@ pub struct SavedBase {
     pub doc: ProjectDocument,
     /// Marca que el almacén escribe en cada guardado. Si la del archivo no
     /// coincide, otra sesión lo guardó: el almacén compara `doc` con lo que hay
-    /// ahora y rechaza el guardado si perdería algo del catálogo. Vacía si el
-    /// archivo se abrió sin marca (obras de M1.0).
+    /// ahora y rechaza el guardado si es distinto. Vacía si el archivo se abrió sin
+    /// marca (obras de M1.0).
     pub token: String,
 }
 

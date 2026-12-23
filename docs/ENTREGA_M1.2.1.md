@@ -1,6 +1,7 @@
 # Entrega M1.2.1 · Modelo de datos, migraciones y tipos de archivo
 
-> **Estado: corregida tras la auditoría (C30 y C31) y pendiente de aprobación.
+> **Estado: corregida tras la auditoría (C30 y C31, y el presupuesto cambiado
+> por otra sesión, D-061) y pendiente de aprobación.
 > No está cerrada.** Diseño aprobado: `DISEÑO_M1.2.md`, revisión 2.4
 > (`cd446ef`). M1.2.2 no está iniciada.
 
@@ -41,7 +42,7 @@ vuelve a abrir el archivo. Resultados de la CI: ver §4.
 | **Apertura.** Trigger o índice quitado (uno por uno, todos), `code_norm` incoherente, clave temporal | `tests_files::a_file_changed_outside_the_program_is_rejected` | Pasa | Pasa |
 | Biblioteca abierta como obra y obra como biblioteca | `tests_files::a_library_is_not_a_project_and_the_other_way_around` | Pasa | Pasa |
 | Ida y vuelta sin pérdida de cada tabla con valores límite, en obra y en biblioteca | `tests_files::every_table_of_a_project_survives_with_its_limit_values`, `::a_library_is_created_read_and_saved_in_place` | Pasa | Pasa |
-| **Dos sesiones** sobre el mismo archivo (C31): ver §3 | `tests_conflict`, 13 pruebas | Pasa | Pasa |
+| **Dos sesiones** sobre el mismo archivo (C31): ver §3 | `tests_conflict`, 15 pruebas | Pasa | Pasa |
 | **Índice utilizable en cada llave foránea** (C30): ver §3 | `tests_files::every_foreign_key_of_the_catalog_has_an_index`, `::deleting_a_family_uses_the_index_by_parent_and_names_stay_unique` | Pasa | Pasa |
 | Mismo catálogo en los dos tipos de archivo (§8.5) | `tests_files::the_catalog_schema_is_the_same_in_both_file_types` | Pasa | Pasa |
 
@@ -69,14 +70,14 @@ eliminado por el usuario y se borraba. Se reprodujo en `a813442`: un adjunto
 agregado por B desaparecía cuando A guardaba.
 
 **Corrección** (`store/src/conflict.rs`). Dentro de la transacción y antes de
-escribir se comparan la base de la sesión, el catálogo del archivo y el documento.
+escribir se comparan la base de la sesión, el contenido del archivo y el documento.
 Si el del archivo no es exactamente el de la base, el guardado se rechaza. La
-comparación es del catálogo completo, incluidos los bytes de los adjuntos y los
+comparación es del contenido completo, incluidos los bytes de los adjuntos y los
 contadores, y no de una lista de tablas. Por eso lo que después se elimina es
 siempre algo que la sesión conocía y decidió quitar. No se fusiona nada.
 
-Mensaje, en el caso A: «otra sesión modificó el catálogo de este archivo y esta
-sesión no conoce esos cambios (documentos adjuntos: 1 alta). No se escribió nada
+Mensaje, en el caso A: «otra sesión modificó este archivo y esta sesión no
+conoce esos cambios (documentos adjuntos: 1 alta). No se escribió nada
 y sus cambios siguen aquí, sin guardar. Abra nuevamente el archivo para resolver
 el conflicto; si no quiere perder lo suyo, antes guárdelo con otro nombre».
 
@@ -86,13 +87,21 @@ el conflicto; si no quiere perder lo suyo, antes guárdelo con otro nombre».
 |---|---|---|
 | Recursos, familias, campos, monedas y fórmulas creados o cambiados por otra sesión, y cambios en el mismo registro | Se borraban o ganaba la última | Conflicto |
 | Dos sesiones abren una obra de esquema 1 a 4 y la otra la actualiza al guardar | Se reescribía completa, sin comparar | Conflicto |
-| El archivo se sustituyó por otra obra con el mismo nombre | Se reescribía completo | Conflicto, si el catálogo es otro |
+| El archivo se sustituyó por otra obra con el mismo nombre | Se reescribía completo | Conflicto |
 | La otra sesión guarda entre la lectura del contenido y la de su marca | La sesión tomaba la marca nueva con el contenido viejo | Contenido y marca salen de una sola transacción de lectura |
 | «Guardar como» sobre el propio archivo, con la ruta escrita de otra forma | Se trataba como otro archivo | Se reconoce y se compara |
 | Biblioteca abierta en dos sesiones | Igual que la obra | Conflicto, también por nombre o descripción |
 
-**Pruebas nuevas** (`tests_conflict`). En los casos A a D y en los demás del
-catálogo, `assert_conflict` comprueba que el archivo quede igual byte por byte,
+**Presupuesto (D-061, decisión de Antonio del 23/12/2026).** En `4e2e907` la
+comparación solo abarcaba el catálogo: si la otra sesión había cambiado el
+presupuesto, la hoja, las versiones o los datos generales, ganaba la última que
+guardaba, como en M1.1 (D-033). Ahora también es conflicto, con el mismo
+tratamiento. Si la otra sesión guardó sin cambiar nada, no lo es. Al probarlo
+apareció un falso conflicto y se corrigió: una versión creada en la sesión tenía
+la hora con fracciones de segundo, que el archivo no guarda.
+
+**Pruebas** (`tests_conflict`). En los casos A a D y en los demás del catálogo y
+del presupuesto, `assert_doc_conflict` comprueba que el archivo quede igual byte por byte,
 que los bytes de cada adjunto sean idénticos, que no haya registros huérfanos, que
 la sesión siga con sus cambios (se deshacen, se rehacen y se guardan con otro
 nombre) y que al reabrir se pueda seguir trabajando.
@@ -110,12 +119,17 @@ nombre) y que al reabrir se pueda seguir trabajando.
 | `a_file_replaced_by_another_project_is_not_overwritten` | Archivo sustituido o borrado |
 | `the_token_of_an_open_file_belongs_to_what_was_read` | Guardado ajeno durante la lectura |
 | `two_sessions_on_a_library_do_not_lose_data_either` | Biblioteca |
-| `a_change_outside_the_catalog_still_follows_the_rule_of_m1_1` | Presupuesto cambiado por otra sesión: regla D-033 |
+| `any_change_outside_the_catalog_by_another_session_is_kept` | 25 cambios de presupuesto, hoja, versiones y datos generales, uno junto con el catálogo, y las dos sesiones con el mismo precio (D-061) |
+| `a_save_by_another_session_that_changes_nothing_is_not_a_conflict` | Guardado ajeno sin cambios: se guarda normalmente |
+| `a_version_created_in_the_session_is_the_one_in_the_file` | Una versión recién creada no parece un cambio ajeno |
 | `a_session_saved_twice_keeps_knowing_what_it_wrote` | Una sola sesión nunca recibe un conflicto por lo que ella misma guardó |
 
 Para comprobar que las pruebas detectan la falla se quitó cada corrección por
-separado: sin la comparación fallan 11 de las 13 (las otras dos cubren lo que no
-debe dar conflicto) y sin el índice fallan las dos de índices.
+separado. En `4e2e907`: sin la comparación fallaban 11 de las 13 de entonces (las
+otras dos cubren lo que no debe dar conflicto) y sin el índice, las dos de
+índices. Ahora, sin la parte del presupuesto fallan cinco: la de los 25 cambios,
+la del archivo sustituido, la de la versión anterior del programa y las dos de
+M1.1 que se nombran en §5.
 
 `two_sessions_on_the_same_file_never_lose_history`, de `a813442`, se sustituyó por
 estas: aceptaba que un cambio ajeno en la ficha se perdiera.
@@ -142,19 +156,22 @@ Corrida 51122804788 de GitHub Actions, 4 de 4 trabajos correctos:
 Las 13 pruebas de `tests_conflict` y las dos de índices pasan en los dos sistemas.
 El commit que anota estos resultados solo cambia documentación.
 
-En el equipo de desarrollo (Linux, 22/12/2026):
+**Commit con el conflicto de presupuesto (D-061).** Probado en el equipo de
+desarrollo (Linux). En Windows y en la CI: pendiente de subir.
+
+En el equipo de desarrollo (Linux, 23/12/2026):
 
 - Formato y Clippy con `-D warnings`: sin avisos.
-- `cargo test --workspace --locked`: 238 pruebas pasan, ninguna falla (dominio
-  71, cálculo 17, servicios 55, persistencia 83, escritorio 12). Las pruebas de
-  M1.1 siguen pasando. Otras 3 no corren en esa orden: la ayuda de la prueba del
+- `cargo test --workspace --locked`: 240 pruebas pasan, ninguna falla (dominio
+  71, cálculo 17, servicios 55, persistencia 85, escritorio 12). Las pruebas de
+  M1.1 siguen pasando, dos con otro resultado esperado (§5). Otras 3 no corren en esa orden: la ayuda de la prueba del
   corte, que la lanza la propia prueba; una medición de tiempos; y la del Mini
   Súper.
 - Recorrido 62 de 62 y prueba de uso 99 de 99 con el ejecutable.
 - **Mini Súper:** depende de datos privados que no están en el repositorio. El
   resultado (cuadra al centavo) es de la prueba local en Linux; no corre en la CI
   ni se ha corrido en Windows.
-- Con 10,000 recursos (compilación optimizada): abrir 0.4 s, guardar un precio
+- Con 10,000 recursos (compilación optimizada, medido el 22/12/2026): abrir 0.4 s, guardar un precio
   0.05 s, cambiar las 10,000 claves 0.6 s, eliminar 3,000 0.6 s.
 
 **Rendimiento en Windows: pendiente de medir.** Las pruebas de persistencia de la
@@ -165,7 +182,17 @@ PC con Windows se mide aparte, en M1.2.9.
 
 ## 5. Cambios en pruebas de M1.1
 
-Siguen todas, con las mismas comprobaciones. Cambió la preparación de cuatro que
+Dos cambiaron de resultado esperado, por la decisión D-061:
+
+- `foreign_change_forces_full_rewrite` exigía que la última sesión reescribiera el
+  archivo. Ahora se llama `foreign_change_is_a_conflict` y exige que se rechace,
+  que el archivo conserve lo ajeno y la sesión lo suyo.
+- `base_from_another_file_is_ignored` guardaba sobre un archivo con la base de otro
+  y exigía que se reescribiera completo. Es lo mismo que encontrar otra obra en
+  lugar de la que se abrió: ahora exige que se rechace, y que solo sin base
+  («Guardar como» sobre otro archivo) se sustituya.
+
+Las demás siguen con las mismas comprobaciones. Cambió la preparación de cuatro que
 dañaban el archivo escribiendo en `resource` desde fuera: ahora los triggers lo
 impiden, así que primero los quitan y luego los reponen. La de esquema 3 arma su
 archivo con las migraciones publicadas en vez de retroceder uno nuevo.
@@ -178,7 +205,7 @@ Ninguno cambia una regla ni una garantía aprobada. Para confirmar en la revisi�
    completo en una transacción, como la migración, y lo verifica antes de
    confirmar.
 2. **Dos sesiones sobre el mismo archivo.** D-053 se sustituyó por D-058 con la
-   corrección de C31 (§3).
+   corrección de C31, y D-059 por D-061 (§3).
 3. **Costo sin fecha en obras anteriores (D-054).** Recibe la fecha del día, con
    aviso.
 4. **Nueve índices más (D-056 y D-060).** Sin ellos, eliminar muchos recursos tardaba
@@ -187,11 +214,9 @@ Ninguno cambia una regla ni una garantía aprobada. Para confirmar en la revisi�
 
 ## 7. Pendientes y limitaciones
 
-- **Presupuesto en dos sesiones, por decidir.** Si la otra sesión cambió solo el
-  presupuesto, la hoja, las versiones o los datos generales, la última que guarda
-  gana y lo otro se pierde sin aviso. Es la regla D-033, aprobada en M1.1, y una
-  prueba de M1.1 la fija; no se cambió (D-059). La misma comparación serviría
-  para rechazar también ese caso.
+- **Programa de M1.1 abierto a la vez.** Si guarda después, sigue con su propia
+  regla y reescribe la obra, mientras el archivo sea de esquema 4. Uno ya
+  actualizado al esquema 5 lo rechaza.
 - **Sin fusión.** Un conflicto se resuelve a mano: guardar lo propio con otro
   nombre, abrir de nuevo el archivo y repetir el cambio.
 - **Archivos guardados con el ejecutable de `a813442`.** No tienen el índice nuevo

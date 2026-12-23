@@ -156,10 +156,9 @@ depende de `egui`; sólo `store` depende de `rusqlite`.
   con un mensaje claro.
 - Guardar es atómico (una transacción). Desde M1.1 es **incremental**
   (`incremental.rs`): se compara la obra con la del último guardado y se
-  escribe solo lo que cambió; si el archivo cambió por fuera (marca
-  `save_token` distinta) o se migró, se reescribe completo; desde M1.2.1, solo
-  si el catálogo sigue siendo el que la sesión conocía (§7). Una prueba aplica
-  300 cambios al azar y compara el resultado con un guardado completo.
+  escribe solo lo que cambió; una obra de un esquema anterior se reescribe
+  completa. Si otra sesión cambió el archivo (marca `save_token` distinta y otro
+  contenido), el guardado se rechaza (§7). Una prueba aplica 300 cambios al azar y compara el resultado con un guardado completo.
 - Respaldo con la API de respaldo en línea de SQLite.
 - M1.2.1: `connection`, `catalog_schema`, `catalog_read`, `catalog_write` y
   `library` (`SqliteLibraryStore`, archivos `.neodapuslib`); ver §7.
@@ -296,9 +295,9 @@ mismo catálogo (`store::catalog_schema`); una prueba compara tabla por tabla.
 - **Guardado en sitio** (`store::catalog_write`): ningún recurso se borra y
   reinserta; los que cambian de clave pasan por una temporal. Nunca `REPLACE` ni
   `ON CONFLICT` en una tabla protegida (lo revisa una prueba sobre el código).
-- **Conflicto entre sesiones** (`store::conflict`, D-058): si otra sesión cambió
-  el catálogo del archivo desde que esta lo leyó, no se guarda nada y se avisa.
-  Lo demás de la obra sigue D-033.
+- **Conflicto entre sesiones** (`store::conflict`, D-058 y D-061): si otra
+  sesión cambió algo del archivo desde que esta lo leyó (catálogo, presupuesto,
+  hoja, versiones o datos generales), no se guarda nada y se avisa.
 - **Escritura completa** (archivo nuevo o de esquema anterior): como la
   migración, sin triggers y verificada antes de confirmar (D-052).
 - **Al abrir:** identidad (`application_id`, `format`, `file_kind`), esquema

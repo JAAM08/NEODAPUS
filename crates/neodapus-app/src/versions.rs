@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use chrono::NaiveDateTime;
+use chrono::{NaiveDateTime, Timelike};
 use neodapus_calc::BudgetTotals;
 use neodapus_domain::{BudgetVersion, Money, NodeId, VersionId, VersionKind};
 
@@ -22,7 +22,8 @@ pub fn snapshot(
         id: VersionId(0),
         kind,
         name: name.trim().to_string(),
-        created: now,
+        // En segundos, como queda en el archivo: así la obra es igual a la leída.
+        created: now.with_nanosecond(0).unwrap_or(now),
         notes: notes.trim().to_string(),
         frozen: false,
         rounding: doc.info.rounding,

@@ -297,7 +297,7 @@ impl SqliteStore {
         })
     }
 
-    fn read(conn: &Connection) -> Result<ProjectDocument, StoreFailure> {
+    pub(crate) fn read(conn: &Connection) -> Result<ProjectDocument, StoreFailure> {
         // Columnas leídas como texto y validadas después, para dar errores claros.
         struct Raw {
             texts: Vec<Option<String>>,
@@ -615,12 +615,9 @@ pub(crate) fn open_checked(path: &Path, kind: FileKind, notices: &mut Vec<String
 /// Cómo se va a escribir en el archivo.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum WriteMode {
-    /// El archivo es el que se leyó: solo los cambios.
+    /// El archivo tiene el contenido que se leyó: solo los cambios. Si otra
+    /// sesión lo cambió, [`crate::conflict`] ya rechazó el guardado.
     Changes,
-    /// Es el mismo archivo, pero otra sesión lo guardó sin tocar el catálogo
-    /// (si lo tocó, [`crate::conflict`] ya rechazó el guardado): el catálogo se
-    /// actualiza en sitio y el resto se reescribe (D-033).
-    Merge,
     /// Archivo nuevo, otro archivo o un esquema anterior: contenido completo.
     Replace,
 }
@@ -631,15 +628,12 @@ pub(crate) fn full_token(conn: &Connection) -> Result<Option<String>, StoreFailu
     Ok(Some(format!("{}/{token}", meta(conn, "file_uid")?.unwrap_or_default())))
 }
 
-/// Decide el modo comparando la marca del archivo con la de la base.
+/// Decide el modo: si es el mismo archivo que se leyó, se escribe en sitio. Que
+/// su contenido siga siendo el de la base ya lo comprobó [`crate::conflict`].
 pub(crate) fn write_mode(on_disk: Option<&str>, base: Option<&str>, migrated: bool) -> WriteMode {
     let (Some(disk), Some(base), false) = (on_disk, base, migrated) else { return WriteMode::Replace };
     let file = |t: &str| t.split_once('/').map(|(f, _)| f.to_string()).filter(|f| !f.is_empty());
-    match (disk == base, file(disk), file(base)) {
-        (true, Some(_), _) => WriteMode::Changes,
-        (false, Some(a), Some(b)) if a == b => WriteMode::Merge,
-        _ => WriteMode::Replace,
-    }
+    if file(disk).is_some() && file(disk) == file(base) { WriteMode::Changes } else { WriteMode::Replace }
 }
 
 impl SqliteStore {
@@ -666,12 +660,12 @@ impl SqliteStore {
         }
         tx.pragma_update(None, "application_id", crate::APPLICATION_ID).map_err(fail("configuración"))?;
         let on_disk = full_token(&tx)?;
-        // Antes de escribir nada: lo que otra sesión haya cambiado en el catálogo
-        // no se borra ni se sobrescribe. Sin base es un archivo elegido por el
-        // usuario para sustituirlo («Guardar como», obra nueva).
+        // Antes de escribir nada: lo que otra sesión haya cambiado no se borra ni
+        // se sobrescribe. Sin base es un archivo elegido por el usuario para
+        // sustituirlo («Guardar como», obra nueva).
         if let Some(b) = base {
-            let known = conflict::Known { token: &b.token, catalog: &b.doc.catalog };
-            conflict::check(&tx, kind, on_disk.as_deref(), known, !applied.is_empty(), CONTEXT)?;
+            let known = conflict::Known::Project(&b.doc);
+            conflict::check(&tx, on_disk.as_deref(), &b.token, known, !applied.is_empty(), CONTEXT)?;
         }
         let mode = write_mode(on_disk.as_deref(), base.map(|b| b.token.as_str()), !applied.is_empty());
         let token = new_token();
@@ -682,12 +676,6 @@ impl SqliteStore {
         let rows = match (mode, base) {
             (WriteMode::Changes, Some(b)) => {
                 crate::incremental::write_changes(&tx, &b.doc, doc).map_err(|e| e.into_failure(CONTEXT))?
-            }
-            // El catálogo del archivo es el de la base: se acaba de comprobar.
-            (WriteMode::Merge, Some(b)) => {
-                let rows = crate::catalog_write::write_changes(&tx, &b.doc.catalog, &doc.catalog)
-                    .map_err(|e| e.into_failure(CONTEXT))?;
-                rows + Self::write_project_tables(&tx, doc).map_err(fail(CONTEXT))?
             }
             _ => {
                 let rows = Self::write(&tx, doc, &token).map_err(|e| e.into_failure(CONTEXT))?;

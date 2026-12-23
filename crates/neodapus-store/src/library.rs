@@ -48,7 +48,7 @@ fn write_info(tx: &Transaction<'_>, info: &LibraryInfo) -> rusqlite::Result<()> 
     Ok(())
 }
 
-fn read_info(conn: &Connection) -> Result<LibraryInfo, StoreFailure> {
+pub(crate) fn read_info(conn: &Connection) -> Result<LibraryInfo, StoreFailure> {
     let text = |key| meta(conn, key).map(Option::unwrap_or_default);
     Ok(LibraryInfo { name: text("library_name")?, description: text("library_description")? })
 }
@@ -94,11 +94,8 @@ impl SqliteLibraryStore {
         let on_disk = full_token(&tx)?;
         // Igual que en la obra: nada que otra sesión haya cambiado se pierde.
         if let Some(b) = base {
-            let known = conflict::Known { token: &b.token, catalog: &b.doc.catalog };
-            conflict::check(&tx, KIND, on_disk.as_deref(), known, !applied.is_empty(), CONTEXT)?;
-            if on_disk.is_some() && read_info(&tx)? != b.doc.info {
-                return Err(conflict::conflict(CONTEXT, &["nombre o descripción de la biblioteca".to_string()]));
-            }
+            let known = conflict::Known::Library(&b.doc.info, &b.doc.catalog);
+            conflict::check(&tx, on_disk.as_deref(), &b.token, known, !applied.is_empty(), CONTEXT)?;
         }
         let mode = write_mode(on_disk.as_deref(), base.map(|b| b.token.as_str()), !applied.is_empty());
         let token = new_token();

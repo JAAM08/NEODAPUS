@@ -19,7 +19,7 @@ use crate::settings::{delete_version, write_info_extra, write_sheet, write_versi
 use crate::sqlite::{SqliteStore, id_to_sql};
 
 /// Renglón de un elemento sin sus valores personalizados ni sus hijos.
-fn same_row(a: &BudgetNode, ai: usize, b: &BudgetNode, bi: usize) -> bool {
+pub(crate) fn same_row(a: &BudgetNode, ai: usize, b: &BudgetNode, bi: usize) -> bool {
     ai == bi
         && a.parent == b.parent
         && a.kind == b.kind

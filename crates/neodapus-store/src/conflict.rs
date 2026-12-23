@@ -6,43 +6,47 @@
 //! usuario; las que haya entre base y archivo las hizo otra sesión, y esta no
 //! las conoce.
 //!
-//! Regla: si el catálogo del archivo no es exactamente el de la base, no se
-//! guarda nada. Así, todo lo que después se elimina o cambia en el catálogo lo
-//! conocía la sesión, y ninguna lista de casos puede quedar incompleta. No se
-//! fusiona: resolverlo es del usuario.
-//!
-//! El presupuesto, la hoja, las versiones y los datos de la obra siguen la regla
-//! aprobada en M1.1 (D-033: si el archivo cambió por fuera, se reescriben).
+//! Regla: si el contenido del archivo no es exactamente el de la base, no se
+//! guarda nada. Vale para todo: catálogo, presupuesto, hoja, versiones y datos
+//! generales (D-061), y en una biblioteca, su nombre y descripción. Así, todo lo
+//! que después se elimina o cambia lo conocía la sesión, y ninguna lista de casos
+//! puede quedar incompleta. No se fusiona: resolverlo es del usuario.
 
 use std::collections::BTreeMap;
 
-use neodapus_app::StoreFailure;
-use neodapus_domain::{Catalog, Entity, FileKind, norm_v1};
+use neodapus_app::{ProjectDocument, StoreFailure};
+use neodapus_domain::{Budget, BudgetNode, Catalog, Entity, FileKind, LibraryInfo, norm_v1};
 use rusqlite::Transaction;
 
 use crate::catalog_read::read_catalog;
 use crate::catalog_schema::{verify_data, verify_schema};
-use crate::sqlite::fail;
+use crate::incremental::same_row;
+use crate::library::read_info;
+use crate::sqlite::{SqliteStore, fail};
 
-/// Lo que la sesión conoce del archivo: su marca y su catálogo.
+/// Lo que la sesión conoce del archivo: su contenido completo.
 #[derive(Clone, Copy)]
-pub(crate) struct Known<'a> {
-    pub token: &'a str,
-    pub catalog: &'a Catalog,
+pub(crate) enum Known<'a> {
+    Project(&'a ProjectDocument),
+    Library(&'a LibraryInfo, &'a Catalog),
 }
 
 /// Comprueba, dentro de la transacción de guardado y antes de escribir el
-/// contenido, que el catálogo del archivo es el que conoce la sesión. `on_disk`
-/// es la marca del archivo; `migrated`, que venía de un esquema anterior y se
-/// acaba de actualizar en esta misma transacción.
+/// contenido, que el del archivo es el que conoce la sesión. `on_disk` es la
+/// marca del archivo; `token`, la que conoce la sesión; `migrated`, que venía de
+/// un esquema anterior y se acaba de actualizar en esta misma transacción.
 pub(crate) fn check(
     tx: &Transaction<'_>,
-    kind: FileKind,
     on_disk: Option<&str>,
+    token: &str,
     known: Known<'_>,
     migrated: bool,
     context: &str,
 ) -> Result<(), StoreFailure> {
+    let kind = match known {
+        Known::Project(_) => FileKind::Project,
+        Known::Library(..) => FileKind::Library,
+    };
     if on_disk.is_none() && is_blank(tx, kind)? {
         // Archivo nuevo, o el que había se borró: no hay nada que perder.
         return Ok(());
@@ -51,8 +55,8 @@ pub(crate) fn check(
     // cuenta su parte propia: el `file_uid` se acaba de generar.
     let save = |t: &str| t.rsplit('/').next().unwrap_or_default().to_string();
     let same = match on_disk {
-        Some(d) if migrated => !save(d).is_empty() && save(d) == save(known.token),
-        Some(d) => d == known.token,
+        Some(d) if migrated => !save(d).is_empty() && save(d) == save(token),
+        Some(d) => d == token,
         None => false,
     };
     if same {
@@ -60,22 +64,30 @@ pub(crate) fn check(
     }
     verify_schema(tx, kind)?;
     verify_data(tx)?;
-    let current = read_catalog(tx, kind)?;
-    let changes = if migrated {
-        // Los `uid` y las fechas que pone la migración son otros cada vez.
-        if legacy_view(&current) == legacy_view(known.catalog) { Vec::new() } else { vec!["recursos".to_string()] }
-    } else if current == *known.catalog {
-        Vec::new()
-    } else {
-        describe(known.catalog, &current)
+    let changes = match known {
+        Known::Project(base) => {
+            let now = SqliteStore::read(tx).map_err(|e| {
+                StoreFailure(format!("{context}: otra sesión modificó este archivo y no se puede leer: {e}"))
+            })?;
+            let mut out = catalog_changes(&base.catalog, &now.catalog, migrated);
+            out.extend(project_changes(base, &now));
+            out
+        }
+        Known::Library(info, catalog) => {
+            let mut out = catalog_changes(catalog, &read_catalog(tx, kind)?, migrated);
+            if read_info(tx)? != *info {
+                out.push("nombre o descripción de la biblioteca".into());
+            }
+            out
+        }
     };
     if changes.is_empty() { Ok(()) } else { Err(conflict(context, &changes)) }
 }
 
 /// Mensaje de conflicto.
-pub(crate) fn conflict(context: &str, changes: &[String]) -> StoreFailure {
+fn conflict(context: &str, changes: &[String]) -> StoreFailure {
     StoreFailure(format!(
-        "{context}: otra sesión modificó el catálogo de este archivo y esta sesión no conoce esos cambios ({}). \
+        "{context}: otra sesión modificó este archivo y esta sesión no conoce esos cambios ({}). \
          No se escribió nada y sus cambios siguen aquí, sin guardar. Abra nuevamente el archivo para resolver el \
          conflicto; si no quiere perder lo suyo, antes guárdelo con otro nombre",
         changes.join("; ")
@@ -105,16 +117,67 @@ fn legacy_view(c: &Catalog) -> Vec<(u64, &'static str, &str, &str, &str, String,
         .collect()
 }
 
+fn catalog_changes(base: &Catalog, now: &Catalog, migrated: bool) -> Vec<String> {
+    if migrated {
+        // Los `uid` y las fechas que pone la migración son otros cada vez.
+        if legacy_view(now) == legacy_view(base) { Vec::new() } else { vec!["recursos".to_string()] }
+    } else if now == base {
+        Vec::new()
+    } else {
+        describe(base, now)
+    }
+}
+
+/// Lo que cambió fuera del catálogo. La decisión es de la comparación completa
+/// de cada parte; el detalle es para el mensaje.
+fn project_changes(base: &ProjectDocument, now: &ProjectDocument) -> Vec<String> {
+    let mut out = Vec::new();
+    if base.budget != now.budget {
+        out.push(describe_budget(&base.budget, &now.budget));
+    }
+    if base.versions != now.versions {
+        let (b, n) = (base.versions.all(), now.versions.all());
+        let detail = changes("versiones del presupuesto", b.iter().map(|v| (v.id.0, v)), n.iter().map(|v| (v.id.0, v)));
+        out.push(detail.unwrap_or_else(|| "orden o identificadores de las versiones".into()));
+    }
+    if base.sheet != now.sheet {
+        out.push("configuración de la hoja".into());
+    }
+    if base.info != now.info {
+        out.push("datos generales de la obra".into());
+    }
+    out
+}
+
+fn describe_budget(base: &Budget, now: &Budget) -> String {
+    fn rows(b: &Budget) -> impl Iterator<Item = (u64, &BudgetNode)> {
+        b.preorder().into_iter().filter_map(|id| b.get(id)).map(|n| (n.id.0, n))
+    }
+    // Sin su lugar ni su lista de hijos: insertar un concepto no cambia a los demás.
+    let same = |a: &BudgetNode, b: &BudgetNode| same_row(a, 0, b, 0) && a.extra == b.extra;
+    changes_by("elementos del presupuesto", rows(base), rows(now), same)
+        .unwrap_or_else(|| "orden o identificadores del presupuesto".into())
+}
+
 /// Altas, cambios y bajas de una tabla, por identificador.
 fn changes<'a, T: PartialEq + 'a>(
     what: &str,
     base: impl Iterator<Item = (u64, &'a T)>,
     now: impl Iterator<Item = (u64, &'a T)>,
 ) -> Option<String> {
+    changes_by(what, base, now, |a, b| a == b)
+}
+
+fn changes_by<'a, T: 'a>(
+    what: &str,
+    base: impl Iterator<Item = (u64, &'a T)>,
+    now: impl Iterator<Item = (u64, &'a T)>,
+    same: impl Fn(&T, &T) -> bool,
+) -> Option<String> {
     let (base, now): (BTreeMap<_, _>, BTreeMap<_, _>) = (base.collect(), now.collect());
     let added = now.keys().filter(|id| !base.contains_key(id)).count();
     let removed = base.keys().filter(|id| !now.contains_key(id)).count();
-    let edited = now.iter().filter(|(id, x)| base.get(id).is_some_and(|b| b != *x)).count();
+    let edited = now.iter().filter(|(id, x)| base.get(id).is_some_and(|b| !same(b, x))).count();
     let parts: Vec<String> = [(added, "alta"), (edited, "cambio"), (removed, "baja")]
         .into_iter()
         .filter(|(n, _)| *n > 0)
