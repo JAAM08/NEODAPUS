@@ -1,6 +1,7 @@
 //! Ventanas de diálogo del armazón: obra nueva, datos de la obra, columnas,
 //! confirmación de cambios sin guardar, atajos y «Acerca de».
 
+mod currency;
 mod open;
 mod project;
 pub mod sheet;
@@ -11,6 +12,7 @@ use neodapus_domain::ProjectInfo;
 
 use crate::app::NeoApp;
 
+pub use currency::CurrencyDialog;
 pub use open::OpenDialog;
 pub use project::{ProjectDialog, Section as ParamsPage};
 
@@ -48,6 +50,8 @@ pub struct Dialogs {
     new_project_result: Option<NewProjectRequest>,
     pub open: Option<OpenDialog>,
     open_result: Option<OpenRequest>,
+    /// Obra que no dice su moneda, en espera de que el usuario la elija.
+    pub currency: Option<CurrencyDialog>,
     pub project_menu: bool,
     pub settings: bool,
     pub explosion: bool,
@@ -94,6 +98,7 @@ pub fn show(app: &mut NeoApp, ctx: &egui::Context) {
             open::Outcome::Cancel => {}
         }
     }
+    currency::show(app, ctx);
     settings(app, ctx);
     explosion(app, ctx);
     // Sin obra abierta el diálogo no tiene sobre qué trabajar: se cierra.
@@ -401,7 +406,9 @@ fn confirm(app: &mut NeoApp, ctx: &egui::Context) {
             if ui.button("Guardar").clicked() {
                 answer = Some(ConfirmAnswer::Save);
             }
-            if ui.button("No guardar").clicked() {
+            let discard = ui.button("No guardar");
+            crate::script::mark(ui.ctx(), "cambios.no_guardar", discard.rect);
+            if discard.clicked() {
                 answer = Some(ConfirmAnswer::Discard);
             }
             if ui.button("Cancelar").clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
@@ -536,7 +543,7 @@ fn shortcuts(app: &mut NeoApp, ctx: &egui::Context) {
 /// `path` (también lo usa la prueba de uso).
 pub fn import_params_from(app: &mut NeoApp, dlg: &mut ProjectDialog, path: &std::path::Path) -> bool {
     let Some(sheet) = app.session.as_ref().map(|s| s.doc().sheet.clone()) else { return false };
-    let result = neodapus_app::ProjectStore::load(&app.store, path)
+    let result = neodapus_app::ProjectStore::peek(&app.store, path)
         .map_err(|e| e.to_string())
         .and_then(|source| dlg.apply_import(&source, &sheet));
     match result {

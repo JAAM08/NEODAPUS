@@ -94,14 +94,14 @@ pub fn scan_folder(store: &dyn ProjectStore, dir: &Path, recursive: bool, query:
     let (files, truncated) = project_files(dir, recursive)?;
     let mut scan = FolderScan { truncated, ..Default::default() };
     for path in files {
-        match store.load(&path) {
+        match store.peek(&path) {
             Ok(doc) => {
-                let i = &doc.info;
+                let i = doc.info();
                 let hay = format!("{} {} {} {} {}", i.code, i.name, i.client.name, i.city, path.display());
                 if !query.trim().is_empty() && !matches(query, &hay) {
                     continue;
                 }
-                let totals = BudgetTotals::compute(&doc.budget, &i.rounding);
+                let totals = BudgetTotals::compute(doc.budget(), &i.rounding);
                 scan.found.push(ProjectSummary {
                     path,
                     code: i.code.clone(),
@@ -110,7 +110,7 @@ pub fn scan_folder(store: &dyn ProjectStore, dir: &Path, recursive: bool, query:
                     city: i.city.clone(),
                     direct_cost: totals.direct_cost,
                     concepts: totals.concept_count,
-                    versions: doc.versions.len(),
+                    versions: doc.versions().len(),
                     is_demo: i.is_demo,
                 });
             }
@@ -158,7 +158,7 @@ pub fn backup_many(store: &dyn ProjectStore, sources: &[PathBuf], dest: &Path, s
             let target = backup_path(s, dest, stamp);
             let result = store
                 .backup(s, &target)
-                .and_then(|()| store.load(&target).map(|_| ()))
+                .and_then(|()| store.peek(&target).map(|_| ()))
                 .map(|()| target.clone())
                 .map_err(|e| {
                     let _ = std::fs::remove_file(&target);
@@ -293,7 +293,7 @@ pub fn backup_many_zip(store: &dyn ProjectStore, sources: &[PathBuf], zip_path: 
             n += 1;
         }
         let copy = work.path.join(&name);
-        let result = store.backup(s, &copy).and_then(|()| store.load(&copy).map(|_| ())).map_err(|e| e.0);
+        let result = store.backup(s, &copy).and_then(|()| store.peek(&copy).map(|_| ())).map_err(|e| e.0);
         match result {
             Ok(()) => {
                 names.push(name.clone());
@@ -317,7 +317,7 @@ pub fn backup_many_zip(store: &dyn ProjectStore, sources: &[PathBuf], zip_path: 
             let Some((_, path)) = read.iter().find(|(n, _)| n == name) else {
                 return Err(format!("falta «{name}» dentro del .zip"));
             };
-            store.load(path).map_err(|e| format!("«{name}» no abre desde el .zip: {}", e.0))?;
+            store.peek(path).map_err(|e| format!("«{name}» no abre desde el .zip: {}", e.0))?;
         }
         if read.len() != names.len() {
             return Err("el .zip tiene entradas de más".into());
@@ -472,7 +472,7 @@ fn restore_with(
     let read = read_backup_zip(zip_path, &work.path, limits)?;
     if let Some(store) = store {
         for (name, path) in &read {
-            store.load(path).map_err(|e| format!("«{name}» no abre: {}", e.0))?;
+            store.peek(path).map_err(|e| format!("«{name}» no abre: {}", e.0))?;
         }
     }
     // Colocar todo; si una falla, se quitan las ya colocadas.

@@ -12,7 +12,7 @@ use crate::SqliteStore;
 use crate::testkit::*;
 
 /// Copia de la obra de prueba de ese esquema y lo que leyó de ella su versión.
-fn fixture(dir: &Path, version: i32) -> (PathBuf, String) {
+pub(crate) fn fixture(dir: &Path, version: i32) -> (PathBuf, String) {
     let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/datos");
     let path = dir.join(format!("esquema-{version}.neodapus"));
     std::fs::copy(data.join(format!("esquema-{version}.neodapus")), &path).unwrap();

@@ -3,6 +3,9 @@
 
 use std::path::Path;
 
+use neodapus_domain::{Budget, CostFormulaSet, CurrencySet, ProjectInfo, SheetSettings, VersionList};
+use rust_decimal::Decimal;
+
 use crate::document::ProjectDocument;
 
 /// Falla de un adaptador de almacenamiento, con mensaje legible.
@@ -43,15 +46,87 @@ pub struct Opened {
     pub token: Option<String>,
 }
 
+/// Una obra de M1.1 que no dice en qué moneda están sus importes. El programa no
+/// la supone: hay que preguntarla antes de actualizar la obra (D-072). Trae lo que
+/// ayuda a contestar y a qué se aplicará la respuesta.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MissingCurrency {
+    /// Nombre de la obra.
+    pub project: String,
+    /// Moneda secundaria de la obra y su tipo de cambio, si los tenía.
+    pub secondary: Option<(String, Decimal)>,
+    /// Precios unitarios de la hoja, distintos de cero.
+    pub unit_prices: usize,
+    /// Precios unitarios de las versiones guardadas, distintos de cero.
+    pub version_prices: usize,
+    /// Versiones congeladas que tienen algún precio.
+    pub frozen_versions: usize,
+    /// Recursos con costo.
+    pub resource_costs: usize,
+    /// Registros iniciales del historial que se van a crear, uno por recurso.
+    pub first_records: usize,
+}
+
+/// Resultado de abrir una obra.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Opening {
+    Ready(Box<Opened>),
+    /// No se leyó: primero hay que decir su moneda.
+    NeedsCurrency(Box<MissingCurrency>),
+}
+
+/// Obra leída para revisarla, buscarla o tomar algo de ella, sin abrirla. Si no
+/// dice su moneda, [`Self::currencies`] no la inventa.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Peek {
+    doc: ProjectDocument,
+    has_currency: bool,
+}
+
+impl Peek {
+    /// `has_currency` es `false` si las monedas de `doc` no son de la obra.
+    pub fn new(doc: ProjectDocument, has_currency: bool) -> Self {
+        Self { doc, has_currency }
+    }
+    pub fn info(&self) -> &ProjectInfo {
+        &self.doc.info
+    }
+    pub fn budget(&self) -> &Budget {
+        &self.doc.budget
+    }
+    pub fn sheet(&self) -> &SheetSettings {
+        &self.doc.sheet
+    }
+    pub fn versions(&self) -> &VersionList {
+        &self.doc.versions
+    }
+    pub fn formulas(&self) -> &CostFormulaSet {
+        &self.doc.catalog.formulas
+    }
+    /// `None` si la obra no dice su moneda.
+    pub fn currencies(&self) -> Option<&CurrencySet> {
+        self.has_currency.then_some(&self.doc.catalog.currencies)
+    }
+}
+
 /// Persistencia de obras. Cada obra es un archivo independiente.
 pub trait ProjectStore {
     /// Escribe la obra completa en `path` (crea el archivo si no existe).
     fn save(&self, path: &Path, doc: &ProjectDocument) -> Result<(), StoreFailure>;
     /// Lee una obra desde `path`, aplicando migraciones si es de una versión anterior.
+    /// Falla si la obra no dice su moneda.
     fn load(&self, path: &Path) -> Result<ProjectDocument, StoreFailure>;
-    /// Como [`Self::load`], pero también devuelve los avisos para el usuario.
-    fn open(&self, path: &Path) -> Result<Opened, StoreFailure> {
-        Ok(Opened { doc: self.load(path)?, notices: Vec::new(), token: self.save_token(path) })
+    /// Como [`Self::load`], pero también devuelve los avisos para el usuario, y si la
+    /// obra no dice su moneda contesta [`Opening::NeedsCurrency`]. `currency` es la que
+    /// eligió el usuario para esa obra; si el archivo ya dice la suya, falla.
+    fn open(&self, path: &Path, currency: Option<&str>) -> Result<Opening, StoreFailure> {
+        let _ = currency;
+        let doc = self.load(path)?;
+        Ok(Opening::Ready(Box::new(Opened { doc, notices: Vec::new(), token: self.save_token(path) })))
+    }
+    /// Lee una obra sin abrirla, ver [`Peek`].
+    fn peek(&self, path: &Path) -> Result<Peek, StoreFailure> {
+        Ok(Peek::new(self.load(path)?, true))
     }
     /// Copia consistente de un archivo de obra (respaldo).
     fn backup(&self, source: &Path, destination: &Path) -> Result<(), StoreFailure>;

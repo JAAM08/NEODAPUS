@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 
 use egui::RichText;
 use egui_extras::{Column, TableBuilder};
-use neodapus_app::Session;
 use neodapus_app::search::matches;
+use neodapus_calc::BudgetTotals;
 
 use crate::theme::Palette;
 
@@ -25,15 +25,17 @@ pub struct Summary {
 
 impl Summary {
     pub fn read(store: &dyn neodapus_app::ports::ProjectStore, path: &Path) -> Result<Self, String> {
-        let s = Session::open(store, path).map_err(|e| e.to_string())?;
-        let info = &s.doc().info;
+        let peek = store.peek(path).map_err(|e| e.to_string())?;
+        let info = peek.info();
+        let total = BudgetTotals::compute(peek.budget(), &info.rounding).direct_cost.format(2);
+        let currency = peek.currencies().map_or("(sin moneda definida)", |c| c.project.code.as_str());
         Ok(Self {
             name: info.name.clone(),
             description: info.description.clone(),
             client: info.client.name.clone(),
             contractor: info.contractor.name.clone(),
             cost_date: info.cost_date.map(|d| d.format("%d/%m/%Y").to_string()).unwrap_or_default(),
-            direct_cost: format!("{} {}", s.totals().direct_cost.format(2), s.doc().catalog.currencies.project.code),
+            direct_cost: format!("{total} {currency}"),
             work_type: info.work_type.label().to_string(),
         })
     }

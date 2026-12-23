@@ -148,6 +148,12 @@ pub fn steps() -> (Vec<Step>, Vec<Option<Setup>>) {
         ("u39_moneda_sin_aceptar", code_type, code_type_check),
         ("u40_moneda_aceptada", code_accept, code_accept_check),
         ("u41_deshacer_moneda", code_undo, code_undo_check),
+        ("u42_obra_sin_moneda", unstated_open, unstated_open_check),
+        ("u43_moneda_cancelar", unstated_cancel, unstated_cancel_check),
+        ("u44_moneda_elegir_usd", unstated_usd, unstated_usd_check),
+        ("u45_moneda_cerrar_sin_guardar", unstated_discard, unstated_discard_check),
+        ("u46_moneda_otra_y_guardar", unstated_other, unstated_other_check),
+        ("u47_moneda_no_se_pregunta_otra_vez", unstated_reopen, unstated_reopen_check),
     ];
     let mut steps = Vec::new();
     let mut verifies = Vec::new();
@@ -1132,4 +1138,112 @@ fn code_undo_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
         "Ctrl+Z: la obra regresa a MXN, igual que en el archivo",
         project_code(app).as_deref() == Some("MXN") && amounts_as_saved(app) && !app.is_dirty(),
     );
+}
+
+// ------------------- 42 a 47. obra de M1.1 que no dice su moneda (D-072)
+
+fn unstated_path() -> PathBuf {
+    paths().0.join(ext("Obra de M1.1"))
+}
+
+/// El archivo sigue siendo, byte por byte, el que escribió M1.1.
+fn unstated_intact() -> bool {
+    std::fs::read(unstated_path()).is_ok_and(|b| b == crate::screenshot::WITHOUT_CURRENCY)
+}
+
+/// La obra abierta es esa, con esta moneda, sus 18 precios y el mismo costo directo.
+fn unstated_opened_in(app: &NeoApp, code: &str) -> bool {
+    let Some(s) = app.session.as_ref() else { return false };
+    let c = &s.doc().catalog;
+    s.path() == Some(unstated_path().as_path())
+        && (c.currencies.project.code.as_str(), c.currencies.national.code.as_str()) == (code, code)
+        && c.prices.all().all(|r| r.snapshot.currency_project == code)
+        && s.totals().direct_cost.0 == dec!(467750.65)
+        && s.doc().versions.all().iter().all(|v| v.frozen && v.budget.concepts().len() == 18)
+}
+
+fn unstated_open(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    crate::screenshot::project_without_currency(&paths().0);
+    app.dispatch(ctx, Action::OpenPath(unstated_path()));
+    idle(app, 5);
+}
+
+fn unstated_open_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let code = app.dialogs.currency.as_ref().map(|d| d.code());
+    check(c, "Obra sin moneda: la pregunta antes de abrir y sugiere MXN", code == Some(Some("MXN".into())));
+    check(c, "Obra sin moneda: sigue abierta la obra anterior", project_code(app).as_deref() == Some("MXN"));
+    check(c, "Obra sin moneda: preguntar no cambia el archivo", unstated_intact());
+}
+
+fn unstated_cancel(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    click(app, "moneda.USD");
+    click(app, "moneda.cancelar");
+    idle(app, 5);
+}
+
+fn unstated_cancel_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let other = app.session.as_ref().is_some_and(|s| s.path() != Some(unstated_path().as_path()));
+    check(c, "Moneda › Cancelar: no se abre y queda la obra anterior", app.dialogs.currency.is_none() && other);
+    check(c, "Moneda › Cancelar: el archivo queda igual byte por byte", unstated_intact());
+}
+
+fn unstated_usd(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    app.dispatch(ctx, Action::OpenPath(unstated_path()));
+    idle(app, 5);
+    click(app, "moneda.USD");
+    click(app, "moneda.confirmar");
+    idle(app, 5);
+}
+
+fn unstated_usd_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "Moneda › USD: precios, versión congelada e historial en USD", unstated_opened_in(app, "USD"));
+    check(c, "Moneda › USD: queda por guardar y el archivo no cambia", app.is_dirty() && unstated_intact());
+}
+
+fn unstated_discard(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    app.dispatch(ctx, Action::CloseProject);
+    idle(app, 5);
+    click(app, "cambios.no_guardar");
+    idle(app, 5);
+}
+
+fn unstated_discard_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    check(c, "Cerrar sin guardar: el archivo queda igual byte por byte", app.session.is_none() && unstated_intact());
+    app.dispatch(ctx, Action::OpenPath(unstated_path()));
+    check(c, "Cerrar sin guardar: al abrir vuelve a preguntar", app.dialogs.currency.is_some());
+}
+
+fn unstated_other(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    click(app, "moneda.codigo");
+    type_cell(app, "cad");
+    click(app, "moneda.confirmar");
+    idle(app, 5);
+    push(app, key(Key::S, ctrl()));
+    idle(app, 5);
+}
+
+fn unstated_other_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "Moneda › Otra: se escribe CAD y la obra abre en CAD", unstated_opened_in(app, "CAD"));
+    check(c, "Moneda › Otra: Ctrl+S la guarda", !app.is_dirty() && !unstated_intact());
+}
+
+fn unstated_reopen(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    app.dispatch(ctx, Action::CloseProject);
+    app.dispatch(ctx, Action::OpenPath(unstated_path()));
+    idle(app, 5);
+}
+
+fn unstated_reopen_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(
+        c,
+        "Obra ya guardada: abre en CAD sin volver a preguntar",
+        app.dialogs.currency.is_none() && unstated_opened_in(app, "CAD") && !app.is_dirty(),
+    );
+    let mut set = app.session.as_ref().map(|s| s.doc().catalog.currencies.clone()).unwrap_or_default();
+    (set.project.code, set.national.code) = ("MXN".into(), "MXN".into());
+    let blocked = app
+        .session
+        .as_ref()
+        .is_some_and(|s| !neodapus_app::currency_change::currency_impact(s.doc(), &set.tidy()).blocked.is_empty());
+    check(c, "Obra ya guardada: la versión congelada protege su moneda (D-070)", blocked);
 }

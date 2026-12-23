@@ -36,7 +36,7 @@ pub use catalog::{
     Catalog, FileKind, LibraryInfo, MergeRecord, MergeSource, PriceBook, PriceMeta, RelatedInfo, ResourceField,
     ResourceFieldKind,
 };
-pub use currency::{CostFormulaSet, CostPart, Currency, CurrencyRole, CurrencySet};
+pub use currency::{CostFormulaSet, CostPart, Currency, CurrencyRole, CurrencySet, initial_currency_code};
 pub use error::DomainError;
 pub use family::{Family, FamilyTree};
 pub use money::{

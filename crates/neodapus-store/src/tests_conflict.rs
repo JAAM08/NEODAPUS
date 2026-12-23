@@ -677,7 +677,9 @@ fn a_file_replaced_by_another_project_is_not_overwritten() {
 #[test]
 fn the_token_of_an_open_file_belongs_to_what_was_read() {
     let (_dir, path) = shared_file();
-    let opened = SqliteStore.open(&path).unwrap();
+    let neodapus_app::Opening::Ready(opened) = SqliteStore.open(&path, None).unwrap() else {
+        panic!("ya dice su moneda")
+    };
     assert_eq!(opened.token, SqliteStore.save_token(&path));
     // B guarda después de que A leyó y antes de que A guarde: la marca de A
     // sigue siendo la anterior, no la que tiene ahora el archivo.
@@ -689,7 +691,7 @@ fn the_token_of_an_open_file_belongs_to_what_was_read() {
     let a = SavedBase { doc: opened.doc.clone(), token: opened.token.unwrap() };
     assert!(SqliteStore.save_changes(&path, Some(&a), &opened.doc).unwrap_err().0.contains("proveedores: 1 alta"));
     // Mientras una conexión lee, otra no puede cambiar a la mitad lo que lee.
-    let reading = crate::sqlite::open_checked(&path, FileKind::Project, &mut Vec::new()).unwrap();
+    let reading = crate::sqlite::open_checked(&path, FileKind::Project, &mut Default::default()).unwrap();
     let writer = conn(&path);
     writer.busy_timeout(std::time::Duration::from_millis(50)).unwrap();
     let e = writer.execute("UPDATE app_meta SET value = 'x' WHERE key = 'save_token'", []).unwrap_err();

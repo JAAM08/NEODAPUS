@@ -12,6 +12,11 @@ costos sin fecha, un recurso sin clave y moneda secundaria.
 | `esquema-2.neodapus` | 2 | `50b0074` (M1.1) |
 | `esquema-3.neodapus` | 3 | `fb0dcbb` (M1.1) |
 | `esquema-4.neodapus` | 4 | `e7ff9b7` (M1.1, versión de cierre) |
+| `m11-sin-moneda.neodapus` | 4 | `fdfe001` (M1.1, código de cierre) |
+
+El último no tiene los recursos sintéticos: es la obra de demostración con la
+moneda vacía y una versión congelada con precios. Lo usan `tests_currency.rs`, el
+recorrido de la interfaz y la prueba de uso.
 
 Cada `.txt` es lo que esa misma versión leyó de su archivo: el costo directo y,
 por recurso, id, naturaleza, clave, descripción, unidad, familia, costo y fecha,

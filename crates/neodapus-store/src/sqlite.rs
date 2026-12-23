@@ -4,7 +4,7 @@ use std::path::Path;
 use std::str::FromStr;
 
 use chrono::NaiveDate;
-use neodapus_app::{Opened, ProjectDocument, ProjectStore, SaveReport, SavedBase, StoreFailure};
+use neodapus_app::{Opened, Opening, Peek, ProjectDocument, ProjectStore, SaveReport, SavedBase, StoreFailure};
 use neodapus_domain::{
     ContractInfo, CustomFieldKind, FileKind, FinancialSettings, MAX_ID, Party, Percent, ProjectInfo, Responsible,
     RoundingPolicy, RoundingStrategy, TenderInfo, TenderKind, WorkType,
@@ -17,7 +17,7 @@ use crate::catalog_schema::{create_triggers, damaged, drop_triggers, tables_of, 
 use crate::catalog_write::{SaveError, compare_marks, write_all};
 use crate::conflict;
 use crate::connection::{copy, open_for_reading, open_in_memory, open_rw};
-use crate::migrations::{current_version, latest_version, migrate};
+use crate::migrations::{Unstated, Upgrade, current_version, latest_version, migrate};
 use crate::nodes::{Tree, TreeWriter, read_tree};
 use crate::settings::{read_info_extra, read_sheet, read_versions, write_info_extra, write_sheet, write_version};
 
@@ -586,7 +586,7 @@ pub(crate) fn extension_notice(path: &Path, kind: FileKind) -> Option<String> {
 /// Abre un archivo para leerlo: comprueba identidad y estructura y, si es de un
 /// esquema anterior, lo actualiza **en memoria** (el archivo no cambia hasta
 /// guardar). Devuelve una conexión con el esquema actual ya verificado.
-pub(crate) fn open_checked(path: &Path, kind: FileKind, notices: &mut Vec<String>) -> Result<Connection, StoreFailure> {
+pub(crate) fn open_checked(path: &Path, kind: FileKind, up: &mut Upgrade<'_>) -> Result<Connection, StoreFailure> {
     if !path.exists() {
         return Err(StoreFailure(format!("no existe el archivo {}", path.display())));
     }
@@ -602,13 +602,13 @@ pub(crate) fn open_checked(path: &Path, kind: FileKind, notices: &mut Vec<String
         let mut mem = open_in_memory()?;
         copy(&conn, &mut mem).map_err(fail("no se pudo leer el archivo"))?;
         let tx = mem.transaction().map_err(fail("migración"))?;
-        migrate(&tx, kind, notices)?;
+        migrate(&tx, kind, up)?;
         tx.commit().map_err(fail("migración"))?;
         conn = mem;
     }
     verify_schema(&conn, kind)?;
     verify_data(&conn)?;
-    notices.extend(extension_notice(path, kind));
+    up.notices.extend(extension_notice(path, kind));
     Ok(conn)
 }
 
@@ -670,7 +670,9 @@ impl SqliteStore {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(fail("no se pudo iniciar la transacción"))?;
         let blank = conflict::is_blank(&tx)?;
-        let applied = migrate(&tx, kind, &mut Vec::new())?;
+        // Un esquema anterior siempre se reescribe completo (ver [`write_mode`]): lo que
+        // ponga aquí la migración no se guarda, y la moneda es la de `doc`.
+        let applied = migrate(&tx, kind, &mut Upgrade::new(Unstated::Leave))?;
         if !applied.is_empty() {
             tracing::info!("esquema actualizado a {:?} en {}", applied, path.display());
         }
@@ -726,17 +728,33 @@ impl ProjectStore for SqliteStore {
     }
 
     fn load(&self, path: &Path) -> Result<ProjectDocument, StoreFailure> {
-        self.open(path).map(|o| o.doc)
+        Self::read(&open_checked(path, FileKind::Project, &mut Upgrade::default())?)
     }
 
-    fn open(&self, path: &Path) -> Result<Opened, StoreFailure> {
-        let mut notices = Vec::new();
-        let conn = open_checked(path, FileKind::Project, &mut notices)?;
+    fn peek(&self, path: &Path) -> Result<Peek, StoreFailure> {
+        let mut up = Upgrade::new(Unstated::Leave);
+        let doc = Self::read(&open_checked(path, FileKind::Project, &mut up)?)?;
+        Ok(Peek::new(doc, up.missing.is_none()))
+    }
+
+    fn open(&self, path: &Path, currency: Option<&str>) -> Result<Opening, StoreFailure> {
+        let mut up = Upgrade::new(currency.map_or(Unstated::Ask, Unstated::Chosen));
+        let conn = match open_checked(path, FileKind::Project, &mut up) {
+            Err(e) => match up.missing {
+                Some(m) if currency.is_none() => return Ok(Opening::NeedsCurrency(Box::new(m))),
+                _ => return Err(e),
+            },
+            Ok(c) => c,
+        };
+        if currency.is_some() && up.missing.is_none() {
+            // Entre la pregunta y la respuesta alguien le puso moneda: la suya manda.
+            return Err(StoreFailure("otra sesión ya definió la moneda de esta obra; ábrala de nuevo".into()));
+        }
         let doc = Self::read(&conn)?;
         // De la misma lectura que el contenido: si otra sesión guarda justo
         // ahora, la marca sigue siendo la de lo que se leyó.
         let token = full_token(&conn)?;
-        Ok(Opened { doc, notices, token })
+        Ok(Opening::Ready(Box::new(Opened { doc, notices: up.notices, token })))
     }
 
     fn backup(&self, source: &Path, destination: &Path) -> Result<(), StoreFailure> {

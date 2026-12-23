@@ -256,13 +256,35 @@ impl NeoApp {
     }
 
     fn open_path(&mut self, path: PathBuf) {
-        match Session::open(&self.store, &path) {
+        let opened = Session::open(&self.store, &path);
+        self.after_open(path, opened);
+    }
+
+    /// Respuesta del diálogo «Moneda de la obra». `None` = canceló.
+    pub fn currency_answered(&mut self, path: PathBuf, code: Option<String>) {
+        let Some(code) = code else {
+            self.log.info(format!("No se abrió {}: falta definir su moneda. El archivo no cambió.", path.display()));
+            return;
+        };
+        let opened = Session::open_with_currency(&self.store, &path, &code);
+        let ok = opened.is_ok();
+        self.after_open(path, opened);
+        if ok {
+            self.log.success(format!("Moneda de la obra: {code}. Guarde la obra para conservarla."));
+        }
+    }
+
+    fn after_open(&mut self, path: PathBuf, opened: Result<Session, neodapus_app::AppError>) {
+        match opened {
             Ok(s) => {
                 self.log.success(format!("Obra abierta: {}", path.display()));
                 for n in s.notices() {
                     self.log.warn(n.clone());
                 }
                 self.replace_session(s, Some(&path));
+            }
+            Err(neodapus_app::AppError::NeedsCurrency(m)) => {
+                self.dialogs.currency = Some(crate::dialogs::CurrencyDialog::new(path, *m));
             }
             Err(e) => {
                 self.prefs.recent.retain(|p| p.exists());
@@ -310,7 +332,7 @@ impl NeoApp {
             self.log.warn(format!("Solo se eliminan archivos .{PROJECT_FILE_EXTENSION}."));
             return false;
         }
-        if let Err(e) = neodapus_app::ProjectStore::load(&self.store, path) {
+        if let Err(e) = neodapus_app::ProjectStore::peek(&self.store, path) {
             self.log.warn(format!(
                 "No se eliminó {}: no abre como obra de NEODAPUS ({e}). Si es un archivo dañado, bórrelo desde el Explorador.",
                 path.display()

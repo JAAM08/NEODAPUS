@@ -1,9 +1,8 @@
 # Entrega M1.2.2 · Tres monedas y fórmulas de costo
 
-> **Estado: pendiente de la nueva revisión de Antonio.** El commit `6078d0f` pasó
-> la CI en Linux y Windows. Las dos correcciones de D-066 (§3) están probadas en
-> Linux; sus pruebas de Windows no se han revisado. Diseño aprobado: `DISEÑO_M1.2.md`, revisión 2.4 (`cd446ef`), §10. M1.2.3 no
-> está iniciada.
+> **Estado: corregida y en pruebas de cierre.** Las correcciones de D-066 y la
+> moneda inicial (§3) pasan en Linux; falta su CI en Windows. Diseño aprobado:
+> `DISEÑO_M1.2.md`, revisión 2.4 (`cd446ef`), §10. M1.2.3 no está iniciada.
 
 ## 1. Resultado
 
@@ -138,30 +137,76 @@ corregirlo:
    agregar otra moneda: se exigían tres letras a todos los códigos, también al que no
    se puede corregir. Ahora se exigen solo al código que cambia o se agrega. Los dos
    rechazos siguen igual.
-2. **Obra de M1.1 con la moneda vacía.** Pasaba a MXN sin decirlo. Ahora abre con dos
-   avisos, que se ven en Validación y en Mensajes; el segundo queda además en la barra
-   de estado: «La obra no tenía moneda: se tomó MXN». El otro cuenta los importes que
-   quedan en MXN. No se repiten después de guardar.
-
-**Qué alcanza el MXN que se toma en el caso 2.** Ningún número cambia y el archivo no
-se toca hasta guardar, pero sí les pone moneda a importes que no la decían:
-
-| Importe | Qué pasa |
-|---|---|
-| Precios unitarios de la hoja y de versiones sin congelar; costos de recursos | Se leen en MXN. Si es otra moneda, se cambia en Datos de la obra › Monedas, con la casilla |
-| Precios de versiones congeladas | También se leen en MXN, y **ya no se puede cambiar**, porque la regla de D-070 protege esa versión. El aviso lo dice y pide cerrar sin guardar si la obra está en otra moneda |
-| Primer registro del historial de cada recurso | Se crea al abrir, con MXN como moneda de su momento. Cambiar después la moneda de la obra no lo corrige |
-
-Para una obra con versión congelada que no esté en MXN, la salida hoy es capturar la
-moneda con M1.1 en el archivo original y volver a abrirlo. Preguntar la moneda al abrir
-lo resolvería dentro del programa; no se hizo porque no se pidió.
+2. **Obra de M1.1 con la moneda vacía.** Pasaba a MXN sin decirlo. En `aee8557` se
+   agregó un aviso; Antonio decidió después que no se asigne ninguna moneda sin
+   preguntar. Es lo que sigue.
 
 | Prueba | Qué demuestra | Linux | Windows |
 |---|---|---|---|
 | app `a_malformed_code_that_stays_does_not_stop_the_other_changes` | Con «PESOS», una cotización y una versión congelada: cambia un factor y se agrega el dólar, sin mover documentos; corregir «PESOS» sigue rechazado; un código nuevo mal escrito también; deshacer | Pasa | Pendiente |
 | dominio `captured_currencies_are_tidied_and_validated` | El código se respeta solo en el papel que ya tenía | Pasa | Pendiente |
 | escritorio `a_frozen_version_with_a_malformed_code_stops_the_dialog_and_the_import` | El cambio de factor también pasa desde Datos de la obra | Pasa | Pendiente |
-| store `an_old_project_without_a_currency_opens_with_a_warning` | Moneda vacía o con espacios: los dos avisos con sus cuentas, ningún precio cambia en la hoja ni en las versiones, y no se repiten. Con «MXN» escrito no hay aviso | Pasa | Pendiente |
+
+### 3.1 La moneda de una obra que no la dice se pregunta (D-072)
+
+**Decisión de Antonio (23/12/2026).** El programa no conoce la moneda de esos
+importes, y si supone MXN y hay una versión congelada, después ya no se puede
+corregir. Ahora, al abrir una obra de M1.0 o M1.1 con la moneda vacía, aparece un
+diálogo obligatorio **antes** de actualizarla:
+
+![Moneda de la obra](capturas/45_moneda_de_una_obra_que_no_la_dice.png)
+
+- **MXN aparece sugerida, pero hay que confirmarla.** Se puede elegir USD, EUR u otra.
+  Enter no confirma: hay que pulsar el botón, que dice qué moneda se confirma.
+- **Otra moneda** tiene que ser una vigente de ISO 4217. Aquí es más estricto que
+  Datos de la obra › Monedas, que acepta cualquier código de tres letras: un «MXM» mal
+  escrito podría quedar sin corrección posible.
+- **Cancelar** no abre la obra y deja abierta la que estaba. El archivo no cambia.
+- **Confirmar** abre la obra ya con esa moneda en la hoja, las versiones, los costos y
+  los registros iniciales del historial. Tampoco cambia el archivo: queda como cambio
+  sin guardar, y si se cierra sin guardar, la próxima vez vuelve a preguntar.
+- **Las versiones congeladas no impiden elegirla,** porque no se sustituye una moneda
+  conocida. Una vez confirmada, D-070 las protege como siempre. Para elegir otra antes
+  de guardar, se cierra sin guardar y se vuelve a abrir.
+
+**Quién lo exige.** La capa de datos, no solo la pantalla: leer una de esas obras sin
+decir la moneda devuelve lo que falta y no un documento. Rutas revisadas:
+
+| Ruta | Qué hace con una obra sin moneda |
+|---|---|
+| Abrir, recientes, línea de comandos y restaurar un respaldo | Pregunta |
+| Ficha del diálogo «Abrir obra» | Muestra el costo directo «(sin moneda definida)» |
+| Importar parámetros de ella | Trae lo demás; se conservan las monedas de la obra abierta, y lo dice |
+| Importar campos, buscar en carpetas, respaldar, restaurar un .zip y eliminar | Funcionan igual que antes, sin asignarle moneda. La copia también pregunta |
+| Guardar otra obra encima | La sustituye completa, con la moneda de la nueva |
+| Dos sesiones que eligen moneda distinta | Vale la primera que guarda; la otra recibe el conflicto |
+
+**Casos que el pedido no cubría.** Si la obra tenía moneda secundaria, el diálogo la
+menciona con su tipo de cambio, como referencia. Si se elige esa misma, su factor queda
+en 1 y se avisa del que tenía. Una obra que un ejecutable de prueba anterior (M1.2.1 a
+`aee8557`) ya guardó en MXN no se distingue de una que siempre estuvo en MXN: no
+pregunta.
+
+**Auditoría de la corrección.** Antes de programarla, cinco pruebas nuevas fallaban con
+«abrió en MXN sin preguntar». Se usa además un archivo escrito por el programa de M1.1
+(`fdfe001`) con la moneda vacía y una versión congelada con precios.
+
+| Punto que pidió Antonio | Evidencia |
+|---|---|
+| Los importes no cambian | store `the_chosen_currency_reaches_every_amount_and_no_number_moves` (MXN, USD, EUR y CAD) y `files_of_every_previous_schema_ask_too` (esquemas 1 a 4). Fuera del programa, con un lector de SQLite aparte: las tablas del presupuesto, de las versiones y de los datos generales son idénticas renglón por renglón antes de elegir y después de guardar en CAD, y los 21 costos son iguales |
+| Las versiones congeladas conservan sus precios | store `a_file_written_by_m11_with_a_frozen_version_takes_the_chosen_currency`; prueba de uso u44 y u47. Sus 28 renglones, idénticos con el lector aparte |
+| Cancelar no modifica el archivo | store `it_asks_before_upgrading_and_cancelling_leaves_the_file_intact` y prueba de uso u43, con clics reales: igual byte por byte. También al confirmar y cerrar sin guardar (u45) |
+
+| Otras pruebas | Qué demuestra |
+|---|---|
+| store `only_a_real_code_for_a_project_without_one_is_accepted` | Solo una moneda vigente; dos sesiones; una obra que sí dice su moneda no pregunta ni admite otra |
+| store `looking_at_the_file_never_gives_it_a_currency` | Buscar, respaldar, restaurar y revisar no le asignan moneda |
+| escritorio `importing_from_a_project_without_a_currency_keeps_the_ones_of_this_project` | Importar parámetros |
+| escritorio `suggests_mxn_and_needs_a_valid_code_for_another` | El botón solo se activa con una moneda válida |
+| Prueba de uso, pasos u42 a u47 | Preguntar, cancelar, elegir USD, cerrar sin guardar, escribir CAD, guardar y abrir sin que vuelva a preguntar |
+
+Se alteró el programa en cuatro lugares de esta corrección y en cada caso falló una de
+estas pruebas.
 
 ## 4. Revisión propia contra los hallazgos anteriores
 
@@ -195,27 +240,30 @@ Corrida 51456180347: los dos trabajos de Linux, correctos (283 pruebas, recorrid
 de 70 y prueba de uso 126 de 126). Los de Windows quedaron corriendo y no se
 esperaron, por indicación de Antonio.
 
-**Con la segunda corrección y los dos casos de D-071,** en el equipo de desarrollo (Linux, 23/12/2026):
+**Con todas las correcciones de §3,** en el equipo de desarrollo (Linux, 23/12/2026):
 
 - Formato y Clippy con `-D warnings`: sin avisos.
-- `cargo test --workspace --locked`: 288 pruebas pasan, ninguna falla (dominio 74,
-  cálculo 26, servicios 70, persistencia 99, escritorio 19). M1.2.1 cerró con 245.
-- Recorrido de la interfaz 70 de 70 y prueba de uso 126 de 126 con el ejecutable
+- `cargo test --workspace --locked`: 295 pruebas pasan, ninguna falla (dominio 74,
+  cálculo 26, servicios 70, persistencia 104, escritorio 21). M1.2.1 cerró con 245.
+- Recorrido de la interfaz 72 de 72 y prueba de uso 139 de 139 con el ejecutable
   (M1.2.1 cerró con 62 y 99).
 - **Mini Súper:** 47 conceptos, $402,567.80, al centavo. Usa datos privados que no
   están en el repositorio; no corre en la CI ni en Windows.
 - Con 10,000 recursos y fórmulas en las dos partes, recalcular todos los costos
   tarda 12 ms (compilación optimizada, medido antes de la corrección, que no toca
   ese cálculo).
-- **Windows: sin revisar** para ninguna de las correcciones.
+- **Regresión:** las pruebas con que cerró M1.2.1 y las de `aee8557` siguen todas y
+  pasan, salvo las tres sustituidas que explica §6. Las obras de prueba que
+  escribieron los programas de M1.0 y M1.1 (esquemas 1 a 4) abren con el mismo costo
+  directo y los mismos 30 recursos.
 
 Las pruebas de persistencia duraron 726 s en Windows. Es la duración de esa suite,
 no la de un guardado (ver `ENTREGA_M1.2.1.md` §4).
 
 ## 6. Cambios en pruebas anteriores
 
-Ninguna comprobación de cálculo ni de guardado se quitó. Cambiaron cuatro pruebas,
-porque fijaban lo provisional de D-055 o una lista de vistas:
+Ninguna comprobación de cálculo ni de guardado se quitó. Cambiaron cinco pruebas,
+porque fijaban lo provisional de D-055, una lista de vistas o el aviso de D-071:
 
 - `catalog_currencies_follow_the_project_data` (M1.2.1) exigía que las monedas
   siguieran a Datos de la obra. Ahora es `project_data_no_longer_touches_the_currencies`.
@@ -227,7 +275,10 @@ porque fijaban lo provisional de D-055 o una lista de vistas:
 - `filter_and_sort_resources` ordena por las columnas nuevas; conserva sus
   comprobaciones y agrega otras.
 
-Las demás solo cambiaron la forma de llamar a dos funciones.
+- `an_old_project_without_a_currency_opens_with_a_warning`, de `aee8557`, exigía el
+  aviso de que se tomó MXN. La sustituyen las seis de `tests_currency.rs` (§3.1).
+
+Las demás solo cambiaron la forma de llamar a unas funciones.
 
 ## 7. Huecos del diseño que se resolvieron al programar
 
@@ -250,10 +301,8 @@ Ninguno cambia una regla aprobada, aunque el 3 limita un comando de RN‑16. Fal
 7. **La prueba del editor admite datos escritos a mano.** El diseño pide probar con
    un recurso; se puede partir de uno y cambiar los números, porque los índices aún
    no se capturan en ninguna pantalla.
-
-8. **Una obra de M1.1 sin moneda se toma en MXN, con aviso (D-071).** Falta decidir si
-   basta el aviso o si se debe preguntar la moneda al abrir, que es lo que serviría a
-   una obra con versión congelada en otra moneda.
+8. **Una obra que no dice su moneda la pregunta al abrir (D-072).** Decidido por
+   Antonio; §3.1 dice cómo se resolvió lo que su pedido no cubría.
 
 ## 8. Lo que no se puede hacer todavía
 

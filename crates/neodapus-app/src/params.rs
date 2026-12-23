@@ -12,16 +12,17 @@
 
 use neodapus_domain::{CostFormulaSet, CurrencySet, FinancialSettings, ProjectInfo, SheetSettings};
 
-use crate::document::ProjectDocument;
 use crate::error::AppError;
 use crate::fields::import_fields;
+use crate::ports::Peek;
 
 /// Lo que resulta de importar.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ImportedParams {
     pub info: ProjectInfo,
     pub sheet: SheetSettings,
-    pub currencies: CurrencySet,
+    /// `None` si la obra de origen no dice su moneda: se conservan las de esta.
+    pub currencies: Option<CurrencySet>,
     pub formulas: CostFormulaSet,
     /// Campos personalizados que se agregaron.
     pub fields_imported: Vec<String>,
@@ -29,12 +30,8 @@ pub struct ImportedParams {
     pub fields_skipped: Vec<String>,
 }
 
-pub fn import_parameters(
-    info: &ProjectInfo,
-    sheet: &SheetSettings,
-    source: &ProjectDocument,
-) -> Result<ImportedParams, AppError> {
-    let src = &source.info;
+pub fn import_parameters(info: &ProjectInfo, sheet: &SheetSettings, source: &Peek) -> Result<ImportedParams, AppError> {
+    let src = source.info();
     let mut out = info.clone();
     out.contractor = src.contractor.clone();
     out.contractor_logo = src.contractor_logo.clone();
@@ -48,20 +45,20 @@ pub fn import_parameters(
     };
     out.rounding = src.rounding;
     out.level_labels = src.level_labels.clone();
-    let fields = import_fields(sheet, &source.sheet)?;
+    let fields = import_fields(sheet, source.sheet())?;
     let mut new_sheet = match fields.command {
         Some(crate::command::Command::SetSheet(s)) => *s,
         _ => sheet.clone(),
     };
-    if !source.sheet.level_styles.is_empty() {
-        new_sheet.level_styles = source.sheet.level_styles.clone();
+    if !source.sheet().level_styles.is_empty() {
+        new_sheet.level_styles = source.sheet().level_styles.clone();
     }
     crate::command::check_sheet(&new_sheet)?;
     Ok(ImportedParams {
         info: out,
         sheet: new_sheet,
-        currencies: source.catalog.currencies.clone(),
-        formulas: source.catalog.formulas.clone(),
+        currencies: source.currencies().cloned(),
+        formulas: source.formulas().clone(),
         fields_imported: fields.imported,
         fields_skipped: fields.skipped,
     })
@@ -96,7 +93,7 @@ mod tests {
         source.sheet.level_styles = vec![LevelStyle { bold: true, ..Default::default() }];
 
         let target = ProjectInfo { name: "Obra nueva".into(), code: "N-1".into(), ..Default::default() };
-        let r = import_parameters(&target, &SheetSettings::default(), &source).unwrap();
+        let r = import_parameters(&target, &SheetSettings::default(), &Peek::new(source.clone(), true)).unwrap();
         assert_eq!(r.info.name, "Obra nueva");
         assert_eq!(r.info.code, "N-1");
         assert_eq!(r.info.client, target.client, "el cliente es de esta obra");
@@ -107,7 +104,13 @@ mod tests {
         assert_eq!(r.fields_imported, vec!["Peso".to_string()]);
         assert!(r.sheet.field_by_name("Peso").is_some());
         assert_eq!(r.sheet.level_styles.len(), 1);
-        assert_eq!((&r.currencies, &r.formulas), (&source.catalog.currencies, &source.catalog.formulas));
+        assert_eq!(
+            (r.currencies.as_ref().unwrap(), &r.formulas),
+            (&source.catalog.currencies, &source.catalog.formulas)
+        );
         assert!(r.info.problems().is_empty(), "{:?}", r.info.problems());
+        // Una obra que no dice su moneda no trae ninguna.
+        let r = import_parameters(&target, &SheetSettings::default(), &Peek::new(source, false)).unwrap();
+        assert_eq!((r.currencies, r.fields_imported.len()), (None, 1));
     }
 }

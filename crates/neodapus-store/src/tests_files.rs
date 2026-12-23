@@ -35,7 +35,9 @@ fn every_table_of_a_project_survives_with_its_limit_values() {
     for t in tables_of(FileKind::Project) {
         assert!(!tables[t.name].is_empty(), "{} tiene filas", t.name);
     }
-    let opened = SqliteStore.open(&path).unwrap();
+    let neodapus_app::Opening::Ready(opened) = SqliteStore.open(&path, None).unwrap() else {
+        panic!("ya dice su moneda")
+    };
     assert_eq!(opened.doc, doc);
     assert!(opened.notices.is_empty());
     // Cada valor límite llegó como se escribió, no solo igual al leerlo.

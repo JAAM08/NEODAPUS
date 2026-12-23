@@ -40,7 +40,7 @@ pub use document::{LibraryDocument, ProjectDocument};
 pub use error::AppError;
 pub use history::History;
 pub use messages::{Message, MessageLevel, MessageLog};
-pub use ports::{Opened, ProjectStore, SaveReport, SavedBase, StoreFailure};
+pub use ports::{MissingCurrency, Opened, Opening, Peek, ProjectStore, SaveReport, SavedBase, StoreFailure};
 pub use session::Session;
 pub use validation::{Issue, Severity};
 pub use views::{RibbonTab, Stage, ViewId};

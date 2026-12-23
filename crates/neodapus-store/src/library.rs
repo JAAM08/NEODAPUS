@@ -16,7 +16,7 @@ use crate::catalog_schema::{create_triggers, verify_data, verify_schema};
 use crate::catalog_write::{compare_marks, write_all, write_changes};
 use crate::conflict;
 use crate::connection::open_rw;
-use crate::migrations::migrate;
+use crate::migrations::{Upgrade, migrate};
 use crate::sqlite::{
     WriteMode, check_identity, clear_file, fail, full_token, meta, new_token, open_checked, write_identity, write_mode,
     write_token,
@@ -56,14 +56,14 @@ pub(crate) fn read_info(conn: &Connection) -> Result<LibraryInfo, StoreFailure> 
 
 impl SqliteLibraryStore {
     pub fn open(&self, path: &Path) -> Result<OpenedLibrary, StoreFailure> {
-        let mut notices = Vec::new();
-        let conn = open_checked(path, KIND, &mut notices)?;
+        let mut up = Upgrade::default();
+        let conn = open_checked(path, KIND, &mut up)?;
         let info = read_info(&conn)?;
         let file_uid = meta(&conn, "file_uid")?.unwrap_or_default();
         let token =
             full_token(&conn)?.ok_or_else(|| StoreFailure("el archivo no contiene datos de una biblioteca".into()))?;
         let catalog = read_catalog(&conn, KIND)?;
-        Ok(OpenedLibrary { doc: LibraryDocument { info, catalog }, file_uid, token, notices })
+        Ok(OpenedLibrary { doc: LibraryDocument { info, catalog }, file_uid, token, notices: up.notices })
     }
 
     /// Guarda la biblioteca. Con `base` (lo que se leyó) escribe solo los cambios;
@@ -91,7 +91,7 @@ impl SqliteLibraryStore {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(fail("no se pudo iniciar la transacción"))?;
         let blank = conflict::is_blank(&tx)?;
-        let applied = migrate(&tx, KIND, &mut Vec::new())?;
+        let applied = migrate(&tx, KIND, &mut Upgrade::default())?;
         tx.pragma_update(None, "application_id", crate::LIBRARY_APPLICATION_ID).map_err(fail("configuración"))?;
         let disk = conflict::OnDisk { token: full_token(&tx)?, blank, migrated: !applied.is_empty() };
         // Igual que en la obra: nada que otra sesión haya cambiado se pierde.

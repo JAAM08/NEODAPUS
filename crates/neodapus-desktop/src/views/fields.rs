@@ -165,9 +165,9 @@ fn pick_project() -> Option<std::path::PathBuf> {
 pub fn import_from(app: &mut NeoApp, path: &std::path::Path) {
     let Some(s) = app.session.as_ref() else { return };
     let target = s.doc().sheet.clone();
-    let report = match app.store.load(path) {
+    let report = match app.store.peek(path) {
         Err(e) => vec![format!("No se pudo leer {}: {e}", path.display())],
-        Ok(other) => match neodapus_app::fields::import_fields(&target, &other.sheet) {
+        Ok(other) => match neodapus_app::fields::import_fields(&target, other.sheet()) {
             Err(e) => vec![e.to_string()],
             Ok(r) => {
                 let mut lines = Vec::new();

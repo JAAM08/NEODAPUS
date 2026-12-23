@@ -314,6 +314,10 @@ mismo catálogo (`store::catalog_schema`); una prueba compara tabla por tabla.
 - **Al abrir:** identidad (`application_id`, `format`, `file_kind`), esquema
   idéntico al del programa y datos coherentes; si algo no cuadra, el archivo se
   rechaza sin repararlo.
+- **Obra que no dice su moneda** (D-072): la migración 5 no supone una. `open`
+  contesta `Opening::NeedsCurrency` y se vuelve a llamar con la que eligió el
+  usuario. `peek` lee una obra sin abrirla (buscar, respaldar, importar) y su
+  `currencies()` es `None` si no la dice.
 
 Reglas de evolución: nunca se edita una migración publicada; cada etapa agrega
 la suya. M2 agregará tablas propias referidas a `budget_node.id` sin alterar las

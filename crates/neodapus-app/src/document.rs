@@ -21,7 +21,9 @@ pub struct ProjectDocument {
 
 impl ProjectDocument {
     pub fn new(info: ProjectInfo) -> Self {
-        let currencies = CurrencySet::from_financial(&info.financial).0.described();
+        // Una obra nueva no tiene importes que interpretar: sin moneda, empieza en MXN.
+        let currencies =
+            CurrencySet::from_financial(&info.financial).map(|(set, _)| set).unwrap_or_default().described();
         Self {
             info,
             budget: Budget::new(),

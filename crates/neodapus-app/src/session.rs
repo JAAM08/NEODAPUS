@@ -10,7 +10,7 @@ use crate::document::ProjectDocument;
 use crate::error::AppError;
 use crate::history::History;
 use crate::messages::MessageLog;
-use crate::ports::{ProjectStore, SaveReport, SavedBase};
+use crate::ports::{Opening, ProjectStore, SaveReport, SavedBase};
 use crate::validation::{Issue, validate};
 
 /// Obra abierta.
@@ -30,7 +30,8 @@ pub struct Session {
     /// Avisos de la apertura (actualización de una obra anterior, correcciones
     /// del historial). Se muestran con las validaciones durante la sesión.
     notices: Vec<String>,
-    /// La apertura agregó algo que todavía no está en el archivo (RN‑19).
+    /// La apertura agregó algo que todavía no está en el archivo: una corrección del
+    /// historial (RN‑19) o la moneda que faltaba (D-072).
     corrected: bool,
 }
 
@@ -58,9 +59,24 @@ impl Session {
         s
     }
 
-    /// Abre una obra desde un archivo.
+    /// Abre una obra desde un archivo. Si es de una versión anterior y no dice su
+    /// moneda, falla con [`AppError::NeedsCurrency`]: se pregunta y se abre con
+    /// [`Self::open_with_currency`].
     pub fn open(store: &dyn ProjectStore, path: &Path) -> Result<Self, AppError> {
-        let crate::ports::Opened { mut doc, mut notices, token } = store.open(path)?;
+        Self::open_impl(store, path, None)
+    }
+
+    /// Abre una obra que no dice su moneda con la que eligió el usuario. El archivo
+    /// no cambia hasta guardar, y la obra queda con cambios pendientes.
+    pub fn open_with_currency(store: &dyn ProjectStore, path: &Path, code: &str) -> Result<Self, AppError> {
+        Self::open_impl(store, path, Some(&neodapus_domain::initial_currency_code(code)?))
+    }
+
+    fn open_impl(store: &dyn ProjectStore, path: &Path, currency: Option<&str>) -> Result<Self, AppError> {
+        let crate::ports::Opened { mut doc, mut notices, token } = match store.open(path, currency)? {
+            Opening::Ready(o) => *o,
+            Opening::NeedsCurrency(m) => return Err(AppError::NeedsCurrency(m)),
+        };
         // La base es lo que hay en el archivo, sin las correcciones de abajo. Se
         // conserva aunque el archivo no tenga marca: con ella se sabe si otra
         // sesión lo cambió.
@@ -82,7 +98,7 @@ impl Session {
         }
         let mut s = Self::from_document(doc, Some(path.to_path_buf()));
         s.base = base;
-        s.corrected = !fixed.is_empty();
+        s.corrected = !fixed.is_empty() || currency.is_some();
         s.notices = notices;
         s.refresh();
         Ok(s)

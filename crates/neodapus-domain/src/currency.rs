@@ -122,6 +122,41 @@ impl Currency {
     }
 }
 
+/// Código ISO 4217: tres letras mayúsculas.
+fn check_code(code: &str) -> Result<(), DomainError> {
+    if code.len() == 3 && code.bytes().all(|b| b.is_ascii_uppercase()) {
+        return Ok(());
+    }
+    Err(DomainError::InvalidValue {
+        field: "código de moneda",
+        reason: format!("son tres letras, como MXN, USD o EUR («{code}»)"),
+    })
+}
+
+/// Monedas vigentes de ISO 4217, sin metales, unidades de prueba ni «sin moneda».
+/// Conserva las que dejaron de circular hace poco, porque una obra anterior puede
+/// estar en ellas.
+const ISO_4217: &str = "AED AFN ALL AMD ANG AOA ARS AUD AWG AZN BAM BBD BDT BGN BHD BIF BMD BND BOB BRL BSD BTN BWP \
+    BYN BZD CAD CDF CHF CLF CLP CNY COP COU CRC CUP CVE CZK DJF DKK DOP DZD EGP ERN ETB EUR FJD FKP GBP GEL GHS GIP \
+    GMD GNF GTQ GYD HKD HNL HTG HUF IDR ILS INR IQD IRR ISK JMD JOD JPY KES KGS KHR KMF KPW KRW KWD KYD KZT LAK LBP \
+    LKR LRD LSL LYD MAD MDL MGA MKD MMK MNT MOP MRU MUR MVR MWK MXN MXV MYR MZN NAD NGN NIO NOK NPR NZD OMR PAB PEN \
+    PGK PHP PKR PLN PYG QAR RON RSD RUB RWF SAR SBD SCR SDG SEK SGD SHP SLE SOS SRD SSP STN SVC SYP SZL THB TJS TMT \
+    TND TOP TRY TTD TWD TZS UAH UGX USD UYU UZS VED VES VND VUV WST XAF XCD XCG XOF XPF YER ZAR ZMW ZWG";
+
+/// Primera moneda de una obra que no la dice, ya en mayúsculas y sin espacios. Es
+/// más estricta que [`CurrencySet::check_form`]: después puede no haber forma de
+/// corregirla (D-070), así que «MXM» no se acepta.
+pub fn initial_currency_code(text: &str) -> Result<String, DomainError> {
+    let code = text.trim().to_uppercase();
+    check_code(&code)?;
+    if ISO_4217.split_whitespace().any(|c| c == code) {
+        return Ok(code);
+    }
+    Err(DomainError::InvalidValue {
+        field: "código de moneda", reason: format!("«{code}» no es una moneda vigente")
+    })
+}
+
 /// Monedas usuales: código, nombre, símbolo, abreviatura y fracción. Solo son
 /// textos propuestos al capturar; se pueden cambiar.
 const KNOWN: [(&str, &str, &str, &str, &str); 3] = [
@@ -222,11 +257,8 @@ impl CurrencySet {
         for role in CurrencyRole::ALL {
             let Some(c) = self.get(role) else { continue };
             let stays = previous.get(role).is_some() && previous.replaced(self, role).is_none();
-            if !stays && (c.code.len() != 3 || !c.code.bytes().all(|b| b.is_ascii_uppercase())) {
-                return Err(DomainError::InvalidValue {
-                    field: "código de moneda",
-                    reason: format!("son tres letras, como MXN, USD o EUR («{}»)", c.code),
-                });
+            if !stays {
+                check_code(&c.code)?;
             }
             check_text("nombre de la moneda", &c.name, 0, 60)?;
             check_text("símbolo de la moneda", &c.symbol, 0, 8)?;
@@ -249,27 +281,28 @@ impl CurrencySet {
     ///
     /// El segundo valor es `false` si había moneda secundaria pero su tipo de
     /// cambio no se puede invertir; en ese caso el factor queda en 1.
-    pub fn from_financial(f: &FinancialSettings) -> (Self, bool) {
-        let base = f.currency.trim();
-        let base = if base.is_empty() { "MXN" } else { base };
+    ///
+    /// `None` si no dicen su moneda: aquí no se supone ninguna (D-072).
+    pub fn from_financial(f: &FinancialSettings) -> Option<(Self, bool)> {
+        let base = Some(f.currency.trim()).filter(|b| !b.is_empty())?;
         let mut set = Self {
             project: Currency::new(base, Decimal::ONE),
             national: Currency::new(base, Decimal::ONE),
             foreign: None,
         };
         let Some(second) = f.secondary_currency.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
-            return (set, true);
+            return Some((set, true));
         };
         if second == base {
             set.foreign = Some(Currency::new(second, Decimal::ONE));
-            return (set, true);
+            return Some((set, true));
         }
         let factor = Decimal::ONE
             .checked_div(f.exchange_rate)
             .map(|v| v.round_dp_with_strategy(MAX_INPUT_DECIMALS as u32, RoundingStrategy::HalfAwayFromZero.into()))
             .filter(|v| *v > Decimal::ZERO && check_number("tipo de cambio", *v).is_ok());
         set.foreign = Some(Currency::new(second, factor.unwrap_or(Decimal::ONE)));
-        (set, factor.is_some())
+        Some((set, factor.is_some()))
     }
 }
 
@@ -366,23 +399,34 @@ mod tests {
     #[test]
     fn exchange_rate_of_previous_versions_is_inverted() {
         let mut f = FinancialSettings::default();
-        assert_eq!(CurrencySet::from_financial(&f), (CurrencySet::default(), true));
+        assert_eq!(CurrencySet::from_financial(&f), Some((CurrencySet::default(), true)));
         f.secondary_currency = Some("USD".into());
         f.exchange_rate = dec!(18.5);
-        let (s, ok) = CurrencySet::from_financial(&f);
+        let (s, ok) = CurrencySet::from_financial(&f).unwrap();
         assert!(ok);
         assert_eq!(s.foreign.as_ref().unwrap().factor, dec!(0.054054054054));
         s.check().unwrap();
         f.exchange_rate = Decimal::ZERO;
-        let (s, ok) = CurrencySet::from_financial(&f);
+        let (s, ok) = CurrencySet::from_financial(&f).unwrap();
         assert!(!ok && s.foreign.unwrap().factor == Decimal::ONE);
         // Fuera de rango al invertir: tampoco se inventa un valor.
         f.exchange_rate = dec!(0.000000000001);
-        assert!(!CurrencySet::from_financial(&f).1);
+        assert!(!CurrencySet::from_financial(&f).unwrap().1);
         f.secondary_currency = Some("MXN".into());
         f.exchange_rate = dec!(3);
-        let (s, ok) = CurrencySet::from_financial(&f);
+        let (s, ok) = CurrencySet::from_financial(&f).unwrap();
         assert!(ok && s.check().is_ok());
+        // Sin moneda no se supone ninguna.
+        for blank in ["", "  "] {
+            f.currency = blank.into();
+            assert_eq!(CurrencySet::from_financial(&f), None);
+        }
+        for (text, code) in [(" usd ", "USD"), ("Mxn", "MXN"), ("EUR", "EUR"), ("cad", "CAD")] {
+            assert_eq!(initial_currency_code(text).unwrap(), code);
+        }
+        for bad in ["", "US", "PESOS", "U$D", "MXM", "XXX", "XTS", "XAU"] {
+            assert!(initial_currency_code(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

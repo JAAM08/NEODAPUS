@@ -11,8 +11,8 @@
 use std::collections::BTreeMap;
 
 use chrono::Utc;
-use neodapus_app::StoreFailure;
 use neodapus_app::ids::new_uid;
+use neodapus_app::{MissingCurrency, StoreFailure};
 use neodapus_domain::{
     CODE_NORM_VERSION, CurrencyRole, CurrencySet, FileKind, FinancialSettings, ResourceId, ResourceKind,
     legacy_duplicates, norm_v1,
@@ -26,9 +26,44 @@ use crate::catalog_schema::{
 };
 use crate::sqlite::{date_from_sql, dec_from_sql, fail};
 
-/// Paso de una migración que no se puede expresar en SQL fijo. Recibe la lista
-/// de avisos para el usuario. Corre en la misma transacción que el resto.
-type CodeStep = fn(&Transaction<'_>, &mut Vec<String>) -> Result<(), StoreFailure>;
+/// Qué hacer con una obra de M1.1 que no dice su moneda. El programa nunca supone
+/// una (D-072).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Unstated<'a> {
+    /// No se actualiza: hay que preguntarla.
+    #[default]
+    Ask,
+    /// La que eligió el usuario.
+    Chosen(&'a str),
+    /// El resultado no se va a usar para eso: solo se revisa la obra, o su contenido
+    /// se sustituye en la misma transacción. Queda [`NOT_STATED`], nunca una moneda.
+    Leave,
+}
+
+/// Código ISO 4217 de «sin moneda».
+const NOT_STATED: &str = "XXX";
+const NO_CURRENCY: &str =
+    "la obra no dice en qué moneda están sus importes: ábrala desde Proyecto › Abrir para elegirla";
+
+/// Lo que una actualización recibe y lo que averigua.
+#[derive(Debug, Default)]
+pub(crate) struct Upgrade<'a> {
+    pub unstated: Unstated<'a>,
+    /// Avisos para el usuario.
+    pub notices: Vec<String>,
+    /// La obra no decía su moneda.
+    pub missing: Option<MissingCurrency>,
+}
+
+impl<'a> Upgrade<'a> {
+    pub fn new(unstated: Unstated<'a>) -> Self {
+        Self { unstated, ..Self::default() }
+    }
+}
+
+/// Paso de una migración que no se puede expresar en SQL fijo. Corre en la misma
+/// transacción que el resto.
+type CodeStep = fn(&Transaction<'_>, &mut Upgrade<'_>) -> Result<(), StoreFailure>;
 
 /// Migración: versión destino, SQL y, si hace falta, un paso en código después.
 pub struct Migration {
@@ -293,20 +328,15 @@ pub fn current_version(conn: &Connection) -> rusqlite::Result<i32> {
 }
 
 /// Aplica las migraciones pendientes dentro de la transacción dada.
-/// Devuelve la lista de versiones aplicadas y agrega a `notices` lo que el
-/// usuario debe saber.
-pub(crate) fn migrate(
-    tx: &Transaction<'_>,
-    kind: FileKind,
-    notices: &mut Vec<String>,
-) -> Result<Vec<i32>, StoreFailure> {
+/// Devuelve la lista de versiones aplicadas y deja en `up` lo que averiguó.
+pub(crate) fn migrate(tx: &Transaction<'_>, kind: FileKind, up: &mut Upgrade<'_>) -> Result<Vec<i32>, StoreFailure> {
     let sql = || fail("migración");
     let from = current_version(tx).map_err(sql())?;
     let mut applied = Vec::new();
     for m in migrations_of(kind).iter().filter(|m| m.version > from) {
         tx.execute_batch(m.sql).map_err(sql())?;
         if let Some(step) = m.code {
-            step(tx, notices)?;
+            step(tx, up)?;
         }
         tx.pragma_update(None, "user_version", m.version).map_err(sql())?;
         applied.push(m.version);
@@ -315,7 +345,7 @@ pub(crate) fn migrate(
 }
 
 /// Biblioteca, esquema 1: el catálogo completo, con `resource` creada entera.
-fn library_1(tx: &Transaction<'_>, _: &mut Vec<String>) -> Result<(), StoreFailure> {
+fn library_1(tx: &Transaction<'_>, _: &mut Upgrade<'_>) -> Result<(), StoreFailure> {
     let sql = || fail("esquema de la biblioteca");
     for s in [TABLES_BEFORE_RESOURCE, &create_resource_table(), TABLES_AFTER_RESOURCE, RESOURCE_INDEXES] {
         tx.execute_batch(s).map_err(sql())?;
@@ -326,7 +356,7 @@ fn library_1(tx: &Transaction<'_>, _: &mut Vec<String>) -> Result<(), StoreFailu
 /// Obra, esquema 5 (M1.2): tablas del catálogo, paso de datos, índices y
 /// triggers, y verificación (`docs/DISEÑO_M1.2.md` §8.5). Si algo falla, la
 /// transacción se revierte y la obra no cambia.
-fn project_5(tx: &Transaction<'_>, notices: &mut Vec<String>) -> Result<(), StoreFailure> {
+fn project_5(tx: &Transaction<'_>, up: &mut Upgrade<'_>) -> Result<(), StoreFailure> {
     let sql = || fail("migración 5");
     // 5a: tablas y columnas, en un orden en que cada referencia ya existe.
     tx.execute_batch(TABLES_BEFORE_RESOURCE).map_err(sql())?;
@@ -336,39 +366,31 @@ fn project_5(tx: &Transaction<'_>, notices: &mut Vec<String>) -> Result<(), Stor
     tx.execute_batch(TABLES_AFTER_RESOURCE).map_err(sql())?;
     tx.execute_batch(ORIGIN_TABLE).map_err(sql())?;
     // Paso de datos, todavía sin triggers ni índices.
-    project_5_data(tx, notices)?;
+    project_5_data(tx, up)?;
     // 5b: índices y triggers. Desde aquí nadie puede poner la marca heredada.
     tx.execute_batch(RESOURCE_INDEXES).map_err(sql())?;
     create_triggers(tx, FileKind::Project).map_err(sql())?;
     verify_data(tx)
 }
 
-/// Avisos de una obra que no decía su moneda (M1.1 dejaba el campo vacío): qué
-/// importes quedan en la que se tomó. Ningún número cambia (D-071).
-fn missing_currency_notice(tx: &Transaction<'_>, taken: &str) -> Result<[String; 2], StoreFailure> {
-    let count = |sql: &str| tx.query_row(sql, [], |r| r.get::<_, i64>(0)).map_err(fail("migración 5"));
-    let sheet = count("SELECT count(*) FROM budget_node WHERE CAST(unit_price AS REAL) <> 0")?;
-    let versions = count("SELECT count(*) FROM version_node WHERE CAST(unit_price AS REAL) <> 0")?;
-    let costs = count("SELECT count(*) FROM resource WHERE CAST(cost AS REAL) <> 0")?;
-    let frozen = count(
-        "SELECT count(*) FROM budget_version v WHERE v.frozen <> 0 AND EXISTS
-            (SELECT 1 FROM version_node n WHERE n.version_id = v.id AND CAST(n.unit_price AS REAL) <> 0)",
-    )?;
-    let advice = if frozen > 0 {
-        format!(
-            "Ya no se puede cambiar, porque hay {frozen} versión(es) congelada(s) con precios: si es otra, cierre sin \
-             guardar."
-        )
-    } else {
-        "Si es otra, cámbiela en Datos de la obra › Monedas.".to_string()
-    };
-    Ok([
-        format!(
-            "En {taken} quedan {sheet} precio(s) unitario(s) del presupuesto, {versions} de versiones guardadas y \
-             {costs} costo(s) de recursos. Ningún número cambia."
-        ),
-        format!("La obra no tenía moneda: se tomó {taken}. {advice}"),
-    ])
+/// Lo que hay que saber para preguntar la moneda de una obra que no la dice
+/// (M1.1 dejaba el campo vacío), D-072.
+fn missing_currency(tx: &Transaction<'_>, f: &FinancialSettings) -> Result<MissingCurrency, StoreFailure> {
+    let err = || fail("lectura de la moneda");
+    let count = |sql: &str| tx.query_row(sql, [], |r| r.get::<_, i64>(0)).map(|n| n as usize).map_err(err());
+    let secondary = f.secondary_currency.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    Ok(MissingCurrency {
+        project: tx.query_row("SELECT name FROM project WHERE id = 1", [], |r| r.get(0)).map_err(err())?,
+        secondary: secondary.map(|s| (s.to_string(), f.exchange_rate)),
+        unit_prices: count("SELECT count(*) FROM budget_node WHERE CAST(unit_price AS REAL) <> 0")?,
+        version_prices: count("SELECT count(*) FROM version_node WHERE CAST(unit_price AS REAL) <> 0")?,
+        frozen_versions: count(
+            "SELECT count(*) FROM budget_version v WHERE v.frozen <> 0 AND EXISTS
+                (SELECT 1 FROM version_node n WHERE n.version_id = v.id AND CAST(n.unit_price AS REAL) <> 0)",
+        )?,
+        resource_costs: count("SELECT count(*) FROM resource WHERE CAST(cost AS REAL) <> 0")?,
+        first_records: count("SELECT count(*) FROM resource")?,
+    })
 }
 
 struct OldResource {
@@ -380,7 +402,7 @@ struct OldResource {
     date: Option<String>,
 }
 
-fn project_5_data(tx: &Transaction<'_>, notices: &mut Vec<String>) -> Result<(), StoreFailure> {
+fn project_5_data(tx: &Transaction<'_>, up: &mut Upgrade<'_>) -> Result<(), StoreFailure> {
     let sql = || fail("migración 5");
     for (key, value) in [
         ("file_kind", FileKind::Project.key().to_string()),
@@ -419,8 +441,23 @@ fn project_5_data(tx: &Transaction<'_>, notices: &mut Vec<String>) -> Result<(),
         return Ok(());
     };
     let exchange_rate = dec_from_sql(&rate, "tipo de cambio")?;
-    let financial = FinancialSettings { currency, secondary_currency, exchange_rate, ..FinancialSettings::default() };
-    let (set, converted) = CurrencySet::from_financial(&financial);
+    let mut financial = FinancialSettings { currency, secondary_currency, exchange_rate, ..Default::default() };
+    let asked = financial.currency.trim().is_empty();
+    if asked {
+        up.missing = Some(missing_currency(tx, &financial)?);
+        financial.currency = match up.unstated {
+            Unstated::Ask => return Err(StoreFailure(NO_CURRENCY.into())),
+            Unstated::Chosen(code) => code.to_string(),
+            Unstated::Leave => NOT_STATED.to_string(),
+        };
+        // La misma moneda escrita distinto («usd») no es otra.
+        if let Some(s) = financial.secondary_currency.as_mut().filter(|s| s.trim() != financial.currency)
+            && s.trim().eq_ignore_ascii_case(&financial.currency)
+        {
+            s.clone_from(&financial.currency);
+        }
+    }
+    let (set, converted) = CurrencySet::from_financial(&financial).ok_or_else(|| StoreFailure(NO_CURRENCY.into()))?;
     for role in CurrencyRole::ALL {
         let Some(c) = set.get(role) else { continue };
         tx.execute(
@@ -429,11 +466,13 @@ fn project_5_data(tx: &Transaction<'_>, notices: &mut Vec<String>) -> Result<(),
         )
         .map_err(sql())?;
     }
-    let missing_currency =
-        if financial.currency.trim().is_empty() { Some(missing_currency_notice(tx, &set.project.code)?) } else { None };
     if let Some(f) = &set.foreign {
         let base = &set.project.code;
-        notices.push(if converted {
+        up.notices.push(if asked && f.code == *base {
+            format!(
+                "La moneda secundaria es la misma que se eligió para la obra ({base}): su tipo de cambio es 1. El que tenía capturado, {rate}, ya no se usa."
+            )
+        } else if converted {
             format!(
                 "Revise el tipo de cambio de {0}: ahora se guarda como {1} {0} por 1 {base} (antes, {rate} {base} por 1 {0}). Ningún importe cambia. Se corrige en Datos de la obra › Monedas.",
                 f.code, f.factor
@@ -538,14 +577,12 @@ fn project_5_data(tx: &Transaction<'_>, notices: &mut Vec<String>) -> Result<(),
     }
     if !undated.is_empty() {
         let list = undated.iter().take(5).map(|c| format!("«{c}»")).collect::<Vec<_>>().join(", ");
-        notices.push(format!(
+        up.notices.push(format!(
             "{} recurso(s) tenían costo sin fecha ({list}{}): se les puso la de hoy, porque ahora todo precio lleva fecha.",
             undated.len(),
             if undated.len() > 5 { "…" } else { "" }
         ));
     }
-    // Al final: la barra de estado enseña el último aviso, y este es el que más pesa.
-    notices.extend(missing_currency.into_iter().flatten());
     Ok(())
 }
 
@@ -570,8 +607,8 @@ mod tests {
         for (kind, versions) in [(FileKind::Project, vec![1, 2, 3, 4, 5]), (FileKind::Library, vec![1])] {
             let mut c = open_in_memory().unwrap();
             let tx = c.transaction().unwrap();
-            assert_eq!(migrate(&tx, kind, &mut Vec::new()).unwrap(), versions);
-            assert!(migrate(&tx, kind, &mut Vec::new()).unwrap().is_empty());
+            assert_eq!(migrate(&tx, kind, &mut Upgrade::default()).unwrap(), versions);
+            assert!(migrate(&tx, kind, &mut Upgrade::default()).unwrap().is_empty());
             verify_schema(&tx, kind).unwrap();
             tx.commit().unwrap();
             assert_eq!(current_version(&c).unwrap(), latest_version(kind));

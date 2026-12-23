@@ -59,6 +59,17 @@ pub(crate) fn check(c: &mut Vec<(String, bool)>, what: impl Into<String>, ok: bo
     c.push((what.into(), ok));
 }
 
+/// Obra que escribió el programa de M1.1 con la moneda vacía (datos ficticios).
+pub const WITHOUT_CURRENCY: &[u8] = include_bytes!("../../neodapus-store/tests/datos/m11-sin-moneda.neodapus");
+
+/// Copia de esa obra en `dir`.
+pub fn project_without_currency(dir: &std::path::Path) -> PathBuf {
+    let path = dir.join(format!("Obra de M1.1.{}", neodapus_app::PROJECT_FILE_EXTENSION));
+    let _ = std::fs::create_dir_all(dir);
+    let _ = std::fs::write(&path, WITHOUT_CURRENCY);
+    path
+}
+
 impl ScreenshotScript {
     pub fn new(dir: PathBuf) -> Self {
         let steps = vec![
@@ -410,6 +421,7 @@ impl ScreenshotScript {
             Step { name: "42_costo_final_con_error", size: None, setup: m12::cost_error },
             Step { name: "43_monedas_version_congelada", size: None, setup: m12::frozen_version },
             Step { name: "44_monedas_importes_que_no_se_convierten", size: None, setup: m12::other_currency },
+            Step { name: "45_moneda_de_una_obra_que_no_la_dice", size: None, setup: m12::missing_currency },
         ];
         Self {
             dir,
@@ -1034,6 +1046,17 @@ mod m12 {
         let impact = open_with_dollars(app);
         let ok = impact.blocked.is_empty() && impact.kept.len() == 3;
         check(c, "Moneda de la obra a USD: enumera precios de la hoja, de versiones y fórmulas", ok);
+    }
+
+    pub fn missing_currency(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+        app.dialogs.project = None;
+        app.session = None;
+        let path = super::project_without_currency(&std::env::temp_dir().join("neodapus-capturas"));
+        app.dispatch(ctx, Action::OpenPath(path.clone()));
+        let asked = app.dialogs.currency.as_ref().map(|d| (d.code(), d.missing.frozen_versions));
+        check(c, "Obra sin moneda: la pregunta, con MXN sugerida", asked == Some((Some("MXN".into()), 1)));
+        let intact = std::fs::read(&path).is_ok_and(|b| b == super::WITHOUT_CURRENCY);
+        check(c, "Obra sin moneda: no se abre y el archivo no cambia al preguntar", app.session.is_none() && intact);
     }
 
     pub fn cost_error(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {

@@ -548,7 +548,7 @@ fn expected(kind: FileKind) -> Result<&'static [SchemaObject], StoreFailure> {
     }
     let mut conn = crate::connection::open_in_memory()?;
     let tx = conn.transaction().map_err(fail("esquema"))?;
-    crate::migrations::migrate(&tx, kind, &mut Vec::new())?;
+    crate::migrations::migrate(&tx, kind, &mut Default::default())?;
     let v = schema_objects(&tx, kind).map_err(fail("esquema"))?;
     Ok(cell.get_or_init(|| v))
 }

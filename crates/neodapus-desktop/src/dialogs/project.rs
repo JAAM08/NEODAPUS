@@ -202,7 +202,7 @@ impl ProjectDialog {
         text.insert("tax", info.financial.tax_rate.0.to_string());
         text.insert("indicator", info.financial.indicator_rate.0.to_string());
         text.insert("levels", info.level_labels.join(", "));
-        let currencies = CurrencySet::from_financial(&info.financial).0.described();
+        let currencies = CurrencySet::default().described();
         Self {
             money: CurrencyDraft::new(&currencies),
             currencies,
@@ -302,20 +302,19 @@ impl ProjectDialog {
     /// Importa los parámetros de `source` sobre lo capturado en el diálogo
     /// (sin aplicarlos todavía: se aplican al aceptar). `sheet` es la hoja
     /// actual de la obra.
-    pub fn apply_import(
-        &mut self,
-        source: &neodapus_app::ProjectDocument,
-        sheet: &SheetSettings,
-    ) -> Result<(), String> {
+    pub fn apply_import(&mut self, source: &neodapus_app::Peek, sheet: &SheetSettings) -> Result<(), String> {
         let current = self.build().map_err(|e| format!("corrija primero: {}", e.join("; ")))?;
         let base_sheet = self.imported_sheet.clone().unwrap_or_else(|| sheet.clone());
         let r = neodapus_app::params::import_parameters(&current, &base_sheet, source).map_err(|e| e.to_string())?;
         let section = self.section;
         let mut fresh = ProjectDialog::new(r.info).at(section);
         fresh.currencies = self.currencies.clone();
-        fresh.money = CurrencyDraft::new(&r.currencies);
+        fresh.money = r.currencies.as_ref().map_or_else(|| self.money.clone(), CurrencyDraft::new);
         fresh.imported_formulas = Some(r.formulas);
-        let mut note = format!("Parámetros importados de «{}».", source.info.name);
+        let mut note = format!("Parámetros importados de «{}».", source.info().name);
+        if r.currencies.is_none() {
+            note.push_str(" Esa obra no dice su moneda: se conservan las monedas de esta.");
+        }
         if !r.fields_imported.is_empty() {
             note.push_str(&format!(" Campos nuevos: {}.", r.fields_imported.join(", ")));
         }
@@ -1035,6 +1034,8 @@ fn preview_ui(ui: &mut egui::Ui, pal: &Palette, p: &CurrencyPreview, old: &Curre
 
 #[cfg(test)]
 mod tests {
+    use neodapus_app::Peek;
+
     use super::*;
 
     #[test]
@@ -1138,7 +1139,7 @@ mod tests {
         let prices = |d: &ProjectDocument| d.budget.concepts().iter().map(|n| n.unit_price).collect::<Vec<_>>();
         let before = prices(&doc);
         let mut d = ProjectDialog::for_doc(&doc).at(Section::Project);
-        d.apply_import(&source, &doc.sheet).unwrap();
+        d.apply_import(&Peek::new(source.clone(), true), &doc.sheet).unwrap();
         let e = d.accept(&doc).unwrap_err();
         assert!(e[0].contains("no se convierten"), "{e:?}");
         assert!(d.section == Section::Currencies, "lleva a donde se ve qué cambiaría");
@@ -1173,12 +1174,27 @@ mod tests {
         typed.money.national = Currency::described("MXN", Decimal::ONE);
         // Importando las monedas de otra obra.
         let mut imported = ProjectDialog::for_doc(&doc);
-        imported.apply_import(&demo(), &doc.sheet).unwrap();
+        imported.apply_import(&Peek::new(demo(), true), &doc.sheet).unwrap();
         for mut d in [typed, imported] {
             d.kept_for = Some(d.money.clone());
             let e = d.accept(&doc).unwrap_err();
             assert!(e[0].contains("«Contrato» tiene sus precios en PESOS"), "{e:?}");
         }
+    }
+
+    #[test]
+    fn importing_from_a_project_without_a_currency_keeps_the_ones_of_this_project() {
+        let mut source = demo();
+        source.info.rounding.unit_price_decimals = 4;
+        let mut doc = ProjectDocument::new(ProjectInfo::default());
+        doc.catalog.currencies.foreign = Some(Currency::described("EUR", Decimal::new(5, 2)));
+        let before = doc.catalog.currencies.clone();
+        let mut d = ProjectDialog::for_doc(&doc);
+        d.apply_import(&Peek::new(source, false), &doc.sheet).unwrap();
+        assert!(d.import_note.as_ref().unwrap().contains("no dice su moneda"));
+        d.accept(&doc).unwrap().apply(&mut doc).unwrap();
+        assert_eq!(doc.catalog.currencies, before);
+        assert_eq!(doc.info.rounding.unit_price_decimals, 4);
     }
 
     #[test]
@@ -1190,7 +1206,7 @@ mod tests {
         let mut doc = ProjectDocument::new(ProjectInfo::default());
         let before = doc.clone();
         let mut d = ProjectDialog::for_doc(&doc);
-        d.apply_import(&source, &doc.sheet).unwrap();
+        d.apply_import(&Peek::new(source.clone(), true), &doc.sheet).unwrap();
         let (inverse, _) = d.accept(&doc).unwrap().apply(&mut doc).unwrap();
         assert_eq!(doc.catalog.currencies, source.catalog.currencies);
         assert_eq!(doc.catalog.formulas, source.catalog.formulas);
