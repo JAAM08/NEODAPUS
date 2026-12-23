@@ -9,7 +9,7 @@ cuando M1 se cierre.
 |-------|--------|--------|
 | M1.0 | Aplicación base | Aprobada (19/12/2026) |
 | M1.1 | Obra y hoja de presupuesto | **APROBADA Y CERRADA** (21/12/2026) |
-| M1.2 | Catálogos de recursos | En curso: M1.2.1 cerrada (23/12/2026) |
+| M1.2 | Catálogos de recursos | En curso: M1.2.1 y M1.2.2 cerradas (23/12/2026) |
 | M1.3 | Matrices y análisis de precios unitarios | — |
 | M1.4 | Mano de obra: salario real y cuadrillas | — |
 | M1.5 | Maquinaria: costo horario | — |
@@ -81,7 +81,7 @@ orden, cada una con la revisión de Antonio antes de la siguiente:
 | Entrega | Estado |
 |---|---|
 | M1.2.1 Modelo de datos, migraciones y tipos de archivo | **APROBADA Y CERRADA** (23/12/2026), `c494625` (`ENTREGA_M1.2.1.md`) |
-| M1.2.2 Tres monedas y fórmulas de costo | `6078d0f` en verde en Linux y Windows; correcciones de D-066 probadas en Linux (23/12/2026), falta revisar Windows y la revisión de Antonio (`ENTREGA_M1.2.2.md`) |
+| M1.2.2 Tres monedas y fórmulas de costo | **APROBADA Y CERRADA** (23/12/2026), `89bf675` (`ENTREGA_M1.2.2.md`) |
 | M1.2.3 a M1.2.9 | Sin iniciar |
 
 ## M1.3 · Matrices y análisis de precios unitarios
