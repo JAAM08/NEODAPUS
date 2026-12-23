@@ -1150,6 +1150,31 @@ mod tests {
     }
 
     #[test]
+    fn a_frozen_version_with_a_malformed_code_stops_the_dialog_and_the_import() {
+        let mut doc = demo();
+        for c in [&mut doc.catalog.currencies.project, &mut doc.catalog.currencies.national] {
+            c.code = "PESOS".into();
+        }
+        let now = chrono::NaiveDate::from_ymd_opt(2027, 1, 5).unwrap().and_hms_opt(8, 0, 0).unwrap();
+        let kind = neodapus_domain::VersionKind::Contract;
+        neodapus_app::versions::snapshot(&doc, kind, "Contrato", "", now).unwrap().apply(&mut doc).unwrap();
+        let id = doc.versions.all()[0].id;
+        Command::FreezeVersion { id, frozen: true }.apply(&mut doc).unwrap();
+        // Escribiendo el código y con la casilla marcada.
+        let mut typed = ProjectDialog::for_doc(&doc);
+        typed.money.project = Currency::described("MXN", Decimal::ONE);
+        typed.money.national = Currency::described("MXN", Decimal::ONE);
+        // Importando las monedas de otra obra.
+        let mut imported = ProjectDialog::for_doc(&doc);
+        imported.apply_import(&demo(), &doc.sheet).unwrap();
+        for mut d in [typed, imported] {
+            d.kept_for = Some(d.money.clone());
+            let e = d.accept(&doc).unwrap_err();
+            assert!(e[0].contains("«Contrato» tiene sus precios en PESOS"), "{e:?}");
+        }
+    }
+
+    #[test]
     fn imported_currencies_and_formulas_are_applied_on_accept() {
         use neodapus_domain::{CostPart, ResourceKind};
         let mut source = demo();

@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::budget::MAX_ID;
 use crate::check::check_text;
-use crate::currency::{CostFormulaSet, CostPart, CurrencyRole, CurrencySet, names_a_currency};
+use crate::currency::{CostFormulaSet, CostPart, CurrencyRole, CurrencySet};
 use crate::error::DomainError;
 use crate::family::FamilyTree;
 use crate::money::RoundingStrategy;
@@ -436,7 +436,8 @@ impl Catalog {
     /// Motivos por los que no se pueden poner esas monedas: algo se quedaría sin la
     /// suya. Una cotización es lo que ofreció un proveedor y solo guarda si está
     /// en la nacional o en la extranjera; con otro código diría algo que nadie
-    /// ofreció, igual que si se quitara su moneda (D-070).
+    /// ofreció, igual que si se quitara su moneda. Vale también si está anulada o
+    /// si el código anterior está mal escrito (D-070).
     pub fn currency_blocks(&self, new: &CurrencySet) -> Vec<String> {
         let mut out = Vec::new();
         let removed = new.foreign.is_none();
@@ -457,7 +458,7 @@ impl Catalog {
             }
             if removed && part == CostPart::Foreign {
                 out.push(format!("no se puede quitar la moneda extranjera: {quotes} cotización(es) están en ella"));
-            } else if let Some((old, new)) = self.currencies.replaced(new, role).filter(|(o, _)| names_a_currency(o)) {
+            } else if let Some((old, new)) = self.currencies.replaced(new, role) {
                 out.push(format!(
                     "no se puede cambiar la moneda {} de {old} a {new}: {quotes} cotización(es) están en {old}",
                     part.key()

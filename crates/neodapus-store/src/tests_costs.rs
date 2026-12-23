@@ -337,6 +337,63 @@ fn an_accepted_change_of_currency_code_leaves_every_stored_amount_as_it_was() {
     assert!(s.execute(back).unwrap_err().to_string().contains("versión congelada"));
 }
 
+/// Una obra de M1.1 con un código que no es de tres letras, desde su archivo: con un
+/// documento protegido no se puede cambiar; sin él sí, con la casilla.
+#[test]
+fn an_old_file_with_a_malformed_code_protects_its_documents_too() {
+    let dir = tempfile::tempdir().unwrap();
+    let pesos_to_mxn = |s: &Session| {
+        let old = &s.doc().catalog.currencies;
+        assert_eq!((old.project.code.as_str(), old.national.code.as_str()), ("PESOS", "PESOS"));
+        let set = CurrencySet {
+            project: Currency::described("MXN", 1.into()),
+            national: Currency::described("MXN", 1.into()),
+            foreign: old.foreign.clone(),
+        };
+        Command::SetCurrencies { set: Box::new(set), keep_amounts: true }
+    };
+    // Versión congelada con precios, en un archivo de esquema 4.
+    let mut doc = rich_document();
+    doc.info.financial.currency = "PESOS".into();
+    doc.info.financial.secondary_currency = None;
+    for v in doc.versions.all().iter().map(|v| v.id).collect::<Vec<_>>() {
+        doc.versions.set_frozen(v, true).unwrap();
+    }
+    for frozen in [true, false] {
+        if !frozen {
+            for v in doc.versions.all().iter().map(|v| v.id).collect::<Vec<_>>() {
+                doc.versions.set_frozen(v, false).unwrap();
+            }
+        }
+        let (new, old) =
+            (dir.path().join(format!("n{frozen}.neodapus")), dir.path().join(format!("v{frozen}.neodapus")));
+        SqliteStore.save(&new, &doc).unwrap();
+        write_as_schema(&new, &old, 4);
+        let mut s = Session::open(&SqliteStore, &old).unwrap();
+        let before = s.doc().clone();
+        let result = s.execute(pesos_to_mxn(&s));
+        if frozen {
+            let e = result.unwrap_err().to_string();
+            assert!(e.contains("versión congelada") && e.contains("PESOS"), "{e}");
+            assert_eq!(s.doc(), &before);
+        } else {
+            result.unwrap();
+        }
+    }
+    // Cotización nacional, en un archivo ya actualizado.
+    let path = dir.path().join("cotizacion.neodapus");
+    let mut doc = project(rich_catalog(FileKind::Project));
+    for c in [&mut doc.catalog.currencies.project, &mut doc.catalog.currencies.national] {
+        *c = Currency::described("PESOS", 1.into());
+    }
+    SqliteStore.save(&path, &doc).unwrap();
+    let mut s = reopen(&path);
+    let before = s.doc().clone();
+    let e = s.execute(pesos_to_mxn(&s)).unwrap_err().to_string();
+    assert!(e.contains("1 cotización(es) están en PESOS"), "{e}");
+    assert_eq!(s.doc(), &before);
+}
+
 /// Contenido de cada tabla del archivo, como texto.
 fn tables(path: &Path) -> std::collections::BTreeMap<String, Vec<String>> {
     let c = conn(path);

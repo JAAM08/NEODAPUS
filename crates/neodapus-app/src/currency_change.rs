@@ -6,9 +6,7 @@
 use std::fmt;
 
 use neodapus_calc::resource_cost::formulas_tied_to_the_currency;
-use neodapus_domain::{
-    Budget, CurrencyRole, CurrencySet, CustomFieldKind, Money, PriceOrigin, ResourceFieldKind, names_a_currency,
-};
+use neodapus_domain::{Budget, CurrencyRole, CurrencySet, CustomFieldKind, Money, PriceOrigin, ResourceFieldKind};
 
 use crate::document::ProjectDocument;
 
@@ -115,11 +113,9 @@ pub fn currency_impact(doc: &ProjectDocument, new: &CurrencySet) -> CurrencyImpa
 
     if let Some((from, to)) = replaced(obra) {
         // Una versión congelada es el presupuesto que se presentó o se contrató y no
-        // guarda su moneda. Si el código anterior no nombra una, no hay qué perder.
+        // guarda su moneda. Da igual cómo esté escrito el código anterior.
         let mut frozen = versions(true).filter(|v| unit_prices(&v.budget, None) > 0);
-        if names_a_currency(&from)
-            && let Some(v) = frozen.next()
-        {
+        if let Some(v) = frozen.next() {
             let more = match frozen.count() {
                 0 => String::new(),
                 n => format!(" y {n} más"),
@@ -416,15 +412,46 @@ mod tests {
         change(usd, false).apply(&mut empty).unwrap();
     }
 
-    #[test]
-    fn a_code_of_a_previous_version_that_names_no_currency_can_be_corrected() {
+    /// La obra de las pruebas con un código de M1.1 que no es de tres letras.
+    fn pesos() -> ProjectDocument {
         let mut d = doc();
         for c in [&mut d.catalog.currencies.project, &mut d.catalog.currencies.national] {
             c.code = "PESOS".into();
         }
-        version(&mut d, "Contrato", true);
+        d
+    }
+
+    /// Un código mal escrito no abre una excepción: los documentos impiden cambiarlo.
+    #[test]
+    fn a_malformed_code_does_not_open_a_way_around_the_protected_documents() {
         let mxn = currencies("MXN", ("MXN", dec!(1)), ("USD", dec!(0.05)));
-        // No se pierde ninguna moneda, pero el usuario tiene que decir que era esa.
+        // Cotización nacional, vigente y anulada.
+        let mut d = pesos();
+        quote(&mut d, CostPart::National);
+        assert_blocked(&d, &mxn, &["moneda nacional de PESOS a MXN", "1 cotización(es) están en PESOS"]);
+        let q = d.catalog.quotes.all()[0].clone();
+        d.catalog.quotes.replace(Quote { voided: true, ..q }).unwrap();
+        assert_blocked(&d, &mxn, &["1 cotización(es) están en PESOS"]);
+        // Cotización extranjera con un código igual de mal escrito.
+        let mut d = doc();
+        d.catalog.currencies.foreign.as_mut().unwrap().code = "DÓLAR".into();
+        quote(&mut d, CostPart::Foreign);
+        assert_blocked(&d, &mxn, &["moneda extranjera de DÓLAR a USD", "1 cotización(es) están en DÓLAR"]);
+        // Versión congelada con precios.
+        let mut d = pesos();
+        version(&mut d, "Contrato", true);
+        assert_blocked(&d, &mxn, &["de PESOS a MXN", "la versión congelada «Contrato» tiene sus precios en PESOS"]);
+        // Los dos motivos juntos.
+        quote(&mut d, CostPart::National);
+        assert_blocked(&d, &mxn, &["cotización", "congelada"]);
+    }
+
+    /// Sin cotizaciones en esa moneda ni versiones congeladas con precios, el código
+    /// se puede corregir, con la casilla.
+    #[test]
+    fn a_code_of_a_previous_version_that_names_no_currency_can_be_corrected() {
+        let mut d = pesos();
+        let mxn = currencies("MXN", ("MXN", dec!(1)), ("USD", dec!(0.05)));
         assert!(kept(&d, &mxn).iter().any(|k| k.ends_with("de PESOS a MXN")));
         assert!(change(mxn.clone(), false).apply(&mut d).is_err());
         change(mxn, true).apply(&mut d).unwrap();

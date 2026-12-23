@@ -148,13 +148,6 @@ impl Default for CurrencySet {
     }
 }
 
-/// `true` si el código tiene la forma de ISO 4217: tres letras. Otro texto
-/// («PESOS», de una obra de M1.1) no dice con certeza de qué moneda se trata.
-pub fn names_a_currency(code: &str) -> bool {
-    let code = code.trim();
-    code.len() == 3 && code.bytes().all(|b| b.is_ascii_alphabetic())
-}
-
 impl CurrencySet {
     pub fn get(&self, role: CurrencyRole) -> Option<&Currency> {
         match role {
@@ -225,7 +218,7 @@ impl CurrencySet {
     pub fn check_form(&self) -> Result<(), DomainError> {
         self.check()?;
         for c in CurrencyRole::ALL.iter().filter_map(|r| self.get(*r)) {
-            if !names_a_currency(&c.code) || c.code != c.code.to_uppercase() {
+            if c.code.len() != 3 || !c.code.bytes().all(|b| b.is_ascii_uppercase()) {
                 return Err(DomainError::InvalidValue {
                     field: "código de moneda",
                     reason: format!("son tres letras, como MXN, USD o EUR («{}»)", c.code),

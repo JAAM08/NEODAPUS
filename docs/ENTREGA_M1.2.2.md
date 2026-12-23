@@ -1,8 +1,8 @@
 # Entrega M1.2.2 · Tres monedas y fórmulas de costo
 
 > **Estado: pendiente de la nueva revisión de Antonio.** El commit `6078d0f` pasó
-> la CI en Linux y Windows. La corrección de D-066 (§3) está probada en Linux y
-> falta probarla en Windows. Diseño aprobado: `DISEÑO_M1.2.md`, revisión 2.4 (`cd446ef`), §10. M1.2.3 no
+> la CI en Linux y Windows. Las dos correcciones de D-066 (§3) están probadas en
+> Linux; sus pruebas de Windows no se han revisado. Diseño aprobado: `DISEÑO_M1.2.md`, revisión 2.4 (`cd446ef`), §10. M1.2.3 no
 > está iniciada.
 
 ## 1. Resultado
@@ -63,7 +63,16 @@ cotizaciones y con las versiones guardadas.
 
 **Regla (D-070).** Ningún importe se convierte, como ya decía D-066. Se advierte y se
 cuenta lo que el usuario puede volver a capturar, y hay que aceptarlo con una
-casilla. Se rechaza cuando el importe es un documento y no guarda su moneda.
+casilla. Se rechaza cuando el importe es un documento y no guarda su moneda, sin
+excepciones.
+
+**Segundo hallazgo de Antonio (23/12/2026), bloqueante.** En `902a37b` los rechazos
+solo valían si el código anterior tenía tres letras. Una obra de M1.1 con el código
+«PESOS» y una cotización o una versión congelada con precios podía pasar a MXN: esos
+importes ni impedían el cambio ni aparecían entre los que hay que aceptar. Se
+reprodujo con pruebas, primero con la cotización y luego con la versión congelada, y
+se quitó la condición en los dos lugares (`currency_blocks` y `currency_impact`). La
+función que la permitía ya no existe. Los demás importes se tratan igual que antes.
 
 | Importe guardado | Su moneda la da | Al cambiar ese código | Por qué |
 |---|---|---|---|
@@ -96,15 +105,19 @@ por la página Monedas.
 | app `amounts_change_currency_only_if_it_is_accepted_and_no_number_moves` | Sin aceptar no cambia nada, tampoco dentro de otra acción; aceptado, solo cambian las monedas; el historial sigue en la suya; deshacer y rehacer | Pasa | Pendiente |
 | app `a_quote_never_changes_its_currency` | Se rechaza con cotizaciones nacionales, extranjeras y anuladas; los factores y las otras monedas sí cambian; los tres precios quedan iguales | Pasa | Pendiente |
 | app `a_frozen_version_keeps_the_currency_of_the_project` | Se rechaza con una versión congelada con precios | Pasa | Pendiente |
-| app `a_code_of_a_previous_version_that_names_no_currency_can_be_corrected` | «PESOS» se puede corregir a MXN, con la casilla | Pasa | Pendiente |
+| app `a_malformed_code_does_not_open_a_way_around_the_protected_documents` | Con «PESOS» o «DÓLAR», una cotización nacional, extranjera o anulada y una versión congelada también lo impiden | Pasa | Pendiente |
+| store `an_old_file_with_a_malformed_code_protects_its_documents_too` | Lo mismo desde el archivo: una obra de esquema 4 con versión congelada y una ya actualizada con cotización | Pasa | Pendiente |
+| escritorio `a_frozen_version_with_a_malformed_code_stops_the_dialog_and_the_import` | Lo mismo en Datos de la obra y al importar parámetros, con la casilla marcada | Pasa | Pendiente |
+| app `a_code_of_a_previous_version_that_names_no_currency_can_be_corrected` | Sin esos documentos, «PESOS» se puede corregir a MXN, con la casilla | Pasa | Pendiente |
 | app `numbers_that_may_be_money_are_mentioned` | Los campos con números se mencionan | Pasa | Pendiente |
 | calc `a_formula_is_tied_to_the_currency_unless_it_is_proportional` | Qué fórmulas cuentan | Pasa | Pendiente |
 | store `an_accepted_change_of_currency_code_leaves_every_stored_amount_as_it_was` | En el archivo, tabla por tabla, solo cambia `currency`; los rechazos se mantienen después de abrir | Pasa | Pendiente |
 | escritorio `importing_another_currency_does_not_change_the_prices_silently` | El camino de «Importar parámetros» | Pasa | Pendiente |
 | Prueba de uso, pasos u39 a u41 | Con teclado y ratón: aviso, rechazo sin casilla, aceptación y Ctrl+Z | Pasa | Pendiente |
 
-Se quitó cada parte de la corrección por separado, seis en total, y en todos los
-casos fallaron al menos dos pruebas.
+Se quitó cada parte de la primera corrección por separado, seis en total, y en todos
+los casos fallaron al menos dos pruebas. Al volver a poner la excepción de «PESOS»
+fallan dos pruebas si es en las cotizaciones y tres si es en las versiones.
 
 **Frente al diseño aprobado (rev. 2.4).** RN‑16 dice que cambiar una moneda «es un
 comando que se deshace» y no agrega registros al historial, y así sigue siendo. El
@@ -115,6 +128,17 @@ limitan y Antonio tiene que confirmarlos. No se cambió el documento del diseño
 moneda ya no se puede corregir, aunque estuviera mal escrito. Guardar la moneda
 dentro de cada versión y de cada cotización quitaría esa limitación, pero cambia el
 formato del archivo.
+
+**Dos casos que se encontraron al revisar otras rutas y no se cambiaron,** porque
+están fuera de lo pedido:
+
+1. **Obra con código mal escrito y documentos protegidos.** Todo cambio de monedas
+   exige códigos de tres letras. Como el de esa obra ya no se puede corregir,
+   tampoco puede cambiar sus factores ni agregar una moneda extranjera. Se
+   resolvería exigiendo las tres letras solo a los códigos que cambian.
+2. **Obra de M1.1 con la moneda vacía.** Al abrirla queda en MXN sin aviso, desde
+   M1.2.1. No sustituye a otra moneda, pero le pone una a los precios de una versión
+   congelada. Se resolvería con un aviso al abrir.
 
 ## 4. Revisión propia contra los hallazgos anteriores
 
@@ -143,11 +167,16 @@ Corrida 51451566908 de GitHub Actions, 4 de 4 trabajos correctos:
 | Recorrido de la interfaz (Linux) | Recorrido 68 de 68; prueba de uso 121 de 121 |
 | Prueba del .exe en Windows | Recorrido 68 de 68; prueba de uso 121 de 121 |
 
-**Con la corrección de D-066,** en el equipo de desarrollo (Linux, 23/12/2026):
+**Commit `902a37b24ce8be93a080577592ac5bcfb5bf0c53`,** la primera corrección de D-066.
+Corrida 51456180347: los dos trabajos de Linux, correctos (283 pruebas, recorrido 70
+de 70 y prueba de uso 126 de 126). Los de Windows quedaron corriendo y no se
+esperaron, por indicación de Antonio.
+
+**Con la segunda corrección,** en el equipo de desarrollo (Linux, 23/12/2026):
 
 - Formato y Clippy con `-D warnings`: sin avisos.
-- `cargo test --workspace --locked`: 283 pruebas pasan, ninguna falla (dominio 74,
-  cálculo 26, servicios 68, persistencia 97, escritorio 18). M1.2.1 cerró con 245.
+- `cargo test --workspace --locked`: 286 pruebas pasan, ninguna falla (dominio 74,
+  cálculo 26, servicios 69, persistencia 98, escritorio 19). M1.2.1 cerró con 245.
 - Recorrido de la interfaz 70 de 70 y prueba de uso 126 de 126 con el ejecutable
   (M1.2.1 cerró con 62 y 99).
 - **Mini Súper:** 47 conceptos, $402,567.80, al centavo. Usa datos privados que no
@@ -155,7 +184,7 @@ Corrida 51451566908 de GitHub Actions, 4 de 4 trabajos correctos:
 - Con 10,000 recursos y fórmulas en las dos partes, recalcular todos los costos
   tarda 12 ms (compilación optimizada, medido antes de la corrección, que no toca
   ese cálculo).
-- **Windows: pendiente.** Se prueba en la CI al subir el commit de la corrección.
+- **Windows: sin revisar** para ninguna de las dos correcciones.
 
 Las pruebas de persistencia duraron 726 s en Windows. Es la duración de esa suite,
 no la de un guardado (ver `ENTREGA_M1.2.1.md` §4).
