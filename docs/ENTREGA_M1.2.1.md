@@ -1,7 +1,7 @@
 # Entrega M1.2.1 · Modelo de datos, migraciones y tipos de archivo
 
-> **Estado: corregida tras la auditoría (C30 y C31, y el presupuesto cambiado
-> por otra sesión, D-061) y pendiente de aprobación.
+> **Estado: corregida tras la auditoría (C30, C31 y C32, y el presupuesto
+> cambiado por otra sesión, D-061) y pendiente de aprobación.
 > No está cerrada.** Diseño aprobado: `DISEÑO_M1.2.md`, revisión 2.4
 > (`cd446ef`). M1.2.2 no está iniciada.
 
@@ -42,7 +42,7 @@ vuelve a abrir el archivo. Resultados de la CI: ver §4.
 | **Apertura.** Trigger o índice quitado (uno por uno, todos), `code_norm` incoherente, clave temporal | `tests_files::a_file_changed_outside_the_program_is_rejected` | Pasa | Pasa |
 | Biblioteca abierta como obra y obra como biblioteca | `tests_files::a_library_is_not_a_project_and_the_other_way_around` | Pasa | Pasa |
 | Ida y vuelta sin pérdida de cada tabla con valores límite, en obra y en biblioteca | `tests_files::every_table_of_a_project_survives_with_its_limit_values`, `::a_library_is_created_read_and_saved_in_place` | Pasa | Pasa |
-| **Dos sesiones** sobre el mismo archivo (C31): ver §3 | `tests_conflict`, 15 pruebas | Pasa | Pasa |
+| **Dos sesiones** sobre el mismo archivo (C31): y archivos sin marca (C32): ver §3 | `tests_conflict`, 20 pruebas | Pasa | Pasa |
 | **Índice utilizable en cada llave foránea** (C30): ver §3 | `tests_files::every_foreign_key_of_the_catalog_has_an_index`, `::deleting_a_family_uses_the_index_by_parent_and_names_stay_unique` | Pasa | Pasa |
 | Mismo catálogo en los dos tipos de archivo (§8.5) | `tests_files::the_catalog_schema_is_the_same_in_both_file_types` | Pasa | Pasa |
 
@@ -122,6 +122,11 @@ nombre) y que al reabrir se pueda seguir trabajando.
 | `any_change_outside_the_catalog_by_another_session_is_kept` | 25 cambios de presupuesto, hoja, versiones y datos generales, uno junto con el catálogo, y las dos sesiones con el mismo precio (D-061) |
 | `a_save_by_another_session_that_changes_nothing_is_not_a_conflict` | Guardado ajeno sin cambios: se guarda normalmente |
 | `a_version_created_in_the_session_is_the_one_in_the_file` | Una versión recién creada no parece un cambio ajeno |
+| `a_library_without_its_token_is_not_an_empty_file` | C32: biblioteca con cotización y adjunto de otra sesión, sin marca, y sin marca ni identidad |
+| `a_project_without_its_main_row_is_not_an_empty_file` | C32: obra sin la fila `project`, luego sin marca y luego sin presupuesto, con el catálogo y los adjuntos todavía ahí |
+| `a_project_that_only_lost_its_token_is_compared_and_recovers_it` | C32: obra completa sin marca; se compara y, al guardar, la recupera |
+| `a_previous_schema_without_its_main_row_is_not_an_empty_file` | C32: obras de esquema 1 a 4 en las que solo quedan los recursos |
+| `a_file_is_blank_only_when_no_table_has_rows` | C32: con filas en una sola tabla, la que sea, el archivo no está vacío; el de cero bytes sí |
 | `a_session_saved_twice_keeps_knowing_what_it_wrote` | Una sola sesión nunca recibe un conflicto por lo que ella misma guardó |
 
 Para comprobar que las pruebas detectan la falla se quitó cada corrección por
@@ -131,8 +136,33 @@ otras dos cubren lo que no debe dar conflicto) y sin el índice, las dos de
 la del archivo sustituido, la de la versión anterior del programa y las dos de
 M1.1 que se nombran en §5.
 
+Con la regla anterior de C32 fallan tres: la de la biblioteca, la de la obra sin
+fila `project` y la de cada tabla.
+
 `two_sessions_on_the_same_file_never_lose_history`, de `a813442`, se sustituyó por
 estas: aceptaba que un cambio ajeno en la ficha se perdiera.
+
+### C32 · Un archivo sin marca de guardado se tomaba por vacío
+
+**Causa.** Antes de comparar, `conflict::check` dejaba pasar el guardado si
+faltaba `save_token` y el archivo «estaba vacío»; pero una biblioteca siempre se
+consideraba vacía, y una obra, con solo faltarle la fila `project`. Después se
+borraba el contenido y se escribía el documento de la sesión. Se reprodujo en
+`004f0d5` en los dos tipos de archivo: el guardado terminaba sin aviso y los datos
+de la otra sesión se perdían.
+
+**Corrección.** Un archivo está vacío solo si ninguna de sus tablas tiene filas, y
+se revisa antes de migrar. En cualquier otro caso, falte o no la marca, se compara
+el contenido con lo que conoce la sesión. Si es distinto, o si no se puede leer
+porque está incompleto, el guardado se rechaza y el archivo queda igual byte por
+byte.
+
+**Otros dos caminos que se encontraron y se corrigieron:**
+
+| Camino | Antes | Ahora |
+|---|---|---|
+| Abrir una biblioteca que perdió la marca, como pide el mensaje de conflicto | «No contiene datos de una biblioteca», aunque los tuviera | Abre con todo; al guardar recupera la marca y conserva su identidad |
+| Obra de esquema 1 a 4 con recursos y sin la fila `project` | La migración la trataba como vacía y no pasaba los recursos | Se rechaza y dice que faltan los datos generales |
 
 ## 4. Verificación general
 
@@ -156,14 +186,20 @@ Corrida 51122804788 de GitHub Actions, 4 de 4 trabajos correctos:
 Las 13 pruebas de `tests_conflict` y las dos de índices pasan en los dos sistemas.
 El commit que anota estos resultados solo cambia documentación.
 
-**Commit con el conflicto de presupuesto (D-061).** Probado en el equipo de
-desarrollo (Linux). En Windows y en la CI: pendiente de subir.
+**Commit con el conflicto de presupuesto (D-061),
+`004f0d594f042bb48c8a3ea542014aecd81cc0e2`.** Corrida 51428142769 de GitHub
+Actions, 4 de 4 trabajos correctos: 240 pruebas en Linux y 240 en Windows, ninguna
+falla; ejecutable Release compilado; recorrido 62 de 62 y prueba de uso 99 de 99
+en Linux y con el .exe en Windows.
+
+**Commit con la corrección de C32 (D-062).** Probado en el equipo de desarrollo
+(Linux). En Windows y en la CI: pendiente de subir.
 
 En el equipo de desarrollo (Linux, 23/12/2026):
 
 - Formato y Clippy con `-D warnings`: sin avisos.
-- `cargo test --workspace --locked`: 240 pruebas pasan, ninguna falla (dominio
-  71, cálculo 17, servicios 55, persistencia 85, escritorio 12). Las pruebas de
+- `cargo test --workspace --locked`: 245 pruebas pasan, ninguna falla (dominio
+  71, cálculo 17, servicios 55, persistencia 90, escritorio 12). Las pruebas de
   M1.1 siguen pasando, dos con otro resultado esperado (§5). Otras 3 no corren en esa orden: la ayuda de la prueba del
   corte, que la lanza la propia prueba; una medición de tiempos; y la del Mini
   Súper.
@@ -175,8 +211,8 @@ En el equipo de desarrollo (Linux, 23/12/2026):
   0.05 s, cambiar las 10,000 claves 0.6 s, eliminar 3,000 0.6 s.
 
 **Rendimiento en Windows: pendiente de medir.** Las pruebas de persistencia de la
-corrida 51113474292 duraron 234 s en Windows y las de la 51122804788, con las
-pruebas nuevas, 520 s. Es la duración de esa suite, con cientos de archivos y
+corrida 51113474292 duraron 234 s en Windows; las de la 51122804788, 520 s, y las
+de la 51428142769, 703 s, por las pruebas agregadas. Es la duración de esa suite, con cientos de archivos y
 guardados; no mide un guardado. El tiempo de guardado en una
 PC con Windows se mide aparte, en M1.2.9.
 

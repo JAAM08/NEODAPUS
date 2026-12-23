@@ -19,6 +19,7 @@ use crate::connection::open_rw;
 use crate::migrations::migrate;
 use crate::sqlite::{
     WriteMode, check_identity, clear_file, fail, full_token, meta, new_token, open_checked, write_identity, write_mode,
+    write_token,
 };
 
 const KIND: FileKind = FileKind::Library;
@@ -89,15 +90,16 @@ impl SqliteLibraryStore {
         let tx = conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(fail("no se pudo iniciar la transacción"))?;
+        let blank = conflict::is_blank(&tx)?;
         let applied = migrate(&tx, KIND, &mut Vec::new())?;
         tx.pragma_update(None, "application_id", crate::LIBRARY_APPLICATION_ID).map_err(fail("configuración"))?;
-        let on_disk = full_token(&tx)?;
+        let disk = conflict::OnDisk { token: full_token(&tx)?, blank, migrated: !applied.is_empty() };
         // Igual que en la obra: nada que otra sesión haya cambiado se pierde.
         if let Some(b) = base {
             let known = conflict::Known::Library(&b.doc.info, &b.doc.catalog);
-            conflict::check(&tx, on_disk.as_deref(), &b.token, known, !applied.is_empty(), CONTEXT)?;
+            conflict::check(&tx, &disk, &b.token, known, CONTEXT)?;
         }
-        let mode = write_mode(on_disk.as_deref(), base.map(|b| b.token.as_str()), !applied.is_empty());
+        let mode = write_mode(disk.token.as_deref(), base.map(|b| b.token.as_str()), disk.migrated);
         let token = new_token();
         let rows = if mode == WriteMode::Replace {
             clear_file(&tx, KIND).map_err(fail(CONTEXT))?;
@@ -115,8 +117,7 @@ impl SqliteLibraryStore {
             write_changes(&tx, known, &doc.catalog).map_err(|e| e.into_failure(CONTEXT))?
         };
         write_info(&tx, &doc.info).map_err(fail(CONTEXT))?;
-        tx.execute("UPDATE app_meta SET value = ?1 WHERE key = 'save_token'", [&token]).map_err(fail(CONTEXT))?;
-        let token = full_token(&tx)?.unwrap_or_default();
+        let token = write_token(&tx, &token, CONTEXT)?;
         tx.commit().map_err(fail("no se pudo confirmar el guardado"))?;
         compare_marks(&conn, &doc.catalog);
         Ok(SaveReport { incremental: mode == WriteMode::Changes, rows_written: rows, token })

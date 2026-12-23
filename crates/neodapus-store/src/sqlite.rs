@@ -623,9 +623,24 @@ pub(crate) enum WriteMode {
 }
 
 /// Marca que se entrega a la sesión: identidad del archivo y su último guardado.
+/// Si falta una de las dos, queda vacía; `None` solo si faltan ambas.
 pub(crate) fn full_token(conn: &Connection) -> Result<Option<String>, StoreFailure> {
-    let Some(token) = meta(conn, "save_token")? else { return Ok(None) };
-    Ok(Some(format!("{}/{token}", meta(conn, "file_uid")?.unwrap_or_default())))
+    let (uid, token) = (meta(conn, "file_uid")?, meta(conn, "save_token")?);
+    if uid.is_none() && token.is_none() {
+        return Ok(None);
+    }
+    Ok(Some(format!("{}/{}", uid.unwrap_or_default(), token.unwrap_or_default())))
+}
+
+/// Anota la marca de este guardado y devuelve la completa. La agrega si faltaba.
+pub(crate) fn write_token(tx: &Transaction<'_>, token: &str, context: &str) -> Result<String, StoreFailure> {
+    tx.execute(
+        "INSERT INTO app_meta (key, value) VALUES ('save_token', ?1)
+         ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+        [token],
+    )
+    .map_err(fail(context))?;
+    Ok(full_token(tx)?.unwrap_or_default())
 }
 
 /// Decide el modo: si es el mismo archivo que se leyó, se escribe en sitio. Que
@@ -654,20 +669,21 @@ impl SqliteStore {
         let tx = conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(fail("no se pudo iniciar la transacción"))?;
+        let blank = conflict::is_blank(&tx)?;
         let applied = migrate(&tx, kind, &mut Vec::new())?;
         if !applied.is_empty() {
             tracing::info!("esquema actualizado a {:?} en {}", applied, path.display());
         }
         tx.pragma_update(None, "application_id", crate::APPLICATION_ID).map_err(fail("configuración"))?;
-        let on_disk = full_token(&tx)?;
+        let disk = conflict::OnDisk { token: full_token(&tx)?, blank, migrated: !applied.is_empty() };
         // Antes de escribir nada: lo que otra sesión haya cambiado no se borra ni
         // se sobrescribe. Sin base es un archivo elegido por el usuario para
         // sustituirlo («Guardar como», obra nueva).
         if let Some(b) = base {
             let known = conflict::Known::Project(&b.doc);
-            conflict::check(&tx, on_disk.as_deref(), &b.token, known, !applied.is_empty(), CONTEXT)?;
+            conflict::check(&tx, &disk, &b.token, known, CONTEXT)?;
         }
-        let mode = write_mode(on_disk.as_deref(), base.map(|b| b.token.as_str()), !applied.is_empty());
+        let mode = write_mode(disk.token.as_deref(), base.map(|b| b.token.as_str()), disk.migrated);
         let token = new_token();
         if mode != WriteMode::Replace {
             // Si alguien quitó protecciones después de abrir, no se escribe.
@@ -684,8 +700,7 @@ impl SqliteStore {
                 rows
             }
         };
-        tx.execute("UPDATE app_meta SET value = ?1 WHERE key = 'save_token'", [&token]).map_err(fail(CONTEXT))?;
-        let token = full_token(&tx)?.unwrap_or_default();
+        let token = write_token(&tx, &token, CONTEXT)?;
         tx.commit().map_err(fail("no se pudo confirmar el guardado"))?;
         compare_marks(&conn, &doc.catalog);
         Ok(SaveReport { incremental: mode == WriteMode::Changes, rows_written: rows, token })

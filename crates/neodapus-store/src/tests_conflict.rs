@@ -749,3 +749,185 @@ fn a_session_saved_twice_keeps_knowing_what_it_wrote() {
     let doc: ProjectDocument = s.doc().clone();
     check_file(&path, &doc);
 }
+
+/// Quita la marca de guardado sin tocar nada más.
+const LOSE_TOKEN: &str = "DELETE FROM app_meta WHERE key = 'save_token'";
+
+fn blobs(path: &Path) -> Vec<(i64, Vec<u8>)> {
+    conn(path)
+        .prepare("SELECT attachment_id, data FROM attachment_blob ORDER BY attachment_id")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
+#[test]
+fn a_library_without_its_token_is_not_an_empty_file() {
+    // C32: B agrega una cotización con adjunto y guarda; después se pierde la marca.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sin marca.neodapuslib");
+    let doc = LibraryDocument { info: LibraryInfo::default(), catalog: rich_catalog(FileKind::Library) };
+    SqliteLibraryStore.save(&path, None, &doc).unwrap();
+    let (a, b) = (SqliteLibraryStore.open(&path).unwrap(), SqliteLibraryStore.open(&path).unwrap());
+    let mut b_doc = b.doc.clone();
+    let q = new_quote(&mut b_doc.catalog);
+    b_doc.catalog.attachments.add(pdf(AttachmentOwner::Quote(q))).unwrap();
+    SqliteLibraryStore.save(&path, Some(&b), &b_doc).unwrap();
+    // Sin la marca, y sin ella ni la identidad del archivo.
+    for sql in [LOSE_TOKEN, "DELETE FROM app_meta WHERE key IN ('save_token', 'file_uid')"] {
+        external(&path).execute_batch(sql).unwrap();
+        let (bytes, files) = (std::fs::read(&path).unwrap(), blobs(&path));
+        let mut a_doc = a.doc.clone();
+        unrelated(&mut a_doc.catalog);
+        let kept = a_doc.clone();
+        let e = SqliteLibraryStore.save(&path, Some(&a), &a_doc).unwrap_err().0;
+        assert!(e.contains(FOREIGN) && e.contains("cotizaciones: 1 alta"), "{e}");
+        assert!(e.contains("documentos adjuntos: 1 alta"), "{e}");
+        assert_eq!(a_doc, kept);
+        assert_eq!(std::fs::read(&path).unwrap(), bytes, "ni un byte");
+        assert_eq!(blobs(&path), files);
+        assert_eq!(files.len(), b_doc.catalog.attachments.all().len());
+        assert_eq!(orphans(&conn(&path)), 0);
+        if sql != LOSE_TOKEN {
+            break;
+        }
+        // Se puede abrir de nuevo, como pide el mensaje, y trae todo lo de B. Al
+        // guardar recupera su marca y sigue siendo el mismo archivo.
+        let again = SqliteLibraryStore.open(&path).unwrap();
+        assert_eq!((&again.doc, &again.file_uid), (&b_doc, &b.file_uid));
+        assert!(SqliteLibraryStore.save(&path, Some(&again), &again.doc).unwrap().incremental);
+        let fixed = SqliteLibraryStore.open(&path).unwrap();
+        assert_eq!((&fixed.doc, &fixed.file_uid), (&b_doc, &b.file_uid));
+        assert!(!fixed.token.ends_with('/'), "{}", fixed.token);
+    }
+}
+
+#[test]
+fn a_project_without_its_main_row_is_not_an_empty_file() {
+    // C32: sin la fila `project`, el catálogo y el presupuesto siguen ahí.
+    let (_dir, path) = shared_file();
+    let (a, b) = (open(&path), open(&path));
+    let mut b_doc = b.doc.clone();
+    b_doc.catalog.attachments.add(pdf(AttachmentOwner::Supplier(1))).unwrap();
+    SqliteStore.save_changes(&path, Some(&b), &b_doc).unwrap();
+    let mut session = Session::open(&SqliteStore, &path).unwrap();
+    edit_budget(&mut session, "De la sesión");
+    for sql in ["DELETE FROM project", LOSE_TOKEN, "DELETE FROM budget_node; DELETE FROM node_value"] {
+        tamper(&path, sql);
+        let (bytes, files) = (std::fs::read(&path).unwrap(), blobs(&path));
+        let mut a_doc = a.doc.clone();
+        unrelated(&mut a_doc.catalog);
+        let mut errors = vec![SqliteStore.save_changes(&path, Some(&a), &a_doc).unwrap_err().0];
+        // Mientras la marca sea la suya, la sesión que guardó al último sabe qué hay.
+        if sql != "DELETE FROM project" {
+            errors.push(session.save(&SqliteStore).unwrap_err().to_string());
+        }
+        for e in errors {
+            assert!(e.contains(FOREIGN) && e.contains("No se escribió nada"), "{sql}: {e}");
+        }
+        assert!(session.is_dirty());
+        assert_eq!(std::fs::read(&path).unwrap(), bytes, "{sql}: ni un byte");
+        assert_eq!(blobs(&path), files);
+        assert_eq!(files.len(), b_doc.catalog.attachments.all().len());
+    }
+}
+
+#[test]
+fn a_project_that_only_lost_its_token_is_compared_and_recovers_it() {
+    let (_dir, path) = shared_file();
+    let (a, b) = (open(&path), open(&path));
+    let mut b_doc = b.doc.clone();
+    new_concept(&mut b_doc, None);
+    SqliteStore.save_changes(&path, Some(&b), &b_doc).unwrap();
+    external(&path).execute_batch(LOSE_TOKEN).unwrap();
+    let bytes = std::fs::read(&path).unwrap();
+    let e = SqliteStore.save_changes(&path, Some(&a), &a.doc).unwrap_err().0;
+    assert!(e.contains(FOREIGN) && e.contains("elementos del presupuesto: 1 alta"), "{e}");
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    // Dos sesiones abren el archivo ya sin marca: tampoco se pierde nada.
+    let (mut c, mut d) = (Session::open(&SqliteStore, &path).unwrap(), open(&path));
+    d.doc.catalog.suppliers.add(Supplier::new("De D")).unwrap();
+    let first = open(&path);
+    SqliteStore.save_changes(&path, Some(&first), &d.doc).unwrap();
+    external(&path).execute_batch(LOSE_TOKEN).unwrap();
+    edit_budget(&mut c, "De C");
+    let e = c.save(&SqliteStore).unwrap_err().to_string();
+    assert!(e.contains("proveedores: 1 alta"), "{e}");
+    // Quien conoce el contenido sí guarda, y el archivo recupera su marca.
+    let mut c = Session::open(&SqliteStore, &path).unwrap();
+    edit_budget(&mut c, "De C");
+    c.save(&SqliteStore).unwrap();
+    assert!(!SqliteStore.save_token(&path).unwrap().ends_with('/'));
+    check_file(&path, c.doc());
+}
+
+#[test]
+fn a_previous_schema_without_its_main_row_is_not_an_empty_file() {
+    // Solo quedan los recursos: la migración no los descarta en silencio.
+    for version in 1..=4 {
+        let (_dir, path) = legacy_file(version);
+        let mut a = Session::open(&SqliteStore, &path).unwrap();
+        edit_budget(&mut a, "De A");
+        let c = external(&path);
+        c.pragma_update(None, "foreign_keys", false).unwrap();
+        let tables: Vec<String> = c
+            .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name <> 'resource'")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        for t in tables {
+            c.execute(&format!("DELETE FROM {t}"), []).unwrap();
+        }
+        drop(c);
+        let bytes = std::fs::read(&path).unwrap();
+        let e = a.save(&SqliteStore).unwrap_err().to_string();
+        assert!(e.contains("faltan los datos generales de la obra") && a.is_dirty(), "esquema {version}: {e}");
+        assert!(SqliteStore.load(&path).unwrap_err().0.contains("faltan los datos generales"));
+        assert_eq!(std::fs::read(&path).unwrap(), bytes, "esquema {version}");
+    }
+}
+
+#[test]
+fn a_file_is_blank_only_when_no_table_has_rows() {
+    // Con una sola tabla que conserve filas, la que sea, el archivo no está vacío.
+    let (dir, project_path) = shared_file();
+    let library_path = dir.path().join("b.neodapuslib");
+    let doc = LibraryDocument { info: LibraryInfo::default(), catalog: rich_catalog(FileKind::Library) };
+    SqliteLibraryStore.save(&library_path, None, &doc).unwrap();
+    for path in [project_path, library_path] {
+        let c = conn(&path);
+        c.pragma_update(None, "foreign_keys", false).unwrap();
+        crate::catalog_schema::drop_triggers(&c).unwrap();
+        let tables: Vec<String> = c
+            .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert!(tables.len() >= 12, "{tables:?}");
+        for keep in &tables {
+            c.execute_batch("BEGIN").unwrap();
+            for t in tables.iter().filter(|t| *t != keep) {
+                c.execute(&format!("DELETE FROM {t}"), []).unwrap();
+            }
+            let n: i64 = c.query_row(&format!("SELECT count(*) FROM {keep}"), [], |r| r.get(0)).unwrap();
+            assert!(n > 0, "{keep}: la prueba necesita filas");
+            assert!(!crate::conflict::is_blank(&c).unwrap(), "{keep}");
+            c.execute(&format!("DELETE FROM {keep}"), []).unwrap();
+            assert!(crate::conflict::is_blank(&c).unwrap());
+            c.execute_batch("ROLLBACK").unwrap();
+        }
+    }
+    // Un archivo de cero bytes, como el que deja una copia que falló, sí lo está.
+    let (dir, path) = shared_file();
+    let a = open(&path);
+    let zero = dir.path().join("cero.neodapus");
+    std::fs::write(&zero, b"").unwrap();
+    SqliteStore.save_changes(&zero, Some(&a), &a.doc).unwrap();
+    check_file(&zero, &a.doc);
+}

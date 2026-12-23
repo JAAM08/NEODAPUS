@@ -80,7 +80,7 @@ orden, cada una con la revisión de Antonio antes de la siguiente:
 
 | Entrega | Estado |
 |---|---|
-| M1.2.1 Modelo de datos, migraciones y tipos de archivo | Corregida (C30, C31 y conflicto de presupuesto); pendiente de aprobación (`ENTREGA_M1.2.1.md`) |
+| M1.2.1 Modelo de datos, migraciones y tipos de archivo | Corregida (C30, C31, C32 y conflicto de presupuesto); pendiente de aprobación (`ENTREGA_M1.2.1.md`) |
 | M1.2.2 a M1.2.9 | Sin iniciar |
 
 ## M1.3 · Matrices y análisis de precios unitarios

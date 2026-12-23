@@ -378,7 +378,16 @@ fn project_5_data(tx: &Transaction<'_>, notices: &mut Vec<String>) -> Result<(),
         .optional()
         .map_err(sql())?;
     let Some((currency, secondary_currency, rate, rounding)) = project else {
-        // Archivo nuevo o vacío: no hay datos que pasar.
+        // Sin la fila de la obra solo un archivo nuevo o vacío no tiene datos que
+        // pasar; si hay recursos, el archivo está incompleto (C32).
+        let resources: bool = tx.query_row("SELECT EXISTS (SELECT 1 FROM resource)", [], |r| r.get(0)).map_err(sql())?;
+        if resources {
+            return Err(StoreFailure(
+                "el archivo está incompleto: tiene recursos, pero faltan los datos generales de la obra. No se \
+                 modificó; abra un respaldo"
+                    .into(),
+            ));
+        }
         return Ok(());
     };
     let exchange_rate = dec_from_sql(&rate, "tipo de cambio")?;

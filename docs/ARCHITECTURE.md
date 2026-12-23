@@ -297,7 +297,9 @@ mismo catálogo (`store::catalog_schema`); una prueba compara tabla por tabla.
   `ON CONFLICT` en una tabla protegida (lo revisa una prueba sobre el código).
 - **Conflicto entre sesiones** (`store::conflict`, D-058 y D-061): si otra
   sesión cambió algo del archivo desde que esta lo leyó (catálogo, presupuesto,
-  hoja, versiones o datos generales), no se guarda nada y se avisa.
+  hoja, versiones o datos generales), no se guarda nada y se avisa. Un archivo sin
+  marca de guardado se compara igual; solo está vacío si ninguna tabla tiene
+  filas (D-062).
 - **Escritura completa** (archivo nuevo o de esquema anterior): como la
   migración, sin triggers y verificada antes de confirmar (D-052).
 - **Al abrir:** identidad (`application_id`, `format`, `file_kind`), esquema

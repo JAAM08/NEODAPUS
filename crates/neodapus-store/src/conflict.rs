@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 
 use neodapus_app::{ProjectDocument, StoreFailure};
 use neodapus_domain::{Budget, BudgetNode, Catalog, Entity, FileKind, LibraryInfo, norm_v1};
-use rusqlite::Transaction;
+use rusqlite::{Connection, Transaction};
 
 use crate::catalog_read::read_catalog;
 use crate::catalog_schema::{verify_data, verify_schema};
@@ -31,44 +31,79 @@ pub(crate) enum Known<'a> {
     Library(&'a LibraryInfo, &'a Catalog),
 }
 
+/// Lo que hay en el archivo al guardar.
+pub(crate) struct OnDisk {
+    /// Marca del archivo, ver [`crate::sqlite::full_token`].
+    pub token: Option<String>,
+    /// No tiene ningún dato, ver [`is_blank`]. No se deduce de que falte la marca.
+    pub blank: bool,
+    /// Venía de un esquema anterior y se acaba de actualizar en esta transacción.
+    pub migrated: bool,
+}
+
+/// `true` si no hay nada que perder: ninguna tabla tiene filas (archivo nuevo, o
+/// el que había se borró). Se pregunta **antes** de migrar, porque la migración
+/// escribe datos propios en un archivo nuevo.
+pub(crate) fn is_blank(conn: &Connection) -> Result<bool, StoreFailure> {
+    let err = || fail("revisión del archivo");
+    let tables: Vec<String> = conn
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite!_%' ESCAPE '!'")
+        .and_then(|mut s| s.query_map([], |r| r.get(0))?.collect())
+        .map_err(err())?;
+    for t in tables {
+        let sql = format!("SELECT EXISTS (SELECT 1 FROM \"{}\")", t.replace('"', "\"\""));
+        if conn.query_row(&sql, [], |r| r.get(0)).map_err(err())? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 /// Comprueba, dentro de la transacción de guardado y antes de escribir el
-/// contenido, que el del archivo es el que conoce la sesión. `on_disk` es la
-/// marca del archivo; `token`, la que conoce la sesión; `migrated`, que venía de
-/// un esquema anterior y se acaba de actualizar en esta misma transacción.
+/// contenido, que el del archivo es el que conoce la sesión. `token` es la marca
+/// que conoce la sesión. Que falte la del archivo no dice nada de su contenido
+/// (C32): se compara igual que si fuera otra.
 pub(crate) fn check(
     tx: &Transaction<'_>,
-    on_disk: Option<&str>,
+    disk: &OnDisk,
     token: &str,
     known: Known<'_>,
-    migrated: bool,
     context: &str,
 ) -> Result<(), StoreFailure> {
+    if disk.blank {
+        return Ok(());
+    }
+    // La marca es única en cada guardado. En una obra de esquema anterior solo
+    // cuenta su parte propia: el `file_uid` se acaba de generar. Dos archivos sin
+    // marca no son por eso el mismo contenido.
+    let save = |t: &str| t.rsplit('/').next().unwrap_or_default().to_string();
+    let same = disk
+        .token
+        .as_deref()
+        .is_some_and(|d| !save(d).is_empty() && if disk.migrated { save(d) == save(token) } else { d == token });
+    if same {
+        return Ok(());
+    }
+    let changes = compare(tx, known, disk.migrated).map_err(|e| {
+        StoreFailure(format!(
+            "{context}: otra sesión modificó este archivo y su contenido no se puede leer: {e}. No se escribió nada y \
+             sus cambios siguen aquí, sin guardar; guárdelos con otro nombre"
+        ))
+    })?;
+    if changes.is_empty() { Ok(()) } else { Err(conflict(context, &changes)) }
+}
+
+/// Lo que cambió entre lo que conoce la sesión y lo que hay en el archivo.
+fn compare(tx: &Transaction<'_>, known: Known<'_>, migrated: bool) -> Result<Vec<String>, StoreFailure> {
     let kind = match known {
         Known::Project(_) => FileKind::Project,
         Known::Library(..) => FileKind::Library,
     };
-    if on_disk.is_none() && is_blank(tx, kind)? {
-        // Archivo nuevo, o el que había se borró: no hay nada que perder.
-        return Ok(());
-    }
-    // La marca es única en cada guardado. En una obra de esquema anterior solo
-    // cuenta su parte propia: el `file_uid` se acaba de generar.
-    let save = |t: &str| t.rsplit('/').next().unwrap_or_default().to_string();
-    let same = match on_disk {
-        Some(d) if migrated => !save(d).is_empty() && save(d) == save(token),
-        Some(d) => d == token,
-        None => false,
-    };
-    if same {
-        return Ok(());
-    }
     verify_schema(tx, kind)?;
     verify_data(tx)?;
-    let changes = match known {
+    Ok(match known {
         Known::Project(base) => {
-            let now = SqliteStore::read(tx).map_err(|e| {
-                StoreFailure(format!("{context}: otra sesión modificó este archivo y no se puede leer: {e}"))
-            })?;
+            let now = SqliteStore::read(tx)?;
             let mut out = catalog_changes(&base.catalog, &now.catalog, migrated);
             out.extend(project_changes(base, &now));
             out
@@ -80,8 +115,7 @@ pub(crate) fn check(
             }
             out
         }
-    };
-    if changes.is_empty() { Ok(()) } else { Err(conflict(context, &changes)) }
+    })
 }
 
 /// Mensaje de conflicto.
@@ -92,15 +126,6 @@ fn conflict(context: &str, changes: &[String]) -> StoreFailure {
          conflicto; si no quiere perder lo suyo, antes guárdelo con otro nombre",
         changes.join("; ")
     ))
-}
-
-fn is_blank(tx: &Transaction<'_>, kind: FileKind) -> Result<bool, StoreFailure> {
-    match kind {
-        FileKind::Library => Ok(true),
-        FileKind::Project => tx
-            .query_row("SELECT NOT EXISTS (SELECT 1 FROM project)", [], |r| r.get(0))
-            .map_err(fail("lectura de la obra")),
-    }
 }
 
 /// Lo que un esquema 1 a 4 guardaba de cada recurso. Sin la fecha: a un costo
