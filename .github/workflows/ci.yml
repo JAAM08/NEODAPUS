@@ -4,6 +4,10 @@
 # compilación con pruebas en Windows (la plataforma de uso), donde además el
 # .exe corre la prueba de uso y el recorrido. El ejecutable de Windows y las
 # capturas quedan como artefactos de cada corrida.
+#
+# Todo lo que puede ir a la vez va a la vez: las pruebas y el .exe de Windows
+# son dos trabajos, y el recorrido de Linux no espera a las pruebas. La corrida
+# solo queda en verde si pasan todos.
 name: CI
 
 on:
@@ -18,6 +22,9 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: -D warnings
+  # Las pruebas solo necesitan los números de línea para señalar una falla; sin
+  # el resto de los datos de depuración, compilan y enlazan más rápido.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
 
 jobs:
   linux:
@@ -29,6 +36,8 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
       - name: Formato
         run: cargo fmt --all -- --check
       - name: Compilación
@@ -41,11 +50,12 @@ jobs:
   interfaz:
     name: Recorrido de la interfaz (Linux, pantalla virtual)
     runs-on: ubuntu-latest
-    needs: linux
     steps:
       - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
       - name: Pantalla virtual y OpenGL por software
         run: sudo apt-get update && sudo apt-get install -y xvfb libxkbcommon-x11-0 libgl1-mesa-dri
       - name: Compilación
@@ -67,15 +77,43 @@ jobs:
           path: capturas/
           if-no-files-found: warn
 
+  # Casi todo el tiempo de las pruebas de Windows se iba en el disco: las de
+  # neodapus-store abren y guardan cientos de archivos SQLite y cada guardado
+  # espera a que el disco confirme. Los archivos temporales van a un volumen de
+  # desarrollo (ReFS) y corren más pruebas a la vez, porque esperan más de lo
+  # que calculan. Son las mismas pruebas, con las mismas garantías de guardado.
   windows:
-    name: Compilación y pruebas (Windows)
+    name: Pruebas (Windows)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - name: Volumen para los archivos temporales
+        shell: pwsh
+        run: |
+          $v = New-VHD -Path D:\temporales.vhdx -SizeBytes 10GB | Mount-VHD -Passthru |
+            Initialize-Disk -Passthru | New-Partition -AssignDriveLetter -UseMaximumSize |
+            Format-Volume -DevDrive -Confirm:$false -Force
+          $t = "$($v.DriveLetter):\t"
+          New-Item -ItemType Directory -Force $t | Out-Null
+          "TEMP=$t", "TMP=$t" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - name: Pruebas
+        env:
+          RUST_TEST_THREADS: 16
         run: cargo test --workspace --locked
+
+  windows-ejecutable:
+    name: Ejecutable (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
       - name: Ejecutable de escritorio
         run: cargo build --release -p neodapus-desktop --locked
       - uses: actions/upload-artifact@v6
@@ -92,7 +130,7 @@ jobs:
   windows-exe:
     name: Prueba del .exe en Windows
     runs-on: windows-latest
-    needs: windows
+    needs: windows-ejecutable
     # Si la ventana se quedara abierta, la corrida no espera horas.
     timeout-minutes: 20
     steps:
