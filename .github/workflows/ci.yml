@@ -185,3 +185,27 @@ jobs:
             prueba-de-uso/
             capturas-windows/
           if-no-files-found: warn
+
+  # TEMPORAL: compara dónde conviene poner los archivos temporales. Se quita al decidir.
+  medicion:
+    name: Medición (temporal)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test -p neodapus-store --lib --locked --no-run
+      - shell: pwsh
+        run: |
+          $v = New-VHD -Path D:\medicion.vhdx -SizeBytes 10GB | Mount-VHD -Passthru |
+            Initialize-Disk -Passthru | New-Partition -AssignDriveLetter -UseMaximumSize |
+            Format-Volume -DevDrive -Confirm:$false -Force
+          foreach ($where in @("$($v.DriveLetter):\t", "D:\t", "C:\t")) {
+            New-Item -ItemType Directory -Force $where | Out-Null
+            $env:TEMP = $where; $env:TMP = $where
+            foreach ($n in @(16, 4)) {
+              if ($where -like "C:*" -and $n -eq 4) { continue }
+              $env:RUST_TEST_THREADS = $n
+              $t = Measure-Command { cargo test -q -p neodapus-store --lib --locked | Out-Default }
+              Write-Host "MEDIDA $where hilos=$n segundos=$([int]$t.TotalSeconds) codigo=$LASTEXITCODE"
+            }
+          }
