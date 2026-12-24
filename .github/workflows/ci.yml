@@ -203,7 +203,6 @@ jobs:
             New-Item -ItemType Directory -Force $where | Out-Null
             $env:TEMP = $where; $env:TMP = $where
             foreach ($n in @(16, 4)) {
-              if ($where -like "C:*" -and $n -eq 4) { continue }
               $env:RUST_TEST_THREADS = $n
               $t = Measure-Command { cargo test -q -p neodapus-store --lib --locked | Out-Default }
               Write-Host "MEDIDA $where hilos=$n segundos=$([int]$t.TotalSeconds) codigo=$LASTEXITCODE"

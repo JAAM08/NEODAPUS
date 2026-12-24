@@ -31,11 +31,15 @@ pub(crate) fn tamper(path: &Path, sql: &str) {
         .unwrap()
         .collect::<Result<_, _>>()
         .unwrap();
+    // Todo en una transacción: el archivo queda igual y el disco confirma una vez, no una
+    // por cada trigger. Era casi todo el tiempo de estas pruebas en Windows.
+    c.execute_batch("BEGIN").unwrap();
     crate::catalog_schema::drop_triggers(&c).unwrap();
     c.execute_batch(sql).unwrap_or_else(|e| panic!("{sql}: {e}"));
     for t in triggers {
         c.execute_batch(&t).unwrap();
     }
+    c.execute_batch("COMMIT").unwrap();
 }
 
 /// Contenido completo de una base de datos: tabla → renglones como texto.
