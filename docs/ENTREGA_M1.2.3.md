@@ -1,8 +1,8 @@
 # Entrega M1.2.3 · Ficha, alta, edición, estados y eliminación segura
 
 > **Estado: abierta.** Antonio aprobó la revisión funcional y documental el 24/12/2026 (05:13) y
-> pidió después una corrección y ordenar los pendientes (05:47, §12). **Falta su revisión de ese
-> resultado, validarlo en Windows y su aprobación definitiva.** Diseño: `DISEÑO_M1.2.md`, revisión 2.9,
+> pidió después una corrección y ordenar los pendientes (05:47, §12). **Falta validar ese resultado
+> en Windows, cuando lo autorice, y su aprobación definitiva.** Diseño: `DISEÑO_M1.2.md`, revisión 2.9,
 > §10. Autorizada el 23/12/2026 con el cierre de M1.2.2 (D-073). Primera versión:
 > `5080561`. Corregida el 24/12/2026 con las decisiones de Antonio sobre la auditoría (§9), con los
 > pendientes P-01 a P-03 (§10), con la revisión final (§11) y con el cierre de correcciones (§12).
@@ -475,7 +475,7 @@ sus cifras sin ceros sobrantes. «10», «10.0» y «10.00» dan lo mismo; dos n
 | 3. Dos precios protegen | Cuenta los distintos; más de uno rechaza la eliminación |
 | 4. Uno solo no la impide | También si se quitó o se repuso igual |
 | 5. Escrituras equivalentes | La forma única las junta |
-| 6. Todas las conexiones | Solo usa funciones propias de SQLite. `neodapus_norm`, que ya existía, sigue haciendo que un programa ajeno no pueda borrar |
+| 6. Todas las conexiones | Solo usa funciones propias de SQLite. `neodapus_norm`, que ya existía, es aparte: un programa ajeno que no la registre no puede eliminar ningún recurso, tenga o no historial |
 | 7. Sin incompatibilidades de más | Una migración nueva que cambia un trigger; las publicadas quedan igual (§12.2) |
 
 La regla funcional y `has_several_prices()` no cambiaron.
@@ -486,6 +486,9 @@ Cada archivo lleva dentro sus triggers, y el programa exige su texto exacto al a
 el programa habría hecho dos cosas: rechazar como dañadas todas las obras de esquema 6 y no
 corregir ninguna. Por eso hay un paso nuevo: **obra 6 → 7 y biblioteca 2 → 3**, que sustituye ese
 trigger y no toca ninguna tabla ni dato.
+
+Es la segunda migración de M1.2.3. Antonio había permitido una (§9.2) y el 24/12/2026, 06:21 UTC,
+decidió conservar las dos: «Sí, déjala» (D-100).
 
 - Un archivo anterior se abre como siempre y abrir no lo modifica. **Recibe la protección la
   primera vez que se guarda;** hasta entonces conserva la anterior.
@@ -511,7 +514,8 @@ Se dañó la corrección de nueve formas, una por una, y las pruebas notaron las
 `REAL`, no comparar el extranjero o la fecha, quitar ceros a los enteros, comparar el texto tal
 cual, distinguir -0 de 0, proteger con un solo precio, dejar el trigger anterior al actualizar y
 actualizar sin comprobar el archivo. También se repitió el borrado con otro programa (Python), sobre
-una obra antes y después de actualizarla.
+una obra antes y después de actualizarla. Para llegar a la comparación de precios hubo que
+registrarle una `neodapus_norm`; sin ella, SQLite rechaza cualquier eliminación.
 
 Tres pruebas anteriores esperaban los números de esquema 6 y 2 y ahora esperan los vigentes; no
 revisan menos.
@@ -523,17 +527,18 @@ Ninguno se implementó. Comportamiento, evidencia del manual, criterio y depende
 
 | Id | Pendiente | Etapa | De quién es la etapa |
 |---|---|---|---|
-| H-10 | Indicador de compuesto en las listas | M1.2.4 | Propuesta, por confirmar |
-| H-12 | Unidad porcentual desde la celda | M1.2.4 | Propuesta, por confirmar |
-| H-13 | Peso en mano de obra y en fletes | M1.3 | Propuesta, por confirmar |
+| H-10 | Indicador de compuesto en las listas | M1.2.4 | Propuesta, confirmada por Antonio |
+| H-12 | Unidad porcentual desde la celda | M1.2.4 | Propuesta, confirmada por Antonio |
+| H-13 | Peso en mano de obra y en fletes | M1.3 | Propuesta, confirmada por Antonio |
 | H-15 | Salario real y FASAR | M1.4 | Antonio |
 | H-16 | Familias y proveedores | M1.2.4 y M1.2.5 | Antonio |
 | H-17 | Cantidad por expresión | M1.3 | Antonio (D-096) |
-| H-19 | Unidad sugerida | M1.2.4 | Propuesta, por confirmar |
+| H-19 | Unidad sugerida | M1.2.4 | Propuesta, confirmada por Antonio |
 | D-095 | Captura de OPUS de una matriz existente al modificarla | M1.3 | Antonio |
 
 De H-15 sí se atendió una parte, porque el encargo pide que la interfaz no dé a entender otra cosa:
-la ficha, la prueba de fórmulas y las listas dicen que el costo final sale del salario base (D-098).
+la ficha y la prueba de fórmulas dicen que el costo final sale del salario base (D-098). **En las
+listas el aviso no está a la vista:** solo aparece al pasar el ratón por el encabezado de la columna.
 El cálculo no cambió.
 
 ![Mano de obra](capturas/58_ficha_mano_de_obra_salario_base.png)

@@ -31,7 +31,7 @@
 | 2.6 | 24/12/2026 | Pendientes P‑01, P‑02 y P‑03 autorizados por Antonio (bitácora D‑086 a D‑089). Condiciones de un recurso desactivado (RN‑49). Un costo capturado en cero se distingue de un costo sin capturar (RN‑08a). Una unidad con signo de porcentaje es una de las cuatro o no se acepta (RN‑11). Todas las citas del manual se compararon con el PDF original, página por página: se corrigen las que apuntaban a otra página, las que atribuían a OPUS algo que es deducción o decisión propia y las que repetían el texto cortado de la extracción (§0.2, §3, §4.1, §12 y Anexos B y C). La ficha de matriz **no cambia**; §3.3 separa lo documentado, lo contradictorio y lo que no se puede determinar |
 | 2.7 | 24/12/2026 | Antonio decide que el mismo importe con otra fecha cuenta como otro precio (RN‑44, bitácora D‑090); el programa ya lo cumplía. §3.3 agrega qué contradice exactamente el texto de la pág. 82 a su figura y qué decisión falta sobre la matriz, cuya ficha **no cambia**. §1 deja de decir que no queda ninguna decisión pendiente: las abiertas están en `ENTREGA_M1.2.3.md` §11.3 |
 | 2.8 | 24/12/2026 | Antonio define las tres decisiones que quedaban de M1.2.3 (bitácora D‑093 a D‑095). Los costos en 0.00 de obras de M1.1 se muestran $0.00 y se conservan (RN‑08b). Año del equipo pasa a M1.5 y Ubicación actual queda fuera del alcance (Anexo B). La ficha de matriz no cambia hasta M1.3; falta como evidencia una captura de OPUS (§3.3). La cantidad por expresión de la pág. 72 se asigna a M1.3 (§2.2, D‑096) |
-| 2.9 | 24/12/2026 | El trigger `resource_protect_delete` compara los costos con todos sus decimales, igual que el dominio (§8.4.5, D‑097). Obra 6 → 7 y biblioteca 2 → 3, con las migraciones publicadas intactas (§8.5). Los hallazgos de la auditoría que se atienden después tienen etapa, evidencia y criterio en `ROADMAP_M1.md` (§2.2, §10, D‑099). La ficha de matriz **no cambia** |
+| 2.9 | 24/12/2026 | El trigger `resource_protect_delete` compara los costos con todos sus decimales, igual que el dominio (§8.4.5, D‑097). Obra 6 → 7 y biblioteca 2 → 3, con las migraciones publicadas intactas (§8.5); Antonio decidió conservar esta segunda migración (D‑100). Los hallazgos de la auditoría que se atienden después tienen etapa, evidencia y criterio en `ROADMAP_M1.md` (§2.2, §10, D‑099). La ficha de matriz **no cambia** |
 
 ## Índice
 
@@ -2532,7 +2532,8 @@ Antes comprueba que el esquema sea el de la edición anterior. Hace falta subir 
 el trigger vive dentro de cada archivo y el programa exige su texto exacto (§8.4.7): con el mismo
 número, los archivos ya guardados se rechazarían como dañados. Valen las mismas reglas: abrir no
 escribe, el archivo recibe la protección la primera vez que se guarda, y hasta entonces conserva
-la anterior.
+la anterior. Es la segunda migración de M1.2.3: el permiso inicial era para una, y Antonio decidió
+conservar las dos (D‑100).
 
 ### 8.6 Restricciones de integridad
 

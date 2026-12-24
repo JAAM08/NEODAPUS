@@ -93,8 +93,8 @@ ficha solo permite elegir los que la obra ya traiga.
 ### Pendientes registrados en M1.2.3
 
 Hallazgos de la auditoría que se atienden en otra etapa (D‑099). Ninguno está resuelto. La
-etapa de H-15, H-16 y H-17 ya estaba en el plan; la de H-10, H-12, H-13 y H-19, y los
-criterios, son propuesta de esta entrega para la revisión de Antonio.
+etapa de H-15, H-16 y H-17 ya estaba en el plan; la de H-10, H-12, H-13 y H-19 la confirmó
+Antonio el 24/12/2026. Los criterios los propuso esta entrega y se revisan al iniciar cada etapa.
 
 | Id | Pendiente | Etapa | Depende de |
 |---|---|---|---|
@@ -149,7 +149,8 @@ decisión propia de NEODAPUS.
 
 **H-15 · Salario real y FASAR (M1.4)**
 - *Hoy:* el costo final de mano de obra es el salario base con sus fórmulas. Desde `a5e5820` lo
-  dicen la ficha (Precio y Fórmulas), la prueba de fórmulas y las listas (D‑098).
+  dicen la ficha (Precio y Fórmulas) y la prueba de fórmulas; en las listas solo sale al pasar el
+  ratón por el encabezado de la columna (D‑098).
 - *Evidencia:* [D] «Salario Real. Producto del Salario nominal por el FASAR» y las fórmulas de
   la parte nacional usan el salario real (pág. 74); la opción de calcular el FASAR (págs. 73, 74
   y 88); el salario en moneda extranjera no se afecta (pág. 88); la fórmula, con el artículo 191
