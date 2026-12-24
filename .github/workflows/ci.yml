@@ -77,11 +77,9 @@ jobs:
           path: capturas/
           if-no-files-found: warn
 
-  # Casi todo el tiempo de las pruebas de Windows se iba en el disco: las de
-  # neodapus-store abren y guardan cientos de archivos SQLite y cada guardado
-  # espera a que el disco confirme. Los archivos temporales van a un volumen de
-  # desarrollo (ReFS) y corren más pruebas a la vez, porque esperan más de lo
-  # que calculan. Son las mismas pruebas, con las mismas garantías de guardado.
+  # Los archivos temporales van al disco D: del equipo: las pruebas de neodapus-store
+  # abren y guardan cientos de archivos SQLite, y medido en GitHub ahí tardan 33 s
+  # contra 182 s en C:. Son las mismas pruebas, con las mismas garantías de guardado.
   windows:
     name: Pruebas (Windows)
     runs-on: windows-latest
@@ -91,18 +89,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
-      - name: Volumen para los archivos temporales
+      - name: Carpeta para los archivos temporales
         shell: pwsh
         run: |
-          $v = New-VHD -Path D:\temporales.vhdx -SizeBytes 10GB | Mount-VHD -Passthru |
-            Initialize-Disk -Passthru | New-Partition -AssignDriveLetter -UseMaximumSize |
-            Format-Volume -DevDrive -Confirm:$false -Force
-          $t = "$($v.DriveLetter):\t"
-          New-Item -ItemType Directory -Force $t | Out-Null
-          "TEMP=$t", "TMP=$t" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          New-Item -ItemType Directory -Force D:\t | Out-Null
+          "TEMP=D:\t", "TMP=D:\t" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - name: Pruebas
-        env:
-          RUST_TEST_THREADS: 16
         run: cargo test --workspace --locked
 
   windows-ejecutable:
@@ -185,26 +177,3 @@ jobs:
             prueba-de-uso/
             capturas-windows/
           if-no-files-found: warn
-
-  # TEMPORAL: compara dónde conviene poner los archivos temporales. Se quita al decidir.
-  medicion:
-    name: Medición (temporal)
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v6
-      - uses: dtolnay/rust-toolchain@stable
-      - run: cargo test -p neodapus-store --lib --locked --no-run
-      - shell: pwsh
-        run: |
-          $v = New-VHD -Path D:\medicion.vhdx -SizeBytes 10GB | Mount-VHD -Passthru |
-            Initialize-Disk -Passthru | New-Partition -AssignDriveLetter -UseMaximumSize |
-            Format-Volume -DevDrive -Confirm:$false -Force
-          foreach ($where in @("$($v.DriveLetter):\t", "D:\t", "C:\t")) {
-            New-Item -ItemType Directory -Force $where | Out-Null
-            $env:TEMP = $where; $env:TMP = $where
-            foreach ($n in @(16, 4)) {
-              $env:RUST_TEST_THREADS = $n
-              $t = Measure-Command { cargo test -q -p neodapus-store --lib --locked | Out-Default }
-              Write-Host "MEDIDA $where hilos=$n segundos=$([int]$t.TotalSeconds) codigo=$LASTEXITCODE"
-            }
-          }
