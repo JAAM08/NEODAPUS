@@ -796,7 +796,7 @@ Capturas 40 a 44 en `docs/capturas`.
 | Activar o desactivar | Ctrl+Mayús+D |
 | Eliminar o desactivar | Supr |
 
-Con los hallazgos de las auditorías (24/12/2026, bitácora D-102 a D-109):
+Con los hallazgos de las auditorías (24/12/2026, bitácora D-102 a D-112):
 
 - Supr, Ctrl+Mayús+D, F2 y la ficha solo alcanzan recursos que están a la vista. Los
   seleccionados que oculta el filtro o un grupo contraído se dejan fuera, con un aviso.
@@ -808,6 +808,8 @@ Con los hallazgos de las auditorías (24/12/2026, bitácora D-102 a D-109):
   aplican, se descartan o se cancela el cierre. Mientras tanto la barra de estado dice
   «Cambios sin aplicar».
 - El contenido del panel inferior se desplaza dentro de su alto; sus pestañas se ven a
-  1366 × 768 y con el panel al mínimo.
+  1366 × 768 y con el panel al mínimo. El panel conserva su alto al cambiar de pestaña.
+- Las preguntas al cerrar atienden sus botones medio segundo después de abrirse, para que un
+  doble clic no conteste dos. Esc funciona desde el principio.
 
 Capturas 46 a 59 en `docs/capturas`.

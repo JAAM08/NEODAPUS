@@ -2,7 +2,7 @@
 
 > Documento de análisis funcional y especificación técnica. **No es una entrega
 > de código.** Aprobado el 22/12/2026 (revisión 2.4), antes de programar M1.2.1. M1.2 está en
-> curso: M1.2.1 y M1.2.2 cerradas y M1.2.3 abierta (`ROADMAP_M1.md`). Esquema vigente: obra 7 y
+> curso: M1.2.1 y M1.2.2 cerradas y M1.2.3 terminada, por cerrar (`ROADMAP_M1.md`). Esquema vigente: obra 7 y
 > biblioteca 3 (§8.5).
 >
 > Revisión 2.12 (dos detalles con su entrega) · 24/12/2026. La 2.11 corrigió la cita de la clave única. La 2.10 fue de coherencia del documento. Ninguna

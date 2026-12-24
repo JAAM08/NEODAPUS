@@ -81,7 +81,7 @@ orden, cada una con la revisión de Antonio antes de la siguiente:
 |---|---|
 | M1.2.1 Modelo de datos, migraciones y tipos de archivo | **APROBADA Y CERRADA** (23/12/2026), `c494625` (`ENTREGA_M1.2.1.md`) |
 | M1.2.2 Tres monedas y fórmulas de costo | **APROBADA Y CERRADA** (23/12/2026), `89bf675` (`ENTREGA_M1.2.2.md`) |
-| M1.2.3 Ficha, alta, edición, estados y eliminación segura | Abierta: `a5e5820` probado en Linux y sin probar en Windows; falta la revisión de Antonio (`ENTREGA_M1.2.3.md`) |
+| M1.2.3 Ficha, alta, edición, estados y eliminación segura | Terminada y validada en Linux y en Windows, `1f034e7`. Falta que Antonio la dé por cerrada (`ENTREGA_M1.2.3.md`, `CIERRE_M1.2.3.md`) |
 | M1.2.4 Familias, vista Todos, buscador, filtros y pegado | Sin iniciar. Atiende H-10, H-12, H-19 y las familias de H-16 |
 | M1.2.5 Historial de precios, proveedores y cotizaciones | Sin iniciar. Atiende los proveedores de H-16 |
 | M1.2.6 a M1.2.9 | Sin iniciar |
@@ -220,6 +220,7 @@ decisión propia de NEODAPUS.
 - *Aceptación:* con algo escrito y sin aplicar, pasar a otro renglón o a otra fórmula no lo pierde sin
   aviso: se puede aplicar, descartar o quedarse donde estaba. Sin nada escrito no pregunta. Una prueba
   con ratón y teclado para las notas y otra para las fórmulas, con un dato inválido incluido.
+- *Junto con esto, propuesto por la auditoría:* una prueba del aviso «Solo se aplicó una parte» (O‑2).
 - *Por qué no en M1.2.3:* existía desde M1.1 y M1.2.2, no daña lo guardado y Antonio decidió dejarlo
   para esa etapa el 24/12/2026.
 
