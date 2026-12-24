@@ -1,11 +1,11 @@
 # Entrega M1.2.3 · Ficha, alta, edición, estados y eliminación segura
 
-> **Estado: abierta, por revisar por Antonio.** Diseño: `DISEÑO_M1.2.md`, revisión 2.7,
+> **Estado: abierta, por revisar por Antonio.** Diseño: `DISEÑO_M1.2.md`, revisión 2.8,
 > §10. Autorizada el 23/12/2026 con el cierre de M1.2.2 (D-073). Primera versión:
 > `5080561`. Corregida el 24/12/2026 con las decisiones de Antonio sobre la auditoría (§9), con los
 > pendientes P-01 a P-03 (§10) y con la revisión final (§11).
-> Código final: `8f911a7`, probado en Linux; en Windows todavía no (§5).
-> Decisiones abiertas: §11.3. Fechas y horas en UTC.
+> Código final: `b933ac3`, probado en Linux; en Windows todavía no (§5).
+> Decisiones y hallazgos sin autorizar: §11.3. Fechas y horas en UTC.
 
 ## 1. Resultado
 
@@ -87,19 +87,20 @@ Este es el único lugar del documento con las cifras de las pruebas.
 
 ### 5.1 Verificación final
 
-Código probado: **`8f911a7`**, en Linux, el 24/12/2026. El commit que agrega este texto
+Código probado: **`b933ac3`**, en Linux, el 24/12/2026. El commit que agrega este texto
 solo cambia documentos y capturas de `docs/`.
 
 | Grupo | Resultado |
 |---|---|
 | Formato (`cargo fmt --check`) y Clippy con `-D warnings` | Sin avisos |
-| Suite automática (`cargo test --workspace --locked`) | **372 pasan, 0 fallan:** dominio 94, cálculo 26, servicios 83, persistencia 143, escritorio 26 |
+| Suite automática (`cargo test --workspace --locked`) | **374 pasan, 0 fallan:** dominio 94, cálculo 26, servicios 83, persistencia 144, escritorio 27 |
 | Recorrido de la interfaz (`--screenshot`) | **85 de 85** |
 | Prueba de uso (`--prueba-de-uso`) | **196 de 196** |
 | Mini Súper | 47 conceptos, $402,567.80, al centavo. Usa datos privados que no están en el repositorio; no corre en la CI |
 | Mismo importe con otra fecha y con la misma fecha | 4 pruebas automáticas y 3 comprobaciones de uso (§11.1); ya contadas arriba |
+| Costos 0.00 heredados de obras de M1.1 | 2 pruebas automáticas (§11.7); ya contadas arriba |
 
-La suite salta tres pruebas al correr completa, y no están entre las 372: el Mini Súper,
+La suite salta tres pruebas al correr completa, y no están entre las 374: el Mini Súper,
 que se corre aparte; una medición de tiempos con 10,000 recursos, que no comprueba nada;
 y un proceso auxiliar que lanza otra prueba.
 
@@ -115,7 +116,8 @@ Cada renglón es del código de su commit. Solo el último describe el código f
 | Correcciones de la auditoría (§9) | `6abea57` | 361 | 85 de 85 | 183 de 183 | Al centavo |
 | P-01 a P-03 y desactivados (§10) | `3a52b6a` | 368 | 85 de 85 | 193 de 193 | Al centavo |
 | Revisión final (§11.1 a §11.5) | `d51e35e` | 372 | 85 de 85 | 196 de 196 | Al centavo |
-| **Detalles de la auditoría (§11.6)** | **`8f911a7`** | **372** | **85 de 85** | **196 de 196** | **Al centavo** |
+| Detalles de la auditoría (§11.6) | `8f911a7` | 372 | 85 de 85 | 196 de 196 | Al centavo |
+| **Ceros heredados de M1.1 (§11.7)** | **`b933ac3`** | **374** | **85 de 85** | **196 de 196** | **Al centavo** |
 
 - `b5b44c2` y `ad01d3f` solo cambiaron documentos: les corresponden las cifras de
   `6abea57`.
@@ -123,7 +125,8 @@ Cada renglón es del código de su commit. Solo el último describe el código f
   aparte de cada commit (automáticas, recorrido y uso). Las de `5080561` y los Mini Súper
   anteriores son los que se anotaron en su momento; no se repitieron.
 - `fc30905` solo cambió documentos: le corresponden las cifras de `d51e35e`. En `8f911a7`
-  el total no sube porque se ampliaron dos pruebas que ya existían.
+  el total no sube porque se ampliaron dos pruebas que ya existían. `b9da371` también es
+  solo de documentos.
 - Desglose por crate (dominio, cálculo, servicios, persistencia, escritorio): `6abea57`
   92, 26, 83, 135 y 25; `3a52b6a` 93, 26, 83, 140 y 26.
 - **Regresión:** las pruebas con que cerraron M1.2.1 y M1.2.2 siguen todas y pasan, con
@@ -261,12 +264,10 @@ fallaban. La del historial en la ficha se comprobó regresando el límite de och
 
 ### 10.3 Lo que queda dicho y no resuelto
 
-- **Ceros de obras de M1.1.** Una obra anterior puede traer 0.00 en equipo, auxiliares o
-  matrices sin que se haya capturado. El archivo no lo distingue. Ahora se ve $0.00 y no
-  se convierte nada.
+- **Ceros de obras de M1.1.** Decidido después: se quedan en $0.00 (§11.7).
 - **Que un inactivo no se elija para incorporarlo** solo se puede probar cuando existan
   las incorporaciones (M1.2.6, M1.2.7 y M1.3). Hoy el buscador ya lo oculta por omisión.
-- **Ficha de matriz:** sin cambios, por decidir (diseño §3.3).
+- **Ficha de matriz:** decidido después: no cambia hasta M1.3 (diseño §3.3).
 
 ### 10.4 Verificación
 
@@ -324,17 +325,21 @@ corregir.
 | Condiciones de un recurso desactivado | 02:12: «Sí, apruebo esa regla…» | D-086 |
 | Costo cero visible, unidades porcentuales y citas | 02:15, P-01, P-02 y P-03 | D-087 a D-089 |
 | Otra fecha es otro precio | 02:47: «una fecha diferente cuenta como otro precio, aunque el importe sea igual»; 02:51, punto 1 | D-090 |
+| Los 0.00 heredados de M1.1 se quedan en $0.00 | 04:50: «No se convierten automáticamente a «por analizar» ni a vacío» | D-093 |
 
 De las condiciones de los desactivados, una no se puede probar todavía: que no se elijan
 para incorporarlos. Las incorporaciones llegan en M1.2.6, M1.2.7 y M1.3.
 
-**Abiertas, por decidir por Antonio:**
+**Definidas sin cambio en M1.2.3** (Antonio, 24/12/2026, 04:53):
 
-| Tema | Estado hoy | Qué falta decidir |
+| Tema | Decisión | Bitácora |
 |---|---|---|
-| Ficha de matriz | Costos, fórmulas e índices se pueden capturar. **Sin autorización para modificarse** (D-084) | Diseño §3.3, «Qué decisión necesita tomar Antonio» |
-| Ceros de obras de M1.1 en equipo, auxiliares y matrices | Se ven $0.00 y no se convierte nada (D-087) | Si se quedan así o se tratan como no capturados. El archivo no dice cuál era el caso |
-| Año y Ubicación actual del equipo | No están en la ficha (D-083) | Si se agregan como dato propio de NEODAPUS o se descartan |
+| Año del equipo | Se pospone para M1.5 | D-094 |
+| Ubicación actual del equipo | Queda fuera del alcance de NEODAPUS | D-094 |
+| Ficha de matriz | Se mantiene sin cambios de estructura ni de campos hasta M1.3. La contradicción de la pág. 82 sigue sin resolverse; falta como evidencia la captura de OPUS que describe el diseño, §3.3 | D-095 |
+
+**No queda ninguna de esas decisiones abierta.** Con la de los ceros, Antonio dio las tres
+por definidas.
 
 **Hallazgos de la auditoría sin autorización para corregirse.** Siguen como estaban:
 
@@ -392,3 +397,30 @@ detalles. Antonio pidió corregirlos el 24/12/2026, 04:38 UTC («Corrige y sube�
 | D-074 y D-075 describían reglas que ya habían cambiado, sin decirlo | La bitácora dice en cada una qué la sustituyó |
 | En matrices y otros compuestos, el aviso de una unidad con % sugería cuatro unidades que ahí no se admiten | Ahora pide una unidad sin %. Cambia solo el texto (D-092). Lo revisan `a_unit_with_a_percent_sign_is_one_of_the_four_or_is_refused` y `a_file_with_a_misspelled_percent_unit_opens_unchanged_and_says_so` |
 | Faltaba decir que una unidad con % mal escrita también impide convertir a matriz | Agregado en §11.5 y comprobado en la segunda de esas pruebas |
+
+### 11.7 Compatibilidad con archivos heredados: costos en 0.00
+
+Decisión de Antonio del 24/12/2026, 04:50 UTC (D-093), sobre los 0.00 que trae una obra de
+M1.1:
+
+1. Se muestran como $0.00.
+2. No se convierten a «por analizar» ni a vacío.
+3. El dato original se conserva al abrir, editar y guardar.
+
+**El programa ya cumplía las tres reglas** y no se modificó. Faltaban pruebas con archivos de
+M1.1:
+
+| Qué comprueba | Prueba |
+|---|---|
+| Esquemas 1 a 4, con las ocho naturalezas en 0.00: al abrir, editar otro dato en la celda y en la ficha, guardar, reabrir, desactivar, reactivar y deshacer, el archivo sigue diciendo `0.00` y el historial conserva un solo registro | store `an_inherited_zero_cost_stays_a_zero_when_opening_editing_and_saving` |
+| En equipo, auxiliares y material de esos archivos, los costos nacional, base y final se ven $0.00 al abrir, después de editar y al reabrir | desktop `an_inherited_zero_is_shown_as_zero` |
+
+Las matrices se comprueban en el archivo con la primera y en la lista con
+`a_captured_zero_is_not_shown_as_a_missing_cost`, porque las obras de prueba de M1.1 no traen
+ninguna. Al hacer que la lista confunda el cero, o que la edición lo vacíe, las pruebas
+fallan.
+
+**Limitación de compatibilidad.** En una obra de M1.1 el costo siempre tiene un número, así
+que el archivo no dice si un 0.00 lo capturó alguien o significaba «sin costo». NEODAPUS no
+lo supone: lo muestra como está. Si no debía tener costo, el usuario puede quitarlo donde no
+es obligatorio, y el historial lo anota.

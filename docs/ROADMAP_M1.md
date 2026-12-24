@@ -91,6 +91,8 @@ anidados (sin ciclos), rendimientos, desperdicios, recursos porcentuales
 (arts. 207 y 209), relación concepto–matriz, desglose y explosión de
 insumos, recálculo en cascada. Prueba: matrices del Mini Súper al centavo. Un
 recurso inactivo no se puede agregar a una matriz (diseño de M1.2, RN‑49).
+Antes de cambiar la ficha de matriz hace falta la captura de OPUS que aclare la
+pág. 82 (diseño de M1.2, §3.3; D‑095).
 
 ## M1.4 · Mano de obra
 Motor `calc::labor`: FSR con días pagados y laborados, IMSS por clase de
@@ -100,7 +102,8 @@ contra Excel revisado por Antonio.
 
 ## M1.5 · Maquinaria
 Motor `calc::equipment`: cargos fijos, consumos, operación, reserva, espera
-y renta (arts. 194–206 y 210). Prueba: ejemplo resuelto con el Reglamento.
+y renta (arts. 194–206 y 210). Incluye el dato Año del equipo, pospuesto de M1.2.3
+(D‑094). Prueba: ejemplo resuelto con el Reglamento.
 
 ## M1.6 · Sobrecostos
 Motor `calc::overhead`: pie de PU configurable, indirectos de oficina
