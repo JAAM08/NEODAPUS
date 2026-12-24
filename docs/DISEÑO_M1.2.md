@@ -5,13 +5,13 @@
 > curso: M1.2.1 y M1.2.2 cerradas y M1.2.3 abierta (`ROADMAP_M1.md`). Esquema vigente: obra 7 y
 > biblioteca 3 (§8.5).
 >
-> Revisión 2.11 (cita de la clave única) · 24/12/2026. La 2.10 fue de coherencia del documento. Ninguna
-> de las dos cambia una regla. La 2.9 es la
+> Revisión 2.12 (dos detalles con su entrega) · 24/12/2026. La 2.11 corrigió la cita de la clave única. La 2.10 fue de coherencia del documento. Ninguna
+> de las tres cambia una regla. La 2.9 es la
 > de la protección del historial con todos los decimales y los pendientes con su etapa. La 2.8 definió los costos en 0.00 heredados de M1.1, Año y Ubicación actual, y
 > la ficha de matriz hasta M1.3. La 2.7 precisó que el mismo importe con otra fecha es
 > otro precio. La 2.6 comprobó las citas en el PDF original y precisó el costo
 > cero y las unidades porcentuales. La 2.5 es la de las correcciones de la
-> auditoría de M1.2.3. Las siete son del 24/12/2026.
+> auditoría de M1.2.3. Las ocho son del 24/12/2026.
 > El análisis partió de `main` en `89ad60d`, sobre el cierre de M1.1 (`e7ff9b7`, bitácora D-050),
 > con la obra en esquema 4. Donde el texto dice «hoy» sin otra fecha, habla de ese momento.
 
@@ -32,6 +32,7 @@
 | 2.9 | 24/12/2026 | El trigger `resource_protect_delete` compara los costos con todos sus decimales, igual que el dominio (§8.4.5, D‑097). Obra 6 → 7 y biblioteca 2 → 3, con las migraciones publicadas intactas (§8.5); Antonio decidió conservar esta segunda migración (D‑100). Los hallazgos de la auditoría que se atienden después tienen etapa, evidencia y criterio en `ROADMAP_M1.md` (§2.2, §10, D‑099). La ficha de matriz **no cambia** |
 | 2.10 | 24/12/2026 | Coherencia, sin cambiar reglas: el encabezado dice el estado y el esquema vigentes; §1 y DP‑15 dicen que protege haber tenido más de un precio, como RN‑44; los avisos de §7.7 hablan de usted, como el programa; y las notas de la revisión 2.6 en el Anexo C pasan de C30 a C33 a C34 a C37, porque la bitácora ya usaba C30 a C32 para tres correcciones de M1.2.1 |
 | 2.11 | 24/12/2026 | La clave única sí está en el manual: la pág. 253 dice que «las claves de los recursos son únicas dentro de los catálogos». T10 decía lo contrario (hallazgo F-26, Anexo C, C38). La regla no cambia: hay un catálogo por naturaleza y la clave es única en cada uno (RN‑03, DP‑4). El aviso de §7.7 al abrir una biblioteca como obra dice lo que se puede hacer hoy |
+| 2.12 | 24/12/2026 | Los índices en las listas se asignan a M1.2.4 y editar la nota del historial y ver sus parámetros, a M1.2.5 (§10, bitácora D‑110, `ROADMAP_M1.md`). Ninguna regla cambia |
 
 ## Índice
 
@@ -2927,7 +2928,8 @@ siguiente.
   clave)`, con selección de naturaleza por renglón en Todos (RN‑07).
 - **Pendientes de la auditoría de M1.2.3 que atiende** (criterios en `ROADMAP_M1.md`, D‑099):
   indicador de compuesto (H‑10), unidad porcentual desde la celda (H‑12), familias de H‑16 y
-  unidad sugerida (H‑19).
+  unidad sugerida (H‑19). También los índices 1 a 6 como columnas de las listas (A‑01, D‑110) y,
+  al inicio, lo escrito que se pierde al pasar a otra nota o fórmula (N‑06, D‑111).
 - **Afecta:** `desktop/views/catalog.rs`, nuevos `desktop/views/families.rs` y
   `desktop/dialogs/resource_search.rs`, `app/clipboard.rs`, `app/filters.rs`.
 - **Aceptación:** eliminar una familia con recursos los mueve a la elegida y se
@@ -2945,7 +2947,8 @@ siguiente.
   tasa, factor, neto y comparable; incompletos; vigencia; comparativo; aplicar
   como vigente (RN‑41); anular y eliminar (RN‑42). Agregar renglones usa el
   buscador de M1.2.4.
-- **Pendiente de la auditoría de M1.2.3 que atiende:** proveedores de H‑16 (`ROADMAP_M1.md`).
+- **Pendientes de la auditoría de M1.2.3 que atiende:** proveedores de H‑16, y editar la nota de un
+  registro del historial y consultar sus parámetros (A‑02, D‑110). Criterios en `ROADMAP_M1.md`.
 - **Afecta:** nuevos `domain/quote.rs`, `domain/price.rs`, `app/quotes.rs`,
   `calc/quote.rs`, `desktop/views/suppliers.rs`, `desktop/views/quotes.rs`.
 - **Aceptación:** caso preparado de 3 proveedores y 10 recursos con unidades

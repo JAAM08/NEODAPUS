@@ -796,7 +796,7 @@ Capturas 40 a 44 en `docs/capturas`.
 | Activar o desactivar | Ctrl+Mayús+D |
 | Eliminar o desactivar | Supr |
 
-Con los hallazgos de las auditorías (24/12/2026, bitácora D-102 a D-107):
+Con los hallazgos de las auditorías (24/12/2026, bitácora D-102 a D-109):
 
 - Supr, Ctrl+Mayús+D, F2 y la ficha solo alcanzan recursos que están a la vista. Los
   seleccionados que oculta el filtro o un grupo contraído se dejan fuera, con un aviso.
@@ -804,5 +804,10 @@ Con los hallazgos de las auditorías (24/12/2026, bitácora D-102 a D-107):
 - La cinta mide lo mismo en todas las vistas, para que el Explorador no se mueva al
   abrir una: el doble clic abre la misma vista que un clic.
 - Vista › Columnas está apagado en los catálogos hasta M1.2.4.
+- Cerrar con una nota, una fórmula general o los Parámetros sin aplicar pregunta si se
+  aplican, se descartan o se cancela el cierre. Mientras tanto la barra de estado dice
+  «Cambios sin aplicar».
+- El contenido del panel inferior se desplaza dentro de su alto; sus pestañas se ven a
+  1366 × 768 y con el panel al mínimo.
 
 Capturas 46 a 59 en `docs/capturas`.

@@ -106,6 +106,9 @@ Cada uno dice por qué no es de M1.2.3, cuyo alcance es el del diseño, §10.
 | H-17 | Cantidad por expresión | M1.3 (D‑096) | Desglose de matrices y generadores |
 | H-19 | Sugerir la unidad habitual | M1.2.4 | H-12, por la unidad porcentual |
 | D-095 | Ficha de matriz: contradicción de la pág. 82 | M1.3 | Captura de OPUS que falta |
+| N-06 | Nota o fórmula que se pierde al pasar a otra sin aplicarla | Inicio de M1.2.4 (D‑111) | — |
+| A-01 | Índices 1 a 6 en las listas | M1.2.4 (D‑110) | Columnas configurables |
+| A-02 | Editar la nota del historial y ver sus parámetros | M1.2.5 (D‑110) | Historial visible en ficha y panel |
 
 Las páginas son las impresas del manual. [D] está en el manual, [R] se deduce y [P] es
 decisión propia de NEODAPUS.
@@ -208,6 +211,37 @@ decisión propia de NEODAPUS.
   modifique.
 - *Por qué no en M1.2.3:* falta esa evidencia, y lo que cambiaría depende de la composición, que es de
   M1.3.
+
+**N-06 · Lo escrito al pasar a otro renglón o a otra fórmula (inicio de M1.2.4)**
+- *Hoy:* cerrar el programa o la obra ya pregunta por lo que falta aplicar (D‑108). Elegir otro renglón
+  con la pestaña Notas abierta, o abrir otra fórmula general, sustituye lo escrito sin preguntar. La
+  pantalla dice «Nota modificada sin aplicar».
+- *Evidencia:* [P] el manual no describe este caso.
+- *Aceptación:* con algo escrito y sin aplicar, pasar a otro renglón o a otra fórmula no lo pierde sin
+  aviso: se puede aplicar, descartar o quedarse donde estaba. Sin nada escrito no pregunta. Una prueba
+  con ratón y teclado para las notas y otra para las fórmulas, con un dato inválido incluido.
+- *Por qué no en M1.2.3:* existía desde M1.1 y M1.2.2, no daña lo guardado y Antonio decidió dejarlo
+  para esa etapa el 24/12/2026.
+
+**A-01 · Índices en las listas (M1.2.4)**
+- *Hoy:* los seis índices se capturan en la ficha, pestaña Fórmulas e índices. Las listas no los
+  muestran.
+- *Evidencia:* [D] los índices 1 a 6 son datos del recurso (págs. 72, 238 y 239). [P] Editarlos en la
+  celda es del diseño, §6.2.
+- *Aceptación:* se pueden agregar como columnas de los ocho catálogos, apagadas al principio. La celda
+  acepta y rechaza lo mismo que la ficha, recalcula el costo final si la fórmula usa el índice y se
+  deshace. Mostrar u ocultar la columna no cambia ningún costo.
+- *Por qué no en M1.2.3:* depende de las columnas configurables. Lo decidió Antonio el 24/12/2026.
+
+**A-02 · Nota y parámetros del historial (M1.2.5)**
+- *Hoy:* la ficha enseña todos los registros con su precio, fecha, origen y nota. La nota no se edita y
+  no se ve con qué factores y fórmulas se calculó cada uno, aunque el archivo los guarda.
+- *Evidencia:* [P] el manual no describe un historial de precios; es del diseño, §7.3 y RN‑18.
+- *Aceptación:* la nota de cualquier registro se edita, se deshace y se conserva al guardar; el precio,
+  la fecha y los parámetros no se pueden cambiar. De cada registro se consultan sus monedas, factores,
+  fórmulas e índices de ese momento, y con ellos se llega a su costo final.
+- *Por qué no en M1.2.3:* el historial con sus factores es el alcance de M1.2.5. Lo decidió Antonio el
+  24/12/2026.
 
 ## M1.3 · Matrices y análisis de precios unitarios
 Motor `calc::matrix`: matrices por concepto y compartidas, básicos y

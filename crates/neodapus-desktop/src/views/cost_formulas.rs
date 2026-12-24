@@ -264,7 +264,7 @@ fn trial(
     let mut picked = None;
     ui.horizontal(|ui| {
         ui.label("Datos de");
-        let current = st.sample.and_then(|id| c.resources.get(id)).map(&label);
+        let current = st.sample.and_then(|id| c.resources.get(id)).map(label);
         egui::ComboBox::from_id_salt("formula_sample")
             .width(360.0)
             .selected_text(current.unwrap_or_else(|| "captura libre".into()))

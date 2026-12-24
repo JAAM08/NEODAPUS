@@ -365,7 +365,7 @@ las 05:47 tienen etapa y criterio: §12.4 (D-099).
 
 **Criterio propio, aplicado y sin confirmación expresa de Antonio.** No son preguntas
 nuevas; se anotan para no darlas por aprobadas. De §7: lo heredado que no se toca no estorba
-(4), deshacer un alta guardada la deja inactiva (6), índices fuera de las celdas (9),
+(4), deshacer un alta guardada la deja inactiva (6), índices fuera de las celdas (9, confirmado después en D-110),
 «Aceptar y nuevo» (10), Esc pregunta (11) e inactivos en gris (12). También el mecanismo de
 deshacer (D-075) y qué variantes de escritura se reconocen en las cuatro unidades (D-088).
 Los puntos 3, 5, 7 y 8 de §7 siguen el diseño aprobado.
@@ -535,6 +535,9 @@ Ninguno se implementó. Comportamiento, evidencia del manual, criterio y depende
 | H-17 | Cantidad por expresión | M1.3 | Antonio (D-096) |
 | H-19 | Unidad sugerida | M1.2.4 | Propuesta, confirmada por Antonio |
 | D-095 | Captura de OPUS de una matriz existente al modificarla | M1.3 | Antonio |
+| N-06 | Nota o fórmula que se pierde al pasar a otra sin aplicarla | Inicio de M1.2.4 | Antonio (D-111) |
+| A-01 | Índices en las listas | M1.2.4 | Antonio (D-110) |
+| A-02 | Editar la nota del historial y ver sus parámetros | M1.2.5 | Antonio (D-110) |
 
 De H-15 sí se atendió una parte, porque el encargo pide que la interfaz no dé a entender otra cosa:
 la ficha y la prueba de fórmulas dicen que el costo final sale del salario base (D-098). **En las
@@ -573,8 +576,14 @@ Encargo de Antonio del 24/12/2026, 14:23 UTC. El informe completo, con el dictam
 | F-05 | Los importes se muestran con el criterio de redondeo de la obra | 14:33 | D-105 |
 | F-24 y F-25 | El doble clic en el Explorador abre la vista elegida; Vista › Columnas se apaga en los catálogos | 14:54 | D-107 |
 | T-01 | Prueba del mismo importe que pasa de costo nacional a extranjero | 14:54 | |
+| N-02 | Antes de cerrar se pregunta por lo que falta aplicar en notas, fórmulas generales y Parámetros | 15:41, punto 3 | D-108 |
+| N-03 | Las seis pestañas del panel inferior se ven a 1366 × 768 | 15:41, punto 4 | D-109 |
+| N-04 | Prueba propia de F-01 en las notas y en las fórmulas generales | 14:33 | D-102 |
 
-F-01, F-02 y F-05 también corrigen la hoja de presupuesto de M1.1. El formato del archivo, los
+F-01, F-02 y F-05 también corrigen la hoja de presupuesto de M1.1. N-02 y N-03 ya existían antes de
+M1.2.3 y son de toda la aplicación. El formato del archivo, los
 cálculos y la ficha de matriz no cambiaron.
 
+![Cambios sin aplicar](capturas/prueba-de-uso/u118_borradores_dato_invalido.png)
+![Notas a 1366 × 768](capturas/prueba-de-uso/u105_panel_nota_con_el_raton.png)
 ![Atajos](capturas/59_atajos_1366x768.png)
