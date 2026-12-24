@@ -184,6 +184,8 @@ pub fn steps() -> (Vec<Step>, Vec<Option<Setup>>) {
         ("u75_costo_cero_y_sin_costo", zero_cost, zero_cost_check),
         ("u76_unidad_porcentual_mal_escrita", wrong_percent, wrong_percent_check),
         ("u77_unidad_porcentual_corregida", right_percent, right_percent_check),
+        ("u78_mismo_importe_con_otra_fecha", dated_prices, dated_prices_check),
+        ("u79_otra_fecha_desactiva", dated_removal, dated_removal_check),
     ];
     let mut steps = Vec::new();
     let mut verifies = Vec::new();
@@ -2088,4 +2090,88 @@ fn right_percent_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
         r.unit == "(%)m" && r.percent_base == Some(neodapus_domain::PercentBase::Materials) && r.price.is_none()
     });
     check(c, "Unidad «% M»: se guarda como (%)m, sobre materiales y sin costo", ok);
+}
+
+// ------------------------------ 78 y 79. el mismo importe con otra fecha (D‑090)
+
+/// Abre la ficha de una matriz y escribe su costo y su fecha; vacío los borra.
+fn reprice(app: &mut NeoApp, code: &str, cost: &str, date: &str) {
+    click(app, &format!("celda.{code}.Code"));
+    push(app, key(Key::F2, Modifiers::SHIFT));
+    idle(app, 5);
+    tab(app, "Precio");
+    for (field, text) in [("ficha.nacional", cost), ("ficha.fecha_precio", date)] {
+        type_field(app, field, text);
+        if text.is_empty() {
+            push(app, key(Key::Delete, Modifiers::NONE));
+        }
+    }
+    push(app, key(Key::Enter, Modifiers::NONE));
+    idle(app, 5);
+}
+
+fn dated_prices(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    app.dispatch(ctx, Action::OpenView(ViewId::Catalog(ResourceKind::Matrix)));
+    idle(app, 5);
+    for code in ["FE-OTRA", "FE-MISMA"] {
+        push(app, key(Key::Insert, Modifiers::NONE));
+        idle(app, 5);
+        type_general(app, code, "Prueba", "m2");
+        tab(app, "Precio");
+        type_field(app, "ficha.nacional", "100");
+        type_field(app, "ficha.fecha_precio", "01/01/2026");
+        push(app, key(Key::Enter, Modifiers::NONE));
+        idle(app, 5);
+    }
+    reprice(app, "FE-OTRA", "100", "01/02/2026");
+    reprice(app, "FE-MISMA", "", "");
+    reprice(app, "FE-MISMA", "100", "01/01/2026");
+    push(app, key(Key::S, ctrl()));
+    idle(app, 5);
+}
+
+/// Costos y fechas de los registros de una matriz.
+fn dated(app: &NeoApp, code: &str) -> Vec<Option<(Decimal, chrono::NaiveDate)>> {
+    let r = find(app, ResourceKind::Matrix, code);
+    let history = r.and_then(|r| app.session.as_ref()?.doc().catalog.prices.of(r.id).cloned());
+    let captured =
+        |x: &neodapus_domain::PriceRecord| x.captured().map(|p| (p.national.map_or(Decimal::ZERO, |m| m.0), p.date));
+    history.map(|h| h.records().iter().map(captured).collect()).unwrap_or_default()
+}
+
+fn dated_prices_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let on = |m| Some((dec!(100), day(2026, m, 1).expect("fecha")));
+    check(
+        c,
+        "Cambiar solo la fecha del precio en la ficha agrega un registro; quitarlo y reponerlo igual, dos",
+        dated(app, "FE-OTRA") == [on(1), on(2)] && dated(app, "FE-MISMA") == [on(1), None, on(1)] && !app.is_dirty(),
+    );
+    for code in ["FE-OTRA", "FE-MISMA"] {
+        click(app, &format!("celda.{code}.Code"));
+        push(app, key(Key::Delete, Modifiers::NONE));
+        idle(app, 5);
+        click(app, "eliminar_recursos.aceptar");
+        idle(app, 5);
+    }
+    push(app, key(Key::S, ctrl()));
+    idle(app, 5);
+}
+
+fn dated_removal(_app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {}
+
+fn dated_removal_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    app.dispatch(ctx, Action::CloseProject);
+    app.dispatch(ctx, Action::OpenPath(resources_path()));
+    let other = find(app, ResourceKind::Matrix, "FE-OTRA");
+    check(
+        c,
+        "Eliminar con el mismo importe y otra fecha: se desactiva y conserva sus dos registros, también al reabrir",
+        other.is_some_and(|r| r.status == ResourceStatus::Inactive) && dated(app, "FE-OTRA").len() == 2,
+    );
+    check(
+        c,
+        "Eliminar con el mismo importe y la misma fecha: se elimina de verdad",
+        app.session.is_some() && find(app, ResourceKind::Matrix, "FE-MISMA").is_none(),
+    );
+    app.dispatch(ctx, Action::OpenView(ViewId::Catalog(ResourceKind::Matrix)));
 }

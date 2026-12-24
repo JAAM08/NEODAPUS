@@ -445,6 +445,39 @@ pub(crate) mod tests {
         assert!(h.matches(None) && !h.matches(Some(&same)) && h.has_several_prices());
     }
 
+    /// Decisión de Antonio (D‑090): el mismo importe con otra fecha es otro precio.
+    #[test]
+    fn the_same_amount_on_another_date_is_another_price() {
+        let price = |national, foreign, day| CapturedPrice { national, foreign, date: day };
+        let (january, february) = (date(2026, 1, 1), date(2026, 2, 1));
+        let (hundred, five) = (Some(Money(dec!(100.00))), Some(Money(dec!(5))));
+        let several = |prices: &[Option<CapturedPrice>]| {
+            let mut h = PriceHistory::default();
+            for (i, p) in prices.iter().enumerate() {
+                let origin = if p.is_some() { PriceChange::Captured } else { PriceChange::Removed };
+                let r = record(i as u64 + 1, dec!(1), origin);
+                let base = |p: &CapturedPrice| r.snapshot.base_cost(p).unwrap();
+                let price = p.map(|captured| RecordedPrice {
+                    base_cost: base(&captured),
+                    captured,
+                    ..r.price.clone().unwrap()
+                });
+                h.push(PriceRecord { price, ..r }).unwrap();
+            }
+            h.has_several_prices()
+        };
+        for (n, f) in [(hundred, None), (None, five), (hundred, five), (Some(Money::ZERO), None)] {
+            let (first, later) = (Some(price(n, f, january)), Some(price(n, f, february)));
+            assert!(several(&[first, later]), "{n:?} {f:?}");
+            assert!(several(&[first, None, later]), "quitarlo entre uno y otro no lo oculta");
+            assert!(several(&[first, later, first]), "volver a la primera fecha tampoco");
+            assert!(!several(&[first]) && !several(&[first, None, first]) && !several(&[first, first]));
+        }
+        // El mismo número escrito con otros decimales, en la misma fecha, es el mismo precio.
+        let written = |m| Some(price(Some(Money(m)), None, january));
+        assert!(!several(&[written(dec!(100)), None, written(dec!(100.00))]));
+    }
+
     #[test]
     fn invalid_records_are_rejected() {
         let ok = record(1, dec!(10), PriceChange::Created);

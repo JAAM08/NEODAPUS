@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use chrono::{Local, NaiveDate};
 use neodapus_app::resources::{CellField, set_cell};
-use neodapus_app::{ProjectStore, SavedBase, Session};
+use neodapus_app::{LibraryDocument, ProjectStore, SavedBase, Session};
 use neodapus_domain::*;
 use rusqlite::Connection;
 
@@ -334,6 +334,63 @@ fn the_file_protects_by_itself_what_the_domain_protects() {
         SqliteStore.save_changes(&path, Some(&base), &doc).unwrap();
         check_file(&path, &doc);
     }
+}
+
+/// Decisión de Antonio (D‑090): el mismo importe con otra fecha es otro precio, también
+/// para el archivo, sea obra o biblioteca.
+#[test]
+fn the_same_amount_on_another_date_is_another_price_in_every_file() {
+    let on = |n: &str, f: &str, m: u32| {
+        let part = |t: &str| (!t.is_empty()).then(|| money(t));
+        Some(CapturedPrice { national: part(n), foreign: part(f), date: NaiveDate::from_ymd_opt(2026, m, 1).unwrap() })
+    };
+    let cases: [(&[Option<CapturedPrice>], bool); 7] = [
+        (&[on("100.00", "", 1), on("100.00", "", 2)], true),
+        (&[on("100.00", "", 1), None, on("100.00", "", 2)], true),
+        (&[on("", "5", 1), on("", "5", 2)], true),
+        (&[on("0", "", 1), on("0", "", 2)], true),
+        (&[on("100.00", "", 1), None, on("100.00", "", 1)], false),
+        (&[on("100.00", "", 1), None, on("100", "", 1)], false),
+        (&[on("", "5", 1), None, on("", "5.0", 1)], false),
+    ];
+    for (prices, protected) in cases {
+        let mut c = Catalog::default();
+        c.currencies.foreign = Some(Currency::described("USD", "0.05".parse().unwrap()));
+        let id = add(&mut c, Resource { price: prices[0], ..res(1, K::Matrix, "M") });
+        for p in &prices[1..] {
+            let r = Resource { price: *p, ..c.resources.get(id).unwrap().clone() };
+            c.update_resource(r, PriceMeta::new(PriceChange::Captured, at(1), rule())).unwrap();
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (obra, lib) = (dir.path().join("m.neodapus"), dir.path().join("m.neodapuslib"));
+        SqliteStore.save(&obra, &project(c.clone())).unwrap();
+        let library = LibraryDocument { catalog: c, ..LibraryDocument::default() };
+        SqliteLibraryStore.save(&lib, None, &library).unwrap();
+        let read = [SqliteStore.load(&obra).unwrap().catalog, SqliteLibraryStore.open(&lib).unwrap().doc.catalog];
+        for (path, mut c) in [obra, lib].iter().zip(read) {
+            assert_eq!(c.prices.of(id).unwrap().records().len(), prices.len(), "{path:?} {prices:?}");
+            // El dominio, con lo que leyó del archivo, y el archivo por sí mismo.
+            assert_eq!(c.remove_resource(id).is_err(), protected, "dominio {path:?} {prices:?}");
+            let direct = conn(path).execute("DELETE FROM resource", []);
+            assert_eq!(direct.is_err(), protected, "archivo {path:?} {prices:?}: {direct:?}");
+        }
+    }
+}
+
+/// Lo mismo en una obra que escribió la versión anterior, al actualizarse.
+#[test]
+fn another_date_protects_a_resource_of_a_file_of_the_previous_version() {
+    let (_dir, path, _) = project_5();
+    let mut s = Session::open(&SqliteStore, &path).unwrap();
+    let id = by_code(&s.doc().catalog, "F-PRIMER-COSTO").id;
+    assert!(s.doc().catalog.related_info(id).is_empty());
+    let amount = s.doc().catalog.resources.get(id).unwrap().national_cost();
+    cell(&mut s, "F-PRIMER-COSTO", CellField::PriceDate, "01/02/2026");
+    assert_eq!(s.doc().catalog.resources.get(id).unwrap().national_cost(), amount, "el importe no cambió");
+    s.save(&SqliteStore).unwrap();
+    check_file(&path, s.doc());
+    assert_eq!(s.doc().catalog.related_info(id), [RelatedInfo::PriceHistory]);
+    assert!(conn(&path).execute("DELETE FROM resource WHERE id = ?1", [id.0 as i64]).is_err());
 }
 
 #[test]

@@ -590,6 +590,44 @@ fn an_inactive_resource_is_deleted_only_without_uses_or_history_worth_keeping() 
     assert_eq!([one, two, used].map(state), [None, off, off]);
 }
 
+/// D‑090: cambiar solo la fecha del precio basta para que se desactive en lugar de
+/// eliminarse; volver a poner el mismo precio en la misma fecha, no.
+#[test]
+fn the_same_amount_on_another_date_deactivates_instead_of_deleting() {
+    let (_dir, path, mut s) = new_file();
+    let [other, same] = ["OTRA-FECHA", "MISMA-FECHA"].map(|code| {
+        let mut f = form(K::Matrix, None, code);
+        (f.national, f.price_date) = ("100.00".into(), "01/01/2026".into());
+        accept(&mut s, &f).unwrap()
+    });
+    let mut s = reopen(&mut s, &path);
+    cell(&mut s, other, CellField::PriceDate, "01/02/2026").unwrap();
+    let mut edit = |national: &str, date: &str| {
+        let mut f = ResourceForm::for_edit(get(&s, same).unwrap());
+        (f.national, f.price_date) = (national.into(), date.into());
+        accept(&mut s, &f).unwrap();
+        s = reopen(&mut s, &path);
+    };
+    edit("", "");
+    edit("100", "01/01/2026");
+    let before = s.doc().catalog.prices.clone();
+    let count = |id| before.of(id).unwrap().records().len();
+    assert_eq!((count(other), count(same)), (2, 3));
+    assert_eq!(remove(&mut s, &[other, same]), [Removal::Deactivate(vec![RelatedInfo::PriceHistory]), Removal::Delete]);
+    let mut s = reopen(&mut s, &path);
+    assert_eq!(get(&s, other).map(|r| r.status), Some(ResourceStatus::Inactive));
+    assert_eq!(get(&s, same), None);
+    let dates: Vec<_> = before.of(other).unwrap().records().iter().map(|r| r.captured().unwrap()).collect();
+    assert!(dates[0].national == dates[1].national && dates[0].date != dates[1].date);
+    assert_eq!(s.doc().catalog.prices.of(other), before.of(other), "conserva los dos registros");
+    // Inactivo sigue sin poderse eliminar, y vuelve igual.
+    assert!(s.execute(Command::RemoveResource { id: other }).is_err());
+    s.execute(set_active(&s.doc().catalog, &[other], true, at(9)).unwrap()).unwrap();
+    let s = reopen(&mut s, &path);
+    assert_eq!(get(&s, other).unwrap().status, ResourceStatus::Active);
+    assert_eq!(s.doc().catalog.prices.of(other), before.of(other));
+}
+
 /// P‑01: sin costo, costo cero y otro costo son tres cosas distintas en el archivo,
 /// en el historial y al deshacer, en las ocho naturalezas.
 #[test]
@@ -711,6 +749,10 @@ fn a_file_with_a_misspelled_percent_unit_opens_unchanged_and_says_so() {
         let mut f = ResourceForm::for_edit(s.doc().catalog.resources.get(id).unwrap());
         f.specs = "nota".into();
         accept(&mut s, &f).unwrap();
+        // Tampoco deja quitar un costo obligatorio con el pretexto de la unidad. («%mo» sí:
+        // es (%)mo, y quitar el costo es el primer paso para corregirla.)
+        let e = set_cell(&s.doc().catalog, id, CellField::National, "", at(6), today());
+        assert_eq!(e.is_err(), unit != "%mo", "{unit}");
         let r = s.doc().catalog.resources.get(id).unwrap();
         assert_eq!((r.unit.as_str(), r.percent_base, r.national_cost()), (unit, None, money("10")));
     }

@@ -239,7 +239,9 @@ impl Resource {
             // Regla de NEODAPUS: no se adivina la base ni se toma por unidad común.
             let known = PercentBase::ALL.map(|b| format!("{} ({})", b.unit(), b.label())).join(", ");
             add(F::Unit, format!("«{}» lleva % y no es una unidad porcentual; use una de estas: {known}", self.unit));
-        } else if self.needs_cost() && self.price.is_none() {
+        }
+        // Aparte de la unidad: sin una de las cuatro bases, el costo sigue siendo obligatorio.
+        if written.is_none() && self.needs_cost() && self.price.is_none() {
             add(F::National, "capture el costo; puede ser cero".into());
         }
         out
