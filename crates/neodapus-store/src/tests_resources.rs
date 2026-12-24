@@ -755,8 +755,21 @@ fn a_file_with_a_misspelled_percent_unit_opens_unchanged_and_says_so() {
         assert_eq!(e.is_err(), unit != "%mo", "{unit}");
         let r = s.doc().catalog.resources.get(id).unwrap();
         assert_eq!((r.unit.as_str(), r.percent_base, r.national_cost()), (unit, None, money("10")));
+        // Ni marcarlo como compuesto ni convertirlo a matriz, que tampoco llevan %.
+        let mut f = ResourceForm::for_edit(r);
+        f.is_compound = true;
+        assert!(accept(&mut s, &f).unwrap_err().contains("use una unidad sin %"), "{unit}");
+        let to_matrix = Command::ConvertResource { id, kind: K::Matrix, subkind: None, at: at(6) };
+        assert!(s.execute(to_matrix).unwrap_err().to_string().contains("use una unidad sin %"), "{unit}");
     }
     let mut s = reopen_with_notices(&mut s, &path);
+    assert_eq!(warned(&s), 3);
+    // Con la unidad corregida sí se convierte.
+    let c = set_cell(&s.doc().catalog, ids[2].0, CellField::Unit, "m2", at(7), today()).unwrap().unwrap();
+    s.execute(c).unwrap();
+    s.execute(Command::ConvertResource { id: ids[2].0, kind: K::Matrix, subkind: None, at: at(7) }).unwrap();
+    s.undo().unwrap();
+    s.undo().unwrap();
     assert_eq!(warned(&s), 3);
     // Corregirla quita el costo a la vista y lo deja en el historial.
     let id = ids[0].0;

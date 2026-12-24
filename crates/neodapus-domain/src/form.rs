@@ -223,6 +223,12 @@ impl Resource {
         let written = PercentBase::from_unit(&self.unit);
         if self.percent_base.is_some() && self.is_compound {
             add(F::Unit, "un recurso compuesto no puede ser porcentual".into());
+        } else if self.is_compound && PercentBase::has_sign(&self.unit) {
+            // Aquí no se sugieren las cuatro unidades: un compuesto tampoco las admite.
+            add(
+                F::Unit,
+                format!("«{}» lleva % y un recurso compuesto no puede ser porcentual; use una unidad sin %", self.unit),
+            );
         } else if self.percent_base.is_some() && self.price.is_some() {
             add(F::National, "un recurso porcentual no tiene costo propio; déjelo vacío".into());
         } else if written != self.percent_base {
@@ -622,9 +628,17 @@ mod tests {
                 assert_eq!((r.unit.as_str(), r.percent_base), (text, None), "se queda como se escribió");
                 let p = c.resource_problems(&r);
                 let said = p.iter().find(|p| p.field == F::Unit).unwrap_or_else(|| panic!("{text} pasó: {p:?}"));
-                assert!(PercentBase::ALL.iter().all(|b| said.reason.contains(b.unit())), "{}", said.reason);
+                // Un compuesto no admite ninguna de las cuatro: el aviso no las sugiere.
+                let named =
+                    PercentBase::ALL.iter().filter(|b| said.reason.contains(&format!("{} (", b.unit()))).count();
+                assert_eq!(named, if r.is_compound { 0 } else { 4 }, "{}", said.reason);
+                assert_eq!(said.reason.contains("use una unidad sin %"), r.is_compound, "{}", said.reason);
             }
         }
+        // Tampoco si la escritura es de las que se reconocen y viene de un archivo anterior.
+        let old = Resource { unit: "%mo".into(), ..full(1, K::Matrix, "P") };
+        let p = c.resource_problems(&old);
+        assert!(fields(&p) == [F::Unit] && p[0].reason.contains("use una unidad sin %"), "{p:?}");
         // Las unidades comunes no cambian.
         for text in ["pza", "m", "mo", "e", "he", "m2", "hr", "jor", "m³/h"] {
             let mut r = full(1, K::Material, "P");
