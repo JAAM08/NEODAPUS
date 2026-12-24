@@ -5,7 +5,8 @@
 > pruebas, dependencias ni datos. M1.2 no ha empezado: este documento se
 > revisa y aprueba antes de programar M1.2.1.
 >
-> Revisión 2.4 (correcciones de consistencia técnica) · 22/12/2026 · Base del
+> Revisión 2.5 (correcciones autorizadas tras la auditoría de M1.2.3) · 24/12/2026.
+> La revisión 2.4, aprobada para programar, es del 22/12/2026 · Base del
 > repositorio: `main` en `89ad60d` (revisión 2.3 de este documento) sobre el
 > cierre de M1.1 (`e7ff9b7`, bitácora D-050) · Esquema de obra vigente: versión 4.
 > M1.2.1 no está autorizada: esta revisión queda lista para una nueva auditoría
@@ -21,6 +22,7 @@
 | 2.2 | 21/12/2026 | **Correcciones de consistencia técnica** tras la auditoría de Antonio, sin cambiar DP‑1 a DP‑18. (1) La unicidad por naturaleza dependía de que `legacy_dup` y `code_norm` fueran honestos: ahora la garantizan en SQLite una función de normalización registrada en cada conexión, triggers que impiden falsear `code_norm` o poner la marca heredada, la promoción del ancla y el índice parcial (§8.4). (2) El guardado borraba y reinsertaba recursos, lo que rompe las llaves foráneas: ahora actualiza en sitio, con claves temporales para los intercambios (§8.4.6). (3) El costo final aplicaba la fórmula antes de convertir, al revés de la pág. 238: ahora se convierte, se aplica la fórmula a cada parte y se suma, con análisis por capas del manual y ejemplo numérico (§3.5, §4.3, RN‑15, RN‑23). (4) El historial y su invariante se contradecían al cambiar factores o fórmulas: ahora se separan datos capturados y derivados, cada registro guarda una fotografía de sus parámetros y la invariante compara solo lo capturado (RN‑16 a RN‑21). (5) Un recurso que estuvo en una homologación revertida podía tratarse como eliminable y las llaves foráneas no decían qué se borra: ahora cualquier registro de homologación impide eliminar, nada histórico cae en cascada y se define cómo se elimina el registro inicial (RN‑44 a RN‑48, §8.7). Además, el título de §2.3 y la revisión completa de consistencia (Anexo C, C18 a C25) |
 | 2.3 | 22/12/2026 | Tres hallazgos más de la auditoría de Antonio, sin cambiar DP‑1 a DP‑18. (A) `legacy_dup = NULL` eludía el trigger y el índice parcial, porque en SQLite una comparación con NULL no activa el `RAISE`: la columna pasa a `INTEGER NOT NULL DEFAULT 0` con `CHECK`, el trigger comprueba `IS NULL`, y las demás columnas que deciden un trigger quedan `NOT NULL` (§8.3, §8.4.4). (B) Un `DELETE` desde una conexión sin `neodapus_norm` podía borrar algunos recursos: `resource_protect_delete` llama a la función siempre y cada tabla del catálogo tiene una guardia de conexión (§8.4.3). (C) Los adjuntos de proveedores y cotizaciones podían quedar huérfanos: `attachment` pasa a tener una llave foránea real por dueño, un proveedor con adjuntos se desactiva y una cotización se elimina borrando primero sus adjuntos en la misma transacción (RN‑34, RN‑42, RN‑56, §8.7). Anexo C, C26 a C28 |
 | 2.4 | 22/12/2026 | Hallazgo de Antonio: `INSERT OR REPLACE` y `UPDATE OR REPLACE` borran en silencio la fila que choca, y con `recursive_triggers` desactivado esa eliminación no dispara los triggers de borrado, así que desde una conexión de NEODAPUS se podía sustituir historial, homologaciones, bytes de adjuntos o recursos. Ahora: triggers contra colisiones en cada tabla protegida, que convierten todo reemplazo en un error antes de que borre nada; `PRAGMA recursive_triggers = ON` en cada conexión como segunda capa; prohibición de `REPLACE` y de `ON CONFLICT` en las tablas protegidas, comprobada por una prueba sobre el código; y pruebas de conflicto de id y de claves únicas (§8.4.3, §8.4.5, §8.4.6). Anexo C, C29 |
+| 2.5 | 24/12/2026 | Decisiones de Antonio sobre la auditoría de M1.2.3 (bitácora D‑078 a D‑085). La fecha del recurso se separa de la fecha del precio (RN‑17a). El equipo de costo horario se da de alta sin costo. Quitar un precio se registra en el historial (origen `eliminacion`). Capturar y quitar un precio no impide eliminar: protege haber tenido **más de un precio** (RN‑44). Factor «Estándar» y campo «Propietario». Se marcan como reglas de NEODAPUS el costo obligatorio nacional o extranjero y la herramienta no porcentual. Una sola migración: obra 5 → 6 y biblioteca 1 → 2 (§8.5). La ficha de matriz **no cambia**: queda pendiente de decisión (§3.3) |
 
 ## Índice
 
@@ -354,6 +356,15 @@ propiedad (propio, rentado, rentado a compra), procedencia, marca, modelo,
 placas, número de serie, país, uso actual, capacidad, vida útil, propietario;
 [D p. 10] campos definidos por el usuario. Auxiliares, matrices y fletes (p.
 79–84): solo los comunes. Trabajos (p. 85–86): tipo de trabajo.
+
+**Pendiente (24/12/2026, D‑084): qué se captura en la ficha de matriz.** El texto dice
+que el costo de un compuesto es la suma de los importes de su análisis [D págs. 56 y
+57] y describe la fórmula para costo M.N. y M.E. y los índices 1 a 6 como datos «que
+pueden utilizarse» [D pág. 82]. Que los campos estén deshabilitados solo se ve en
+figuras: costos en la pág. 81, fórmulas e índices en la 82, las dos de la ventana
+«Insertar». No hay ninguna figura de una matriz ya analizada. El manual no lo resuelve
+y NEODAPUS conserva lo que tenía: los tres datos se pueden capturar. No se cambia hasta
+que Antonio lo decida.
 
 ### 3.4 Monedas y tipo de cambio
 
@@ -803,6 +814,12 @@ Todas [P] salvo marca distinta. Las que vienen de un dictamen llevan [A].
 - **RN‑08** Obligatorios: naturaleza, clave, descripción (1 a 2 000
   caracteres), unidad (1 a 12 caracteres) y subtipo donde sea obligatorio
   (equipo, trabajo). Herramienta no puede ser compuesta; matriz siempre lo es.
+  **Costo obligatorio [P, D‑082]:** un recurso simple no porcentual lleva costo
+  nacional, extranjero o los dos; el cero vale. Es una regla de NEODAPUS: el manual
+  dice en qué campo se captura cada moneda (págs. 47 y 239), no que uno de los dos sea
+  obligatorio. No se exige costo en los compuestos, en los porcentuales ni en el
+  equipo de costo horario, cuyo costo sale de su análisis [D págs. 77 y 78; M1.5]
+  (D‑079).
 - **RN‑09** El tipo no se cambia en la ficha [D p. 71]. «Convertir a…» es una
   operación aparte, solo para recursos sin usos y sin información relacionada
   (§5.7) y cuya clave no exista ya en la naturaleza destino; los campos
@@ -814,6 +831,11 @@ Todas [P] salvo marca distinta. Las que vienen de un dictamen llevan [A].
   porcentual sobre una de las cuatro bases [D p. 95]; no tiene costo propio en
   moneda (sus costos quedan vacíos); su cálculo es de M1.3. Un compuesto no
   puede ser porcentual.
+  **Herramienta no porcentual [P, D‑081]:** el manual describe la herramienta con
+  costos «(Sin efecto)» y dice que su unidad «Generalmente será un (%)mo» [D p. 75]; la
+  de mano y el equipo de seguridad son factores sobre la mano de obra. NEODAPUS admite
+  además una herramienta con otra unidad (por ejemplo, una broca por pieza), y esa sí
+  lleva costo propio. La ficha lo dice junto a la unidad.
 - **RN‑12** Peso, vida útil, horas de uso e índices siguen las reglas
   numéricas de RN‑13.
 
@@ -852,7 +874,12 @@ Todas [P] salvo marca distinta. Las que vienen de un dictamen llevan [A].
   deshace, recalcula al momento los derivados de los recursos afectados y **no**
   agrega ni cambia registros del historial.
 - **RN‑17** Fecha del precio vigente: obligatoria cuando hay costo; por
-  omisión, hoy; una fecha futura se admite con advertencia.
+  omisión, hoy; una fecha futura se admite con advertencia. Una fecha de precio
+  escrita sin ningún costo se rechaza con su motivo; nunca se descarta.
+- **RN‑17a** **Fecha del recurso** [D p. 71, «Fecha de creación o actualización»]:
+  dato propio de la ficha, aparte de la fecha del precio (D‑078). Es opcional y existe
+  también en recursos sin costo. En un alta se propone hoy. La captura el usuario;
+  cambiar un precio no la mueve, ni al revés, y no agrega historial.
 - **RN‑18** Todo cambio de un dato capturado (`C_N`, `C_E` o la fecha del
   precio) agrega un registro al historial con:
   - los datos capturados nuevos y los anteriores;
@@ -864,9 +891,14 @@ Todas [P] salvo marca distinta. Las que vienen de un dictamen llevan [A].
     fórmula falló;
   - fecha y hora del registro (`recorded_at`, UTC), origen (`alta`, `captura`,
     `cotizacion`, `biblioteca`, `pegado`, `edicion_masiva`, `migracion`,
-    `correccion`, `deshacer`), renglón de cotización si aplica y nota opcional.
+    `correccion`, `deshacer`, `eliminacion`), renglón de cotización si aplica y
+    nota opcional.
   Con eso cada registro se entiende y se puede volver a calcular sin consultar
   la configuración actual.
+  **Quitar el precio** (D‑080) también es un cambio: donde el costo no es
+  obligatorio (RN‑08) se agrega un registro `eliminacion` sin costos, sin fecha y sin
+  resultados, con el precio que tenía en los datos anteriores y la misma fotografía.
+  Donde el costo es obligatorio no se puede quitar: se cambia o se pone en 0.
 - **RN‑19** Invariante: para cada recurso con precio, los **datos capturados**
   del último registro (`C_N`, `C_E` y fecha del precio) son iguales a los de la
   ficha, comparados como valores decimales y fechas (no como texto). Los
@@ -877,19 +909,22 @@ Todas [P] salvo marca distinta. Las que vienen de un dictamen llevan [A].
   hay precio sin ningún registro, se avisa y se agrega un registro `correccion`
   con los datos capturados de la ficha y la fotografía vigente, sin cambiar el
   precio. Un registro antiguo cuyo cálculo se hizo con parámetros anteriores es
-  válido tal cual y nunca provoca una corrección.
+  válido tal cual y nunca provoca una corrección. Una ficha sin precio corresponde a no
+  tener registros o a que el último sea sin precio. Si la ficha no tiene precio y el
+  último registro sí, se agrega una `correccion` sin precio; si el costo es
+  obligatorio, solo se avisa.
 - **RN‑20** El historial no se modifica ni se borra en M1.2: SQLite solo
   admite agregar registros y cambiar su nota (§8.4.5). Deshacer un cambio de
   precio antes de guardar quita el registro que todavía no se guardó (es el
   mismo comando). Después de guardar, deshacer regresa los datos capturados
   anteriores y agrega un registro `deshacer`, así el archivo conserva lo que
-  pasó.
+  pasó; también cuando lo anterior era no tener precio.
 - **RN‑21** El primer registro de un recurso (origen `alta` o `migracion`) se
   llama **registro inicial**. Las obras de esquema 1 a 4 reciben un registro
   inicial `migracion` por recurso con costo, con su costo y fecha actuales y la
   fotografía de la configuración que crea la migración (obra = nacional, factor
-  1, sin fórmulas). El registro inicial solo se borra junto con su recurso,
-  cuando RN‑45 permite eliminarlo (§8.7).
+  1, sin fórmulas). Un registro solo se borra junto con su recurso, cuando RN‑45
+  permite eliminarlo (§8.7).
 
 ### 5.4 Fórmulas de costo [A DP‑11]
 
@@ -1003,19 +1038,22 @@ Todas [P] salvo marca distinta. Las que vienen de un dictamen llevan [A].
   de una matriz o de otro compuesto, concepto ligado a una matriz, o versión que
   guarde el recurso. En M1.2 no hay usos reales; las reglas se prueban con la
   **fuente de usos simulada** (§9.4). Los usos reales llegan con M1.3.
-- **RN‑44** La **información relacionada** de un recurso es: historial de
-  precios **además del registro inicial**; renglones de cotización; documentos
+- **RN‑44** La **información relacionada** de un recurso es: **historial con más
+  de un precio** (dos o más precios distintos, por costo nacional, costo extranjero o
+  fecha; los costos se comparan como números); renglones de cotización; documentos
   adjuntos; y **aparecer en cualquier registro de homologación**, como destino
   o como origen, vigente o revertido. Revertir una homologación regresa estados
   y usos, pero su registro se conserva como auditoría (RN‑54), así que sigue
-  contando. (No cuentan: el registro inicial, los valores de campos
-  personalizados, los datos por tipo ni la liga de origen.)
+  contando. (No cuentan: un solo precio, aunque se haya quitado o repuesto igual; los
+  valores de campos personalizados, los datos por tipo ni la liga de origen.) Hasta la
+  revisión 2.4 protegía cualquier registro además del inicial, y capturar un precio y
+  quitarlo dejaba un recurso imposible de eliminar (D‑080).
 - **RN‑45** Política de eliminación:
 
 | Situación | Comportamiento |
 |---|---|
-| Sin usos y sin información relacionada | Se elimina con confirmación, con sus valores, datos por tipo, registro inicial y liga de origen (orden y llaves foráneas en §8.7) |
-| Con historial de precios | Se desactiva (se explica por qué) |
+| Sin usos y sin información relacionada | Se elimina con confirmación, con sus valores, datos por tipo, los registros de su único precio y liga de origen (orden y llaves foráneas en §8.7) |
+| Con historial de más de un precio | Se desactiva (se explica por qué) |
 | Con cotizaciones | Se desactiva |
 | Con documentos adjuntos | Se desactiva |
 | En algún registro de homologación, como destino u origen, aunque esté revertida | Se desactiva |
@@ -1035,8 +1073,8 @@ Todas [P] salvo marca distinta. Las que vienen de un dictamen llevan [A].
   los que tienen información relacionada solo se pueden desactivar desde ahí.
   En M1.2, sin usos reales, Depurar advierte que todavía no puede saber qué
   usarán las matrices y pide una confirmación reforzada.
-- **RN‑48** No hay en M1.2 ninguna herramienta que borre historial (salvo el
-  registro inicial junto con su recurso), cotizaciones con renglones aplicados,
+- **RN‑48** No hay en M1.2 ninguna herramienta que borre historial (salvo los
+  registros de un único precio, junto con su recurso), cotizaciones con renglones aplicados,
   renglones de cotización de un recurso, registros de homologación vigentes o
   revertidos, ni recursos con información relacionada. Un registro de
   homologación nunca se borra para permitir eliminar un recurso. No hay purga
@@ -1387,9 +1425,9 @@ flowchart LR
 Una sola ventana [D p. 62], con pestañas:
 
 1. **General**: naturaleza (solo lectura), subtipo, clave, clave de usuario,
-   descripción, unidad (lista + libre; «porcentual»), familia y subfamilia,
-   compuesto, estado.
-2. **Precio**: datos capturados (`C_N`, `C_E`, fecha), proveedor por omisión;
+   descripción, unidad (lista + libre; «porcentual»), fecha del recurso (RN‑17a),
+   familia y subfamilia, compuesto, estado.
+2. **Precio**: datos capturados (`C_N`, `C_E`, fecha del precio), proveedor por omisión;
    partes convertidas, costo base y final calculados con su desglose (§6.5);
    historial (solo lectura, cada registro con la fotografía de sus parámetros y
    sus resultados de ese momento; solo la nota se puede editar).
@@ -1617,7 +1655,8 @@ CREATE TABLE supplier (
 --   formula_national, formula_foreign, index1 … index6,
 --   weight_kg, inegi_index, specs,
 --   status ('activo'|'inactivo'|'homologado'), merged_into → resource,
---   created, updated
+--   created, updated,
+--   resource_date (fecha del recurso, RN‑17a; desde obra 6 / biblioteca 2)
 -- family_id, supplier_id y merged_into: REFERENCES … ON DELETE RESTRICT.
 -- code_norm y legacy_dup: los protegen la función neodapus_norm, los triggers y el índice de §8.4.
 -- Los costos base y final no son columnas: son datos derivados (RN‑16).
@@ -1630,6 +1669,7 @@ CREATE TABLE resource_labor (resource_id INTEGER PRIMARY KEY REFERENCES resource
     imss_class TEXT NOT NULL DEFAULT '');          -- FSR y demás: M1.4, migración propia
 CREATE TABLE resource_equipment (resource_id INTEGER PRIMARY KEY REFERENCES resource (id) ON DELETE CASCADE,
     ownership TEXT CHECK (ownership IN ('propio','rentado','rentado_compra')),
+    owner TEXT NOT NULL DEFAULT '',                 -- propietario; desde obra 6 / biblioteca 2
     origin TEXT CHECK (origin IN ('nacional','extranjero')),
     brand TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT '',
     plates TEXT NOT NULL DEFAULT '', serial TEXT NOT NULL DEFAULT '',
@@ -1667,11 +1707,12 @@ CREATE INDEX quote_line_resource ON quote_line (resource_id);
 
 CREATE TABLE price_record (
     id INTEGER PRIMARY KEY,
-    -- CASCADE solo para el registro inicial: los triggers de §8.4.5 impiden
-    -- borrar un recurso con más historial y borrar un registro de un recurso que existe.
+    -- CASCADE con guardia: los triggers de §8.4.5 impiden borrar un recurso que ha
+    -- tenido más de un precio y borrar un registro de un recurso que existe.
     resource_id INTEGER NOT NULL REFERENCES resource (id) ON DELETE CASCADE,
     -- datos capturados (RN‑16)
-    cost_national TEXT, cost_foreign TEXT, price_date TEXT NOT NULL,
+    cost_national TEXT, cost_foreign TEXT,
+    price_date TEXT,                                             -- NULL = sin precio (rev. 2.5)
     prev_cost_national TEXT, prev_cost_foreign TEXT, prev_price_date TEXT,
     -- fotografía de los parámetros de ese momento (RN‑18)
     currency_obra TEXT NOT NULL, currency_national TEXT NOT NULL, currency_foreign TEXT,
@@ -1684,15 +1725,22 @@ CREATE TABLE price_record (
     rounding_strategy TEXT NOT NULL,
     calc_version INTEGER NOT NULL,
     -- resultados de ese momento (no se recalculan)
-    base_cost TEXT NOT NULL,
+    base_cost TEXT,                                              -- NULL si no hay precio
     final_cost TEXT,                                             -- NULL si la fórmula dio error
     final_error TEXT,                                            -- motivo del error, o NULL
     recorded_at TEXT NOT NULL,
     origin TEXT NOT NULL CHECK (origin IN
-      ('alta','captura','cotizacion','biblioteca','pegado','edicion_masiva','migracion','correccion','deshacer')),
+      ('alta','captura','cotizacion','biblioteca','pegado','edicion_masiva','migracion','correccion','deshacer',
+       'eliminacion')),
     quote_line_id INTEGER REFERENCES quote_line (id) ON DELETE RESTRICT,
     note TEXT NOT NULL DEFAULT '',                               -- lo único que se puede cambiar
-    CHECK ((final_cost IS NULL) <> (final_error IS NULL))
+    -- sin precio: sin costos, sin fecha y sin resultados, y solo con tres orígenes
+    CHECK ((price_date IS NULL) = (cost_national IS NULL AND cost_foreign IS NULL)),
+    CHECK ((price_date IS NULL) = (base_cost IS NULL)),
+    CHECK ((final_cost IS NOT NULL) + (final_error IS NOT NULL) = (price_date IS NOT NULL)),
+    CHECK (CASE WHEN price_date IS NULL THEN origin IN ('eliminacion','deshacer','correccion')
+                                             AND quote_line_id IS NULL
+                ELSE origin <> 'eliminacion' END)
 );
 CREATE INDEX price_record_resource ON price_record (resource_id, recorded_at);
 
@@ -2008,9 +2056,9 @@ BEGIN
     SELECT RAISE(ABORT, 'neodapus: recurso homologado; no se elimina')
      WHERE OLD.status = 'homologado';
     SELECT RAISE(ABORT, 'neodapus: el recurso tiene historial de precios; se desactiva')
-     WHERE (SELECT count(*) FROM price_record WHERE resource_id = OLD.id) > 1
-        OR EXISTS (SELECT 1 FROM price_record
-                    WHERE resource_id = OLD.id AND origin NOT IN ('alta','migracion'));
+     WHERE (SELECT count(*) FROM (          -- más de un precio distinto (RN‑44, rev. 2.5)
+            SELECT DISTINCT CAST(cost_national AS REAL), CAST(cost_foreign AS REAL), price_date
+              FROM price_record WHERE resource_id = OLD.id AND price_date IS NOT NULL)) > 1;
     SELECT RAISE(ABORT, 'neodapus: el recurso tiene renglones de cotización; se desactiva')
      WHERE EXISTS (SELECT 1 FROM quote_line WHERE resource_id = OLD.id);
     SELECT RAISE(ABORT, 'neodapus: el recurso aparece en una homologación; se desactiva')
@@ -2020,6 +2068,9 @@ BEGIN
     SELECT RAISE(ABORT, 'neodapus: el recurso tiene documentos adjuntos; se desactiva')
      WHERE EXISTS (SELECT 1 FROM attachment WHERE resource_id = OLD.id);
 END;
+
+-- (El dominio compara los costos exactos, con 12 decimales; SQLite los compara como REAL,
+-- que distingue unas 15 cifras. Dos precios más parecidos que eso los protege solo el dominio.)
 
 -- Historial: solo se agregan registros; de uno existente solo cambia la nota.
 CREATE TRIGGER price_record_no_update
@@ -2165,7 +2216,7 @@ reinserción con otro id rompería las referencias. M1.2 lo sustituye por
 
 | Paso | Qué hace | Por qué en este orden |
 |---|---|---|
-| 1. Eliminaciones | `DELETE FROM resource WHERE id = ?` de los recursos que el dominio eliminó (RN‑45). Las cascadas quitan datos por tipo, valores, liga de origen y el registro inicial; los triggers de §8.4.5 rechazan cualquier otro caso; si se elimina un ancla, se promueve el siguiente heredado | Libera las claves que otros van a ocupar |
+| 1. Eliminaciones | `DELETE FROM resource WHERE id = ?` de los recursos que el dominio eliminó (RN‑45). Las cascadas quitan datos por tipo, valores, liga de origen y los registros de su único precio; los triggers de §8.4.5 rechazan cualquier otro caso; si se elimina un ancla, se promueve el siguiente heredado | Libera las claves que otros van a ocupar |
 | 2. Claves temporales | Cada recurso existente cuya `(kind, code_norm)` cambia recibe `code = U+E000 ‖ 'swap:' ‖ uid`, `code_norm = neodapus_norm(code)` y `legacy_dup = 0` | Ninguna clave final queda ocupada por un recurso que se va a mover. La temporal es única porque el `uid` lo es y nunca choca con una de usuario porque RN‑02 prohíbe U+E000. Los triggers la aceptan: `code_norm` es la correcta, la marca solo baja (1 → 0) y, si el recurso era un ancla, el trigger promueve al siguiente heredado de su grupo antiguo |
 | 3. Valores finales | `UPDATE resource SET … WHERE id = ?` con la clave final y todos los campos de los recursos cambiados (los del paso 2 y los que cambiaron sin mover su clave). `legacy_dup` solo se escribe, como 0, en los del paso 2; en los demás no se toca | Las claves finales ya están libres; el índice parcial comprueba cada una y los triggers comprueban `code_norm` |
 | 4. Altas | `INSERT` de los recursos nuevos, con `legacy_dup = 0` | Pueden ocupar claves liberadas en los pasos 1 y 2 |
@@ -2308,7 +2359,27 @@ archivo (salvo las columnas antiguas de la obra).
 **Compatibilidad obligatoria.** Archivos de esquema 1, 2, 3 y 4 abren con los
 mismos recursos, las mismas familias (como entidades) y el mismo costo directo
 al centavo; las repeticiones heredadas se reportan; guardar y volver a abrir da
-lo mismo; un archivo de esquema 6 (futuro) se rechaza como hoy.
+lo mismo; un archivo de un esquema posterior al que conoce el programa se rechaza.
+
+**Obra 5 → 6 y biblioteca 1 → 2 (rev. 2.5, D‑085).** Un solo paso, el mismo para los
+dos tipos de archivo (`migrations::catalog_2`), en una transacción:
+
+1. Comprueba que el esquema y los datos del catálogo sean exactamente los de la
+   edición anterior. Un archivo alterado se rechaza sin tocarlo.
+2. Agrega `resource.resource_date` y `resource_equipment.owner`.
+3. Llena la fecha del recurso: con precio, la fecha del precio, que era la única que
+   la ficha mostraba; sin precio, el día en que se registró el recurso. Queda vacía en
+   los costos de M1.1 que nunca dijeron su fecha: no se inventa.
+4. Rehace `price_record` para admitir registros sin precio y copia los que hay con el
+   mismo id y los mismos textos.
+5. Vuelve a crear los triggers y comprueba el resultado.
+
+Abrir no escribe: el archivo se actualiza la primera vez que se guarda. Un archivo de
+obra 5 o de biblioteca 1 se actualiza **en su lugar** y conserva su identidad (`file_uid`
+y `uid`) y la revisión de conflictos entre sesiones; una obra de esquema 1 a 4 se
+reescribe completa, como antes. Si el guardado se interrumpe, el archivo queda como estaba, en
+su esquema anterior. Un ejecutable anterior no abre un archivo ya actualizado: avisa
+que se guardó con una versión más reciente y no lo toca.
 
 ### 8.6 Restricciones de integridad
 
@@ -2326,7 +2397,7 @@ lo mismo; un archivo de esquema 6 (futuro) se rechaza como hoy.
 | `merged_into` con misma naturaleza y unidad, no homologado | Dominio |
 | Datos capturados del último registro = ficha (RN‑19) | Dominio + verificación al abrir |
 | Historial solo se agrega; de un registro solo cambia la nota | Triggers (§8.4.5) |
-| Registro con resultado o con motivo de error, nunca ambos | CHECK de `price_record` |
+| Registro con precio: con resultado o con motivo de error, nunca ambos; registro sin precio: sin ninguno | CHECK de `price_record` |
 | Registros de homologación nunca se borran; solo se marca su reversión, una vez | Triggers (§8.4.5) |
 | Renglón aplicado y cotización con renglones no se borran | FK RESTRICT |
 | Renglón `con_iva` con tasa para tener precio comparable | Dominio |
@@ -2343,36 +2414,36 @@ lo mismo; un archivo de esquema 6 (futuro) se rechaza como hoy.
 
 | Elemento | Se elimina | Si no |
 |---|---|---|
-| Recurso sin usos ni información relacionada | Sí, con sus valores, datos por tipo, registro inicial y liga de origen | — |
-| Recurso con historial, cotizaciones, adjuntos u homologados | No | Se desactiva |
+| Recurso sin usos ni información relacionada | Sí, con sus valores, datos por tipo, los registros de su único precio y liga de origen | — |
+| Recurso con más de un precio en su historial, cotizaciones, adjuntos u homologados | No | Se desactiva |
 | Recurso con usos | No | Se desactiva o se reemplaza |
 | Recurso homologado | No | Se conserva; se puede revertir |
 | Familia con recursos | Sí, tras elegir destino de sus recursos | — |
 | Proveedor con cotizaciones, con documentos adjuntos o asignado a recursos | No | Se desactiva; sus documentos se conservan |
 | Cotización con renglones aplicados | No | Se anula |
 | Cotización sin renglones aplicados | Sí, con confirmación: primero sus adjuntos, luego sus renglones y al final la cotización, en la misma transacción (RN‑42) | — |
-| Registro de historial | Solo el registro inicial, junto con su recurso | Se conserva |
+| Registro de historial | Solo los de un recurso con un único precio, junto con él | Se conserva |
 | Adjunto | Solo por acción explícita sobre él, con confirmación; se deshace en la sesión | — |
 | Campo personalizado | Sí, con sus valores y confirmación | — |
 | Registro de homologación | No, tampoco para permitir eliminar un recurso | Se marca revertido y se conserva |
 
 **Orden de la eliminación de un recurso** (paso 1 del guardado, §8.4.6):
 
-1. El dominio decide con RN‑45: sin usos y sin información relacionada (su
-   único registro de historial es el inicial).
+1. El dominio decide con RN‑45: sin usos y sin información relacionada (nunca ha
+   tenido dos precios distintos).
 2. `DELETE FROM resource WHERE id = ?`.
 3. `resource_protect_delete` comprueba en SQLite lo mismo; si algo no cuadra,
    aborta y la transacción entera se revierte.
 4. SQLite borra la fila y aplica las acciones de llave foránea: borra en
-   cascada los datos por tipo, los valores de campos, la liga de origen y el
-   registro inicial. `price_record_no_delete` deja pasar ese registro porque su
+   cascada los datos por tipo, los valores de campos, la liga de origen y los
+   registros de su único precio. `price_record_no_delete` los deja pasar porque su
    recurso ya no existe.
 5. Si el recurso era un ancla, `resource_anchor_after_delete` promueve al
    siguiente heredado.
 
 Deshacer esa eliminación después de guardar vuelve a insertar el recurso con
-su mismo id y `uid`, sus datos y un registro inicial nuevo (origen `alta`, nota
-«restaurado»), salvo que volviera a crear una repetición (RN‑05).
+su mismo id y `uid`, sus datos y su historial completo, con las fechas y los orígenes
+que tenía y la nota «restaurado», salvo que volviera a crear una repetición (RN‑05).
 
 | Tabla hija | Llave foránea | Al borrar el padre | Motivo |
 |---|---|---|---|
@@ -2380,7 +2451,7 @@ su mismo id y `uid`, sus datos y un registro inicial nuevo (origen `alta`, nota
 | `resource_value` | `resource_id`; `field_id` → `resource_field` | CASCADE en las dos | Valores de campos; borrar un campo borra sus valores |
 | `resource_origin` | `resource_id` | CASCADE | Liga a la biblioteca |
 | `attachment_blob` | `attachment_id` | CASCADE | Bytes del adjunto |
-| `price_record` | `resource_id` | CASCADE con guardia | Solo puede caer el registro inicial: los triggers impiden borrar un recurso con más historial y borrar un registro de un recurso que existe |
+| `price_record` | `resource_id` | CASCADE con guardia | Solo caen los registros de un único precio: los triggers impiden borrar un recurso que ha tenido más de uno y borrar un registro de un recurso que existe |
 | `price_record` | `quote_line_id` → `quote_line` | RESTRICT | Un renglón aplicado no se borra |
 | `quote_line` | `resource_id`; `quote_id` → `quote` | RESTRICT en las dos | Ninguna cotización cae en cascada |
 | `quote` | `supplier_id` → `supplier` | RESTRICT | Proveedor con cotizaciones se desactiva |
@@ -2442,7 +2513,7 @@ registro `deshacer` (RN‑20); deshacer una homologación la revierte y conserva
 su registro (RN‑54); deshacer una eliminación vuelve a insertar el recurso con
 su id y `uid` (§8.7); y un deshacer que volvería a crear una repetición se
 rechaza con el motivo (RN‑05). `RemoveResources` y `PurgeResources` nunca
-borran historial (salvo el registro inicial con su recurso) ni registros de
+borran historial (salvo el de un único precio, con su recurso) ni registros de
 homologación; si SQLite rechaza una eliminación al guardar, se revierte la
 transacción completa y el comando queda sin guardar con el motivo.
 `SetCurrencies` y `SetCostFormula` cambian solo derivados y no tocan el
@@ -2680,7 +2751,7 @@ siguiente.
   `001`, mano de obra `001` y equipo `001` coexisten; un segundo material `001`
   (o ` 001 `, o con acento distinto) se rechaza en alta, celda, ficha y
   renombre, también cuando el archivo ya trae materiales `001` heredados; un
-  recurso solo con registro inicial se elimina; con un cambio de precio, con un
+  recurso que solo ha tenido un precio se elimina (rev. 2.5); con otro precio, con un
   renglón de cotización o con un adjunto (preparados en la prueba) se desactiva;
   con un uso simulado se bloquea y ofrece desactivar o reemplazar; inactivo no
   sale en el buscador por omisión; todo se deshace; persiste tras cerrar y
@@ -2827,7 +2898,7 @@ siguiente.
 | Fórmulas | Sin fórmula (final = base); general; particular que sustituye; vocabulario fuera de lugar (`indice4` o `costo_nacional` en la nacional); `costo_nacional` en la extranjera; referencia inexistente; ciclo; índice sin capturar; división entre cero; resultado negativo; desbordamiento; parte vacía que no evalúa su fórmula; idéntico en Linux y Windows |
 | Orden de conversión y fórmulas | Ejemplo 2 de §4.3 (114.000000000000 EUR) y su contraste con el orden contrario (103.636363636364 EUR); fórmula lineal `costo * 1.1`, que da lo mismo en los dos órdenes; redondeo único de la suma |
 | Referencias activas | Baja con uso simulado bloqueada; desactivar con uso; convertir de tipo con uso bloqueado |
-| Información relacionada | Solo registro inicial: se elimina, con sus datos dependientes en cascada; con cambio de precio, cotización, adjunto, o como destino u origen de una homologación vigente o revertida: se desactiva; el registro de homologación no se borra; selección mixta con una vista previa |
+| Información relacionada | Un solo precio, aunque se haya quitado: se elimina, con sus datos dependientes en cascada; con más de un precio, cotización, adjunto, o como destino u origen de una homologación vigente o revertida: se desactiva; el registro de homologación no se borra; selección mixta con una vista previa |
 | Familias | Dos niveles; nombre repetido entre hermanos bloquea y entre familias no; eliminar con recursos; fusionar; deshacer |
 | Búsqueda | Todas/alguna palabra; al inicio/cualquier lugar; acentos; texto vacío; inactivos excluidos e incluidos; homologados nunca; la misma clave en dos naturalezas sale dos veces con su naturaleza; fuente que desaparece a mitad |
 | F5 | Vista de catálogo con foco en tabla; con foco en filtro de texto; celda en edición; ficha abierta; buscador abierto; vista de hoja; Ctrl+F en todas |
@@ -2909,7 +2980,7 @@ impresa (PDF = impresa + 2, según la revisión visual).
 | T39 | Campos personalizados | 35–38 (37–40), 10 (12); folleto 13 | Campos de usuario; en equipo; importar | Campos del catálogo | Ciclo de vida | D |
 | T40 | Catálogo de referencia | 146–147 (148–149) | Obra designada; copia al teclear; agregar nuevos; mantener precios | Biblioteca `.neodapuslib` tipo `library` | Tipo de archivo validado; obra sin biblioteca funciona | D + A |
 | T41 | Sincronización con vista previa | folleto 20 | Contratistas en doble vía con modificados | Comparar, seleccionar, confirmar | Solo lo seleccionado | D (otro módulo) + A |
-| T42 | Fecha del precio | 71 (73) | Fecha de creación o actualización | Fecha del precio vigente | Obligatoria con costo | D |
+| T42 | Fecha del recurso | 71 (73) | Fecha de creación o actualización | Fecha del recurso, aparte de la fecha del precio vigente (RN‑17 y RN‑17a) | Opcional; la del precio es obligatoria con costo | D + P |
 | T43 | Historial de precios | — | — | Datos capturados, fotografía de parámetros y resultados de su momento; solo agregable | Cambiar factores o fórmulas no produce correcciones (RN‑19) | P |
 | T44 | Proveedor | 72, 78 (74, 80) | Texto | Catálogo de proveedores | No se borra con cotizaciones | D + P |
 | T45 | Cotizaciones con o sin IVA | folleto 26 (Compras) | Comparativos en el Módulo 3 | Precio original, IVA, tasa, neto, comparable | Casos al centavo; sin tasa = incompleto | P + A |
@@ -3012,7 +3083,7 @@ M1.2 se aprueba cuando se cumplen **todos**:
    con el precio provisional de IL‑01 sin cambiarlo.
 5. Ningún flujo ni sentencia SQL directa crea una clave repetida dentro de una
    naturaleza (y la misma clave en naturalezas distintas funciona); ningún flujo
-   elimina historial (salvo el registro inicial con su recurso), cotizaciones
+   elimina historial (salvo el de un único precio, con su recurso), cotizaciones
    aplicadas, adjuntos ni registros de homologación al eliminar recursos;
    ninguna operación cambia una versión congelada.
 6. El costo base y el final cumplen §4.3 en todos los casos de prueba,
@@ -3065,11 +3136,12 @@ M1.2 se aprueba cuando se cumplen **todos**:
 | Unidad (o porcentual) | ✓ | | | | | | | | | 71, 95 | Sí |
 | Familia / subfamilia | ✓ | | | | | | | | | 71, 116 | No |
 | Compuesto | | ✓ | ✓ | nunca | ✓ | ✓ | siempre | ✓ | ✓ | 71–85 | — |
-| Costo en moneda nacional `C_N` | ✓ | | | sin efecto si es % | | | | | | 71 | Sí en simples no porcentuales |
-| Costo en moneda extranjera `C_E` | ✓ | | | | | | | | | 71 | No (solo si hay extranjera) |
+| Costo en moneda nacional `C_N` | ✓ | | | sin efecto si es % | | | | | | 71 | `C_N`, `C_E` o los dos en simples no porcentuales [P, D‑082]; no en costo horario |
+| Costo en moneda extranjera `C_E` | ✓ | | | | | | | | | 71 | Igual que el renglón anterior (solo si hay extranjera) |
 | Costo base (calculado) | ✓ | | | | | | | | | 71 | — |
 | Costo final (calculado) | ✓ | | | | | | | | | 71, 238 | — |
-| Fecha del precio | ✓ | | | | | | | | | 71 | Sí con costo |
+| Fecha del recurso (RN‑17a) | ✓ | | | | | | | | | 71 | No |
+| Fecha del precio | ✓ | | | | | | | | | — [P, RN‑17] | Sí con costo |
 | Fórmula particular nacional / extranjera | ✓ | | | | | | | | | 72, 239 | No |
 | Índices 1–3 / 4–6 | ✓ | | | | | | | | | 72, 238 | No |
 | Proveedor por omisión | | ✓ | | | ✓ | | | | ✓ | 72, 78 | No |
@@ -3082,14 +3154,19 @@ M1.2 se aprueba cuando se cumplen **todos**:
 | Salario base (= `C_N`) | | | ✓ | | | | | | | 73–74 | Sí |
 | FSR, salario real y demás | | | M1.4 | | | | | | | 73–74, 87–94 | — |
 | Clase de riesgo IMSS | | | ✓ | | | | | | | — (la usa M1.4) | No |
-| Tipo de factor | | | | de mano / seguridad | | | | | | 76 | No |
+| Tipo de factor | | | | estándar / de mano / seguridad | | | | | | 76 | No |
 | Tipo de equipo | | | | | costo horario / renta | | | | | 77 | Sí |
 | Propiedad | | | | | propio / rentado / rentado a compra | | | | | 78 | No |
+| Propietario (proveedor del equipo) | | | | | ✓ | | | | | 78 | No |
 | Modelo, placas, serie, capacidad, vida útil, uso | | | | | ✓ | | | | | 78 | No |
 | Análisis de costo horario | | | | | M1.5 | | | | | 96–115 | — |
 | Tipo de trabajo | | | | | | | | | subcontrato / acarreo / destajo | 86 | Sí |
 | Alcance | | | | | | | | | ✓ | — | No |
 | Composición | | | | | | M1.3 | M1.3 | M1.3 | M1.3 | 62 | — |
+
+**Año y Ubicación actual del equipo no están en la ficha (D‑083).** En el manual solo
+aparecen como etiquetas en la figura de la pág. 78, sin texto que diga para qué sirven.
+Quedan como posible mejora propia de NEODAPUS, sin decidir.
 
 Diferencias con la tabla que se propuso en `UI_UX_M1.md` §7.1 (M1.0, sin
 manual): «desperdicio usual» del material no está en la ficha de OPUS (va en la

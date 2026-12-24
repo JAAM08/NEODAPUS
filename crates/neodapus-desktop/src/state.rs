@@ -221,12 +221,14 @@ pub enum CatalogColumn {
     /// Costos derivados, en la moneda de la obra.
     BaseCost,
     FinalCost,
+    PriceDate,
+    /// Fecha del recurso.
     Date,
     Family,
 }
 
 impl CatalogColumn {
-    pub const ALL: [CatalogColumn; 10] = [
+    pub const ALL: [CatalogColumn; 11] = [
         Self::Status,
         Self::Code,
         Self::Description,
@@ -235,6 +237,7 @@ impl CatalogColumn {
         Self::ForeignCost,
         Self::BaseCost,
         Self::FinalCost,
+        Self::PriceDate,
         Self::Date,
         Self::Family,
     ];
@@ -248,6 +251,7 @@ impl CatalogColumn {
             Self::ForeignCost => "Costo extranjero",
             Self::BaseCost => "Costo base",
             Self::FinalCost => "Costo final",
+            Self::PriceDate => "Fecha del precio",
             Self::Date => "Fecha",
             Self::Family => "Familia",
         }
@@ -261,6 +265,7 @@ impl CatalogColumn {
             Self::Family => CellField::Family,
             Self::NationalCost => CellField::National,
             Self::ForeignCost => CellField::Foreign,
+            Self::PriceDate => CellField::PriceDate,
             Self::Date => CellField::Date,
             Self::Status | Self::BaseCost | Self::FinalCost => return None,
         })

@@ -171,6 +171,12 @@ pub fn steps() -> (Vec<Step>, Vec<Option<Setup>>) {
         ("u62_repetido_heredado", inherited, inherited_check),
         ("u63_deshacer_con_otra_clave", inherited_undo, inherited_undo_check),
         ("u64_deshacer_con_otra_clave_listo", inherited_code, inherited_code_check),
+        ("u65_costo_horario_sin_costo", hourly, hourly_check),
+        ("u66_fecha_de_un_precio_que_no_hay", lone_date, lone_date_check),
+        ("u67_quitar_un_precio", price_removal, price_removal_check),
+        ("u68_eliminar_despues_de_quitar_el_precio", unpriced_removal, unpriced_removal_check),
+        ("u69_deshacer_esa_eliminacion_guardada", unpriced_back, unpriced_back_check),
+        ("u70_herramienta_por_pieza", priced_tool, priced_tool_check),
     ];
     let mut steps = Vec::new();
     let mut verifies = Vec::new();
@@ -1718,4 +1724,184 @@ fn inherited_code_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
         && find(app, ResourceKind::Material, "001-B").is_none()
         && !app.dialogs.resource.is_open();
     check(c, "Deshacer con otra clave: regresa como 001-C y se guarda", ok && !app.is_dirty());
+}
+
+// ------------------------------ 65 a 70. correcciones de la auditoría de M1.2.3
+
+fn day(y: i32, m: u32, d: u32) -> Option<chrono::NaiveDate> {
+    chrono::NaiveDate::from_ymd_opt(y, m, d)
+}
+
+/// Llena los datos generales de la ficha abierta.
+fn type_general(app: &mut NeoApp, code: &str, description: &str, unit: &str) {
+    type_field(app, "ficha.clave", code);
+    type_field(app, "ficha.descripcion", description);
+    type_field(app, "ficha.unidad", unit);
+}
+
+fn hourly(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    app.dispatch(ctx, Action::CloseProject);
+    app.dispatch(ctx, Action::OpenPath(resources_path()));
+    app.dispatch(ctx, Action::OpenView(ViewId::Catalog(ResourceKind::Equipment)));
+    idle(app, 5);
+    push(app, key(Key::Insert, Modifiers::NONE));
+    idle(app, 5);
+    click(app, "ficha.subtipo");
+    click(app, "ficha.subtipo.0");
+    type_general(app, "EH-1", "Retroexcavadora", "h");
+    type_field(app, "ficha.fecha", "05/01/2026");
+    tab(app, "Datos del tipo");
+    type_field(app, "ficha.propietario", "Rentas del Bajío");
+    push(app, key(Key::Enter, Modifiers::NONE));
+    idle(app, 5);
+}
+
+fn hourly_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let r = find(app, ResourceKind::Equipment, "EH-1");
+    check(
+        c,
+        "Costo horario: se da de alta sin costo, sin historial y con su propia fecha",
+        r.as_ref().is_some_and(|r| r.price.is_none() && r.date == day(2026, 1, 5) && records(app, r.id) == 0),
+    );
+    let owner = r.is_some_and(|r| match &r.data {
+        neodapus_domain::KindData::Equipment(e) => e.owner == "Rentas del Bajío",
+        _ => false,
+    });
+    check(c, "Equipo: se captura su propietario", owner);
+}
+
+fn lone_date(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    app.dispatch(ctx, Action::OpenView(ViewId::Catalog(ResourceKind::Matrix)));
+    idle(app, 5);
+    push(app, key(Key::Insert, Modifiers::NONE));
+    idle(app, 5);
+    type_general(app, "MZ-1", "Matriz de prueba", "m2");
+    tab(app, "Precio");
+    type_field(app, "ficha.fecha_precio", "06/01/2026");
+    tab(app, "General");
+    push(app, key(Key::Enter, Modifiers::NONE));
+    idle(app, 5);
+}
+
+fn lone_date_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let d = app.dialogs.resource.form.as_ref();
+    let said = d.is_some_and(|d| {
+        let doc = app.session.as_ref().expect("obra").doc();
+        let p = d.form.problems(&doc.catalog, crate::dialogs::resource::today());
+        d.tab == crate::dialogs::resource::FormTab::Price && p.len() == 1 && p[0].reason.contains("capture el costo")
+    });
+    check(c, "Fecha de precio sin costo: no se descarta, la ficha pide el costo y lo señala", said);
+    check(c, "Fecha de precio sin costo: no se agregó nada", find(app, ResourceKind::Matrix, "MZ-1").is_none());
+    type_field(app, "ficha.nacional", "88");
+    push(app, key(Key::Enter, Modifiers::NONE));
+    idle(app, 5);
+}
+
+fn price_removal(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let r = find(app, ResourceKind::Matrix, "MZ-1");
+    check(
+        c,
+        "Con el costo, la matriz guarda las dos fechas por separado",
+        r.is_some_and(|r| {
+            r.cost_date() == day(2026, 1, 6) && r.date == Some(crate::dialogs::resource::today()) && r.price.is_some()
+        }),
+    );
+    // F2 empieza en la descripción; el costo es la segunda celda que sigue.
+    click(app, "celda.MZ-1.Code");
+    push(app, key(Key::F2, Modifiers::NONE));
+    for _ in 0..2 {
+        idle(app, 3);
+        push(app, key(Key::Tab, Modifiers::NONE));
+    }
+    idle(app, 3);
+    push(app, key(Key::A, ctrl()));
+    push(app, key(Key::Delete, Modifiers::NONE));
+    push(app, key(Key::Enter, Modifiers::NONE));
+    idle(app, 5);
+    push(app, key(Key::S, ctrl()));
+    idle(app, 5);
+}
+
+fn price_removal_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let r = find(app, ResourceKind::Matrix, "MZ-1");
+    let history = r.as_ref().and_then(|r| app.session.as_ref()?.doc().catalog.prices.of(r.id)).cloned();
+    let last = history.as_ref().and_then(|h| h.last());
+    let ok = last.is_some_and(|x| {
+        x.origin == neodapus_domain::PriceChange::Removed
+            && x.captured().is_none()
+            && x.previous
+                .is_some_and(|p| p.national.is_some_and(|m| m.0 == dec!(88)) && Some(p.date) == day(2026, 1, 6))
+    });
+    check(
+        c,
+        "Quitar el precio en la celda: se acepta y el historial dice cuál tenía",
+        r.is_some_and(|r| r.price.is_none() && records(app, r.id) == 2) && ok,
+    );
+    check(c, "Quitar el precio: se guarda", !app.is_dirty());
+    remember(app);
+}
+
+fn unpriced_removal(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    click(app, "celda.MZ-1.Code");
+    push(app, key(Key::Delete, Modifiers::NONE));
+    idle(app, 5);
+    click(app, "eliminar_recursos.aceptar");
+    push(app, key(Key::S, ctrl()));
+    idle(app, 5);
+}
+
+fn unpriced_removal_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(
+        c,
+        "Capturar un precio y quitarlo no impide eliminar: la matriz se borra y se guarda",
+        find(app, ResourceKind::Matrix, "MZ-1").is_none() && !app.is_dirty(),
+    );
+}
+
+fn unpriced_back(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    push(app, key(Key::Z, ctrl()));
+    idle(app, 5);
+    push(app, key(Key::S, ctrl()));
+    idle(app, 5);
+}
+
+fn unpriced_back_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let before = BEFORE.lock().expect("estado de la prueba").clone();
+    let same = app.session.as_ref().zip(before).is_some_and(|(s, b)| s.doc().catalog.resources == b.catalog.resources);
+    let r = find(app, ResourceKind::Matrix, "MZ-1");
+    check(
+        c,
+        "Deshacer la eliminación guardada: vuelve igual y con sus dos registros",
+        same && r.is_some_and(|r| records(app, r.id) == 2) && !app.is_dirty(),
+    );
+}
+
+fn priced_tool(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    app.dispatch(ctx, Action::OpenView(ViewId::Catalog(ResourceKind::Tool)));
+    idle(app, 5);
+    push(app, key(Key::Insert, Modifiers::NONE));
+    idle(app, 5);
+    click(app, "ficha.subtipo");
+    click(app, "ficha.subtipo.0");
+    type_general(app, "HE-1", "Broca SDS de 1/2 pulgada", "pza");
+    tab(app, "Precio");
+    type_field(app, "ficha.nacional", "185");
+    push(app, key(Key::Enter, Modifiers::NONE));
+    idle(app, 5);
+    push(app, key(Key::S, ctrl()));
+    idle(app, 5);
+}
+
+fn priced_tool_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    let r = find(app, ResourceKind::Tool, "HE-1");
+    check(
+        c,
+        "Herramienta con factor Estándar, por pieza y con su costo",
+        r.is_some_and(|r| r.subkind == Some(neodapus_domain::ResourceSubkind::ToolStandard) && r.is_priced_tool())
+            && national(app, ResourceKind::Tool, "HE-1") == Some(dec!(185)),
+    );
+    remember(app);
+    app.dispatch(ctx, Action::CloseProject);
+    app.dispatch(ctx, Action::OpenPath(resources_path()));
+    check(c, "Cerrar y abrir: todo lo corregido vuelve igual", as_remembered(app) && !app.is_dirty());
 }

@@ -1,6 +1,7 @@
-//! Esquema de catálogo v1, el mismo en la obra (`.neodapus`) y en la biblioteca
+//! Esquema de catálogo, el mismo en la obra (`.neodapus`) y en la biblioteca
 //! (`.neodapuslib`): tablas, índices y triggers (`docs/DISEÑO_M1.2.md` §8.3 y
-//! §8.4). La obra lo recibe en la migración 5; la biblioteca, en su esquema 1.
+//! §8.4). El v1 llega a la obra en la migración 5 y a la biblioteca en su esquema
+//! 1; el v2 ([`v2`]), en la 6 y en el 2.
 //!
 //! Los triggers son la garantía de que ni un error del programa ni una sentencia
 //! SQL directa repiten una clave dentro de una naturaleza, cambian o borran el
@@ -283,7 +284,94 @@ CREATE INDEX merge_record_target ON merge_record (target_id);
 CREATE INDEX merge_source_source ON merge_source (source_id);
 "#;
 
-/// Triggers escritos a mano (§8.4.4 y §8.4.5).
+/// Lo que cambia en el catálogo v2: la fecha propia del recurso, el propietario del
+/// equipo y un historial que admite «sin precio». SQLite no cambia un `NOT NULL` ni
+/// un `CHECK`: la tabla del historial se crea de nuevo y se copia entera.
+pub(crate) mod v2 {
+    pub(crate) const COLUMNS: &str = "
+ALTER TABLE resource ADD COLUMN resource_date TEXT;
+ALTER TABLE resource_equipment ADD COLUMN owner TEXT NOT NULL DEFAULT '';
+";
+
+    pub(crate) const PRICE_RECORD: &str = r#"
+ALTER TABLE price_record RENAME TO price_record_v1;
+CREATE TABLE price_record (
+    id INTEGER PRIMARY KEY,
+    -- CASCADE: los triggers impiden borrar un recurso que ha cambiado de precio y
+    -- un registro de un recurso que existe.
+    resource_id INTEGER NOT NULL REFERENCES resource (id) ON DELETE CASCADE,
+    -- Sin costos, sin fecha y sin resultados: el recurso se quedó sin precio.
+    cost_national TEXT, cost_foreign TEXT, price_date TEXT,
+    prev_cost_national TEXT, prev_cost_foreign TEXT, prev_price_date TEXT,
+    currency_obra TEXT NOT NULL, currency_national TEXT NOT NULL, currency_foreign TEXT,
+    factor_national TEXT NOT NULL, factor_foreign TEXT,
+    formula_national TEXT NOT NULL DEFAULT '',
+    formula_national_source TEXT NOT NULL CHECK (formula_national_source IN ('general','particular','ninguna')),
+    formula_foreign TEXT NOT NULL DEFAULT '',
+    formula_foreign_source TEXT NOT NULL CHECK (formula_foreign_source IN ('general','particular','ninguna')),
+    index1 TEXT, index2 TEXT, index3 TEXT, index4 TEXT, index5 TEXT, index6 TEXT,
+    rounding_strategy TEXT NOT NULL,
+    calc_version INTEGER NOT NULL,
+    base_cost TEXT,
+    final_cost TEXT,
+    final_error TEXT,
+    recorded_at TEXT NOT NULL,
+    origin TEXT NOT NULL CHECK (origin IN
+      ('alta','captura','cotizacion','biblioteca','pegado','edicion_masiva','migracion','correccion','deshacer',
+       'eliminacion')),
+    quote_line_id INTEGER REFERENCES quote_line (id) ON DELETE RESTRICT,
+    note TEXT NOT NULL DEFAULT '',
+    CHECK ((price_date IS NULL) = (cost_national IS NULL AND cost_foreign IS NULL)),
+    CHECK ((price_date IS NULL) = (base_cost IS NULL)),
+    CHECK ((final_cost IS NOT NULL) + (final_error IS NOT NULL) = (price_date IS NOT NULL)),
+    CHECK (CASE WHEN price_date IS NULL THEN origin IN ('eliminacion','deshacer','correccion')
+                                             AND quote_line_id IS NULL
+                ELSE origin <> 'eliminacion' END)
+);
+INSERT INTO price_record (id, resource_id, cost_national, cost_foreign, price_date,
+       prev_cost_national, prev_cost_foreign, prev_price_date,
+       currency_obra, currency_national, currency_foreign, factor_national, factor_foreign,
+       formula_national, formula_national_source, formula_foreign, formula_foreign_source,
+       index1, index2, index3, index4, index5, index6, rounding_strategy, calc_version,
+       base_cost, final_cost, final_error, recorded_at, origin, quote_line_id, note)
+SELECT id, resource_id, cost_national, cost_foreign, price_date,
+       prev_cost_national, prev_cost_foreign, prev_price_date,
+       currency_obra, currency_national, currency_foreign, factor_national, factor_foreign,
+       formula_national, formula_national_source, formula_foreign, formula_foreign_source,
+       index1, index2, index3, index4, index5, index6, rounding_strategy, calc_version,
+       base_cost, final_cost, final_error, recorded_at, origin, quote_line_id, note
+  FROM price_record_v1 ORDER BY id;
+DROP TABLE price_record_v1;
+CREATE INDEX price_record_resource ON price_record (resource_id, recorded_at);
+CREATE INDEX price_record_quote_line ON price_record (quote_line_id) WHERE quote_line_id IS NOT NULL;
+"#;
+
+    /// Triggers que sustituyen al del mismo nombre del v1. Lo que protege el
+    /// historial es haber tenido más de un precio (RN‑44): se comparan los costos como
+    /// números, para que «10» y «10.00» sean el mismo, igual que en el dominio.
+    pub(super) const TRIGGERS: &[&str] = &["CREATE TRIGGER resource_protect_delete BEFORE DELETE ON resource
+BEGIN
+    SELECT RAISE(ABORT, 'neodapus: code_norm no corresponde a la clave')
+     WHERE neodapus_norm(OLD.code) IS NOT OLD.code_norm;
+    SELECT RAISE(ABORT, 'neodapus: recurso homologado; no se elimina')
+     WHERE OLD.status = 'homologado';
+    SELECT RAISE(ABORT, 'neodapus: el recurso tiene historial de precios; se desactiva')
+     WHERE (SELECT count(*) FROM (
+            SELECT DISTINCT CAST(cost_national AS REAL), CAST(cost_foreign AS REAL), price_date
+              FROM price_record WHERE resource_id = OLD.id AND price_date IS NOT NULL)) > 1;
+    SELECT RAISE(ABORT, 'neodapus: el recurso tiene renglones de cotización; se desactiva')
+     WHERE EXISTS (SELECT 1 FROM quote_line WHERE resource_id = OLD.id);
+    SELECT RAISE(ABORT, 'neodapus: el recurso aparece en una homologación; se desactiva')
+     WHERE EXISTS (SELECT 1 FROM merge_record WHERE target_id = OLD.id)
+        OR EXISTS (SELECT 1 FROM merge_source WHERE source_id = OLD.id)
+        OR EXISTS (SELECT 1 FROM resource WHERE merged_into = OLD.id);
+    SELECT RAISE(ABORT, 'neodapus: el recurso tiene documentos adjuntos; se desactiva')
+     WHERE EXISTS (SELECT 1 FROM attachment WHERE resource_id = OLD.id);
+END"];
+}
+
+/// Triggers escritos a mano del catálogo v1 (§8.4.4 y §8.4.5). No se modifican: un
+/// cambio va en [`v2`] o en la versión que siga.
 const TRIGGERS: &[&str] = &[
     // --- Clave única por naturaleza.
     "CREATE TRIGGER resource_key_insert BEFORE INSERT ON resource
@@ -458,9 +546,20 @@ pub(crate) fn tables_of(kind: FileKind) -> impl Iterator<Item = &'static Catalog
     CATALOG_TABLES.iter().filter(move |t| kind == FileKind::Project || t.name != "resource_origin")
 }
 
-/// Todos los triggers del catálogo para un tipo de archivo: los escritos a mano,
-/// las guardias de conexión y los que impiden sustituir una fila.
+/// Nombre de un trigger por su SQL.
+fn trigger_name(sql: &str) -> Option<&str> {
+    sql.split_whitespace().nth(2)
+}
+
+/// Todos los triggers del catálogo vigente (v2) para un tipo de archivo.
 pub(crate) fn triggers(kind: FileKind) -> Vec<String> {
+    let newer = |old: &String| v2::TRIGGERS.iter().find(|t| trigger_name(t) == trigger_name(old));
+    triggers_v1(kind).into_iter().map(|t| newer(&t).map_or(t, |n| n.to_string())).collect()
+}
+
+/// Los del catálogo v1: los escritos a mano, las guardias de conexión y los que
+/// impiden sustituir una fila.
+pub(crate) fn triggers_v1(kind: FileKind) -> Vec<String> {
     let mut out: Vec<String> = TRIGGERS.iter().map(|t| t.to_string()).collect();
     for t in tables_of(kind) {
         let name = t.name;
@@ -500,10 +599,7 @@ pub(crate) fn triggers(kind: FileKind) -> Vec<String> {
 
 /// Crea todos los triggers del catálogo.
 pub(crate) fn create_triggers(conn: &Connection, kind: FileKind) -> rusqlite::Result<()> {
-    for t in triggers(kind) {
-        conn.execute_batch(&t)?;
-    }
-    Ok(())
+    triggers(kind).iter().try_for_each(|t| conn.execute_batch(t))
 }
 
 /// Quita todos los triggers del archivo. Solo lo usa la escritura completa, que
@@ -534,21 +630,29 @@ fn schema_objects(conn: &Connection, kind: FileKind) -> rusqlite::Result<Vec<Sch
         .collect())
 }
 
-/// El esquema exacto que debe tener un archivo de la versión actual: se obtiene
-/// aplicando las migraciones a una base de datos vacía.
-fn expected(kind: FileKind) -> Result<&'static [SchemaObject], StoreFailure> {
-    static PROJECT: OnceLock<Vec<SchemaObject>> = OnceLock::new();
-    static LIBRARY: OnceLock<Vec<SchemaObject>> = OnceLock::new();
-    let cell = match kind {
-        FileKind::Project => &PROJECT,
-        FileKind::Library => &LIBRARY,
+/// Edición del catálogo: la que dejan las migraciones 5 (obra) y 1 (biblioteca), y
+/// la vigente.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Edition {
+    V1,
+    Current,
+}
+
+/// El esquema exacto que debe tener un archivo: se obtiene aplicando las migraciones
+/// a una base de datos vacía.
+fn expected(kind: FileKind, edition: Edition) -> Result<&'static [SchemaObject], StoreFailure> {
+    static CELLS: [OnceLock<Vec<SchemaObject>>; 4] = [const { OnceLock::new() }; 4];
+    let cell = &CELLS[usize::from(kind == FileKind::Library) + 2 * usize::from(edition == Edition::Current)];
+    let version = match edition {
+        Edition::V1 => crate::migrations::catalog_since(kind),
+        Edition::Current => crate::migrations::latest_version(kind),
     };
     if let Some(v) = cell.get() {
         return Ok(v);
     }
     let mut conn = crate::connection::open_in_memory()?;
     let tx = conn.transaction().map_err(fail("esquema"))?;
-    crate::migrations::migrate(&tx, kind, &mut Default::default())?;
+    crate::migrations::migrate_to(&tx, kind, version, &mut Default::default())?;
     let v = schema_objects(&tx, kind).map_err(fail("esquema"))?;
     Ok(cell.get_or_init(|| v))
 }
@@ -562,7 +666,11 @@ pub(crate) fn damaged(detail: &str) -> StoreFailure {
 
 /// §8.4.7, punto 2: tablas, índices y triggers son exactamente los esperados.
 pub(crate) fn verify_schema(conn: &Connection, kind: FileKind) -> Result<(), StoreFailure> {
-    let expected = expected(kind)?;
+    verify_edition(conn, kind, Edition::Current)
+}
+
+pub(crate) fn verify_edition(conn: &Connection, kind: FileKind, edition: Edition) -> Result<(), StoreFailure> {
+    let expected = expected(kind, edition)?;
     let actual = schema_objects(conn, kind).map_err(fail("lectura del esquema"))?;
     for e in expected {
         match actual.iter().find(|a| (&a.0, &a.1) == (&e.0, &e.1)) {

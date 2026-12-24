@@ -542,7 +542,10 @@ mod tests {
         assert!(t.get(unpriced).is_none(), "sin precio no hay costo que calcular");
         // El registro inicial guardó la fotografía y el motivo de ese momento.
         let rec = c.prices.of(bad).unwrap().last().unwrap();
-        assert_eq!(rec.final_cost, Err("fórmula nacional (particular): el índice 1 no está capturado".into()));
+        assert_eq!(
+            rec.price.as_ref().unwrap().final_cost,
+            Err("fórmula nacional (particular): el índice 1 no está capturado".into())
+        );
         assert!(general_formula_problems(&c).is_empty());
         c.formulas.set(ResourceKind::Tool, CostPart::Foreign, "indice1").unwrap();
         assert_eq!(general_formula_problems(&c).len(), 1);

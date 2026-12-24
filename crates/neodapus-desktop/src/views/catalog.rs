@@ -108,7 +108,8 @@ pub fn rows<'a>(
             CatalogColumn::ForeignCost => captured(a, true).cmp(&captured(b, true)),
             CatalogColumn::BaseCost => derived(a, false).cmp(&derived(b, false)),
             CatalogColumn::FinalCost => derived(a, true).cmp(&derived(b, true)),
-            CatalogColumn::Date => a.cost_date().cmp(&b.cost_date()),
+            CatalogColumn::PriceDate => a.cost_date().cmp(&b.cost_date()),
+            CatalogColumn::Date => a.date.cmp(&b.date),
         };
         let o = o.then_with(|| a.code.cmp(&b.code));
         if ascending { o } else { o.reverse() }
@@ -406,7 +407,7 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui, kind: ResourceKind) {
         st.scroll_to.take().and_then(|id| ids.iter().position(|x| *x == id)).and_then(|i| st.scroll_offset(i, row_h));
     ui.allocate_ui(egui::vec2(ui.available_width(), table_h), |ui| {
         egui::ScrollArea::horizontal().id_salt(("catalog_h", kind.key())).auto_shrink([false, false]).show(ui, |ui| {
-            ui.set_min_width(1000.0);
+            ui.set_min_width(1110.0);
             // Un clic sobre un texto selecciona el renglón, no el texto.
             ui.style_mut().interaction.selectable_labels = false;
             let mut table = TableBuilder::new(ui)
@@ -426,6 +427,7 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui, kind: ResourceKind) {
                     CatalogColumn::Description => Column::remainder().at_least(200.0).clip(true),
                     CatalogColumn::Unit => Column::initial(60.0),
                     CatalogColumn::Date => Column::initial(80.0),
+                    CatalogColumn::PriceDate => Column::initial(116.0),
                     CatalogColumn::Family => Column::initial(110.0).clip(true),
                     _ => Column::initial(122.0),
                 });
@@ -465,6 +467,8 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui, kind: ResourceKind) {
                                         "Costo base con sus fórmulas de costo. Todavía sin costo horario (M1.5). Ordenar"
                                     }
                                     CatalogColumn::FinalCost => "Costo base con sus fórmulas de costo. Ordenar",
+                                    CatalogColumn::PriceDate => "De cuándo es el costo capturado. Ordenar",
+                                    CatalogColumn::Date => "De creación o actualización del recurso. Ordenar",
                                     _ => "Ordenar",
                                 })
                                 .clicked()
@@ -500,8 +504,9 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui, kind: ResourceKind) {
                                     CatalogColumn::Unit => {
                                         ui.label(RichText::new(&r.unit).color(color));
                                     }
-                                    CatalogColumn::Date => {
-                                        let d = r.cost_date().map(|d| d.format("%d/%m/%Y").to_string());
+                                    CatalogColumn::Date | CatalogColumn::PriceDate => {
+                                        let d = if c == CatalogColumn::Date { r.date } else { r.cost_date() };
+                                        let d = d.map(|d| d.format("%d/%m/%Y").to_string());
                                         ui.label(RichText::new(d.unwrap_or_default()).color(color));
                                     }
                                     CatalogColumn::Family => {

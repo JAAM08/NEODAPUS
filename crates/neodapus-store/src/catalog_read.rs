@@ -9,9 +9,9 @@ use neodapus_domain::{
     Attachment, AttachmentBlob, AttachmentOwner, CapturedPrice, Catalog, CostOrigin, CostPart, Currency, CurrencyRole,
     CurrencySet, EquipmentData, Family, FamilyTree, FileKind, FormulaSource, KindData, LaborData, MaterialData,
     MergeRecord, MergeSource, Money, Ownership, PercentBase, PriceBook, PriceChange, PriceRecord, PriceSnapshot,
-    Provenance, Quote, QuoteLine, Resource, ResourceCatalog, ResourceField, ResourceFieldKind, ResourceId,
-    ResourceKind, ResourceOrigin, ResourceStatus, ResourceSubkind, ResourceValue, RoundingStrategy, Supplier, Table,
-    TaxMode, WorkData,
+    Provenance, Quote, QuoteLine, RecordedPrice, Resource, ResourceCatalog, ResourceField, ResourceFieldKind,
+    ResourceId, ResourceKind, ResourceOrigin, ResourceStatus, ResourceSubkind, ResourceValue, RoundingStrategy,
+    Supplier, Table, TaxMode, WorkData,
 };
 use rusqlite::{Connection, Row};
 use rust_decimal::Decimal;
@@ -52,6 +52,7 @@ impl Fields<'_, '_> {
         match (self.what, col) {
             ("recursos", "cost_national") => "costo de recurso".into(),
             ("recursos", "cost_date") => "fecha de costo de recurso".into(),
+            ("recursos", "resource_date") => "fecha de recurso".into(),
             _ => format!("{} ({col})", self.what),
         }
     }
@@ -165,6 +166,7 @@ fn read_satellites(conn: &Connection, kind: FileKind, fields: &Table<ResourceFie
         let d = EquipmentData {
             ownership: f.opt_key("ownership", Ownership::from_key)?,
             origin: f.opt_key("origin", Provenance::from_key)?,
+            owner: f.text("owner")?,
             brand: f.text("brand")?,
             model: f.text("model")?,
             plates: f.text("plates")?,
@@ -264,6 +266,7 @@ fn read_resources(conn: &Connection, sat: &mut Satellites) -> Res<ResourceCatalo
             family: f.opt_id("family_id")?,
             supplier: f.opt_id("supplier_id")?,
             price: f.price("cost_national", "cost_foreign", "cost_date")?,
+            date: f.opt_date("resource_date")?,
             cost_origin: f.key("cost_origin", CostOrigin::from_key)?,
             formula_national: f.text("formula_national")?,
             formula_foreign: f.text("formula_foreign")?,
@@ -285,17 +288,25 @@ fn read_resources(conn: &Connection, sat: &mut Satellites) -> Res<ResourceCatalo
 
 fn read_prices(conn: &Connection) -> Res<PriceBook> {
     let records = rows(conn, "historial de precios", "SELECT * FROM price_record ORDER BY id", |f| {
-        let final_cost = match (f.opt_dec("final_cost")?, f.get::<Option<String>>("final_error")?) {
-            (Some(v), None) => Ok(Money(v)),
-            (None, Some(e)) => Err(e),
+        let captured = f.price("cost_national", "cost_foreign", "price_date")?;
+        let result = (f.opt_dec("final_cost")?, f.get::<Option<String>>("final_error")?);
+        let final_cost = match (captured, result) {
+            (Some(_), (Some(v), None)) => Some(Ok(Money(v))),
+            (Some(_), (None, Some(e))) => Some(Err(e)),
+            (None, (None, None)) => None,
             _ => return Err(StoreFailure("un registro del historial no tiene un solo resultado".into())),
+        };
+        let price = match (captured, f.money("base_cost")?, final_cost) {
+            (Some(captured), Some(base_cost), Some(final_cost)) => {
+                Some(RecordedPrice { captured, base_cost, final_cost })
+            }
+            (None, None, None) => None,
+            _ => return Err(StoreFailure("un registro del historial no tiene su costo base".into())),
         };
         Ok(PriceRecord {
             id: f.id("id")?,
             resource: ResourceId(f.id("resource_id")?),
-            captured: f
-                .price("cost_national", "cost_foreign", "price_date")?
-                .ok_or_else(|| StoreFailure("un registro del historial no tiene precio".into()))?,
+            price,
             previous: f.price("prev_cost_national", "prev_cost_foreign", "prev_price_date")?,
             snapshot: PriceSnapshot {
                 currency_project: f.text("currency_obra")?,
@@ -311,8 +322,6 @@ fn read_prices(conn: &Connection) -> Res<PriceBook> {
                 rounding: f.key("rounding_strategy", RoundingStrategy::from_key)?,
                 calc_version: f.u32("calc_version")?,
             },
-            base_cost: Money(f.dec("base_cost")?),
-            final_cost,
             recorded_at: f.time("recorded_at")?,
             origin: f.key("origin", PriceChange::from_key)?,
             quote_line: f.opt_id("quote_line_id")?,

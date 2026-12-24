@@ -17,7 +17,7 @@ use crate::catalog_schema::{create_triggers, damaged, drop_triggers, tables_of, 
 use crate::catalog_write::{SaveError, compare_marks, write_all};
 use crate::conflict;
 use crate::connection::{copy, open_for_reading, open_in_memory, open_rw};
-use crate::migrations::{Unstated, Upgrade, current_version, latest_version, migrate};
+use crate::migrations::{Unstated, Upgrade, catalog_since, current_version, latest_version, migrate};
 use crate::nodes::{Tree, TreeWriter, read_tree};
 use crate::settings::{read_info_extra, read_sheet, read_versions, write_info_extra, write_sheet, write_version};
 
@@ -618,7 +618,8 @@ pub(crate) enum WriteMode {
     /// El archivo tiene el contenido que se leyó: solo los cambios. Si otra
     /// sesión lo cambió, [`crate::conflict`] ya rechazó el guardado.
     Changes,
-    /// Archivo nuevo, otro archivo o un esquema anterior: contenido completo.
+    /// Archivo nuevo, otro archivo o uno anterior al catálogo de M1.2: contenido
+    /// completo.
     Replace,
 }
 
@@ -670,14 +671,16 @@ impl SqliteStore {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(fail("no se pudo iniciar la transacción"))?;
         let blank = conflict::is_blank(&tx)?;
-        // Un esquema anterior siempre se reescribe completo (ver [`write_mode`]): lo que
-        // ponga aquí la migración no se guarda, y la moneda es la de `doc`.
+        // Una obra anterior al catálogo de M1.2 siempre se reescribe completa (ver
+        // [`write_mode`]): lo que ponga aquí la migración no se guarda, y la moneda es la
+        // de `doc`. Las de después se actualizan en su lugar.
         let applied = migrate(&tx, kind, &mut Upgrade::new(Unstated::Leave))?;
         if !applied.is_empty() {
             tracing::info!("esquema actualizado a {:?} en {}", applied, path.display());
         }
         tx.pragma_update(None, "application_id", crate::APPLICATION_ID).map_err(fail("configuración"))?;
-        let disk = conflict::OnDisk { token: full_token(&tx)?, blank, migrated: !applied.is_empty() };
+        let disk =
+            conflict::OnDisk { token: full_token(&tx)?, blank, migrated: applied.contains(&catalog_since(kind)) };
         // Antes de escribir nada: lo que otra sesión haya cambiado no se borra ni
         // se sobrescribe. Sin base es un archivo elegido por el usuario para
         // sustituirlo («Guardar como», obra nueva).

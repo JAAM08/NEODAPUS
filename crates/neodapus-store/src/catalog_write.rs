@@ -116,7 +116,7 @@ fn put_supplier(tx: &Transaction<'_>, s: &Supplier, new: bool) -> Saved {
 /// actualizar no toca `uid`, `legacy_dup` ni `merged_into`.
 fn put_resource(tx: &Transaction<'_>, r: &Resource, new: Option<bool>) -> Saved {
     use rusqlite::types::Value;
-    const COLUMNS: [&str; 29] = [
+    const COLUMNS: [&str; 30] = [
         "kind",
         "code",
         "code_norm",
@@ -128,6 +128,7 @@ fn put_resource(tx: &Transaction<'_>, r: &Resource, new: Option<bool>) -> Saved 
         "percent_base",
         "family_id",
         "supplier_id",
+        "resource_date",
         "cost_national",
         "cost_foreign",
         "cost_date",
@@ -161,6 +162,7 @@ fn put_resource(tx: &Transaction<'_>, r: &Resource, new: Option<bool>) -> Saved 
         r.percent_base.map(|b| b.key().to_string()).into(),
         opt_id(r.family)?.into(),
         opt_id(r.supplier)?.into(),
+        date_to_sql(r.date).into(),
         p.and_then(|p| money(&p.national)).into(),
         p.and_then(|p| money(&p.foreign)).into(),
         date_to_sql(p.map(|p| p.date)).into(),
@@ -238,11 +240,13 @@ fn put_kind_data(tx: &Transaction<'_>, id: ResourceId, old: &KindData, new: &Kin
         )?,
         KindData::Equipment(e) => tx.execute(
             "INSERT INTO resource_equipment (resource_id, ownership, origin, brand, model, plates, serial, country,
-                capacity, useful_life_hours, hours_used) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+                capacity, useful_life_hours, hours_used, owner)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
              ON CONFLICT (resource_id) DO UPDATE SET ownership = excluded.ownership, origin = excluded.origin,
                 brand = excluded.brand, model = excluded.model, plates = excluded.plates, serial = excluded.serial,
                 country = excluded.country, capacity = excluded.capacity,
-                useful_life_hours = excluded.useful_life_hours, hours_used = excluded.hours_used",
+                useful_life_hours = excluded.useful_life_hours, hours_used = excluded.hours_used,
+                owner = excluded.owner",
             params![
                 sid,
                 e.ownership.map(|o| o.key()),
@@ -254,7 +258,8 @@ fn put_kind_data(tx: &Transaction<'_>, id: ResourceId, old: &KindData, new: &Kin
                 e.country,
                 e.capacity,
                 dec(&e.useful_life_hours),
-                dec(&e.hours_used)
+                dec(&e.hours_used),
+                e.owner
             ],
         )?,
         KindData::Work(w) => tx.execute(
@@ -403,9 +408,11 @@ fn put_quote_line(tx: &Transaction<'_>, l: &QuoteLine, new: bool) -> Saved {
 /// además del cambio de nota.
 fn insert_price(tx: &Transaction<'_>, r: &PriceRecord) -> Saved {
     let (s, prev) = (&r.snapshot, r.previous.as_ref());
-    let (final_cost, final_error) = match &r.final_cost {
-        Ok(v) => (Some(v.0.to_string()), None),
-        Err(e) => (None, Some(e.as_str())),
+    let (price, captured) = (r.price.as_ref(), r.captured());
+    let (final_cost, final_error) = match price.map(|p| &p.final_cost) {
+        Some(Ok(v)) => (Some(v.0.to_string()), None),
+        Some(Err(e)) => (None, Some(e.as_str())),
+        None => (None, None),
     };
     Ok(tx
         .prepare_cached(
@@ -421,9 +428,9 @@ fn insert_price(tx: &Transaction<'_>, r: &PriceRecord) -> Saved {
         .execute(params![
             id_to_sql(r.id)?,
             id_to_sql(r.resource.0)?,
-            money(&r.captured.national),
-            money(&r.captured.foreign),
-            date_to_sql(Some(r.captured.date)),
+            captured.and_then(|p| money(&p.national)),
+            captured.and_then(|p| money(&p.foreign)),
+            date_to_sql(captured.map(|p| p.date)),
             prev.and_then(|p| money(&p.national)),
             prev.and_then(|p| money(&p.foreign)),
             date_to_sql(prev.map(|p| p.date)),
@@ -444,7 +451,7 @@ fn insert_price(tx: &Transaction<'_>, r: &PriceRecord) -> Saved {
             dec(&s.indices[5]),
             s.rounding.key(),
             s.calc_version,
-            r.base_cost.0.to_string(),
+            price.map(|p| p.base_cost.0.to_string()),
             final_cost,
             final_error,
             time(r.recorded_at),

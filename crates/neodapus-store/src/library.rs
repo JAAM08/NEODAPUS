@@ -16,7 +16,7 @@ use crate::catalog_schema::{create_triggers, verify_data, verify_schema};
 use crate::catalog_write::{compare_marks, write_all, write_changes};
 use crate::conflict;
 use crate::connection::open_rw;
-use crate::migrations::{Upgrade, migrate};
+use crate::migrations::{Upgrade, catalog_since, migrate};
 use crate::sqlite::{
     WriteMode, check_identity, clear_file, fail, full_token, meta, new_token, open_checked, write_identity, write_mode,
     write_token,
@@ -93,7 +93,8 @@ impl SqliteLibraryStore {
         let blank = conflict::is_blank(&tx)?;
         let applied = migrate(&tx, KIND, &mut Upgrade::default())?;
         tx.pragma_update(None, "application_id", crate::LIBRARY_APPLICATION_ID).map_err(fail("configuración"))?;
-        let disk = conflict::OnDisk { token: full_token(&tx)?, blank, migrated: !applied.is_empty() };
+        let disk =
+            conflict::OnDisk { token: full_token(&tx)?, blank, migrated: applied.contains(&catalog_since(KIND)) };
         // Igual que en la obra: nada que otra sesión haya cambiado se pierde.
         if let Some(b) = base {
             let known = conflict::Known::Library(&b.doc.info, &b.doc.catalog);

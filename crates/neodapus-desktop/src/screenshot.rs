@@ -434,6 +434,9 @@ impl ScreenshotScript {
             Step { name: "52_eliminar_recursos", size: None, setup: m123::removal },
             Step { name: "53_convertir_recurso", size: None, setup: m123::convert },
             Step { name: "54_catalogo_con_estados", size: None, setup: m123::statuses },
+            Step { name: "55_ficha_costo_horario_sin_costo", size: None, setup: m123::hourly },
+            Step { name: "56_ficha_matriz_sin_precio", size: None, setup: m123::price_removed },
+            Step { name: "57_ficha_herramienta_por_pieza", size: None, setup: m123::priced_tool },
         ];
         Self {
             dir,
@@ -1201,5 +1204,48 @@ mod m123 {
             r.all().iter().filter(|r| r.status == ResourceStatus::Inactive).count()
         };
         check(c, "Desactivar dos a la vez", ok && off(app) == 2);
+    }
+
+    // Correcciones de la auditoría.
+
+    pub fn hourly(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+        let mut d = FormDialog::for_new(ResourceKind::Equipment);
+        d.form.subkind = Some(ResourceSubkind::EquipmentHourly);
+        (d.form.code, d.form.description) = ("EQ-010".into(), "Retroexcavadora 416".into());
+        (d.form.unit, d.form.owner) = ("hr".into(), "Rentas del Bajío".into());
+        d.tab = FormTab::Price;
+        let doc = app.session.as_ref().expect("obra").doc();
+        check(c, "Costo horario: se acepta sin costo", d.form.problems(&doc.catalog, today()).is_empty());
+        app.dialogs.resource.form = Some(d);
+    }
+
+    pub fn price_removed(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+        // Una matriz con costo capturado y después sin él.
+        let mut d = FormDialog::for_new(ResourceKind::Matrix);
+        (d.form.code, d.form.description) = ("MZ-001".into(), "Matriz de ejemplo".into());
+        (d.form.unit, d.form.national) = ("m2".into(), "88".into());
+        let now = chrono::Utc::now();
+        let cmd = app.session.as_ref().and_then(|s| d.form.command(&s.doc().catalog, now, today()).ok().flatten());
+        let added = cmd.is_some_and(|x| app.execute(x).is_some());
+        let cmd = id(app, ResourceKind::Matrix, "MZ-001").and_then(|r| {
+            let s = app.session.as_ref()?;
+            set_cell(&s.doc().catalog, r, CellField::National, "", now, today()).ok().flatten()
+        });
+        check(c, "Matriz: se le quita el precio", added && cmd.is_some_and(|x| app.execute(x).is_some()));
+        check(
+            c,
+            "Matriz sin precio: su historial lo dice",
+            open_form(app, ResourceKind::Matrix, "MZ-001", FormTab::Price),
+        );
+    }
+
+    pub fn priced_tool(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+        let mut d = FormDialog::for_new(ResourceKind::Tool);
+        d.form.subkind = Some(ResourceSubkind::ToolStandard);
+        (d.form.code, d.form.description) = ("HER-010".into(), "Broca SDS de 1/2 pulgada".into());
+        (d.form.unit, d.form.national) = ("pza".into(), "185".into());
+        let doc = app.session.as_ref().expect("obra").doc();
+        check(c, "Herramienta estándar por pieza: se acepta", d.form.problems(&doc.catalog, today()).is_empty());
+        app.dialogs.resource.form = Some(d);
     }
 }

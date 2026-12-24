@@ -9,6 +9,7 @@ use neodapus_domain::{FileKind, PriceChange, ResourceId, ResourceKind, is_uuid_v
 use rust_decimal_macros::dec;
 
 use crate::SqliteStore;
+use crate::migrations::latest_version;
 use crate::testkit::*;
 
 /// Copia de la obra de prueba de ese esquema y lo que leyó de ella su versión.
@@ -19,7 +20,7 @@ pub(crate) fn fixture(dir: &Path, version: i32) -> (PathBuf, String) {
     (path, std::fs::read_to_string(data.join(format!("esquema-{version}.txt"))).unwrap())
 }
 
-fn user_version(path: &Path) -> i32 {
+pub(crate) fn user_version(path: &Path) -> i32 {
     external(path).query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap()
 }
 
@@ -35,24 +36,28 @@ fn assert_same_as_written(s: &Session, expected: &str) {
     assert_eq!(rows.len(), 30);
     let today = chrono::Local::now().date_naive();
     for (r, w) in c.resources.all().iter().zip(rows) {
-        let [id, kind, code, description, unit, family, cost, date] = w[..] else { panic!("{w:?}") };
+        let [id, kind, code, description, unit, family, amount, date] = w[..] else { panic!("{w:?}") };
         assert_eq!(r.id.0.to_string(), id);
         assert_eq!((r.kind.key(), r.code.as_str()), (kind, code));
         assert_eq!((r.description.as_str(), r.unit.as_str()), (description, unit));
-        assert_eq!(r.national_cost().0.to_string(), cost, "{code}: el costo no pierde ni una cifra");
+        assert_eq!(r.national_cost().0.to_string(), amount, "{code}: el costo no pierde ni una cifra");
         let own = r.family.map(|f| c.families.get(f).unwrap().name_norm()).unwrap_or_default();
         assert_eq!(own, norm_v1(family), "{code}: su familia");
         match date {
-            "" => assert!((today - r.cost_date().unwrap()).num_days() <= 1, "sin fecha: la de hoy"),
-            d => assert_eq!(r.cost_date().unwrap().to_string(), d),
+            // El precio necesita fecha y toma la de hoy; la del recurso no se supone.
+            "" => {
+                assert!((today - r.cost_date().unwrap()).num_days() <= 1, "sin fecha: la de hoy");
+                assert_eq!(r.date, None, "{code}");
+            }
+            d => assert_eq!([r.cost_date(), r.date].map(|x| x.unwrap().to_string()), [d, d]),
         }
         assert!(is_uuid_v4(&r.uid));
         assert_eq!(r.is_compound, r.kind == ResourceKind::Matrix);
         // Un registro inicial por recurso, con la fotografía de la migración.
         let [h] = c.prices.of(r.id).unwrap().records() else { panic!("{code}: un registro inicial") };
         assert_eq!((h.origin, h.previous), (PriceChange::Migration, None));
-        assert_eq!(Some(h.captured), r.price);
-        assert_eq!((h.base_cost, h.final_cost.clone()), (r.national_cost(), Ok(r.national_cost())));
+        assert_eq!(h.captured(), r.price);
+        assert_eq!((cost(h).base_cost, cost(h).final_cost.clone()), (r.national_cost(), Ok(r.national_cost())));
         assert!(h.snapshot.is_plain() && h.snapshot.factor_national == dec!(1));
     }
 }
@@ -88,11 +93,11 @@ fn files_of_every_previous_schema_open_with_the_same_content() {
         assert_eq!(has(&["Materiales: clave «Ácido» repetida en 2 recursos"]), 1, "{warnings:#?}");
         assert_eq!(has(&["repetida en"]), 2, "solo dentro de una naturaleza: {warnings:#?}");
 
-        // Guardar lo lleva al esquema 5 y al abrir de nuevo da lo mismo.
+        // Guardar lo lleva al esquema vigente y al abrir de nuevo da lo mismo.
         let doc = s.doc().clone();
         s.save(&SqliteStore).unwrap();
         assert!(!s.last_save().unwrap().incremental, "cambiar de esquema reescribe el archivo");
-        assert_eq!(user_version(&path), 5);
+        assert_eq!(user_version(&path), latest_version(FileKind::Project));
         let back = Session::open(&SqliteStore, &path).unwrap();
         assert_eq!(back.doc(), &doc, "esquema {version}: ida y vuelta");
         assert_same_as_written(&back, &expected);
@@ -134,13 +139,14 @@ fn a_file_of_a_future_schema_is_rejected() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("futura.neodapus");
     SqliteStore.save(&path, &project(rich_catalog(FileKind::Project))).unwrap();
-    external(&path).pragma_update(None, "user_version", 6).unwrap();
+    let next = latest_version(FileKind::Project) + 1;
+    external(&path).pragma_update(None, "user_version", next).unwrap();
     let before = std::fs::read(&path).unwrap();
     for err in [
         SqliteStore.load(&path).unwrap_err(),
         SqliteStore.save(&path, &project(rich_catalog(FileKind::Project))).unwrap_err(),
     ] {
-        assert!(err.0.contains("más reciente") && err.0.contains("esquema 6"), "{err}");
+        assert!(err.0.contains("más reciente") && err.0.contains(&format!("esquema {next}")), "{err}");
     }
     assert_eq!(std::fs::read(&path).unwrap(), before);
 }

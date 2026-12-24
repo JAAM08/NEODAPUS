@@ -23,7 +23,7 @@ use crate::money::RoundingStrategy;
 use crate::norm::norm_v1;
 use crate::price::{
     CALC_VERSION, CapturedPrice, CostResult, Costing, FormulaSource, PriceChange, PriceHistory, PriceRecord,
-    PriceSnapshot,
+    PriceSnapshot, RecordedPrice,
 };
 use crate::purchasing::{Attachment, AttachmentOwner, Quote, QuoteLine, Supplier};
 use crate::resource::{
@@ -310,7 +310,7 @@ pub enum RelatedInfo {
 impl RelatedInfo {
     pub fn label(self) -> &'static str {
         match self {
-            Self::PriceHistory => "historial de precios",
+            Self::PriceHistory => "historial con más de un precio",
             Self::Quotes => "renglones de cotización",
             Self::Attachments => "documentos adjuntos",
             Self::Merges => "registros de homologación",
@@ -389,28 +389,33 @@ impl Catalog {
         }
     }
 
-    /// Arma un registro con la fotografía vigente y sus resultados. Si la fórmula
+    /// Arma un registro con la fotografía vigente y sus resultados; sin precio, el
+    /// registro dice que se quitó y conserva el que había. Si la fórmula
     /// falla, el registro guarda el motivo en lugar del costo final (RN‑18, RN‑26).
     fn record(
         &self,
         r: &Resource,
-        price: CapturedPrice,
+        price: Option<CapturedPrice>,
         previous: Option<CapturedPrice>,
         meta: PriceMeta<'_>,
     ) -> Result<PriceRecord, DomainError> {
-        price.check()?;
         let snapshot = self.price_snapshot(r, meta.costing.rounding);
-        let CostResult { base: base_cost, final_cost } = (meta.costing.rule)(&snapshot, &price)?;
+        let result = |captured: CapturedPrice| -> Result<_, DomainError> {
+            captured.check()?;
+            let CostResult { base: base_cost, final_cost } = (meta.costing.rule)(&snapshot, &captured)?;
+            Ok(RecordedPrice { captured, base_cost, final_cost })
+        };
+        let price = price.map(result).transpose()?;
+        // Quitar el precio es su propia operación, venga de donde venga.
+        let origin = if price.is_none() && !meta.origin.allows_no_price() { PriceChange::Removed } else { meta.origin };
         Ok(PriceRecord {
             id: 0,
             resource: r.id,
-            captured: price,
+            price,
             previous,
             snapshot,
-            base_cost,
-            final_cost,
             recorded_at: whole_second(meta.at),
-            origin: meta.origin,
+            origin,
             quote_line: meta.quote_line,
             note: meta.note.to_string(),
         })
@@ -429,7 +434,7 @@ impl Catalog {
         r.updated = Some(whole_second(r.updated.unwrap_or(at)));
         self.check_links(&r)?;
         let meta = PriceMeta::new(PriceChange::Created, at, costing);
-        let record = r.price.map(|p| self.record(&r, p, None, meta)).transpose()?;
+        let record = r.price.map(|p| self.record(&r, Some(p), None, meta)).transpose()?;
         let id = self.resources.add(r)?;
         if let Some(rec) = record {
             self.prices.push(rec)?;
@@ -449,7 +454,7 @@ impl Catalog {
         if r.price == Some(price) {
             return Ok(None);
         }
-        let rec = self.record(r, price, r.price, meta)?;
+        let rec = self.record(r, Some(price), r.price, meta)?;
         let rec_id = self.prices.push(rec)?;
         self.resources.set_price(id, Some(price));
         Ok(Some(rec_id))
@@ -477,8 +482,8 @@ impl Catalog {
     /// Modifica una ficha, con su precio. Es la única regla de edición: la usan la
     /// ficha, las celdas, los estados y cualquier comando. Lo que identifica al
     /// recurso (naturaleza, `uid`, alta, liga de origen) no cambia por aquí. Un
-    /// cambio de costo o de fecha agrega su registro, con la fotografía de las
-    /// fórmulas e índices que quedan (RN‑18). Devuelve `false` si no hay nada que
+    /// cambio de costo o de su fecha, o quitar el precio, agrega su registro, con la
+    /// fotografía de las fórmulas e índices que quedan (RN‑18). Devuelve `false` si no hay nada que
     /// cambiar. Si falla, nada cambia.
     pub fn update_resource(&mut self, new: Resource, meta: PriceMeta<'_>) -> Result<bool, DomainError> {
         let old = self.resources.get(new.id).ok_or(DomainError::NotFound { what: "recursos", id: new.id.0 })?;
@@ -542,20 +547,14 @@ impl Catalog {
             return Err(self.refuse(&new, p));
         }
         let old = self.resources.get(new.id).and_then(|r| r.price);
-        // El historial no tiene cómo decir «sin precio»: solo lo pierde quien pasa a
-        // ser porcentual, que no lleva costo propio (RN‑11).
-        if old.is_some() && new.price.is_none() && new.percent_base.is_none() {
-            let reason = "un costo ya capturado no se quita; si no cuesta nada, escriba 0".to_string();
-            return Err(FormProblem { field: FormField::National, reason }.into());
-        }
-        let record = match new.price {
-            Some(p) if new.price != old => {
-                let rec = PriceRecord { id: self.prices.next_id, ..self.record(&new, p, old, meta)? };
-                // Todo lo que puede fallar, antes de cambiar la ficha.
-                rec.check()?;
-                Some(rec)
-            }
-            _ => None,
+        // Quitar el precio, donde la ficha no lo exige, también es un cambio (RN‑18).
+        let record = if new.price != old {
+            let rec = PriceRecord { id: self.prices.next_id, ..self.record(&new, new.price, old, meta)? };
+            // Todo lo que puede fallar, antes de cambiar la ficha.
+            rec.check()?;
+            Some(rec)
+        } else {
+            None
         };
         self.resources.swap(new)?;
         if let Some(rec) = record {
@@ -599,8 +598,8 @@ impl Catalog {
     ///   repetición incluida.
     /// - Un registro de precio que ya está en el archivo se queda, y se agrega uno
     ///   `deshacer` con el precio que regresa (RN‑20).
-    /// - Una eliminación ya guardada se deshace con el mismo id y `uid` y un
-    ///   registro inicial nuevo, con la nota «restaurado» (§8.7).
+    /// - Una eliminación ya guardada se deshace con el mismo id y `uid` y con su
+    ///   historial completo, en registros nuevos con la nota «restaurado» (§8.7).
     /// - Un alta con información que el archivo protege no se puede quitar: queda
     ///   inactiva (RN‑45).
     ///
@@ -612,7 +611,6 @@ impl Catalog {
         costing: Costing,
     ) -> Result<Returned, DomainError> {
         let ResourceState { id, resource, records, marks } = state;
-        let meta = PriceMeta { note: "restaurado", ..PriceMeta::new(PriceChange::Created, at, costing) };
         let Some(r) = resource else {
             return match self.remove_resource(id) {
                 Ok(_) | Err(DomainError::NotFound { .. }) => Ok(Returned::Same),
@@ -638,26 +636,24 @@ impl Catalog {
             /// Quitar lo que sobra y reponer lo que falta.
             Exact,
             /// Conservar el historial y agregar esto.
-            Append(Box<PriceRecord>),
-            Keep,
+            Append(Vec<PriceRecord>),
         }
         let kept = now[common..].iter().any(|x| self.prices.in_file.contains(&x.id));
         let gone = records[common..].iter().any(|x| self.prices.erased.contains(&x.id));
         let plan = if !exists && gone {
-            r.price.map_or(Ok(Plan::Keep), |p| self.record(&r, p, None, meta).map(|x| Plan::Append(Box::new(x))))?
+            Plan::Append(records.iter().map(restored).collect())
+        } else if (kept || gone) && r.price != current {
+            let meta = PriceMeta::new(PriceChange::Undo, at, costing);
+            Plan::Append(vec![self.record(&r, r.price, current, meta)?])
         } else if kept || gone {
-            match r.price {
-                Some(p) if r.price != current => {
-                    let meta = PriceMeta { origin: PriceChange::Undo, note: "", ..meta };
-                    Plan::Append(Box::new(self.record(&r, p, current, meta)?))
-                }
-                _ => Plan::Keep,
-            }
+            Plan::Append(Vec::new())
         } else {
             Plan::Exact
         };
-        if let Plan::Append(x) = &plan {
-            PriceRecord { id: self.prices.next_id, ..(**x).clone() }.check()?;
+        if let Plan::Append(list) = &plan {
+            for (x, id) in list.iter().zip(self.prices.next_id..) {
+                PriceRecord { id, ..x.clone() }.check()?;
+            }
         }
         // Sus familias, proveedor y campos siguen existiendo: cada paso se deshace en
         // el orden contrario al que se hizo.
@@ -671,11 +667,12 @@ impl Catalog {
                 }
                 Ok(Returned::Same)
             }
-            Plan::Append(x) => {
-                self.prices.push(*x)?;
+            Plan::Append(list) => {
+                for x in list {
+                    self.prices.push(x)?;
+                }
                 Ok(Returned::Recorded)
             }
-            Plan::Keep => Ok(Returned::Recorded),
         }
     }
 
@@ -704,7 +701,7 @@ impl Catalog {
     /// RN‑19: recursos cuyo último registro no coincide con los datos
     /// capturados de la ficha, o con precio y sin registros. Agrega un registro
     /// `correccion` a cada uno **sin cambiar el precio** y devuelve sus claves.
-    /// Los que no se pueden registrar (no hay precio en la ficha o su costo base
+    /// Los que no se pueden registrar (les falta un costo obligatorio o su costo base
     /// queda fuera de rango) salen en la segunda lista.
     pub fn reconcile_prices(&mut self, at: DateTime<Utc>, costing: Costing) -> (Vec<String>, Vec<String>) {
         let empty = PriceHistory::default();
@@ -712,19 +709,18 @@ impl Catalog {
             .resources
             .all()
             .iter()
-            // Un porcentual o un compuesto puede quedar sin precio propio; su
-            // historial anterior no es una diferencia (RN‑11, RN‑19).
-            .filter(|r| r.price.is_some() || r.needs_cost())
             .filter(|r| !self.prices.of(r.id).unwrap_or(&empty).matches(r.price.as_ref()))
             .map(|r| r.id)
             .collect();
         let (mut fixed, mut left) = (Vec::new(), Vec::new());
         for id in pending {
             let r = self.resources.get(id).expect("existe");
-            let previous = self.prices.of(id).and_then(PriceHistory::last).map(|x| x.captured);
+            let previous = self.prices.of(id).and_then(PriceHistory::last).and_then(PriceRecord::captured);
             let meta = PriceMeta::new(PriceChange::Correction, at, costing);
-            // Sin precio en la ficha no hay nada que registrar: solo se avisa.
-            let rec = r.price.and_then(|p| self.record(r, p, previous, meta).ok());
+            // Si el costo es obligatorio y no está, lo que falta es el dato: solo se
+            // avisa. Donde puede faltar, el registro dice que ya no hay precio.
+            let absent = r.price.is_none() && r.needs_cost();
+            let rec = (!absent).then(|| self.record(r, r.price, previous, meta).ok()).flatten();
             let code = r.code.clone();
             match rec.map(|x| self.prices.push(x)) {
                 Some(Ok(_)) => fixed.push(code),
@@ -801,11 +797,12 @@ impl Catalog {
 
     // ------------------------------------------------ eliminación (RN‑44, RN‑45)
 
-    /// Información relacionada que impide eliminar un recurso. El registro
-    /// inicial del historial no cuenta. Los usos en matrices son de M1.3.
+    /// Información relacionada que impide eliminar un recurso (RN‑44). El historial
+    /// cuenta cuando el recurso ha tenido más de un precio. Los usos en matrices son
+    /// de M1.3.
     pub fn related_info(&self, id: ResourceId) -> Vec<RelatedInfo> {
         let mut out = Vec::new();
-        if self.prices.of(id).is_some_and(|h| !h.only_initial()) {
+        if self.prices.of(id).is_some_and(PriceHistory::has_several_prices) {
             out.push(RelatedInfo::PriceHistory);
         }
         if self.quote_lines.all().iter().any(|l| l.resource == id) {
@@ -821,7 +818,7 @@ impl Catalog {
         out
     }
 
-    /// Elimina un recurso sin información relacionada, con su registro inicial.
+    /// Elimina un recurso sin información relacionada, con su historial.
     /// En cualquier otro caso lo rechaza con el motivo: se desactiva.
     pub fn remove_resource(&mut self, id: ResourceId) -> Result<Resource, DomainError> {
         let r = self.resources.get(id).ok_or(DomainError::NotFound { what: "recursos", id: id.0 })?;
@@ -922,6 +919,16 @@ impl Catalog {
     }
 }
 
+/// Copia de un registro de un recurso eliminado, para reponerlo.
+fn restored(x: &PriceRecord) -> PriceRecord {
+    const NOTE: &str = "restaurado";
+    let note = match x.note.as_str() {
+        "" | NOTE => NOTE.to_string(),
+        old => format!("{old} ({NOTE})"),
+    };
+    PriceRecord { note, ..x.clone() }
+}
+
 /// Fecha y hora sin fracciones de segundo, como se guarda en el archivo: así lo
 /// que hay en memoria es igual a lo que se lee después.
 pub fn whole_second(t: DateTime<Utc>) -> DateTime<Utc> {
@@ -970,6 +977,11 @@ pub(crate) mod tests {
         CapturedPrice { national: Some(Money(v)), foreign: None, date: date(2027, 1, 5) }
     }
 
+    /// El precio de un registro que lo tiene.
+    pub(crate) fn cost(r: &PriceRecord) -> &RecordedPrice {
+        r.price.as_ref().expect("el registro tiene precio")
+    }
+
     fn with_two() -> (Catalog, ResourceId, ResourceId) {
         let mut c = Catalog::default();
         let a = Resource { price: Some(price(dec!(10))), ..res(1, ResourceKind::Material, "A") };
@@ -990,7 +1002,7 @@ pub(crate) mod tests {
         let h = c.prices.of(a).unwrap();
         assert_eq!(h.records().len(), 2);
         assert_eq!(h.last().unwrap().previous, Some(price(dec!(10))));
-        assert_eq!(h.last().unwrap().base_cost.0, dec!(12));
+        assert_eq!(cost(h.last().unwrap()).base_cost.0, dec!(12));
         assert!(h.matches(c.resources.get(a).unwrap().price.as_ref()));
         // La ficha no cambia de precio sin historial.
         let r = Resource { price: Some(price(dec!(1))), ..c.resources.get(a).unwrap().clone() };
@@ -1000,7 +1012,7 @@ pub(crate) mod tests {
         assert!(c.set_price(a, foreign, meta).is_err());
         c.currencies.foreign = Some(Currency::new("USD", dec!(0.05)));
         c.set_price(a, foreign, meta).unwrap();
-        assert_eq!(c.prices.of(a).unwrap().last().unwrap().base_cost.0, dec!(400));
+        assert_eq!(cost(c.prices.of(a).unwrap().last().unwrap()).base_cost.0, dec!(400));
     }
 
     #[test]
@@ -1041,7 +1053,10 @@ pub(crate) mod tests {
         // Con error de fórmula el precio sí se registra, con el motivo (RN‑26).
         c.set_price(a, price(dec!(12)), PriceMeta::new(PriceChange::Captured, NOW, R)).unwrap().unwrap();
         let last = c.prices.of(a).unwrap().last().unwrap();
-        assert_eq!((last.base_cost.0, &last.final_cost), (dec!(12), &Err("sin evaluar: costo * 2".to_string())));
+        assert_eq!(
+            (cost(last).base_cost.0, &cost(last).final_cost),
+            (dec!(12), &Err("sin evaluar: costo * 2".to_string()))
+        );
         assert_eq!(last.snapshot, snap);
         assert_eq!(c.resources.get(a).unwrap().price, Some(price(dec!(12))), "el costo capturado queda intacto");
         // Sin costo base no hay registro ni cambio.
@@ -1108,8 +1123,8 @@ pub(crate) mod tests {
         assert_eq!((fixed, left), (vec!["A".to_string(), "B".to_string()], vec![]));
         let last = c.prices.of(a).unwrap().last().unwrap();
         assert_eq!(
-            (last.origin, last.captured, last.previous),
-            (PriceChange::Correction, price(dec!(99)), Some(price(dec!(10))))
+            (last.origin, last.captured(), last.previous),
+            (PriceChange::Correction, Some(price(dec!(99))), Some(price(dec!(10))))
         );
         assert_eq!(c.resources.get(a).unwrap().price, Some(price(dec!(99))), "el precio no cambia");
         assert_eq!(c.reconcile_prices(NOW, R), (vec![], vec![]), "una sola vez");

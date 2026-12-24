@@ -769,8 +769,13 @@ Capturas 40 a 44 en `docs/capturas`.
   lo que falta hasta pulsar Aceptar; una clave repetida sí se dice de inmediato, con un
   botón para ir al recurso que la tiene. Enter acepta, Ctrl+Enter acepta y abre otra, Esc
   cancela y, si hay algo escrito, pregunta.
-- **Precio:** costos, fecha, proveedor, el cálculo paso a paso y los últimos registros
-  del historial.
+- **Precio:** costos, fecha del precio, proveedor, el cálculo paso a paso y los últimos
+  registros del historial. Si se borra el costo donde no es obligatorio, avisa que el
+  precio se quitará y que queda en el historial.
+- **Dos fechas (D-078):** «Fecha» en General es la del recurso; «Fecha del precio» en
+  Precio va con el costo. En el catálogo son dos columnas.
+- **Herramienta (D-081):** con una unidad que no es porcentual, la ficha dice que lleva
+  costo propio.
 - **Celdas del catálogo:** F2 edita la descripción; Tab y Mayús+Tab pasan a la celda
   siguiente o anterior del renglón; Enter acepta; Esc cancela. Un valor rechazado se queda
   en la celda, con el motivo.
@@ -791,4 +796,4 @@ Capturas 40 a 44 en `docs/capturas`.
 | Activar o desactivar | Ctrl+Mayús+D |
 | Eliminar o desactivar | Supr |
 
-Capturas 46 a 54 en `docs/capturas`.
+Capturas 46 a 57 en `docs/capturas`.

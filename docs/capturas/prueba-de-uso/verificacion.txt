@@ -172,5 +172,16 @@ Prueba de uso de NEODAPUS
 [OK] Repetido corregido y guardado: queda como 001-B
 [OK] Deshacer después de guardar: pide otra clave porque 001 sigue ocupada
 [OK] Deshacer con otra clave: regresa como 001-C y se guarda
+[OK] Costo horario: se da de alta sin costo, sin historial y con su propia fecha
+[OK] Equipo: se captura su propietario
+[OK] Fecha de precio sin costo: no se descarta, la ficha pide el costo y lo señala
+[OK] Fecha de precio sin costo: no se agregó nada
+[OK] Con el costo, la matriz guarda las dos fechas por separado
+[OK] Quitar el precio en la celda: se acepta y el historial dice cuál tenía
+[OK] Quitar el precio: se guarda
+[OK] Capturar un precio y quitarlo no impide eliminar: la matriz se borra y se guarda
+[OK] Deshacer la eliminación guardada: vuelve igual y con sus dos registros
+[OK] Herramienta con factor Estándar, por pieza y con su costo
+[OK] Cerrar y abrir: todo lo corregido vuelve igual
 
-172 de 172 comprobaciones correctas.
+183 de 183 comprobaciones correctas.

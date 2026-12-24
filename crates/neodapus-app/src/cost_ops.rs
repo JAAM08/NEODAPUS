@@ -455,8 +455,9 @@ mod tests {
         let meta = PriceMeta::new(PriceChange::Captured, chrono::Utc::now(), costing(d.info.rounding.strategy));
         d.catalog.set_price(ids[2], price(Some(dec!(700)), None).unwrap(), meta).unwrap().unwrap();
         let last = d.catalog.prices.of(ids[2]).unwrap().last().unwrap();
-        assert_eq!(last.base_cost, Money(dec!(35)));
-        assert_eq!(last.final_cost, Err("fórmula nacional (general): el índice 3 no está capturado".into()));
+        let price = last.price.as_ref().unwrap();
+        assert_eq!(price.base_cost, Money(dec!(35)));
+        assert_eq!(price.final_cost, Err("fórmula nacional (general): el índice 3 no está capturado".into()));
         assert_eq!(last.snapshot.factor_national, dec!(20));
     }
 }

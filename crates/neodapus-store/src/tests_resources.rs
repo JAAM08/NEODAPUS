@@ -83,7 +83,7 @@ fn remove(s: &mut Session, ids: &[ResourceId]) -> Vec<Removal> {
 fn fill(f: &mut ResourceForm, n: usize) {
     let t = |s: &str| format!("{s} {n}");
     (f.user_code, f.national, f.foreign) = (t("ALT"), format!("{n}.250"), format!("0.{n}"));
-    f.date = format!("{:02}/12/2026", n % 28 + 1);
+    (f.date, f.price_date) = (format!("{:02}/11/2026", n % 28 + 1), format!("{:02}/12/2026", n % 28 + 1));
     f.formulas = [format!("costo * {n}"), format!("costo_nacional + costo * indice4 * {n}")];
     f.indices = [1, 2, 3, 4, 5, 6].map(|i| format!("{i}.{n}"));
     (f.weight, f.inegi, f.specs) = (format!("{n}.5"), t("INEGI"), format!("Línea 1\nLínea {n}"));
@@ -93,6 +93,7 @@ fn fill(f: &mut ResourceForm, n: usize) {
         K::Equipment => {
             (f.brand, f.country, f.model, f.plates) = (t("Marca"), t("Japón"), t("Modelo"), t("Placas"));
             (f.serial, f.capacity, f.useful_life, f.hours_used) = (t("Serie"), t("1 m³"), n.to_string(), "0".into());
+            f.owner = t("Rentas");
             (f.ownership, f.provenance) = (Some(Ownership::RentToOwn), Some(Provenance::National));
         }
         K::Subcontract => f.scope = format!("Alcance\n{n}"),
@@ -113,7 +114,7 @@ fn every_kind_and_subkind_is_created_edited_and_removed_and_stays_after_reopenin
     for (i, (kind, subkind)) in kinds_and_subkinds().into_iter().enumerate() {
         ids.push(accept(&mut s, &form(kind, subkind, &format!("R{i}"))).unwrap());
     }
-    assert_eq!(ids.len(), 15);
+    assert_eq!(ids.len(), 16);
     s = reopen(&mut s, &path);
     // Editar todos los datos de cada una.
     let expected: Vec<ResourceForm> = ids
@@ -149,7 +150,8 @@ fn every_kind_and_subkind_is_created_edited_and_removed_and_stays_after_reopenin
     assert!(remove(&mut after, &ids).iter().all(|r| *r == Removal::Deactivate(vec![RelatedInfo::PriceHistory])));
     let after = reopen(&mut after, &path);
     assert!(after.doc().catalog.resources.all().iter().all(|r| r.status == ResourceStatus::Inactive));
-    // Deshacer la eliminación después de guardar: mismo id y uid, registro nuevo.
+    // Deshacer la eliminación después de guardar: mismo id y uid, su historial con
+    // registros nuevos.
     s.undo().unwrap();
     assert_eq!(s.doc().catalog.resources, before);
     for id in &free {
@@ -421,7 +423,7 @@ fn a_project_whose_currency_is_written_as_pesos_keeps_its_costs_when_editing() {
     let s = reopen(&mut s, &path);
     assert_eq!(s.doc().catalog.currencies.project.code, "PESOS");
     let last = s.doc().catalog.prices.of(id).unwrap().last().unwrap().clone();
-    assert_eq!((last.snapshot.currency_project.as_str(), last.base_cost), ("PESOS", money("12.50")));
+    assert_eq!((last.snapshot.currency_project.as_str(), cost(&last).base_cost), ("PESOS", money("12.50")));
 }
 
 /// Generador determinista (xorshift) para la prueba de abajo.
@@ -439,7 +441,7 @@ impl Rng {
 #[test]
 fn random_editing_undoing_and_saving_always_leaves_a_valid_file() {
     const CODES: [&str; 7] = ["001", " 001 ", "Dúo-0", "duo-0", "DÚO-1", "x", "X-2"];
-    let (mut saves, mut taken, mut offs) = (0, 0, 0);
+    let (mut saves, mut taken, mut offs, mut removed) = (0, 0, 0, 0);
     for seed in 1..=12u64 {
         let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
         let dir = tempfile::tempdir().unwrap();
@@ -450,15 +452,22 @@ fn random_editing_undoing_and_saving_always_leaves_a_valid_file() {
         for step in 0..120 {
             let ids: Vec<ResourceId> = s.doc().catalog.resources.all().iter().map(|r| r.id).collect();
             let id = ids.get(rng.pick(ids.len().max(1))).copied().unwrap_or(ResourceId(1));
-            let kind = [K::Material, K::Labor, K::Tool][rng.pick(3)];
+            let kind = [K::Material, K::Labor, K::Tool, K::Matrix][rng.pick(4)];
             let code = CODES[rng.pick(CODES.len())];
             let before = s.doc().clone();
             // Ratos de editar y ratos de deshacer, con guardados entre medio.
-            let op = if step / 10 % 3 == 2 { 8 + rng.pick(4) } else { rng.pick(12) };
+            let op = if step / 10 % 3 == 2 { 8 + rng.pick(4) } else { rng.pick(14) };
             let failed = match op {
                 0 | 1 => accept(&mut s, &form(kind, None, code)).is_err(),
                 2 | 3 => cell(&mut s, id, CellField::Code, code).is_err(),
-                4 => cell(&mut s, id, CellField::National, &(rng.pick(5) * 10).to_string()).is_err(),
+                // Costos escritos de varias formas, y quitarlo: en una matriz se puede.
+                4 | 12 | 13 => {
+                    let text = ["", "", "10", "10.00", "20", "0"][rng.pick(6)];
+                    let had = get(&s, id).is_some_and(|r| r.price.is_some());
+                    let r = cell(&mut s, id, CellField::National, text);
+                    removed += usize::from(r.is_ok() && had && text.is_empty());
+                    r.is_err()
+                }
                 5 => s.execute(Command::ConvertResource { id, kind, subkind: None, at: at(9) }).is_err(),
                 6 => {
                     remove(&mut s, &[id]);
@@ -507,5 +516,6 @@ fn random_editing_undoing_and_saving_always_leaves_a_valid_file() {
             assert_eq!(probe.reconcile_prices(at(1), rule()), (vec![], vec![]), "semilla {seed}, paso {step}");
         }
     }
-    assert!(saves > 60 && taken > 0 && offs > 0, "guardados {saves}, claves {taken}, inactivos {offs}");
+    let counts = format!("guardados {saves}, claves {taken}, inactivos {offs}, precios quitados {removed}");
+    assert!(saves > 60 && taken > 0 && offs > 0 && removed > 5, "{counts}");
 }

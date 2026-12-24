@@ -198,10 +198,12 @@ pub enum PriceChange {
     Migration,
     Correction,
     Undo,
+    /// Se quitó el precio (RN‑18).
+    Removed,
 }
 
 impl PriceChange {
-    pub const ALL: [PriceChange; 9] = [
+    pub const ALL: [PriceChange; 10] = [
         Self::Created,
         Self::Captured,
         Self::Quote,
@@ -211,6 +213,7 @@ impl PriceChange {
         Self::Migration,
         Self::Correction,
         Self::Undo,
+        Self::Removed,
     ];
     pub fn key(self) -> &'static str {
         match self {
@@ -223,15 +226,27 @@ impl PriceChange {
             Self::Migration => "migracion",
             Self::Correction => "correccion",
             Self::Undo => "deshacer",
+            Self::Removed => "eliminacion",
         }
     }
     pub fn from_key(k: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|r| r.key() == k)
     }
-    /// Orígenes que puede tener el registro inicial (RN‑21).
-    pub fn is_initial(self) -> bool {
-        matches!(self, Self::Created | Self::Migration)
+    /// `true` si un registro sin precio puede tener este origen: se quitó, al
+    /// deshacer regresó a no tener, o la ficha ya no lo tenía al abrir.
+    pub fn allows_no_price(self) -> bool {
+        matches!(self, Self::Removed | Self::Undo | Self::Correction)
     }
+}
+
+/// Precio de un registro: lo capturado y lo que resultó en ese momento.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecordedPrice {
+    pub captured: CapturedPrice,
+    /// Costo base de ese momento.
+    pub base_cost: Money,
+    /// Costo final de ese momento, o el motivo por el que su fórmula falló.
+    pub final_cost: Result<Money, String>,
 }
 
 /// Registro del historial de precios.
@@ -239,13 +254,10 @@ impl PriceChange {
 pub struct PriceRecord {
     pub id: u64,
     pub resource: ResourceId,
-    pub captured: CapturedPrice,
+    /// `None`: desde este registro el recurso no tiene precio.
+    pub price: Option<RecordedPrice>,
     pub previous: Option<CapturedPrice>,
     pub snapshot: PriceSnapshot,
-    /// Costo base de ese momento.
-    pub base_cost: Money,
-    /// Costo final de ese momento, o el motivo por el que su fórmula falló.
-    pub final_cost: Result<Money, String>,
     pub recorded_at: DateTime<Utc>,
     pub origin: PriceChange,
     /// Renglón de cotización aplicado.
@@ -254,15 +266,31 @@ pub struct PriceRecord {
 }
 
 impl PriceRecord {
+    /// Los datos capturados con que quedó el recurso; `None` si quedó sin precio.
+    pub fn captured(&self) -> Option<CapturedPrice> {
+        self.price.as_ref().map(|p| p.captured)
+    }
+
     pub fn check(&self) -> Result<(), DomainError> {
         crate::budget::check_id("historial de precios", self.id)?;
-        self.captured.check()?;
         if let Some(p) = &self.previous {
             p.check()?;
         }
         self.snapshot.check()?;
-        check_number("costo base del registro", self.base_cost.0)?;
-        match &self.final_cost {
+        let fail = |reason: &str| Err(DomainError::InvalidValue { field: "registro de precio", reason: reason.into() });
+        let Some(price) = &self.price else {
+            return match self.origin.allows_no_price() {
+                false => fail("no tiene precio y su origen no lo admite"),
+                true if self.quote_line.is_some() => fail("no tiene precio y dice de qué cotización salió"),
+                true => Ok(()),
+            };
+        };
+        if self.origin == PriceChange::Removed {
+            return fail("dice que el precio se quitó y tiene uno");
+        }
+        price.captured.check()?;
+        check_number("costo base del registro", price.base_cost.0)?;
+        match &price.final_cost {
             Ok(v) => check_number("costo final del registro", v.0),
             Err(e) if e.trim().is_empty() => Err(DomainError::InvalidValue {
                 field: "error del registro de precio",
@@ -314,16 +342,17 @@ impl PriceHistory {
     /// RN‑19: compara **solo los datos capturados** del último registro con los
     /// de la ficha, como valores decimales y fechas. Nunca mira los resultados.
     pub fn matches(&self, current: Option<&CapturedPrice>) -> bool {
-        self.last().map(|r| &r.captured) == current
+        self.last().and_then(PriceRecord::captured).as_ref() == current
     }
 
-    /// `true` si lo único que hay es el registro inicial (RN‑21, RN‑44).
-    pub fn only_initial(&self) -> bool {
-        match self.0.as_slice() {
-            [] => true,
-            [r] => r.origin.is_initial(),
-            _ => false,
-        }
+    /// `true` si el recurso ha tenido dos precios distintos o más (costos o fecha):
+    /// eso es lo que protege el historial (RN‑44). Capturar un precio y quitarlo, o
+    /// volver a poner el mismo, no cuenta como un cambio de precio. El trigger
+    /// `resource_protect_delete` pregunta lo mismo.
+    pub fn has_several_prices(&self) -> bool {
+        let mut prices = self.0.iter().filter_map(PriceRecord::captured);
+        let first = prices.next();
+        prices.any(|p| Some(p) != first)
     }
 }
 
@@ -358,11 +387,13 @@ pub(crate) mod tests {
         PriceRecord {
             id,
             resource: ResourceId(1),
-            captured,
+            price: Some(RecordedPrice {
+                captured,
+                base_cost: snapshot().base_cost(&captured).unwrap(),
+                final_cost: Ok(Money(dec!(1))),
+            }),
             previous: None,
             snapshot: snapshot(),
-            base_cost: snapshot().base_cost(&captured).unwrap(),
-            final_cost: Ok(Money(dec!(1))),
             recorded_at: DateTime::UNIX_EPOCH,
             origin,
             quote_line: None,
@@ -389,9 +420,9 @@ pub(crate) mod tests {
     #[test]
     fn history_only_grows_and_compares_captured_data() {
         let mut h = PriceHistory::default();
-        assert!(h.matches(None) && h.only_initial());
+        assert!(h.matches(None) && !h.has_several_prices());
         h.push(record(3, dec!(10), PriceChange::Created)).unwrap();
-        assert!(h.only_initial());
+        assert!(!h.has_several_prices());
         // Mismo valor con otra escritura: iguales. Los resultados no se comparan.
         let same = CapturedPrice { national: Some(Money(dec!(10.000))), foreign: None, date: date(2027, 1, 5) };
         assert!(h.matches(Some(&same)));
@@ -405,14 +436,13 @@ pub(crate) mod tests {
         assert!(!h.matches(None));
         assert!(h.push(record(3, dec!(11), PriceChange::Captured)).is_err(), "identificador repetido");
         h.push(record(4, dec!(11), PriceChange::Captured)).unwrap();
-        assert!(!h.only_initial());
+        assert!(h.has_several_prices());
         h.set_note(3, "revisado").unwrap();
         assert_eq!(h.records()[0].note, "revisado");
         assert!(h.set_note(9, "x").is_err());
-        // Un solo registro que no es inicial también es información relacionada.
-        let mut h = PriceHistory::default();
-        h.push(record(1, dec!(1), PriceChange::Captured)).unwrap();
-        assert!(!h.only_initial());
+        // Quitar el precio deja un registro sin él, que coincide con una ficha sin precio.
+        h.push(PriceRecord { price: None, ..record(5, dec!(0), PriceChange::Removed) }).unwrap();
+        assert!(h.matches(None) && !h.matches(Some(&same)) && h.has_several_prices());
     }
 
     #[test]
@@ -420,10 +450,19 @@ pub(crate) mod tests {
         let ok = record(1, dec!(10), PriceChange::Created);
         ok.check().unwrap();
         assert!(PriceRecord { id: 0, ..ok.clone() }.check().is_err());
-        assert!(PriceRecord { final_cost: Err(" ".into()), ..ok.clone() }.check().is_err());
-        PriceRecord { final_cost: Err("división entre cero".into()), ..ok.clone() }.check().unwrap();
-        let empty = CapturedPrice { national: None, ..ok.captured };
-        assert!(PriceRecord { captured: empty, ..ok.clone() }.check().is_err());
+        let price = ok.price.clone().unwrap();
+        let with = |p: RecordedPrice| PriceRecord { price: Some(p), ..ok.clone() }.check();
+        assert!(with(RecordedPrice { final_cost: Err(" ".into()), ..price.clone() }).is_err());
+        with(RecordedPrice { final_cost: Err("división entre cero".into()), ..price.clone() }).unwrap();
+        let empty = CapturedPrice { national: None, ..price.captured };
+        assert!(with(RecordedPrice { captured: empty, ..price }).is_err());
+        // Solo quitar, deshacer o corregir dejan un registro sin precio; quitar, siempre.
+        for origin in PriceChange::ALL {
+            let r = PriceRecord { price: None, origin, ..ok.clone() };
+            let allowed = matches!(origin, PriceChange::Removed | PriceChange::Undo | PriceChange::Correction);
+            assert_eq!(r.check().is_ok(), allowed, "{origin:?}");
+            assert_eq!(PriceRecord { origin, ..ok.clone() }.check().is_ok(), origin != PriceChange::Removed);
+        }
         let s = PriceSnapshot { formula_national: "costo".into(), ..snapshot() };
         assert!(PriceRecord { snapshot: s, ..ok.clone() }.check().is_err(), "texto sin origen");
         let s = PriceSnapshot { factor_national: Decimal::ZERO, ..snapshot() };

@@ -1,7 +1,8 @@
 # Entrega M1.2.3 · Ficha, alta, edición, estados y eliminación segura
 
-> **Estado: por revisar por Antonio.** Diseño aprobado: `DISEÑO_M1.2.md`, revisión 2.4
-> (`cd446ef`), §10. Autorizada el 23/12/2026 con el cierre de M1.2.2 (D-073).
+> **Estado: abierta, por revisar por Antonio.** Diseño: `DISEÑO_M1.2.md`, revisión 2.5,
+> §10. Autorizada el 23/12/2026 con el cierre de M1.2.2 (D-073). Primera versión:
+> `5080561`. Corregida el 24/12/2026 con las decisiones de Antonio sobre la auditoría (§9).
 > Probada en Linux; en Windows todavía no (§5).
 
 ## 1. Resultado
@@ -13,13 +14,13 @@ Los ocho catálogos ya se capturan y se mantienen desde el programa:
   Lo que está mal se dice junto a su dato. El costo base y el final se ven mientras se
   escribe.
 - **Edición en celda** (F2, Tab, Mayús+Tab, Enter, Esc) de clave, descripción, unidad,
-  costos, fecha y familia.
+  costos, fecha del recurso, fecha del precio y familia.
 - **«Todos los insumos»** también agrega (pregunta la naturaleza), abre la ficha,
   desactiva y elimina.
 - **Estados:** activo e inactivo (Ctrl+Mayús+D). El inactivo se ve en gris en su
   catálogo y no sale en el buscador, salvo que se marque «Incluir recursos inactivos».
 - **Eliminar** (Supr) dice antes de confirmar qué pasa con cada recurso: se elimina, se
-  desactiva porque tiene historial, cotizaciones o adjuntos, o se bloquea porque está en
+  desactiva porque ha tenido más de un precio, cotizaciones o adjuntos, o se bloquea porque está en
   uso.
 - **Convertir a…** otra naturaleza, con lo que se pierde a la vista.
 - Si la clave de un alta ya existe, la ficha ofrece ir a ese recurso.
@@ -29,7 +30,7 @@ Los ocho catálogos ya se capturan y se mantienen desde el programa:
 ![Precio](capturas/47_ficha_precio.png)
 ![Eliminar](capturas/52_eliminar_recursos.png)
 
-El formato del archivo no cambia.
+El formato del archivo cambia: obra 5 → 6 y biblioteca 1 → 2 (§9.2).
 
 ## 2. Criterios de aceptación (§10), prueba y resultado
 
@@ -42,8 +43,8 @@ abren el archivo. La columna Windows se llena con la CI, después de subir.
 | Material, mano de obra y equipo `001` coexisten | store `the_same_code_lives_once_in_each_kind`; prueba de uso u51 | Pasa |
 | Un segundo material `001`, ` 001 ` o con otro acento se rechaza en alta, celda, ficha, renombre y conversión | app `a_repeated_code_is_refused_in_the_form_the_cell_the_rename_and_the_conversion`; domain `a_taken_code_is_refused_in_every_route`; prueba de uso u50, u55 y u61 | Pasa |
 | Lo mismo si el archivo ya trae materiales `001` heredados | store `files_with_inherited_repetitions_do_not_accept_another_one` (esquemas 1 a 4); prueba de uso u62 | Pasa |
-| Con solo su registro inicial se elimina | store `a_removal_that_the_file_protects_deactivates_and_a_use_blocks_it`; prueba de uso u58 | Pasa |
-| Con un cambio de precio, un renglón de cotización o un adjunto se desactiva | La misma prueba; app `a_mixed_removal_deletes_deactivates_and_blocks_in_one_command` | Pasa |
+| Con un solo precio en su historial se elimina | store `a_removal_that_the_file_protects_deactivates_and_a_use_blocks_it`; prueba de uso u58 | Pasa |
+| Con más de un precio, un renglón de cotización o un adjunto se desactiva | La misma prueba; app `a_mixed_removal_deletes_deactivates_and_blocks_in_one_command` | Pasa |
 | Con un uso simulado se bloquea y ofrece desactivar o reemplazar | Las dos anteriores; app `a_resource_in_use_is_neither_removed_nor_converted_by_any_command`; prueba de uso u59 | Pasa |
 | El inactivo no sale en el buscador por omisión | app `states_change_nothing_but_the_state`; prueba de uso u60 | Pasa |
 | Todo se deshace | app `everything_undoes_and_redoes_step_by_step`; store `undo_works_the_same_before_and_after_saving_and_the_file_keeps_what_happened`; prueba de uso u56 y u57 | Pasa |
@@ -71,7 +72,7 @@ admite la repetición, pide otra y sugiere una libre (RN‑05).
 | Dos sesiones en el mismo archivo | store `two_sessions_editing_resources_do_not_lose_each_others_work`: la segunda recibe el conflicto y no se pierde nada (D-061) |
 | Obra con «PESOS» en lugar de MXN | store `a_project_whose_currency_is_written_as_pesos_keeps_its_costs_when_editing` |
 | Archivos de los esquemas 1 a 4 con claves repetidas, vacías o sin unidad | Abren, se avisa en la columna de estado y en Validación, y se puede editar lo demás sin corregirlo antes |
-| Pruebas que detectan fallas | Se quitaron nueve reglas del programa, una por una. Ocho las notó al menos una prueba. La novena, que un costo capturado no se borre en un recurso compuesto, no la notaba ninguna: se agregó `a_captured_cost_is_never_erased_except_by_becoming_a_percentage` y ya la detecta |
+| Pruebas que detectan fallas | Se quitaron nueve reglas del programa, una por una. Ocho las notó al menos una prueba. La novena, que un costo capturado no se borre en un recurso compuesto, no la notaba ninguna y se agregó una prueba. Esa regla cambió con D-080 (§9) |
 
 **Una prueba de uso que ya existía fallaba a veces** (u33, fórmulas de costo, 2 de 7
 corridas): hacía clic en un campo mientras la lista todavía se desplazaba. Ahora el clic
@@ -83,17 +84,16 @@ corridas seguidas sin fallas.
 En el equipo de desarrollo (Linux, 24/12/2026):
 
 - Formato y Clippy con `-D warnings`: sin avisos.
-- `cargo test --workspace --locked`: 334 pruebas pasan, ninguna falla (dominio 88,
-  cálculo 26, servicios 82, persistencia 113, escritorio 25). M1.2.2 cerró con 295.
-- Recorrido de la interfaz 81 de 81 y prueba de uso 172 de 172 con el ejecutable
-  (M1.2.2 cerró con 72 y 139).
+- `cargo test --workspace --locked`: 361 pruebas pasan, ninguna falla (dominio 92,
+  cálculo 26, servicios 83, persistencia 135, escritorio 25). `5080561` tenía 334.
+- Recorrido de la interfaz 85 de 85 y prueba de uso 183 de 183 con el ejecutable
+  (`5080561` tenía 81 y 172).
 - **Mini Súper:** 47 conceptos, $402,567.80, al centavo. Usa datos privados que no
   están en el repositorio; no corre en la CI ni en Windows.
 - **Regresión:** las pruebas con que cerraron M1.2.1 y M1.2.2 siguen todas y pasan, con
   los tres ajustes de §6.
 
-**Falta Windows.** Las pruebas de Windows corren en GitHub Actions al subir, y la subida
-espera el sí de Antonio.
+**Falta Windows.** M1.2.3 no se ha probado en Windows. Antonio decide cuándo.
 
 ## 6. Cambios en pruebas anteriores
 
@@ -113,15 +113,16 @@ Ninguno cambia una regla aprobada:
 
 1. **Qué costo es obligatorio.** El Anexo B lo pide y RN‑08 admite recursos sin costo.
    Quedó: obligatorio en los recursos simples, nacional o extranjero; el cero vale. No
-   lo es en los porcentuales ni en los compuestos.
-2. **Un costo ya capturado no se borra,** se pone en 0. La excepción es un recurso que
-   pasa a porcentual. El historial no tiene cómo anotar «sin costo».
+   lo es en los porcentuales, en los compuestos ni en el equipo de costo horario. Es
+   una regla de NEODAPUS, no de OPUS (D-082).
+2. **Un costo se puede quitar donde no es obligatorio,** y el historial anota cuál era
+   (D-080). Donde es obligatorio, se cambia o se pone en 0.
 3. **La unidad `(%)mo`, `(%)m`, `(%)e` o `(%)he` es lo que hace porcentual a un
    recurso.** No hay una casilla aparte que pueda contradecirla.
 4. **Lo que ya venía mal de una obra anterior no estorba.** Un recurso sin unidad se
    puede renombrar sin corregir antes la unidad; se avisa. Es el criterio de D-071.
-5. **Un costo nuevo toma la fecha de hoy,** salvo que se escriba otra. Una fecha futura
-   solo se avisa.
+5. **Un costo nuevo toma la fecha de hoy** como fecha del precio, salvo que se escriba
+   otra. Una fecha futura solo se avisa. La fecha del recurso es otro dato (D-078).
 6. **Deshacer un alta que ya se guardó y ya tiene historial** deja el recurso inactivo,
    con aviso, porque el historial no se borra (RN‑45).
 7. **«Reemplazar por otro recurso» se ofrece apagado:** homologar es de M1.2.7.
@@ -145,3 +146,51 @@ Ninguno cambia una regla aprobada:
 - Ver los usos reales de un recurso: M1.3, cuando existan las matrices. Aquí el bloqueo
   se prueba con usos simulados.
 - Los porcentuales no muestran importe hasta que se usen en una matriz (M1.3).
+
+## 9. Correcciones tras la auditoría (24/12/2026)
+
+### 9.1 Qué cambió
+
+| Punto | Decisión de Antonio | Cambio |
+|---|---|---|
+| 1 | Aprobado | El equipo de costo horario se da de alta sin costo (D-079) |
+| 2 | Aprobado | Fecha del recurso y fecha del precio son dos datos. Una fecha de precio sin costo se rechaza con su motivo (D-078) |
+| 3 | No autorizado todavía | Ninguno. Lo que dice el manual está en el diseño, §3.3 (D-084) |
+| 4 | Aprobado como decisión propia | Se documenta y la ficha lo dice junto a la unidad (D-081) |
+| 5 | Agregar lo que tenga respaldo | Factor «Estándar» (pág. 76) y «Propietario» (pág. 78). Año y Ubicación actual no se agregan (D-083) |
+| 6 | Aprobado | Quitar un precio deja un registro `eliminacion` con el precio que tenía (D-080) |
+| 7 | Conservar la regla | Se documenta como regla de NEODAPUS (D-082) |
+| 8 | Aprobado | Lo que impide eliminar es haber tenido más de un precio (D-080) |
+
+### 9.2 Formato del archivo
+
+Una sola migración, obra 5 → 6 y biblioteca 1 → 2 (diseño §8.5, D-085).
+
+| Caso | Prueba en `store` |
+|---|---|
+| Obras de los esquemas 1 a 5 | `files_of_every_schema_reach_the_current_one_in_one_step`, `files_of_every_previous_schema_open_with_the_same_content` |
+| Ningún valor de ninguna tabla cambia; se actualiza en su lugar | `a_project_of_schema_5_keeps_every_value_of_every_table`, `a_library_of_schema_1_is_updated_in_place_and_keeps_its_identity` |
+| Guardado interrumpido | `an_interrupted_update_leaves_the_file_exactly_as_it_was` |
+| Archivo alterado fuera del programa | `a_file_altered_outside_the_program_is_refused_and_not_touched` |
+| Dos sesiones | `two_sessions_with_a_file_of_schema_5_do_not_lose_each_others_work` |
+| Historial y deshacer, antes y después de guardar | `every_correction_works_on_a_file_of_the_previous_version_before_and_after_saving`, `a_deleted_resource_returns_with_all_its_history_after_saving` |
+
+El ejecutable de `5080561` no abre una obra ya actualizada: dice que se guardó con una
+versión más reciente y no la toca. Se comprobó a mano en Linux.
+
+### 9.3 Cómo se comprobó
+
+- Ocho pruebas (`store/tests_audit.rs`) se escribieron antes de corregir y las ocho
+  fallaban con `5080561`. Ahora pasan.
+- Se quitaron catorce reglas nuevas, una por una. Trece las notó una prueba. La otra, que
+  el propietario se actualice en un equipo ya guardado, no la notaba ninguna: se agregó
+  `los_datos_del_equipo_cambian_en_un_recurso_ya_guardado` y ya la detecta.
+- La edición al azar ahora también quita precios.
+
+**Pruebas anteriores que cambiaron de resultado esperado,** porque cambió la regla:
+
+- Un costo capturado en un compuesto ya se puede quitar (antes se rechazaba).
+- Pasar un recurso a porcentual agrega un registro al historial (antes no agregaba).
+- Deshacer una eliminación guardada devuelve el historial completo (antes, un registro
+  inicial nuevo).
+- Los subtipos son 10 y el esquema de la obra es 6.

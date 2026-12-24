@@ -49,10 +49,16 @@ impl FormTab {
     fn of(field: FormField) -> Self {
         use FormField as F;
         match field {
-            F::Code | F::UserCode | F::Description | F::Unit | F::Subkind | F::Compound | F::Family | F::Status => {
-                Self::General
-            }
-            F::National | F::Foreign | F::Date | F::Supplier => Self::Price,
+            F::Code
+            | F::UserCode
+            | F::Description
+            | F::Unit
+            | F::Subkind
+            | F::Compound
+            | F::Family
+            | F::Status
+            | F::Date => Self::General,
+            F::National | F::Foreign | F::PriceDate | F::Supplier => Self::Price,
             F::Formula(_) | F::Index(_) => Self::Formulas,
             F::Weight | F::Inegi | F::Specs | F::Values => Self::More,
             _ => Self::Kind,
@@ -434,7 +440,7 @@ fn general(ui: &mut egui::Ui, doc: &ProjectDocument, dlg: &mut FormDialog, n: &N
         let options: Vec<_> =
             ResourceSubkind::ALL.into_iter().filter(|s| s.kind() == kind).map(|s| (s, s.label().to_string())).collect();
         if !options.is_empty() {
-            ui.label("Subtipo");
+            ui.label(if kind == ResourceKind::Tool { "Tipo de factor" } else { "Subtipo" });
             ui.vertical(|ui| {
                 let required = matches!(kind, ResourceKind::Equipment | ResourceKind::Subcontract);
                 pick(ui, "subtipo", &mut f.subkind, if required { "Elija uno" } else { "Sin especificar" }, &options);
@@ -487,8 +493,15 @@ fn general(ui: &mut egui::Ui, doc: &ProjectDocument, dlg: &mut FormDialog, n: &N
                 }
             });
             n.show(ui, F::Unit);
+            // Decisión de NEODAPUS (bitácora D-081): también se admite por pieza.
+            if kind == ResourceKind::Tool && !f.unit.trim().is_empty() && PercentBase::from_unit(&f.unit).is_none() {
+                let text = "Con esta unidad lleva costo propio. La herramienta de mano y el equipo de seguridad \
+                            suelen ir como (%)mo, sin costo.";
+                ui.label(RichText::new(text).small().color(n.pal.text_muted));
+            }
         });
         ui.end_row();
+        n.text(ui, "Fecha", F::Date, "fecha", &mut f.date, 100.0);
         ui.label("Familia");
         ui.vertical(|ui| {
             let mut families: Vec<_> =
@@ -544,7 +557,12 @@ fn price(ui: &mut egui::Ui, session: &Session, f: &mut ResourceForm, n: &Notes<'
                 ui.end_row();
             }
         }
-        n.text(ui, "Fecha del precio", F::Date, "fecha", &mut f.date, 100.0);
+        n.text(ui, "Fecha del precio", F::PriceDate, "fecha_precio", &mut f.price_date, 100.0);
+        if f.price_date.trim().is_empty() {
+            ui.label("");
+            ui.label(RichText::new("Vacía: la de hoy, si captura un costo.").small().color(n.pal.text_muted));
+            ui.end_row();
+        }
         if takes_supplier(f.kind()) {
             ui.label("Proveedor por omisión");
             ui.vertical(|ui| {
@@ -559,7 +577,7 @@ fn price(ui: &mut egui::Ui, session: &Session, f: &mut ResourceForm, n: &Notes<'
     if let (Some(p), Some(old)) = (r.price, f.id().and_then(|id| doc.catalog.resources.get(id)).and_then(|r| r.price))
         && p != old
         && p.date == today()
-        && f.date.trim() == old.date.format("%d/%m/%Y").to_string()
+        && f.price_date.trim() == old.date.format("%d/%m/%Y").to_string()
         && old.date != today()
     {
         ui.label(
@@ -568,6 +586,11 @@ fn price(ui: &mut egui::Ui, session: &Session, f: &mut ResourceForm, n: &Notes<'
                 .color(n.pal.text_muted),
         );
     }
+    let old = f.id().and_then(|id| doc.catalog.resources.get(id)).and_then(|r| r.price);
+    if old.is_some() && r.price.is_none() && !r.needs_cost() {
+        let text = "Al aceptar, el recurso queda sin precio; el que tenía se conserva en su historial.";
+        ui.label(RichText::new(text).small().color(n.pal.text_muted));
+    }
     crate::widgets::section(ui, n.pal, "Cálculo");
     steps(ui, doc, &r, n.pal);
     let records = f.id().and_then(|id| doc.catalog.prices.of(id)).map_or(&[][..], |h| h.records());
@@ -575,22 +598,36 @@ fn price(ui: &mut egui::Ui, session: &Session, f: &mut ResourceForm, n: &Notes<'
         crate::widgets::section(ui, n.pal, "Historial");
         let decimals = doc.info.rounding.unit_price_decimals;
         let amount = |c: &str, m: neodapus_domain::Money| format!("{} {c}", m.format(decimals));
-        egui::Grid::new("ficha_historial").num_columns(5).striped(true).spacing([14.0, 3.0]).show(ui, |ui| {
-            for h in ["Fecha", "Capturado", "Costo final", "Origen", "Nota"] {
+        egui::Grid::new("ficha_historial").num_columns(6).striped(true).spacing([14.0, 3.0]).show(ui, |ui| {
+            for h in ["Registrado", "Fecha del precio", "Capturado", "Costo final", "Origen", "Nota"] {
                 ui.label(RichText::new(h).small().strong().color(n.pal.text_muted));
             }
             ui.end_row();
             for x in records.iter().rev().take(8) {
-                ui.label(x.captured.date.format("%d/%m/%Y").to_string());
-                let parts = [
-                    x.captured.national.map(|m| amount(&x.snapshot.currency_national, m)),
-                    x.captured.foreign.map(|m| amount(x.snapshot.currency_foreign.as_deref().unwrap_or(""), m)),
-                ];
-                ui.label(parts.into_iter().flatten().collect::<Vec<_>>().join(" + "));
-                match &x.final_cost {
-                    Ok(m) => ui.label(amount(&x.snapshot.currency_project, *m)),
-                    Err(e) => ui.label(RichText::new("Error").color(n.pal.error)).on_hover_text(e),
+                let captured = |p: neodapus_domain::CapturedPrice| {
+                    let parts = [
+                        p.national.map(|m| amount(&x.snapshot.currency_national, m)),
+                        p.foreign.map(|m| amount(x.snapshot.currency_foreign.as_deref().unwrap_or(""), m)),
+                    ];
+                    parts.into_iter().flatten().collect::<Vec<_>>().join(" + ")
                 };
+                ui.label(x.recorded_at.with_timezone(&Local).format("%d/%m/%Y %H:%M").to_string());
+                match &x.price {
+                    Some(p) => {
+                        ui.label(p.captured.date.format("%d/%m/%Y").to_string());
+                        ui.label(captured(p.captured));
+                        match &p.final_cost {
+                            Ok(m) => ui.label(amount(&x.snapshot.currency_project, *m)),
+                            Err(e) => ui.label(RichText::new("Error").color(n.pal.error)).on_hover_text(e),
+                        };
+                    }
+                    None => {
+                        let had = x.previous.map(|p| format!("Sin precio; tenía {}", captured(p)));
+                        ui.label("—");
+                        ui.label(had.unwrap_or_else(|| "Sin precio".into()));
+                        ui.label("—");
+                    }
+                }
                 ui.label(origin_label(x.origin));
                 ui.label(&x.note);
                 ui.end_row();
@@ -618,6 +655,7 @@ fn origin_label(o: neodapus_domain::PriceChange) -> &'static str {
         P::Migration => "Obra anterior",
         P::Correction => "Corrección",
         P::Undo => "Deshacer",
+        P::Removed => "Precio quitado",
     }
 }
 
@@ -630,6 +668,9 @@ fn steps(ui: &mut egui::Ui, doc: &ProjectDocument, r: &neodapus_domain::Resource
                     format!("Se calculará como porcentaje de {} al usarse en una matriz (M1.3).", b.label())
                 }
                 (None, true) => "Su costo saldrá de su composición (M1.3); mientras tanto se puede capturar.".into(),
+                _ if r.subkind == Some(ResourceSubkind::EquipmentHourly) => {
+                    "Su costo saldrá del análisis de costo horario (M1.5); mientras tanto se puede capturar.".into()
+                }
                 _ => "Escriba el costo para ver el cálculo.".into(),
             };
             ui.label(RichText::new(text).color(pal.text_muted));
@@ -750,6 +791,8 @@ fn kind_data(ui: &mut egui::Ui, f: &mut ResourceForm, n: &Notes<'_>, multiline: 
                     &Ownership::ALL.map(|o| (o, o.label().to_string())),
                 );
                 ui.end_row();
+                let r = n.text(ui, "Propietario", F::Owner, "propietario", &mut f.owner, 260.0);
+                r.on_hover_text("Proveedor del equipo");
                 ui.label("Origen");
                 pick(ui, "origen", &mut f.provenance, "Sin especificar", &provenance);
                 ui.end_row();

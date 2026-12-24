@@ -72,8 +72,8 @@ fn parameters_change_the_result_but_never_the_history() {
     let records = history.of(id).unwrap().records().to_vec();
     assert_eq!(records.len(), 2);
     // Alta: 1000/20 + 55/1.10. Captura: max(1200/20, 60) + 50.
-    assert_eq!((records[0].base_cost, &records[0].final_cost), (money("100"), &Ok(money("100"))));
-    assert_eq!((records[1].base_cost, &records[1].final_cost), (money("110"), &Ok(money("110"))));
+    assert_eq!((cost(&records[0]).base_cost, &cost(&records[0]).final_cost), (money("100"), &Ok(money("100"))));
+    assert_eq!((cost(&records[1]).base_cost, &cost(&records[1]).final_cost), (money("110"), &Ok(money("110"))));
     assert_eq!(records[1].snapshot.formula_national, "max(costo, 60)");
 
     let foreign = "redondear(costo * (1 + indice4), 0)";
@@ -110,7 +110,7 @@ fn parameters_change_the_result_but_never_the_history() {
     let mut doc = s.doc().clone();
     reprice(&mut doc.catalog, id, CapturedPrice { date: day(21), ..captured }, PriceChange::Captured, None);
     let last = doc.catalog.prices.of(id).unwrap().last().unwrap();
-    assert_eq!((last.snapshot.factor_national, &last.final_cost), ("24".parse().unwrap(), &Ok(money("116"))));
+    assert_eq!((last.snapshot.factor_national, &cost(last).final_cost), ("24".parse().unwrap(), &Ok(money("116"))));
     assert_eq!(last.snapshot.formula_national_source, FormulaSource::Particular);
 }
 
@@ -132,13 +132,16 @@ fn a_sheet_that_differs_from_its_history_is_corrected_with_its_formula() {
     let c = &s.doc().catalog;
     let last = c.prices.of(id).unwrap().last().unwrap();
     // 400/20 × 2 + 50; la ficha no cambia.
-    assert_eq!((last.origin, &last.final_cost), (PriceChange::Correction, &Ok(money("90"))));
-    assert_eq!((last.captured.national, last.previous.unwrap().national), (Some(money("400")), Some(money("1000"))));
+    assert_eq!((last.origin, &cost(last).final_cost), (PriceChange::Correction, &Ok(money("90"))));
+    assert_eq!(
+        (cost(last).captured.national, last.previous.unwrap().national),
+        (Some(money("400")), Some(money("1000")))
+    );
     assert_eq!(c.resources.get(id).unwrap().price.unwrap().national, Some(money("400")));
     // Con error de fórmula también se registra, con el motivo.
     let labor = c.prices.of(id_of(c, K::Labor, "L1")).unwrap().last().unwrap();
     assert_eq!(labor.origin, PriceChange::Correction);
-    assert!(labor.final_cost.as_ref().unwrap_err().contains("el índice 1 no está capturado"));
+    assert!(cost(labor).final_cost.as_ref().unwrap_err().contains("el índice 1 no está capturado"));
     let records = c.prices.len();
     s.save(&SqliteStore).unwrap();
     assert_eq!(reopen(&path).doc().catalog.prices.len(), records, "una sola vez");

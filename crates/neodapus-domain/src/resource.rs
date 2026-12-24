@@ -124,6 +124,7 @@ impl ResourceKind {
 pub enum ResourceSubkind {
     MaterialConsumable,
     MaterialPermanent,
+    ToolStandard,
     ToolHand,
     ToolSafety,
     EquipmentHourly,
@@ -134,9 +135,10 @@ pub enum ResourceSubkind {
 }
 
 impl ResourceSubkind {
-    pub const ALL: [ResourceSubkind; 9] = [
+    pub const ALL: [ResourceSubkind; 10] = [
         Self::MaterialConsumable,
         Self::MaterialPermanent,
+        Self::ToolStandard,
         Self::ToolHand,
         Self::ToolSafety,
         Self::EquipmentHourly,
@@ -148,7 +150,7 @@ impl ResourceSubkind {
     pub fn kind(self) -> ResourceKind {
         match self {
             Self::MaterialConsumable | Self::MaterialPermanent => ResourceKind::Material,
-            Self::ToolHand | Self::ToolSafety => ResourceKind::Tool,
+            Self::ToolStandard | Self::ToolHand | Self::ToolSafety => ResourceKind::Tool,
             Self::EquipmentHourly | Self::EquipmentRental => ResourceKind::Equipment,
             Self::WorkSubcontract | Self::WorkHaulage | Self::WorkPiecework => ResourceKind::Subcontract,
         }
@@ -157,6 +159,7 @@ impl ResourceSubkind {
         match self {
             Self::MaterialConsumable => "De consumo",
             Self::MaterialPermanent => "De instalación permanente",
+            Self::ToolStandard => "Estándar",
             Self::ToolHand => "Herramienta de mano",
             Self::ToolSafety => "Equipo de seguridad",
             Self::EquipmentHourly => "Costo horario",
@@ -170,6 +173,7 @@ impl ResourceSubkind {
         match self {
             Self::MaterialConsumable => "consumo",
             Self::MaterialPermanent => "permanente",
+            Self::ToolStandard => "estandar",
             Self::ToolHand => "herramienta_mano",
             Self::ToolSafety => "equipo_seguridad",
             Self::EquipmentHourly => "costo_horario",
@@ -354,6 +358,8 @@ pub struct LaborData {
 pub struct EquipmentData {
     pub ownership: Option<Ownership>,
     pub origin: Option<Provenance>,
+    /// Proveedor del equipo [manual, pág. 78], en texto libre.
+    pub owner: String,
     pub brand: String,
     pub model: String,
     pub plates: String,
@@ -445,6 +451,9 @@ pub struct Resource {
     pub family: Option<u64>,
     /// Proveedor por omisión.
     pub supplier: Option<u64>,
+    /// Fecha del recurso: de creación o actualización [manual, pág. 71]. La escribe el
+    /// usuario y no es la de su precio, que va con él (`price`).
+    pub date: Option<NaiveDate>,
     /// Precio vigente capturado (sin IVA). Para mano de obra es el salario base
     /// de la categoría; el salario real llega en M1.4. Se cambia con
     /// [`crate::catalog::Catalog::set_price`], que deja historial.
@@ -495,6 +504,7 @@ impl Resource {
             percent_base: None,
             family: None,
             supplier: None,
+            date: None,
             price: None,
             cost_origin: CostOrigin::Captured,
             formula_national: String::new(),

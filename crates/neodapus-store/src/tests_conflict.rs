@@ -594,7 +594,7 @@ fn two_sessions_that_open_a_file_of_a_previous_schema_do_not_overwrite_each_othe
     for version in 1..=4 {
         let (_dir, path) = legacy_file(version);
         let mut a = Session::open(&SqliteStore, &path).unwrap();
-        // B la actualiza al esquema 5 al guardar y luego agrega un adjunto.
+        // B la actualiza al guardar y luego agrega un adjunto.
         let mut b = Session::open(&SqliteStore, &path).unwrap();
         edit_budget(&mut b, "De B");
         b.save(&SqliteStore).unwrap();

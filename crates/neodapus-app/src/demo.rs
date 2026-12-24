@@ -214,6 +214,7 @@ pub fn demo_document() -> ProjectDocument {
     let registered = chrono::DateTime::from_timestamp(1_796_104_800, 0).expect("fecha válida");
     let costing = neodapus_calc::costing(doc.info.rounding.strategy);
     let catalog = &mut doc.catalog;
+    let date = NaiveDate::from_ymd_opt(2026, 12, 1).expect("fecha válida");
     let mut count = 0;
     let mut add = |kind: ResourceKind, code: &str, desc: &str, unit: &str, family: &str, cost: &str| {
         count += 1;
@@ -221,12 +222,9 @@ pub fn demo_document() -> ProjectDocument {
         let family = known.unwrap_or_else(|| catalog.families.add(None, family).expect("familia de demostración"));
         let mut r = Resource {
             family: Some(family),
+            date: Some(date),
             // Un porcentual no tiene costo propio (RN‑11).
-            price: (!cost.is_empty()).then(|| CapturedPrice {
-                national: Some(Money(d(cost))),
-                foreign: None,
-                date: NaiveDate::from_ymd_opt(2026, 12, 1).expect("fecha válida"),
-            }),
+            price: (!cost.is_empty()).then(|| CapturedPrice { national: Some(Money(d(cost))), foreign: None, date }),
             ..Resource::new(format!("00000000-0000-4000-8000-{count:012}"), kind, code, desc, unit)
         };
         r.set_unit(unit);
@@ -257,11 +255,8 @@ pub fn demo_document() -> ProjectDocument {
     // Uno con parte en cada moneda: 35 pesos + 42 dólares.
     let mixed = Resource {
         family: catalog.families.all().iter().find(|f| f.name == "Eléctrico").map(|f| f.id),
-        price: Some(CapturedPrice {
-            national: Some(Money(d("35.00"))),
-            foreign: Some(Money(d("42.00"))),
-            date: NaiveDate::from_ymd_opt(2026, 12, 1).expect("fecha válida"),
-        }),
+        price: Some(CapturedPrice { national: Some(Money(d("35.00"))), foreign: Some(Money(d("42.00"))), date }),
+        date: Some(date),
         ..Resource::new(
             "00000000-0000-4000-8000-000000000900",
             K::Material,

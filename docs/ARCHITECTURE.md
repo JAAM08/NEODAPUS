@@ -174,7 +174,7 @@ depende de `egui`; sólo `store` depende de `rusqlite`.
   con un mensaje claro.
 - Guardar es atómico (una transacción). Desde M1.1 es **incremental**
   (`incremental.rs`): se compara la obra con la del último guardado y se
-  escribe solo lo que cambió; una obra de un esquema anterior se reescribe
+  escribe solo lo que cambió; una obra de esquema 1 a 4 se reescribe
   completa. Si otra sesión cambió el archivo (marca `save_token` distinta y otro
   contenido), el guardado se rechaza (§7). Una prueba aplica 300 cambios al azar y compara el resultado con un guardado completo.
 - Respaldo con la API de respaldo en línea de SQLite.
@@ -248,7 +248,7 @@ La UI **lee** la sesión para dibujar y **escribe** solo mediante comandos.
 - Las vistas que requieren obra se cierran al cerrar la obra y no se restauran
   sin obra.
 
-## 7. Persistencia: obra, esquema 5; biblioteca, esquema 1
+## 7. Persistencia: obra, esquema 6; biblioteca, esquema 2
 
 | Tabla | Contenido |
 |-------|-----------|
@@ -290,7 +290,7 @@ la migración corre en memoria y el archivo se actualiza al guardar.
 
 ### Catálogo v1 (M1.2.1, 22/12/2026)
 
-La migración 5 de la obra y la única de la biblioteca (`.neodapuslib`) crean el
+La migración 5 de la obra y la primera de la biblioteca (`.neodapuslib`) crean el
 mismo catálogo (`store::catalog_schema`); una prueba compara tabla por tabla.
 
 | Tabla | Contenido |
@@ -318,7 +318,7 @@ mismo catálogo (`store::catalog_schema`); una prueba compara tabla por tabla.
   hoja, versiones o datos generales), no se guarda nada y se avisa. Un archivo sin
   marca de guardado se compara igual; solo está vacío si ninguna tabla tiene
   filas (D-062).
-- **Escritura completa** (archivo nuevo o de esquema anterior): como la
+- **Escritura completa** (archivo nuevo o de obra de esquema 1 a 4): como la
   migración, sin triggers y verificada antes de confirmar (D-052).
 - **Al abrir:** identidad (`application_id`, `format`, `file_kind`), esquema
   idéntico al del programa y datos coherentes; si algo no cuadra, el archivo se
@@ -327,6 +327,17 @@ mismo catálogo (`store::catalog_schema`); una prueba compara tabla por tabla.
   contesta `Opening::NeedsCurrency` y se vuelve a llamar con la que eligió el
   usuario. `peek` lee una obra sin abrirla (buscar, respaldar, importar) y su
   `currencies()` es `None` si no la dice.
+
+### Catálogo v2 (M1.2.3, 24/12/2026)
+
+La migración 6 de la obra y la 2 de la biblioteca son el mismo paso
+(`migrations::catalog_2`, D-085). Agrega `resource.resource_date` (fecha del recurso,
+D-078) y `resource_equipment.owner`, y rehace `price_record` para admitir registros sin
+precio (origen `eliminacion`, D-080). `resource_protect_delete` cuenta precios
+distintos, no registros. El catálogo v1 queda congelado en `catalog_schema`
+(`Edition::V1`): sirve para comprobar el archivo antes de actualizarlo. Un archivo de
+obra 5 o de biblioteca 1 se actualiza en su lugar al guardar, con la misma revisión de
+conflictos.
 
 Reglas de evolución: nunca se edita una migración publicada; cada etapa agrega
 la suya. M2 agregará tablas propias referidas a `budget_node.id` sin alterar las

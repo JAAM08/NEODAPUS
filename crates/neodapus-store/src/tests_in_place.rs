@@ -388,7 +388,7 @@ fn a_session_keeps_its_unsaved_changes_when_saving_fails() {
     assert!(s.notices().iter().any(|n| n.contains("1 recurso(s) no coincidía") && n.contains("R-COTIZADO")));
     let doc = s.doc().clone();
     let last = doc.catalog.prices.of(id).unwrap().last().unwrap().clone();
-    assert_eq!((last.origin, last.captured.national), (PriceChange::Correction, Some(money("77.70"))));
+    assert_eq!((last.origin, cost(&last).captured.national), (PriceChange::Correction, Some(money("77.70"))));
     assert_eq!(last.previous.unwrap().national, Some(money("101.00")));
     for step in [2, 4] {
         arm(Fault::Error(step));
@@ -437,7 +437,7 @@ fn a_document_that_rewrites_protected_data_is_not_saved() {
     fails("historial de precios", &|c| {
         let mut all: Vec<_> = c.prices.all().cloned().collect();
         all.sort_by_key(|r| r.id);
-        all[0].base_cost = money("1");
+        all[0].price.as_mut().unwrap().base_cost = money("1");
         c.prices = PriceBook::from_stored(all).unwrap();
     });
     fails("homologación", &|c| drop(c.merges.remove(1).unwrap()));

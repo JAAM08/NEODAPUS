@@ -90,7 +90,7 @@ impl Session {
         let (fixed, left) = doc.catalog.reconcile_prices(chrono::Utc::now(), costing(doc.info.rounding.strategy));
         if !fixed.is_empty() {
             notices.push(format!(
-                "El precio de {} recurso(s) no coincidía con su historial ({}): se agregó un registro de corrección con el precio de la ficha, sin cambiarlo.",
+                "El precio de {} recurso(s) no coincidía con su historial ({}): se agregó un registro de corrección con lo que dice la ficha, sin cambiarla.",
                 fixed.len(),
                 sample(&fixed)
             ));

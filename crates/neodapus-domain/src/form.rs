@@ -14,7 +14,9 @@ use crate::catalog::Catalog;
 use crate::check::{check_code, check_line, check_number, check_text};
 use crate::currency::{CostPart, MAX_FORMULA_CHARS};
 use crate::error::DomainError;
-use crate::resource::{KindData, PercentBase, Resource, ResourceId, ResourceKind, ResourceStatus, ResourceValue};
+use crate::resource::{
+    KindData, PercentBase, Resource, ResourceId, ResourceKind, ResourceStatus, ResourceSubkind, ResourceValue,
+};
 
 /// Dato de la ficha al que se refiere una observación.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -30,13 +32,17 @@ pub enum FormField {
     Status,
     National,
     Foreign,
+    /// Fecha del recurso.
     Date,
+    /// Fecha del precio.
+    PriceDate,
     Formula(CostPart),
     /// Índice 1 a 6.
     Index(u8),
     Weight,
     Inegi,
     Specs,
+    Owner,
     Brand,
     Country,
     Model,
@@ -65,7 +71,8 @@ impl FormField {
             Self::Status => "estado",
             Self::National => "costo nacional",
             Self::Foreign => "costo extranjero",
-            Self::Date => "fecha del precio",
+            Self::Date => "fecha",
+            Self::PriceDate => "fecha del precio",
             Self::Formula(CostPart::National) => "fórmula nacional",
             Self::Formula(CostPart::Foreign) => "fórmula extranjera",
             Self::Index(1) => "índice 1",
@@ -77,6 +84,7 @@ impl FormField {
             Self::Weight => "peso",
             Self::Inegi => "índice INEGI",
             Self::Specs => "especificaciones",
+            Self::Owner => "propietario",
             Self::Brand => "marca",
             Self::Country => "país",
             Self::Model => "modelo",
@@ -122,10 +130,19 @@ pub fn takes_supplier(kind: ResourceKind) -> bool {
 }
 
 impl Resource {
-    /// `true` si su costo es obligatorio: los simples que no son porcentuales
-    /// (Anexo B). El de un compuesto saldrá de su composición (M1.3).
+    /// `true` si su costo es obligatorio, en moneda nacional o en extranjera: los
+    /// simples que no son porcentuales (Anexo B). Es una regla de NEODAPUS. El de un
+    /// compuesto saldrá de su composición (M1.3) y el de un equipo de costo horario,
+    /// de su análisis (M1.5): el manual solo pide capturarlo en la renta [pág. 78].
     pub fn needs_cost(&self) -> bool {
-        !self.is_compound && self.percent_base.is_none()
+        !self.is_compound && self.percent_base.is_none() && self.subkind != Some(ResourceSubkind::EquipmentHourly)
+    }
+
+    /// `true` si es una herramienta con costo propio en lugar de un porcentaje. En el
+    /// manual sus costos dicen «Sin efecto» y su unidad «generalmente será un (%)mo»
+    /// [pág. 75]; admitirla también por pieza es una decisión de NEODAPUS.
+    pub fn is_priced_tool(&self) -> bool {
+        self.kind == ResourceKind::Tool && self.percent_base.is_none()
     }
 
     /// Pone la unidad como se escribe. `(%)mo`, `(%)m`, `(%)e` y `(%)he` son las
@@ -175,6 +192,7 @@ impl Resource {
             KindData::Labor(l) => line(F::ImssClass, &l.imss_class),
             KindData::Equipment(e) => {
                 for (field, text) in [
+                    (F::Owner, &e.owner),
                     (F::Brand, &e.brand),
                     (F::Model, &e.model),
                     (F::Plates, &e.plates),
@@ -238,7 +256,8 @@ impl Resource {
             F::Family => self.family == o.family,
             F::Supplier => (self.kind, self.supplier) == (o.kind, o.supplier),
             F::Status => (self.status, self.merged_into) == (o.status, o.merged_into),
-            F::National | F::Foreign | F::Date => {
+            F::Date => self.date == o.date,
+            F::National | F::Foreign | F::PriceDate => {
                 (self.price, self.needs_cost(), self.percent_base) == (o.price, o.needs_cost(), o.percent_base)
             }
             F::Formula(p) => self.own_formula(p) == o.own_formula(p),
@@ -250,9 +269,15 @@ impl Resource {
             F::HoursUsed => equipment(self).hours_used == equipment(o).hours_used,
             // Cada texto de los datos por naturaleza se compara por separado: un
             // motivo igual con el mismo texto es el mismo problema.
-            F::Brand | F::Country | F::Model | F::Plates | F::Serial | F::Capacity | F::ImssClass | F::Scope => {
-                self.line(field) == o.line(field)
-            }
+            F::Owner
+            | F::Brand
+            | F::Country
+            | F::Model
+            | F::Plates
+            | F::Serial
+            | F::Capacity
+            | F::ImssClass
+            | F::Scope => self.line(field) == o.line(field),
             F::Values => self.values == o.values && self.kind == o.kind,
         }
     }
@@ -264,6 +289,7 @@ impl Resource {
             (KindData::Material(m), F::Country) => &m.country,
             (KindData::Labor(l), F::ImssClass) => &l.imss_class,
             (KindData::Work(w), F::Scope) => &w.scope,
+            (KindData::Equipment(e), F::Owner) => &e.owner,
             (KindData::Equipment(e), F::Brand) => &e.brand,
             (KindData::Equipment(e), F::Country) => &e.country,
             (KindData::Equipment(e), F::Model) => &e.model,
@@ -383,12 +409,7 @@ impl Catalog {
     }
 
     /// La misma ficha en otra naturaleza, sin los datos que allá no existen.
-    pub fn converted(
-        &self,
-        r: &Resource,
-        kind: ResourceKind,
-        subkind: Option<crate::resource::ResourceSubkind>,
-    ) -> Resource {
+    pub fn converted(&self, r: &Resource, kind: ResourceKind, subkind: Option<ResourceSubkind>) -> Resource {
         let mut n = Resource { kind, subkind, data: KindData::None, ..r.clone() };
         if !takes_supplier(kind) {
             n.supplier = None;
@@ -424,7 +445,7 @@ mod tests {
 
     use super::*;
     use crate::catalog::tests::{NOW, R, price};
-    use crate::catalog::{PriceMeta, ResourceState, Returned};
+    use crate::catalog::{PriceMeta, RelatedInfo, ResourceState, Returned};
     use crate::currency::Currency;
     use crate::money::Money;
     use crate::price::{CapturedPrice, PriceChange};
@@ -477,10 +498,10 @@ mod tests {
                 let r = Resource { subkind, ..full(n, kind, &format!("{:03}", i + 1)) };
                 let id = c.create_resource(r, NOW, R).unwrap();
                 let h = c.prices.of(id).unwrap();
-                assert!(h.only_initial() && h.records().len() == 1);
+                assert!(!h.has_several_prices() && h.records().len() == 1);
             }
         }
-        assert_eq!(n, 15, "8 naturalezas y sus 9 subtipos");
+        assert_eq!(n, 16, "8 naturalezas y sus 10 subtipos");
         c.check().unwrap();
     }
 
@@ -560,24 +581,156 @@ mod tests {
         assert!(c.resource_problems(&zero).is_empty(), "cero es un costo capturado");
     }
 
+    /// Fichas que pueden quedarse sin precio, ya con uno: compuesto, matriz, equipo de
+    /// costo horario y herramienta que pasa a porcentual.
+    fn may_lose_their_price() -> Vec<(Resource, Resource)> {
+        let hourly = Some(ResourceSubkind::EquipmentHourly);
+        let mut percent = Resource { price: None, ..full(4, K::Tool, "4") };
+        percent.set_unit("(%)mo");
+        let same = |r: Resource| (r.clone(), Resource { price: None, ..r });
+        vec![
+            same(Resource { is_compound: true, ..full(1, K::Material, "1") }),
+            same(full(2, K::Matrix, "2")),
+            same(Resource { subkind: hourly, ..full(3, K::Equipment, "3") }),
+            (full(4, K::Tool, "4"), percent),
+        ]
+    }
+
     #[test]
-    fn a_captured_cost_is_never_erased_except_by_becoming_a_percentage() {
+    fn removing_a_price_leaves_its_record_and_the_one_it_had() {
+        for (with, without) in may_lose_their_price() {
+            let mut c = Catalog::default();
+            let id = c.create_resource(with, NOW, R).unwrap();
+            let old = get(&c, id);
+            let new = Resource { id, uid: old.uid, ..without };
+            assert!(c.update_resource(new, CAPTURE).unwrap());
+            let h = c.prices.of(id).unwrap();
+            let last = h.last().unwrap();
+            assert_eq!((h.records().len(), get(&c, id).price), (2, None));
+            assert_eq!((last.origin, last.captured(), last.previous), (PriceChange::Removed, None, old.price));
+            assert_eq!(last.recorded_at, NOW, "con su fecha y hora");
+            assert_eq!(c.reconcile_prices(NOW, R), (vec![], vec![]));
+            c.check().unwrap();
+        }
+        // Donde el costo es obligatorio sigue sin poderse quitar, y nada cambia.
+        for r in [full(1, K::Material, "A"), full(2, K::Labor, "A"), full(3, K::Freight, "A")] {
+            let mut c = Catalog::default();
+            let id = c.create_resource(r, NOW, R).unwrap();
+            let before = c.clone();
+            let e = c.update_resource(Resource { price: None, ..get(&c, id) }, CAPTURE).unwrap_err();
+            assert!(e.to_string().contains("puede ser cero"), "{e}");
+            assert_eq!(c, before);
+        }
+    }
+
+    #[test]
+    fn only_the_hourly_equipment_is_created_without_a_cost() {
+        let c = Catalog::default();
+        for (subkind, expected) in
+            [(ResourceSubkind::EquipmentHourly, vec![]), (ResourceSubkind::EquipmentRental, vec![F::National])]
+        {
+            let r = Resource { subkind: Some(subkind), ..res(1, K::Equipment, "EQ") };
+            assert_eq!(fields(&c.resource_problems(&r)), expected, "{subkind:?}");
+            // Capturarlo sigue siendo posible.
+            assert!(c.resource_problems(&Resource { price: Some(price(dec!(1))), ..r }).is_empty());
+        }
+        // Pasar de costo horario a renta sin costo: la renta lo necesita.
+        let mut c = c;
+        let hourly = Resource { subkind: Some(ResourceSubkind::EquipmentHourly), ..res(1, K::Equipment, "EQ") };
+        let id = c.create_resource(hourly, NOW, R).unwrap();
+        assert!(c.prices.of(id).is_none(), "sin precio no hay registro");
+        let rental = Resource { subkind: Some(ResourceSubkind::EquipmentRental), ..get(&c, id) };
+        assert_eq!(fields(&c.resource_problems(&rental)), [F::National]);
+        assert!(c.convert_resource(id, K::Material, None, CAPTURE).is_err(), "un material también");
+        // Vale con el costo en la moneda extranjera.
+        c.currencies.foreign = Some(Currency::new("USD", dec!(0.05)));
+        let p = CapturedPrice { national: None, foreign: Some(Money(dec!(3))), ..price(dec!(0)) };
+        c.update_resource(Resource { price: Some(p), ..rental }, CAPTURE).unwrap();
+    }
+
+    #[test]
+    fn the_history_protects_when_there_has_been_more_than_one_price() {
+        let at = |m, d| CapturedPrice { date: crate::price::tests::date(2027, 1, d), ..price(m) };
+        let (ten, twelve) = (Some(at(dec!(10), 5)), Some(at(dec!(12), 5)));
+        // Precios por los que pasa una matriz, el primero en el alta, y si queda protegida.
+        let cases: [(&[Option<CapturedPrice>], bool); 9] = [
+            (&[None], false),
+            (&[ten], false),
+            (&[None, ten], false),
+            (&[ten, None], false),
+            (&[None, ten, None], false),
+            (&[ten, None, Some(at(dec!(10.00), 5))], false),
+            (&[ten, twelve], true),
+            (&[ten, None, twelve], true),
+            (&[ten, Some(at(dec!(10), 6))], true),
+        ];
+        for (prices, protected) in cases {
+            let mut c = Catalog::default();
+            let r = Resource { price: prices[0], ..res(1, K::Matrix, "M") };
+            let id = c.create_resource(r, NOW, R).unwrap();
+            for p in &prices[1..] {
+                c.update_resource(Resource { price: *p, ..get(&c, id) }, CAPTURE).unwrap();
+            }
+            let expected: &[RelatedInfo] = if protected { &[RelatedInfo::PriceHistory] } else { &[] };
+            assert_eq!(c.related_info(id), expected, "{prices:?}");
+            assert_eq!(c.remove_resource(id).is_err(), protected, "{prices:?}");
+        }
+    }
+
+    #[test]
+    fn undoing_a_price_removal_or_the_removal_of_the_resource_keeps_the_history() {
         let mut c = Catalog::default();
-        let compound = Resource { is_compound: true, ..full(1, K::Material, "C") };
-        let id = c.create_resource(compound, NOW, R).unwrap();
-        // A un compuesto no se le exige costo, pero el que ya tiene no se borra.
-        let without = Resource { price: None, ..get(&c, id) };
-        let before = c.clone();
-        let e = c.update_resource(without, CAPTURE).unwrap_err();
-        assert!(e.to_string().contains("escriba 0"), "{e}");
-        assert_eq!(c, before);
-        let id = c.create_resource(full(2, K::Tool, "HM"), NOW, R).unwrap();
-        let mut tool = get(&c, id);
-        tool.set_unit("(%)mo");
-        tool.price = None;
-        c.update_resource(tool.clone(), CAPTURE).unwrap();
-        assert_eq!(get(&c, tool.id).price, None);
-        assert_eq!(c.prices.of(tool.id).unwrap().records().len(), 1, "su historial se conserva");
+        let id = c.create_resource(full(1, K::Matrix, "M"), NOW, R).unwrap();
+        let priced = c.state_of(id);
+        c.update_resource(Resource { price: None, ..get(&c, id) }, CAPTURE).unwrap();
+        let unpriced = c.state_of(id);
+        // Sin guardar no queda rastro.
+        assert_eq!(back(&mut c, &priced), Returned::Same);
+        assert_eq!(back(&mut c, &unpriced), Returned::Same);
+        assert_eq!(c.state_of(id), unpriced);
+        c.mark_saved();
+        // Guardado: cada regreso agrega su registro, también el que deja sin precio.
+        assert_eq!(back(&mut c, &priced), Returned::Recorded);
+        c.mark_saved();
+        assert_eq!(back(&mut c, &unpriced), Returned::Recorded);
+        let origins = |c: &Catalog| -> Vec<_> {
+            c.prices.of(id).unwrap().records().iter().map(|r| (r.origin, r.captured().is_some())).collect()
+        };
+        use PriceChange as P;
+        let expected = [(P::Created, true), (P::Removed, false), (P::Undo, true), (P::Undo, false)];
+        assert_eq!(origins(&c), expected);
+        // Eliminarlo, guardar y deshacer: vuelve con todo su historial.
+        c.mark_saved();
+        let s = c.state_of(id);
+        c.remove_resource(id).unwrap();
+        c.mark_saved();
+        assert_eq!(back(&mut c, &s), Returned::Recorded);
+        assert_eq!(origins(&c), expected);
+        let now = c.state_of(id);
+        assert!(now.records[0].id > s.records[3].id && now.records.iter().all(|r| r.note == "restaurado"));
+        assert_eq!(now.resource, s.resource);
+        assert_eq!(c.reconcile_prices(NOW, R), (vec![], vec![]));
+    }
+
+    #[test]
+    fn a_price_lost_without_a_record_is_registered_when_opening() {
+        // Hasta 5080561, pasar a porcentual dejaba el historial con el último precio.
+        let mut c = Catalog::default();
+        let id = c.create_resource(full(1, K::Tool, "H"), NOW, R).unwrap();
+        let mut r = get(&c, id);
+        r.set_unit("%mo");
+        r.price = None;
+        c.resources.replace(r).unwrap();
+        assert_eq!(c.reconcile_prices(NOW, R), (vec!["H".into()], vec![]));
+        let last = c.prices.of(id).unwrap().last().unwrap();
+        assert_eq!((last.origin, last.captured()), (PriceChange::Correction, None));
+        assert_eq!(last.previous, Some(price(dec!(10))));
+        assert_eq!(c.reconcile_prices(NOW, R), (vec![], vec![]), "una sola vez");
+        // Donde el costo es obligatorio, su falta se avisa y no se da por buena.
+        let mut c = Catalog::default();
+        let id = c.create_resource(full(1, K::Material, "M"), NOW, R).unwrap();
+        c.resources.replace(Resource { price: None, ..get(&c, id) }).unwrap();
+        assert_eq!(c.reconcile_prices(NOW, R), (vec![], vec!["M".into()]));
     }
 
     #[test]
@@ -674,8 +827,10 @@ mod tests {
         let mut p = Resource { price: None, ..base };
         p.set_unit("%mo");
         c.update_resource(p, CAPTURE).unwrap();
-        assert_eq!((get(&c, id).price, c.prices.of(id).unwrap().records().len()), (None, 2));
-        assert_eq!(c.reconcile_prices(NOW, R), (vec![], vec![]), "no es una diferencia con su historial");
+        let last = c.prices.of(id).unwrap().last().unwrap().clone();
+        assert_eq!((get(&c, id).price, c.prices.of(id).unwrap().records().len()), (None, 3));
+        assert_eq!((last.origin, last.captured(), last.previous), (PriceChange::Removed, None, Some(price(dec!(12)))));
+        assert_eq!(c.reconcile_prices(NOW, R), (vec![], vec![]));
     }
 
     #[test]
@@ -701,14 +856,14 @@ mod tests {
         let t = get(&c, id);
         assert_eq!((t.kind, t.subkind, t.supplier, &t.data), (K::Tool, None, None, &KindData::None));
         assert_eq!((t.specs.as_str(), t.price, t.uid), ("NOM", Some(price(dec!(10))), uid(1)));
-        assert!(c.prices.of(id).unwrap().only_initial(), "convertir no es un cambio de precio");
+        assert_eq!(c.prices.of(id).unwrap().records().len(), 1, "convertir no es un cambio de precio");
         c.convert_resource(id, K::Subcontract, Some(ResourceSubkind::WorkPiecework), CAPTURE).unwrap();
         let w = Resource { data: KindData::Work(WorkData { scope: "x".into() }), ..get(&c, id) };
         c.update_resource(w, CAPTURE).unwrap();
         // Con información relacionada ya no se convierte.
         c.set_price(id, price(dec!(11)), CAPTURE).unwrap();
         let e = c.convert_resource(id, K::Freight, None, CAPTURE).unwrap_err().to_string();
-        assert!(e.contains("historial de precios"), "{e}");
+        assert!(e.contains("historial con más de un precio"), "{e}");
     }
 
     /// Regresa y comprueba que rehacer (regresar a lo que había) también funciona.
@@ -750,7 +905,7 @@ mod tests {
         c.mark_saved();
         assert_eq!(back(&mut c, &s1), Returned::Recorded);
         let h = c.prices.of(id).unwrap().records();
-        assert_eq!((h.len(), h[2].origin, h[2].captured), (3, PriceChange::Undo, price(dec!(10))));
+        assert_eq!((h.len(), h[2].origin, h[2].captured()), (3, PriceChange::Undo, Some(price(dec!(10)))));
         assert_eq!(h[2].previous, Some(price(dec!(12))));
         // Rehacer quita el registro que no llegó al archivo.
         assert_eq!(back(&mut c, &s2), Returned::Same);
@@ -764,7 +919,7 @@ mod tests {
     }
 
     #[test]
-    fn undoing_a_saved_removal_restores_the_resource_with_a_new_initial_record() {
+    fn undoing_a_saved_removal_restores_the_resource_with_its_history() {
         let mut c = Catalog::default();
         let id = c.create_resource(full(1, K::Material, "A"), NOW, R).unwrap();
         let s1 = c.state_of(id);
@@ -775,7 +930,8 @@ mod tests {
         let h = c.prices.of(id).unwrap().records().to_vec();
         assert_eq!((h.len(), h[0].origin, h[0].note.as_str()), (1, PriceChange::Created, "restaurado"));
         assert!(h[0].id > s1.records[0].id, "un registro que estuvo en el archivo no se reutiliza");
-        assert_eq!((get(&c, id).uid, c.prices.of(id).unwrap().only_initial()), (uid(1), true));
+        assert_eq!(get(&c, id).uid, uid(1));
+        assert_eq!((h[0].recorded_at, h[0].captured()), (s1.records[0].recorded_at, s1.records[0].captured()));
     }
 
     #[test]

@@ -48,7 +48,7 @@ pub use money::{
 pub use norm::{CODE_NORM_VERSION, TEMP_CODE_MARK, norm_v1};
 pub use price::{
     CALC_VERSION, CapturedPrice, ConvertedPrice, CostResult, CostRule, Costing, FormulaSource, PriceChange,
-    PriceHistory, PriceRecord, PriceSnapshot,
+    PriceHistory, PriceRecord, PriceSnapshot, RecordedPrice,
 };
 pub use project::{
     ContractInfo, DEFAULT_DIVISION_LABELS, Division, FinancialSettings, ImageFormat, Logo, MAX_DIVISIONS,

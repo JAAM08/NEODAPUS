@@ -71,6 +71,11 @@ fn crash_helper() {
     // (después de asegurar el diario) antes de confirmar.
     conn.pragma_update(None, "cache_size", 1).unwrap();
     let tx = conn.transaction().unwrap();
+    if mode == "actualización" {
+        // Muere con el archivo ya convertido y sin confirmar.
+        crate::migrations::migrate(&tx, FileKind::Project, &mut Default::default()).unwrap();
+        std::process::abort();
+    }
     if let Some(step) = mode.strip_prefix("catálogo, paso ") {
         // Muere dentro del guardado en sitio, justo después de ese paso.
         arm(Fault::Abort(step.parse().unwrap()));
@@ -96,7 +101,7 @@ fn journal_of(path: &Path) -> PathBuf {
     PathBuf::from(p)
 }
 
-fn crash_while_saving(path: &Path, mode: &str) {
+pub(crate) fn crash_while_saving(path: &Path, mode: &str) {
     let before = std::fs::read(path).unwrap();
     let status = Process::new(std::env::current_exe().unwrap())
         .args(["--ignored", "--exact", "tests_recovery::crash_helper", "--nocapture", "--test-threads=1"])

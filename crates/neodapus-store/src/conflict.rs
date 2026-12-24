@@ -37,7 +37,9 @@ pub(crate) struct OnDisk {
     pub token: Option<String>,
     /// No tiene ningún dato, ver [`is_blank`]. No se deduce de que falte la marca.
     pub blank: bool,
-    /// Venía de un esquema anterior y se acaba de actualizar en esta transacción.
+    /// Venía de antes del catálogo de M1.2 y se acaba de actualizar en esta
+    /// transacción: sus `uid` son nuevos. Desde el esquema 5 la actualización conserva
+    /// todo, y se compara y se guarda como cualquier otro archivo.
     pub migrated: bool,
 }
 

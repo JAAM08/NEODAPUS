@@ -158,7 +158,8 @@ fn a_library_is_not_a_project_and_the_other_way_around() {
     assert!(SqliteLibraryStore.open(&other).unwrap_err().0.contains("no es una biblioteca de NEODAPUS"));
     external(&obra).execute("UPDATE app_meta SET value = 'library' WHERE key = 'file_kind'", []).unwrap();
     assert!(SqliteStore.load(&obra).unwrap_err().0.contains("no corresponde a su contenido"));
-    external(&lib).pragma_update(None, "user_version", 2).unwrap();
+    let next = crate::migrations::latest_version(FileKind::Library) + 1;
+    external(&lib).pragma_update(None, "user_version", next).unwrap();
     assert!(
         SqliteLibraryStore.open(&lib).unwrap_err().0.contains("la biblioteca se guardó con una versión más reciente")
     );

@@ -48,6 +48,10 @@ pub(crate) fn format_of(kind: FileKind) -> &'static str {
 #[cfg(test)]
 mod testkit;
 #[cfg(test)]
+mod tests_audit;
+#[cfg(test)]
+mod tests_catalog2;
+#[cfg(test)]
 mod tests_conflict;
 #[cfg(test)]
 mod tests_costs;

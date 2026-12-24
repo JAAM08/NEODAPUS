@@ -72,15 +72,19 @@ pub struct ResourceForm {
     pub family: Option<u64>,
     pub supplier: Option<u64>,
     pub active: bool,
+    /// Fecha del recurso: de creación o actualización.
+    pub date: String,
     pub national: String,
     pub foreign: String,
-    pub date: String,
+    /// Fecha del precio; vacía = la de hoy si se captura un costo.
+    pub price_date: String,
     /// Fórmulas particulares: nacional y extranjera.
     pub formulas: [String; 2],
     pub indices: [String; 6],
     pub weight: String,
     pub inegi: String,
     pub specs: String,
+    pub owner: String,
     pub brand: String,
     pub country: String,
     pub provenance: Option<Provenance>,
@@ -116,7 +120,7 @@ pub fn parse_date(text: &str) -> Result<NaiveDate, String> {
 }
 
 impl ResourceForm {
-    /// Alta: naturaleza elegida y fecha de hoy.
+    /// Alta: naturaleza elegida y, como fecha del recurso, la de hoy.
     pub fn for_new(kind: ResourceKind, today: NaiveDate) -> Self {
         let mut f = Self::for_edit(&Resource::new(crate::ids::new_uid(), kind, "", "", ""));
         // El subtipo obligatorio se elige; no se supone (Anexo B).
@@ -139,12 +143,14 @@ impl ResourceForm {
             active: r.status == ResourceStatus::Active,
             national: number_text(p.and_then(|p| p.national).map(|m| m.0)),
             foreign: number_text(p.and_then(|p| p.foreign).map(|m| m.0)),
-            date: p.map(|p| date_text(p.date)).unwrap_or_default(),
+            date: r.date.map(date_text).unwrap_or_default(),
+            price_date: p.map(|p| date_text(p.date)).unwrap_or_default(),
             formulas: [r.formula_national.clone(), r.formula_foreign.clone()],
             indices: r.indices.map(number_text),
             weight: number_text(r.weight_kg),
             inegi: r.inegi_index.clone(),
             specs: r.specs.clone(),
+            owner: String::new(),
             brand: String::new(),
             country: String::new(),
             provenance: None,
@@ -168,7 +174,8 @@ impl ResourceForm {
             KindData::Work(w) => f.scope = w.scope.clone(),
             KindData::Equipment(e) => {
                 (f.ownership, f.provenance) = (e.ownership, e.origin);
-                (f.brand, f.country, f.model) = (e.brand.clone(), e.country.clone(), e.model.clone());
+                (f.owner, f.brand) = (e.owner.clone(), e.brand.clone());
+                (f.country, f.model) = (e.country.clone(), e.model.clone());
                 (f.plates, f.serial, f.capacity) = (e.plates.clone(), e.serial.clone(), e.capacity.clone());
                 (f.useful_life, f.hours_used) = (number_text(e.useful_life_hours), number_text(e.hours_used));
             }
@@ -205,8 +212,9 @@ impl ResourceForm {
     }
 
     /// La ficha que resulta de lo escrito, y lo que no se pudo leer (ese dato se
-    /// queda como estaba). Si el costo cambia y la fecha no se tocó, la fecha del
-    /// precio es la de hoy (RN‑17).
+    /// queda como estaba). Si el costo cambia y la fecha del precio no se tocó, es la
+    /// de hoy (RN‑17). Una fecha de precio escrita sin costo se reclama: no se
+    /// descarta ni se supone de quién es.
     pub fn read(&self, today: NaiveDate) -> (Resource, Vec<FormProblem>) {
         use FormField as F;
         let mut bad: Vec<FormProblem> = Vec::new();
@@ -262,6 +270,7 @@ impl ResourceForm {
             ResourceKind::Equipment => KindData::Equipment(Box::new(EquipmentData {
                 ownership: self.ownership,
                 origin: self.provenance,
+                owner: line(&self.owner),
                 brand: line(&self.brand),
                 model: line(&self.model),
                 plates: line(&self.plates),
@@ -290,19 +299,27 @@ impl ResourceForm {
         if self.unit.trim() != self.base.unit {
             r.set_unit(&self.unit);
         }
-        r.price = None;
-        if national.is_some() || foreign.is_some() {
-            let untouched = old.is_some_and(|p| self.date.trim() == date_text(p.date));
-            let date = if untouched && self.cost_changed(national, foreign) || self.date.trim().is_empty() {
-                Ok(today)
-            } else {
-                parse_date(&self.date)
-            };
-            let date = date.unwrap_or_else(|reason| {
-                bad.push(FormProblem { field: F::Date, reason });
-                old.map_or(today, |p| p.date)
-            });
-            r.price = Some(CapturedPrice { national, foreign, date });
+        let written = self.price_date.trim();
+        let untouched = written == old.map(|p| date_text(p.date)).unwrap_or_default();
+        let mut read = |field, text: &str, old: Option<NaiveDate>| {
+            parse_date(text).map(Some).unwrap_or_else(|reason| {
+                bad.push(FormProblem { field, reason });
+                old
+            })
+        };
+        r.date = if self.date.trim().is_empty() { None } else { read(F::Date, &self.date, self.base.date) };
+        let priced = national.is_some() || foreign.is_some();
+        let date = if written.is_empty() || (untouched && self.cost_changed(national, foreign)) {
+            Some(today)
+        } else {
+            read(F::PriceDate, written, old.map(|p| p.date))
+        };
+        r.price = priced.then(|| CapturedPrice { national, foreign, date: date.unwrap_or(today) });
+        // Si lo que no se pudo leer es el costo o la fecha, basta con decir eso.
+        let unread = bad.iter().any(|p| matches!(p.field, F::National | F::Foreign | F::PriceDate));
+        if !priced && !untouched && !written.is_empty() && !unread {
+            let reason = "es la fecha de un costo y no hay ninguno: capture el costo o bórrela".to_string();
+            bad.push(FormProblem { field: F::PriceDate, reason });
         }
         (r, bad)
     }
@@ -324,7 +341,7 @@ impl ResourceForm {
             && p.date > today
             && self.base.price.map(|p| p.date) != Some(p.date)
         {
-            out.push((FormField::Date, format!("la fecha del precio ({}) todavía no llega", date_text(p.date))));
+            out.push((FormField::PriceDate, format!("la fecha del precio ({}) todavía no llega", date_text(p.date))));
         }
         if let Some(w) = self.id().and_then(|id| undo_warning(catalog, id, Some((r.kind, &r.code)))) {
             out.push((FormField::Code, w));
@@ -366,6 +383,7 @@ pub enum CellField {
     National,
     Foreign,
     Date,
+    PriceDate,
 }
 
 impl CellField {
@@ -377,7 +395,8 @@ impl CellField {
             Self::Family => "familia",
             Self::National => "costo nacional",
             Self::Foreign => "costo extranjero",
-            Self::Date => "fecha del precio",
+            Self::Date => "fecha",
+            Self::PriceDate => "fecha del precio",
         }
     }
 }
@@ -393,6 +412,7 @@ pub fn cell_text(catalog: &Catalog, r: &Resource, field: CellField) -> String {
         CellField::National => f.national,
         CellField::Foreign => f.foreign,
         CellField::Date => f.date,
+        CellField::PriceDate => f.price_date,
     }
 }
 
@@ -435,12 +455,8 @@ pub fn set_cell(
         CellField::Family => f.family = find_family(catalog, &text).map_err(AppError::Invalid)?,
         CellField::National => f.national = text,
         CellField::Foreign => f.foreign = text,
-        CellField::Date => {
-            if r.price.is_none() && !text.trim().is_empty() {
-                return Err(AppError::Invalid("la fecha es del costo; capture primero el costo".into()));
-            }
-            f.date = text;
-        }
+        CellField::Date => f.date = text,
+        CellField::PriceDate => f.price_date = text,
     }
     f.command(catalog, now, today).map_err(|p| {
         let list: Vec<String> = p.iter().map(ToString::to_string).collect();
@@ -739,6 +755,7 @@ mod tests {
         f.weight = "-1".into();
         f.useful_life = "mil".into();
         f.date = "31/02/2027".into();
+        f.price_date = "32/01/2027".into();
         f.formulas[0] = "precio * 2".into();
         f.formulas[1] = "costo *".into();
         let p = f.problems(&c, today());
@@ -747,6 +764,8 @@ mod tests {
         let mut expected = vec![
             F::Code,
             F::National,
+            F::Date,
+            F::PriceDate,
             F::Index(3),
             F::Weight,
             F::UsefulLife,
@@ -755,9 +774,6 @@ mod tests {
         ];
         expected.sort();
         assert_eq!(got, expected, "{p:?}");
-        // Con el costo bien escrito, ya se ve que la fecha está mal.
-        f.national = "1,234.50".into();
-        assert!(fields(&f.problems(&c, today())).contains(&F::Date));
         assert!(f.command(&c, now(), today()).is_err());
         let blank = ResourceForm::for_new(K::Equipment, today());
         assert_eq!(
@@ -765,28 +781,67 @@ mod tests {
             [F::Code, F::Description, F::Unit, F::Subkind, F::National],
             "lo obligatorio de una ficha vacía"
         );
+        assert_eq!((blank.date.as_str(), blank.price_date.as_str()), ("10/02/2027", ""));
     }
 
     #[test]
     fn a_new_cost_takes_todays_date_unless_the_user_writes_one() {
         let mut s = session();
         let mut f = form(K::Material, "A");
-        f.date = "05/01/2027".into();
+        f.price_date = "05/01/2027".into();
         let id = add(&mut s, &f).unwrap();
         cell(&mut s, id, Cell::National, "12.5").unwrap();
         assert_eq!(get(&s, id).price.unwrap().date, today());
-        edit(&mut s, id, |f| (f.national, f.date) = ("13".into(), "06/01/2027".into())).unwrap();
+        edit(&mut s, id, |f| (f.national, f.price_date) = ("13".into(), "06/01/2027".into())).unwrap();
         assert_eq!(get(&s, id).price.unwrap().date, NaiveDate::from_ymd_opt(2027, 1, 6).unwrap());
         // Solo la fecha: también es un dato capturado y deja registro (RN‑18).
-        assert!(cell(&mut s, id, Cell::Date, "07/01/2027").unwrap());
+        assert!(cell(&mut s, id, Cell::PriceDate, "07/01/2027").unwrap());
         assert_eq!(records(&s, id), 4);
         assert!(!cell(&mut s, id, Cell::National, " 13.00 ").unwrap(), "el mismo valor no es un cambio");
         // Una fecha futura se admite con aviso (RN‑17).
         let mut f = ResourceForm::for_edit(get(&s, id));
         assert!(f.warnings(&s.doc().catalog, today()).is_empty());
-        f.date = "11/02/2027".into();
-        assert_eq!(f.warnings(&s.doc().catalog, today())[0].0, F::Date);
+        f.price_date = "11/02/2027".into();
+        assert_eq!(f.warnings(&s.doc().catalog, today())[0].0, F::PriceDate);
         assert!(f.problems(&s.doc().catalog, today()).is_empty());
+    }
+
+    #[test]
+    fn the_date_of_the_resource_and_the_one_of_its_price_are_two_data() {
+        let mut s = session();
+        let day = |d| NaiveDate::from_ymd_opt(2027, 1, d);
+        // Sin costo: la del recurso se guarda, la del precio se reclama.
+        let mut f = form(K::Matrix, "M");
+        (f.national, f.date) = (String::new(), "05/01/2027".into());
+        let id = add(&mut s, &f).unwrap();
+        assert_eq!((get(&s, id).date, get(&s, id).price), (day(5), None));
+        f.code = "M2".into();
+        f.price_date = "06/01/2027".into();
+        let p = f.problems(&s.doc().catalog, today());
+        assert_eq!(fields(&p), [F::PriceDate]);
+        assert!(p[0].reason.contains("capture el costo o bórrela"), "{}", p[0].reason);
+        f.price_date = "ayer".into();
+        assert_eq!(fields(&f.problems(&s.doc().catalog, today())), [F::PriceDate], "una sola observación");
+        assert!(cell(&mut s, id, Cell::PriceDate, "06/01/2027").unwrap_err().contains("no hay ninguno"));
+        // Con costo, cada una por su lado; cambiar una no toca la otra ni el historial.
+        cell(&mut s, id, Cell::National, "10").unwrap();
+        assert_eq!((get(&s, id).date, get(&s, id).cost_date()), (day(5), Some(today())));
+        cell(&mut s, id, Cell::Date, "07/01/2027").unwrap();
+        assert_eq!((get(&s, id).date, get(&s, id).cost_date(), records(&s, id)), (day(7), Some(today()), 1));
+        cell(&mut s, id, Cell::PriceDate, "08/01/2027").unwrap();
+        assert_eq!((get(&s, id).date, get(&s, id).cost_date(), records(&s, id)), (day(7), day(8), 2));
+        // Quitar el costo se lleva su fecha, que queda en el historial; la del recurso sigue.
+        cell(&mut s, id, Cell::National, "").unwrap();
+        let last = s.doc().catalog.prices.of(id).unwrap().last().unwrap().clone();
+        assert_eq!((get(&s, id).date, get(&s, id).cost_date()), (day(7), None));
+        assert_eq!((last.origin, last.previous.map(|p| p.date)), (PriceChange::Removed, day(8)));
+        // Quitar el costo y cambiar a la vez su fecha es una contradicción: se dice.
+        cell(&mut s, id, Cell::National, "10").unwrap();
+        let e = edit(&mut s, id, |f| (f.national, f.price_date) = (String::new(), "09/01/2027".into()));
+        assert!(e.unwrap_err().contains("fecha del precio"));
+        // La del recurso se puede dejar vacía.
+        cell(&mut s, id, Cell::Date, " ").unwrap();
+        assert_eq!(get(&s, id).date, None);
     }
 
     #[test]
@@ -846,6 +901,7 @@ mod tests {
             (Cell::National, "1.1.1"),
             (Cell::Foreign, "x"),
             (Cell::Date, "hoy"),
+            (Cell::PriceDate, "hoy"),
             (Cell::Unit, "%mo"),
         ] {
             let before = s.doc().clone();

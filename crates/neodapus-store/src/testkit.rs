@@ -175,6 +175,11 @@ pub(crate) fn id_of(c: &Catalog, kind: ResourceKind, code: &str) -> ResourceId {
     c.resources.find_code(kind, code).unwrap_or_else(|| panic!("falta {code}"))
 }
 
+/// El precio de un registro que lo tiene.
+pub(crate) fn cost(r: &PriceRecord) -> &RecordedPrice {
+    r.price.as_ref().expect("el registro tiene precio")
+}
+
 /// Obra vacía con ese catálogo.
 pub(crate) fn project(catalog: Catalog) -> ProjectDocument {
     ProjectDocument { catalog, ..ProjectDocument::new(ProjectInfo::default()) }
@@ -198,11 +203,13 @@ pub(crate) fn with_legacy(c: &Catalog, kind: ResourceKind, sizes: &[usize]) -> C
             records.push(PriceRecord {
                 id: rec,
                 resource: r.id,
-                captured: r.price.unwrap(),
+                price: Some(RecordedPrice {
+                    captured: r.price.unwrap(),
+                    base_cost: money("100"),
+                    final_cost: Ok(money("100")),
+                }),
                 previous: None,
                 snapshot: c.price_snapshot(&r, RoundingStrategy::default()),
-                base_cost: money("100"),
-                final_cost: Ok(money("100")),
                 recorded_at: at(1),
                 origin: PriceChange::Migration,
                 quote_line: None,
@@ -307,6 +314,7 @@ pub(crate) fn rich_catalog(kind: FileKind) -> Catalog {
             }),
             formula_national: String::new(),
             indices: [Some("0.000000000001".parse().unwrap()), None, Some(money(MAX).0), None, None, Some(1.into())],
+            date: Some(NaiveDate::from_ymd_opt(1899, 12, 31).unwrap()),
             weight_kg: Some("7850.5".parse().unwrap()),
             inegi_index: "331111".into(),
             specs: long.repeat(20),
@@ -348,6 +356,7 @@ pub(crate) fn rich_catalog(kind: FileKind) -> Catalog {
             data: KindData::Equipment(Box::new(EquipmentData {
                 ownership: Some(Ownership::RentToOwn),
                 origin: Some(Provenance::National),
+                owner: "Rentas del Bajío".into(),
                 brand: "CAT".into(),
                 model: "320".into(),
                 plates: "GTO-123".into(),
@@ -444,9 +453,11 @@ pub(crate) fn rich_catalog(kind: FileKind) -> Catalog {
     let mut records: Vec<PriceRecord> = c.prices.all().cloned().collect();
     let last = records.iter().map(|r| r.id).max().unwrap();
     let base = records.iter().find(|r| r.resource == with_file).unwrap().clone();
+    let failed = Err("División entre cero en indice2".into());
     records.push(PriceRecord {
         id: last + 1,
-        previous: Some(base.captured),
+        previous: base.captured(),
+        price: base.price.clone().map(|p| RecordedPrice { final_cost: failed, ..p }),
         snapshot: PriceSnapshot {
             formula_national: "costo / indice2".into(),
             formula_national_source: FormulaSource::Particular,
@@ -456,7 +467,6 @@ pub(crate) fn rich_catalog(kind: FileKind) -> Catalog {
             rounding: RoundingStrategy::Truncate,
             ..base.snapshot.clone()
         },
-        final_cost: Err("División entre cero en indice2".into()),
         origin: PriceChange::Bulk,
         ..base
     });

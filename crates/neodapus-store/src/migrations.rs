@@ -10,7 +10,7 @@
 
 use std::collections::BTreeMap;
 
-use chrono::Utc;
+use chrono::{Local, NaiveDateTime, Utc};
 use neodapus_app::ids::new_uid;
 use neodapus_app::{MissingCurrency, StoreFailure};
 use neodapus_domain::{
@@ -21,10 +21,10 @@ use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use crate::catalog_read::DATETIME;
 use crate::catalog_schema::{
-    ORIGIN_TABLE, RESOURCE_COLUMNS, RESOURCE_INDEXES, TABLES_AFTER_RESOURCE, TABLES_BEFORE_RESOURCE,
-    create_resource_table, create_triggers, verify_data,
+    Edition, ORIGIN_TABLE, RESOURCE_COLUMNS, RESOURCE_INDEXES, TABLES_AFTER_RESOURCE, TABLES_BEFORE_RESOURCE,
+    create_resource_table, create_triggers, damaged, drop_triggers, triggers_v1, v2, verify_data, verify_edition,
 };
-use crate::sqlite::{date_from_sql, dec_from_sql, fail};
+use crate::sqlite::{date_from_sql, date_to_sql, dec_from_sql, fail};
 
 /// Qué hacer con una obra de M1.1 que no dice su moneda. El programa nunca supone
 /// una (D-072).
@@ -53,6 +53,9 @@ pub(crate) struct Upgrade<'a> {
     pub notices: Vec<String>,
     /// La obra no decía su moneda.
     pub missing: Option<MissingCurrency>,
+    /// Recursos de una obra de M1.1 con costo sin fecha: la del precio es la de hoy
+    /// (RN‑17), pero la del recurso no se supone.
+    undated: Vec<i64>,
 }
 
 impl<'a> Upgrade<'a> {
@@ -300,15 +303,41 @@ UPDATE version_node SET quantity_set = 1 WHERE kind = 'agrupador' AND CAST(quant
         sql: "",
         code: Some(project_5),
     },
+    Migration {
+        version: 6,
+        description: CATALOG_2,
+        sql: "",
+        code: Some(|tx, up| catalog_2(tx, up, FileKind::Project)),
+    },
 ];
 
 /// Esquema de la biblioteca de referencia (`.neodapuslib`).
-pub const LIBRARY_MIGRATIONS: &[Migration] = &[Migration {
-    version: 1,
-    description: "M1.2: biblioteca de referencia con el esquema de catálogo v1",
-    sql: "CREATE TABLE app_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
-    code: Some(library_1),
-}];
+pub const LIBRARY_MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 1,
+        description: "M1.2: biblioteca de referencia con el esquema de catálogo v1",
+        sql: "CREATE TABLE app_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
+        code: Some(library_1),
+    },
+    Migration {
+        version: 2,
+        description: CATALOG_2,
+        sql: "",
+        code: Some(|tx, up| catalog_2(tx, up, FileKind::Library)),
+    },
+];
+
+const CATALOG_2: &str = "M1.2.3: fecha propia del recurso, propietario del equipo e historial que registra cuando se \
+                         quita un precio";
+
+/// Versión en que ese tipo de archivo recibió el catálogo v1. Al pasar por ella, la
+/// migración genera los `uid` de los recursos y del archivo; desde ahí se conservan.
+pub(crate) fn catalog_since(kind: FileKind) -> i32 {
+    match kind {
+        FileKind::Project => 5,
+        FileKind::Library => 1,
+    }
+}
 
 /// Migraciones de un tipo de archivo.
 pub fn migrations_of(kind: FileKind) -> &'static [Migration] {
@@ -330,10 +359,20 @@ pub fn current_version(conn: &Connection) -> rusqlite::Result<i32> {
 /// Aplica las migraciones pendientes dentro de la transacción dada.
 /// Devuelve la lista de versiones aplicadas y deja en `up` lo que averiguó.
 pub(crate) fn migrate(tx: &Transaction<'_>, kind: FileKind, up: &mut Upgrade<'_>) -> Result<Vec<i32>, StoreFailure> {
+    migrate_to(tx, kind, latest_version(kind), up)
+}
+
+/// Igual que [`migrate`], hasta esa versión.
+pub(crate) fn migrate_to(
+    tx: &Transaction<'_>,
+    kind: FileKind,
+    to: i32,
+    up: &mut Upgrade<'_>,
+) -> Result<Vec<i32>, StoreFailure> {
     let sql = || fail("migración");
     let from = current_version(tx).map_err(sql())?;
     let mut applied = Vec::new();
-    for m in migrations_of(kind).iter().filter(|m| m.version > from) {
+    for m in migrations_of(kind).iter().filter(|m| m.version > from && m.version <= to) {
         tx.execute_batch(m.sql).map_err(sql())?;
         if let Some(step) = m.code {
             step(tx, up)?;
@@ -350,7 +389,7 @@ fn library_1(tx: &Transaction<'_>, _: &mut Upgrade<'_>) -> Result<(), StoreFailu
     for s in [TABLES_BEFORE_RESOURCE, &create_resource_table(), TABLES_AFTER_RESOURCE, RESOURCE_INDEXES] {
         tx.execute_batch(s).map_err(sql())?;
     }
-    create_triggers(tx, FileKind::Library).map_err(sql())
+    create_all(tx, &triggers_v1(FileKind::Library)).map_err(sql())
 }
 
 /// Obra, esquema 5 (M1.2): tablas del catálogo, paso de datos, índices y
@@ -369,8 +408,55 @@ fn project_5(tx: &Transaction<'_>, up: &mut Upgrade<'_>) -> Result<(), StoreFail
     project_5_data(tx, up)?;
     // 5b: índices y triggers. Desde aquí nadie puede poner la marca heredada.
     tx.execute_batch(RESOURCE_INDEXES).map_err(sql())?;
-    create_triggers(tx, FileKind::Project).map_err(sql())?;
+    create_all(tx, &triggers_v1(FileKind::Project)).map_err(sql())?;
     verify_data(tx)
+}
+
+fn create_all(tx: &Transaction<'_>, triggers: &[String]) -> rusqlite::Result<()> {
+    triggers.iter().try_for_each(|t| tx.execute_batch(t))
+}
+
+/// Catálogo v2 (obra 6, biblioteca 2). Cambia el archivo en su lugar: ningún
+/// recurso ni registro cambia de id, de `uid` ni de contenido. Si algo falla, la
+/// transacción se revierte y el archivo no cambia.
+fn catalog_2(tx: &Transaction<'_>, up: &mut Upgrade<'_>, kind: FileKind) -> Result<(), StoreFailure> {
+    let sql = || fail("actualización del catálogo");
+    // Al crear los triggers de nuevo se perdería el rastro de un archivo alterado
+    // fuera del programa: se comprueba antes, con el esquema que debe tener.
+    verify_edition(tx, kind, Edition::V1)?;
+    verify_data(tx)?;
+    let blank = "SELECT EXISTS (SELECT 1 FROM price_record WHERE cost_national IS NULL AND cost_foreign IS NULL)";
+    if tx.query_row(blank, [], |r| r.get(0)).map_err(sql())? {
+        return Err(damaged("un registro del historial de precios no tiene ningún costo"));
+    }
+    drop_triggers(tx).map_err(sql())?;
+    tx.execute_batch(v2::COLUMNS).map_err(sql())?;
+    resource_dates(tx, up)?;
+    tx.execute_batch(v2::PRICE_RECORD).map_err(sql())?;
+    create_triggers(tx, kind).map_err(sql())?;
+    verify_data(tx)
+}
+
+/// La fecha del recurso: la que hasta ahora se veía en su ficha, que era la de su
+/// precio; sin precio, la del día en que se dio de alta. Si no se sabe, vacía.
+fn resource_dates(tx: &Transaction<'_>, up: &mut Upgrade<'_>) -> Result<(), StoreFailure> {
+    let sql = || fail("actualización del catálogo");
+    tx.execute("UPDATE resource SET resource_date = cost_date", []).map_err(sql())?;
+    for id in up.undated.drain(..) {
+        tx.execute("UPDATE resource SET resource_date = NULL WHERE id = ?1", [id]).map_err(sql())?;
+    }
+    let unpriced: Vec<(i64, String)> = tx
+        .prepare("SELECT id, created FROM resource WHERE cost_date IS NULL AND created IS NOT NULL")
+        .and_then(|mut s| s.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
+        .map_err(sql())?;
+    for (id, created) in unpriced {
+        // Una fecha ilegible la reclama la lectura, con su lugar.
+        let Ok(t) = NaiveDateTime::parse_from_str(&created, DATETIME) else { continue };
+        let day = t.and_utc().with_timezone(&Local).date_naive();
+        tx.execute("UPDATE resource SET resource_date = ?2 WHERE id = ?1", params![id, date_to_sql(Some(day))])
+            .map_err(sql())?;
+    }
+    Ok(())
 }
 
 /// Lo que hay que saber para preguntar la moneda de una obra que no la dice
@@ -540,6 +626,7 @@ fn project_5_data(tx: &Transaction<'_>, up: &mut Upgrade<'_>) -> Result<(), Stor
             Some(d) => d,
             None => {
                 // Un precio necesita fecha; por omisión, la de hoy (RN‑17).
+                up.undated.push(r.id);
                 undated.push(if r.code.trim().is_empty() { format!("#{}", r.id) } else { r.code.trim().to_string() });
                 today
             }
@@ -604,7 +691,7 @@ mod tests {
 
     #[test]
     fn migrate_is_idempotent() {
-        for (kind, versions) in [(FileKind::Project, vec![1, 2, 3, 4, 5]), (FileKind::Library, vec![1])] {
+        for (kind, versions) in [(FileKind::Project, vec![1, 2, 3, 4, 5, 6]), (FileKind::Library, vec![1, 2])] {
             let mut c = open_in_memory().unwrap();
             let tx = c.transaction().unwrap();
             assert_eq!(migrate(&tx, kind, &mut Upgrade::default()).unwrap(), versions);

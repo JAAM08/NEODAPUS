@@ -81,5 +81,9 @@ Verificación automática de la interfaz M1.2
 [OK] Eliminar: pide confirmar y dice qué pasa con cada uno
 [OK] Convertir a…: abre
 [OK] Desactivar dos a la vez
+[OK] Costo horario: se acepta sin costo
+[OK] Matriz: se le quita el precio
+[OK] Matriz sin precio: su historial lo dice
+[OK] Herramienta estándar por pieza: se acepta
 
-81 de 81 comprobaciones correctas.
+85 de 85 comprobaciones correctas.
