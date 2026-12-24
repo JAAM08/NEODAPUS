@@ -9,7 +9,7 @@ Verificación automática de la interfaz M1.2
 [OK] Deshacer retira el concepto insertado
 [OK] Tras deshacer no quedan cambios pendientes
 [OK] Vista de catálogo de materiales abierta
-[OK] Vista «Todos los insumos» abierta
+[OK] Vista «Todos los recursos» abierta
 [OK] Vista de explosión de insumos abierta
 [OK] Diálogo de datos de la obra abierto
 [OK] Vista pendiente de Gantt abierta
@@ -78,6 +78,7 @@ Verificación automática de la interfaz M1.2
 [OK] Ficha › Fórmulas
 [OK] Ficha › Datos del tipo
 [OK] Ficha: «eq-001» choca con «EQ-001»
+[OK] Atajos en 1366×768: la ventana completa, con su título y su X, cabe en la pantalla
 [OK] Eliminar: pide confirmar y dice qué pasa con cada uno
 [OK] Convertir a…: abre
 [OK] Desactivar dos a la vez
@@ -87,4 +88,4 @@ Verificación automática de la interfaz M1.2
 [OK] Herramienta estándar por pieza: se acepta
 [OK] Mano de obra › Precio
 
-86 de 86 comprobaciones correctas.
+87 de 87 comprobaciones correctas.

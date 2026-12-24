@@ -1,11 +1,15 @@
 # Diseño de interfaz y experiencia de usuario: M1 (Presupuesto programable)
 
-Versión del documento: M1.0 · 18 de diciembre de 2026 · producto NEODAPUS (antes neoøpus).
+Versión del documento: M1.2.4, en revisión · 24 de diciembre de 2026 · producto NEODAPUS (antes neoøpus).
+Primera versión: M1.0, 18 de diciembre de 2026.
 
 Este documento define **todas** las pantallas de M1, aunque la mayoría se
 implemente en etapas posteriores (ver `ROADMAP_M1.md`). Cada pantalla indica su
 etapa con una insignia `[M1.x]`. Las capturas reales de lo ya construido están
-en `docs/capturas/`.
+en `docs/capturas/`: salen del programa, con la obra de demostración o de la prueba de uso, y
+sus datos son ficticios. Son de lo que hay en `main` (`aaa1398`), salvo la 39, 40, 41, 44, 45, 46, 47, 52, 58
+y 59, que se conservan como quedaron en las entregas ya cerradas que las citan. Las de
+`docs/capturas/prueba-de-uso` son de M1.1 a M1.2.3.
 
 ## 0. Fuentes y criterio de sala limpia
 
@@ -455,7 +459,10 @@ entre conceptos semejantes.
 
 ## 7. Catálogos
 
-### 7.1 Vista de catálogo (los 8 tipos) [M1.0 consulta ✓ · M1.2 completa]
+> El plan original de esta sección, de M1.0. **Lo construido hasta hoy está en §18 y §19.** Donde
+> difieren, vale lo construido y `DISEÑO_M1.2.md`.
+
+### 7.1 Vista de catálogo (los 8 tipos) [M1.0 a M1.2.4 ✓; precios y proveedores, M1.2.5]
 ```
 ┌ Materiales [M1.2] [Filtrar por clave, descripción, unidad o familia] ─── Consulta… ┐
 │ Clave (asc.) │ Descripción                      │Unidad│ Familia     │    Costo │ Fecha     │
@@ -486,11 +493,11 @@ y cotizaciones por recurso (proveedor, fecha, precio sin IVA, documento),
 depurar (quitar no usados), homologar claves repetidas, adjuntar archivos,
 campos personalizados.
 
-### 7.2 Familias y subfamilias [M1.2]
+### 7.2 Familias y subfamilias [M1.2.4, en revisión]
 Árbol editable a la izquierda; recursos de la familia a la derecha; arrastrar
 recursos para cambiar su familia.
 
-### 7.3 Búsqueda e inserción de recursos (F5) [M1.2]
+### 7.3 Búsqueda e inserción de recursos (F5) [buscar en la obra: M1.2.4, en revisión; F5 y otras fuentes: M1.2.6; en matrices: M1.3]
 Diálogo con: texto, tipo, familia, sólo usados/no usados; resultados con
 costo y unidad; insertar uno o varios en la matriz activa.
 
@@ -629,7 +636,9 @@ logotipos); vista preliminar con configuración de página; salida a PDF,
 Excel y **Word** (Word verificado en OPUS 27). Primeros tres formatos a
 definir con Antonio.
 
-## 12. Atajos de teclado (vigentes en M1.1)
+## 12. Atajos de teclado
+
+Vigentes en `main`. Los de los catálogos están en §18 y §19; la lista completa del programa se abre con F1.
 
 | Atajo | Acción |
 |-------|--------|
@@ -637,7 +646,7 @@ definir con Antonio.
 | Ctrl+S / Ctrl+Mayús+S | Guardar / Guardar como |
 | Ctrl+P | Datos de la obra |
 | Ctrl+Z / Ctrl+Y o Ctrl+Mayús+Z | Deshacer / Rehacer |
-| Ctrl+F | Búsqueda global |
+| Ctrl+F o F5 | Búsqueda global |
 | Insert o Ctrl+Enter | Insertar concepto |
 | Ctrl+G o Ctrl+Mayús+Insert | Insertar agrupador |
 | Supr | Eliminar selección |
@@ -656,7 +665,7 @@ definir con Antonio.
 | F7 / F8 | Explorador / panel contextual |
 | Ctrl+F1 | Contraer la cinta |
 | F1 | Abrir o cerrar la lista de atajos (también se cierra con Esc) |
-| Previstos | F5 buscar recurso (M1.2) · F9 recalcular (M1.3) · Ctrl+E generadores (M1.9) |
+| Previstos | F5 abrirá el buscador en los catálogos (M1.2.6) · F9 recalcular (M1.3) · Ctrl+E generadores (M1.9) |
 
 ## 13. Estados vacíos, errores y mensajes
 
@@ -814,37 +823,127 @@ Con los hallazgos de las auditorías (24/12/2026, bitácora D-102 a D-112):
 
 Capturas 46 a 59 en `docs/capturas`.
 
-## 19. Lo que agregó M1.2.4 (24/12/2026, en revisión)
+## 19. Lo que agregó M1.2.4 (24/12/2026, abierta, en revisión)
 
 Los ocho catálogos, «Todos los recursos» y la parte derecha de «Familias y subfamilias» son la
-misma lista, con las mismas acciones.
+misma lista, con las mismas acciones. Los defectos vistos al tomar estas pantallas están en
+`ENTREGA_M1.2.4.md`, §8.
 
-- **Barra de la lista:** buscar en todas las columnas o en una, en cualquier lugar o al inicio;
-  naturaleza (en «Todos»), familia, subfamilia y estado; «Por columna…» para condiciones que se
-  cumplen todas o alguna; y el área «Agrupar». El contador dice cuántos se ven de cuántos.
+### 19.1 La lista
+
+![Catálogo de materiales](capturas/05_catalogo_materiales.png)
+
+- **Barra:** buscar en todas las columnas o en una, en cualquier lugar o al inicio; naturaleza (en
+  «Todos»), familia, subfamilia y estado; «Por columna…»; y el área «Agrupar». El contador dice
+  cuántos se ven de cuántos.
 - **Ordenar:** clic en el encabezado; Mayús+clic agrega otra columna al orden.
-- **Agrupar:** se arrastra el título de Familia, Subfamilia o Naturaleza al área, o se elige del
-  menú. Los grupos se combinan, se reordenan arrastrando y se quitan con su botón.
-- **Columnas:** cinta › Columnas para mostrar, ocultar, ordenar, ancho, ajustar y restablecer.
-  También se arrastra un título a otro lugar o su borde para el ancho. Van con la obra.
-- **Columna C:** «+» compuesto; «H» costo horario, en equipo.
-- **Familias y subfamilias:** el árbol a la izquierda, con el número de recursos de cada rama, y sus
-  recursos a la derecha. Se arrastra un recurso a una rama para cambiarlo. Eliminar pregunta el
-  destino de los recursos.
-- **Buscar en los catálogos** (cinta › En catálogos): Alt+1 a Alt+4 cambian el campo, Intro busca,
-  las flechas mueven, Espacio marca y otro Intro lleva a los marcados. Esc cierra.
-- **Pegar:** la vista previa dice en cada renglón «Nuevo», «Cambia…» con los datos que cambian, «Sin
-  cambio» o, en rojo, por qué se rechaza. Arriba de cada columna se corrige qué dato es.
-- **Copiar un recurso:** se arrastra sobre otro renglón de la misma lista.
-- **Unidad:** en un alta, un botón sugiere la habitual. En la celda, cambiar entre una unidad normal
-  y una porcentual ofrece abrir la ficha.
+- **Columna C:** «+» compuesto; «H» costo horario, en equipo. **Est.:** punto lleno activo, hueco inactivo.
+- **«por analizar»:** compuesto o costo horario sin precio. **«—»:** sin costo capturado.
+- **F2** edita la última columna en la que se hizo clic, también en «Todos».
+
+El menú de un recurso y el de un título tienen las mismas acciones que la cinta:
+
+![Menú de un recurso](capturas/76_menu_de_un_recurso.png)
+![Menú de un título](capturas/77_menu_de_un_titulo.png)
+
+### 19.2 «Todos los recursos» y grupos
+
+«Todos» se abre agrupado por naturaleza. Se arrastra el título de Familia, Subfamilia o Naturaleza al
+área «Agrupar», o se elige con «Elegir…». Los grupos se combinan, se reordenan arrastrando, se
+contraen y se quitan con su botón.
+
+![Todos los recursos](capturas/05b_todos_los_insumos.png)
+![Materiales por familia](capturas/67_agrupar_por_familia.png)
+![Dos grupos, a 1366 × 768](capturas/60_todos_en_dos_grupos_1366x768.png)
+
+### 19.3 Filtros por columna
+
+Varias condiciones, que se cumplen todas (Y) o al menos una (O). Un valor mal escrito no se aplica y dice
+por qué. «Quitar filtros» aparece en la barra mientras haya uno.
+
+![Filtro por columna](capturas/65_filtro_por_columna.png)
+![Un valor mal escrito](capturas/66_filtro_mal_escrito.png)
+
+### 19.4 Columnas
+
+Cinta › Columnas: mostrar, ocultar, orden, ancho, ajustar al contenido y restablecer. También se arrastra
+un título a otro lugar, o su borde para el ancho. Se guardan con la obra y se deshacen. La clave y la
+descripción siempre se ven. Clave de usuario e índices 1 a 6 empiezan ocultos.
+
+![Columnas](capturas/61_columnas_de_un_catalogo.png)
+
+### 19.5 Familias y subfamilias
+
+El árbol a la izquierda, con el número de recursos de cada rama; sus recursos, a la derecha. Un recurso
+se arrastra a una rama para cambiarlo.
+
+![Familias y subfamilias](capturas/62_familias_y_subfamilias.png)
+![Agregar una subfamilia](capturas/68_familias_agregar.png)
+
+Eliminar dice cuántos recursos tiene y pregunta a dónde pasan. Ninguno se elimina.
+
+![Eliminar una familia](capturas/69_familias_eliminar_con_destino.png)
+
+Ctrl+Mayús+F cambia la familia de los seleccionados y dice cuántos son. Sin familias en la obra, la ficha
+dice cómo agregar la primera.
+
+![Cambiar la familia de varios](capturas/70_cambiar_familia_a_varios.png)
+![Ficha sin familias](capturas/79_ficha_sin_familias.png)
+
+### 19.6 Buscador de recursos
+
+Cinta › En catálogos, o el menú de un recurso. Alt+1 a Alt+4 cambian el campo, Intro busca, las flechas
+mueven, Espacio marca y otro Intro lleva a los marcados en su catálogo. Esc cierra. F5 abre todavía la
+búsqueda global.
+
+![Buscador](capturas/63_buscador_de_recursos.png)
+
+### 19.7 Copiar y pegar con Excel
+
+Copiar toma los seleccionados con las columnas que se ven. Pegar enseña primero qué va a pasar con cada
+renglón: «Nuevo», «Cambia…» con los datos que cambian, «Sin cambio» o, en rojo, por qué se rechaza.
+Arriba de cada columna se corrige qué dato es. Una familia que no existe solo se agrega si se marca la
+casilla.
+
+![Vista previa](capturas/64_pegar_desde_excel.png)
+
+En «Todos», un renglón sin naturaleza no entra hasta elegirla:
+
+![Falta la naturaleza](capturas/74_pegar_en_todos_sin_naturaleza.png)
+
+Sin columna de clave, los datos van desde el recurso elegido hacia abajo:
+
+![Pegar sin clave](capturas/75_pegar_sin_clave.png)
+
+Al terminar, Mensajes dice cuántos entraron y qué renglones no, con el motivo. Un Ctrl+Z regresa todo.
+
+![Mensajes del pegado](capturas/78_mensajes_del_pegado.png)
+
+Para **copiar un recurso** dentro de su lista, se arrastra sobre otro renglón: la copia recibe la clave que sigue.
+
+### 19.8 Unidad
+
+En un alta con la unidad vacía, un botón sugiere la habitual: jor, (%)mo o hr. En la celda, cambiar entre
+una unidad normal y una porcentual no toca el costo: ofrece abrir la ficha con la unidad ya escrita.
+
+![Unidad sugerida](capturas/73_ficha_unidad_sugerida.png)
+![Aviso en la celda](capturas/71_unidad_porcentual_aviso.png)
+![La ficha, con la unidad escrita](capturas/72_ficha_unidad_ya_escrita.png)
+
+### 19.9 Lo escrito sin aplicar
+
+Pasar a otro renglón o a otra fórmula con algo escrito pregunta: aplicar, descartar o seguir escribiendo.
+
+![Cambios sin aplicar](capturas/80_nota_al_pasar_a_otro_renglon.png)
+
+### 19.10 Atajos nuevos
 
 | Acción | Atajo |
 |---|---|
 | Copiar / copiar con encabezados | Ctrl+C / cinta |
-| Pegar recursos | Ctrl+V |
+| Pegar recursos, con vista previa | Ctrl+V |
 | Cambiar la familia de los seleccionados | Ctrl+Mayús+F |
 | Editar la última columna en la que se hizo clic | F2 |
 | Ordenar por varias columnas | Mayús+clic en el encabezado |
 
-Capturas 60 a 64 en `docs/capturas`.
+Capturas 60 a 80 en `docs/capturas`.

@@ -35,7 +35,7 @@ neodapus/
 │   ├── UI_UX_M1.md       diseño de todas las pantallas de M1 con wireframes
 │   ├── ROADMAP_M1.md     etapas M1.0 … M1.9 y criterios de cierre
 │   ├── BITACORA.md       decisiones con su fuente (evidencia de sala limpia)
-│   └── capturas/         capturas generadas por el recorrido automático
+│   └── capturas/         capturas del programa: recorrido automático y prueba de uso
 └── crates/
     ├── neodapus-domain/   1. dominio y modelos
     ├── neodapus-calc/     2. motor de cálculo

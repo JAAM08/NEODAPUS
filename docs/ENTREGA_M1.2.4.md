@@ -3,7 +3,8 @@
 > **Estado: EN REVISIÓN. No está cerrada.** Construida y en `main` desde `efec393` (24/12/2026), por
 > decisión de Antonio de trabajar directo ahí (bitácora D-125). Queda abierta para sus correcciones, y
 > M1.2.5 no empieza hasta que él la cierre. Diseño: `DISEÑO_M1.2.md`, revisión 2.13, §10. Plan aprobado
-> el 24/12/2026, 18:01 UTC (D-114). Fechas y horas en UTC.
+> el 24/12/2026, 18:01 UTC (D-114). Fechas y horas en UTC. Antonio pidió una auditoría final sobre
+> `efec393` antes de su dictamen (24/12/2026, 19:58); lo que hay en `main` después de ese commit está en §7.
 >
 > Las páginas son las impresas del manual de OPUS. [D] lo dice el manual, [R] se deduce de él y [P] es
 > regla propia de NEODAPUS.
@@ -77,6 +78,7 @@ criterio en `ROADMAP_M1.md`:
 
 ## 4. Diferencias con el diseño
 
+- **Pegar sin clave no dice a qué recurso va cada dato** (V-01, §8). Está en el plan y falta.
 - **F5 no abre el buscador todavía.** Se abre desde la cinta («En catálogos») y el menú contextual. F5
   sigue siendo la búsqueda global hasta M1.2.6 (D-120).
 - **El filtro «precio reciente»** venía dibujado en la barra, pero no en el alcance. Llega con los
@@ -90,31 +92,28 @@ criterio en `ROADMAP_M1.md`:
 
 Este es el único lugar del documento con las cifras de las pruebas.
 
-| Grupo | Primera versión en `main`, `efec393`: Linux y Windows | Código actual: Linux, en el equipo de desarrollo |
+| Grupo | `efec393`, el que se audita: Linux y Windows | `aaa1398`, lo que hay en `main`: Linux y Windows |
 |---|---|---|
 | Formato y Clippy con `-D warnings` | Sin avisos | Sin avisos |
-| Suite automática (`cargo test --workspace --locked`) | **418 pasan, 0 fallan** en cada sistema | **420 pasan, 0 fallan** |
+| Suite automática (`cargo test --workspace --locked`) | **418 pasan, 0 fallan** en cada sistema | **420 pasan, 0 fallan** en cada sistema |
 | Por crate (dominio, cálculo, servicios, persistencia, escritorio) | 100, 26, 105, 154 y 33 | 100, 26, 106, 155 y 33 |
-| Recorrido de la interfaz (`--screenshot`) | **87 de 87**, en Windows con el ejecutable Release | **87 de 87** |
-| Prueba de uso (`--prueba-de-uso`) | **326 de 326**, en Windows con el ejecutable Release | **341 de 341** |
-| Mini Súper | No se sube: usa datos privados | Cuadra al centavo |
+| Recorrido de la interfaz (`--screenshot`) | **87 de 87**, en Windows con el ejecutable Release | **87 de 87**, igual |
+| Prueba de uso (`--prueba-de-uso`) | **326 de 326**, en Windows con el ejecutable Release | **341 de 341**, igual |
+| Mini Súper | Cuadra al centavo, en el equipo de desarrollo | Cuadra al centavo, en el equipo de desarrollo |
 
-- La primera columna es la corrida [51653355297](https://github.com/JAAM08/NEODAPUS/actions/runs/51653355297), 5 de 5 trabajos correctos.
-- El código actual agrega a `efec393` dos pruebas automáticas y 15 comprobaciones de uso; enseña la
-  columna Naturaleza en «Todos» desde el principio, porque al quitar el grupo por naturaleza no se
-  distinguían dos recursos con la misma clave; y pone la etapa real en la barra de título.
+- Son las corridas [51653355297](https://github.com/JAAM08/NEODAPUS/actions/runs/51653355297) y [51656986342](https://github.com/JAAM08/NEODAPUS/actions/runs/51656986342), cada una con 5 de 5 trabajos correctos.
 - **El cierre necesita Linux y Windows completos sobre el mismo commit,** el último que tenga código.
 - Pegar 1 000 renglones sobre 5 000 materiales tardó entre 0.7 y 0.8 s en el equipo de desarrollo, con
   la compilación sin optimizar.
 
 ### Tiempo de las pruebas en GitHub
 
-| | Antes, `1853eac` | Ahora, `efec393` |
-|---|---|---|
-| Corrida completa | 34 min 6 s | **10 min 9 s** |
-| Pruebas de Windows | 28 min 50 s | **6 min 14 s** |
+| | Antes, `1853eac` | `efec393` | `aaa1398` |
+|---|---|---|---|
+| Corrida completa | 34 min 6 s | 10 min 9 s | **8 min 19 s** |
+| Pruebas de Windows | 28 min 50 s | 6 min 14 s | **2 min 6 s** |
 
-Las dos corridas empezaron sin nada compilado de antes. Se corren las mismas pruebas de antes y las
+Las dos primeras empezaron sin nada compilado de antes; la tercera aprovechó lo de la segunda. Se corren las mismas pruebas de antes y las
 nuevas (D-116).
 
 ## 6. Lo que falta para cerrar
@@ -122,8 +121,36 @@ nuevas (D-116).
 | Quién | Qué |
 |---|---|
 | Antonio | Probar en Windows, con Excel abierto, copiar un catálogo y pegar cambios. No se puede automatizar |
-| Antonio | Decir sus correcciones, o que se cierra |
+| Otra sesión | La auditoría final sobre `efec393`, que pidió Antonio |
+| Antonio | Decidir qué se corrige de §8, y dar su dictamen |
 | Antonio | Definir la etapa de S-02 (propuesta: M1.4), S-03 (M1.5) y S-06 (M1.9 o fuera de alcance) |
 
 Queda fuera, como dice el plan: proveedores y cotizaciones (M1.2.5), biblioteca y F5 (M1.2.6),
 homologar y depurar (M1.2.7), campos y adjuntos (M1.2.8), y usos reales y composición (M1.3).
+
+## 7. Lo que cambió entre `efec393` y `main`
+
+`main` está en `aaa1398`, un commit después de `efec393`. Además de los documentos y cinco capturas, cambió
+seis archivos de código. No cambia ningún cálculo, ninguna regla, ni el formato del archivo.
+
+| Archivo (`crates/`) | Qué cambió | Por qué |
+|---|---|---|
+| `neodapus-domain/src/columns.rs` | «Naturaleza» se ve desde el principio en «Todos» y en Familias | Al quitar el grupo por naturaleza, un material y una mano de obra con la misma clave no se distinguían. No la pidió Antonio: es criterio de desarrollo |
+| `neodapus-app/src/lib.rs` | La etapa que dice la barra de título pasa de M1.1 a M1.2.4 | Era el hallazgo F-13, que estaba en «se decide al cerrar» (`CIERRE_M1.2.3.md`, §6.1). **Se adelantó sin preguntar.** La versión que se anota en los archivos no cambió: sigue en `0.1.0-m1.1` |
+| `neodapus-desktop/src/dialogs/resource.rs` | Una marca invisible en el aviso «La obra no tiene familias» | Para que la prueba lo encuentre. El aviso es el mismo |
+| `neodapus-app/src/resources.rs` | Una prueba: `an_index_cell_recalculates_the_final_cost` | Faltaba para A-01. El programa ya lo hacía bien |
+| `neodapus-store/src/tests_columns.rs` | Una prueba: `another_sessions_columns_and_families_are_not_overwritten` | Faltaba para un criterio del plan. El programa ya lo hacía bien |
+| `neodapus-desktop/src/usage/lists.rs` | Nueve pasos más en la prueba de uso | Guardar un pegado y volver a abrirlo, H-12 al revés, ajustar columnas, las ventanas a 1366 × 768 y H-16 |
+
+## 8. Lo que se vio al documentar las pantallas
+
+Son defectos o detalles de `aaa1398`, y también de `efec393`. **Ninguno está corregido:** esperan el dictamen de Antonio.
+
+| Id | Qué pasa | Importancia | Dónde se ve |
+|---|---|---|---|
+| V-01 | Al pegar **sin clave**, la vista previa dice cuántos recursos cambia y desde dónde, pero no enseña en cada renglón a qué recurso va el dato. El plan aprobado pide que lo diga. Con el lugar equivocado, un precio puede quedar en otro recurso; un Ctrl+Z lo regresa | **Media.** Es un criterio del plan sin cumplir y toca precios | Captura 75 |
+| V-02 | En el filtro «está entre», el segundo cuadro sale tan angosto que corta el número: 500 se lee «50». Se filtra con lo escrito, no con lo que se ve | Baja | Captura 66 |
+| V-03 | En la misma ventana, «Quitar todas» queda debajo de Cancelar y Aplicar | Baja | Capturas 65 y 66 |
+| V-04 | El aviso del pegado dice «1 nuevos y 1 con cambios» | Baja, texto | Captura 78 |
+| V-05 | En Familias, «Eliminar…» pasa a un segundo renglón, separado de los demás botones | Baja | Captura 68 |
+| V-06 | «Acerca de» dice «etapa M1.2.4 · versión 0.1.0-m1.1», porque F-13 quedó a la mitad (§7) | Baja | Proyecto › Acerca de |
