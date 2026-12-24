@@ -1,10 +1,11 @@
 # Entrega M1.2.3 · Ficha, alta, edición, estados y eliminación segura
 
-> **Estado: abierta, por revisar por Antonio.** Diseño: `DISEÑO_M1.2.md`, revisión 2.8,
+> **Estado: abierta. Antonio aprobó la revisión funcional y documental el 24/12/2026
+> (05:13); falta su aprobación definitiva de cierre.** Diseño: `DISEÑO_M1.2.md`, revisión 2.8,
 > §10. Autorizada el 23/12/2026 con el cierre de M1.2.2 (D-073). Primera versión:
 > `5080561`. Corregida el 24/12/2026 con las decisiones de Antonio sobre la auditoría (§9), con los
 > pendientes P-01 a P-03 (§10) y con la revisión final (§11).
-> Código final: `b933ac3`, probado en Linux; en Windows todavía no (§5).
+> Código final: `c1e5617`, probado en Linux y en Windows (§5).
 > Decisiones y hallazgos sin autorizar: §11.3. Fechas y horas en UTC.
 
 ## 1. Resultado
@@ -37,21 +38,21 @@ El formato del archivo cambia: obra 5 → 6 y biblioteca 1 → 2 (§9.2).
 ## 2. Criterios de aceptación (§10), prueba y resultado
 
 `domain`, `app` y `store` son los `crates/neodapus-*`. Las pruebas de `store` cierran y
-abren el archivo. La columna Windows se llena con la CI, después de subir.
+abren el archivo. El resultado de Windows es el de la corrida de §5.1.
 
-| Criterio | Prueba | Linux |
-|---|---|---|
-| Alta, edición y baja de cada naturaleza y subtipo; persiste tras cerrar y abrir | store `every_kind_and_subkind_is_created_edited_and_removed_and_stays_after_reopening`; domain `every_kind_and_subkind_is_created_with_its_initial_record` | Pasa |
-| Material, mano de obra y equipo `001` coexisten | store `the_same_code_lives_once_in_each_kind`; prueba de uso u51 | Pasa |
-| Un segundo material `001`, ` 001 ` o con otro acento se rechaza en alta, celda, ficha, renombre y conversión | app `a_repeated_code_is_refused_in_the_form_the_cell_the_rename_and_the_conversion`; domain `a_taken_code_is_refused_in_every_route`; prueba de uso u50, u55 y u61 | Pasa |
-| Lo mismo si el archivo ya trae materiales `001` heredados | store `files_with_inherited_repetitions_do_not_accept_another_one` (esquemas 1 a 4); prueba de uso u62 | Pasa |
-| Con un solo precio en su historial se elimina | store `a_removal_that_the_file_protects_deactivates_and_a_use_blocks_it`; prueba de uso u58 | Pasa |
-| Con más de un precio, un renglón de cotización o un adjunto se desactiva | La misma prueba; app `a_mixed_removal_deletes_deactivates_and_blocks_in_one_command` | Pasa |
-| Con un uso simulado se bloquea y ofrece desactivar o reemplazar | Las dos anteriores; app `a_resource_in_use_is_neither_removed_nor_converted_by_any_command`; prueba de uso u59 | Pasa |
-| El inactivo no sale en el buscador por omisión | app `states_change_nothing_but_the_state`; prueba de uso u60 | Pasa |
-| Todo se deshace | app `everything_undoes_and_redoes_step_by_step`; store `undo_works_the_same_before_and_after_saving_and_the_file_keeps_what_happened`; prueba de uso u56 y u57 | Pasa |
-| Registro inicial y un registro por cada cambio de precio | domain `an_edit_changes_everything_or_nothing_and_records_the_price_with_the_new_formulas`; prueba de uso u49, u52 y u54 | Pasa |
-| Conversión de tipo | domain `conversion_drops_only_what_the_target_cannot_have`; prueba de uso u61 | Pasa |
+| Criterio | Prueba | Linux | Windows |
+|---|---|---|---|
+| Alta, edición y baja de cada naturaleza y subtipo; persiste tras cerrar y abrir | store `every_kind_and_subkind_is_created_edited_and_removed_and_stays_after_reopening`; domain `every_kind_and_subkind_is_created_with_its_initial_record` | Pasa | Pasa |
+| Material, mano de obra y equipo `001` coexisten | store `the_same_code_lives_once_in_each_kind`; prueba de uso u51 | Pasa | Pasa |
+| Un segundo material `001`, ` 001 ` o con otro acento se rechaza en alta, celda, ficha, renombre y conversión | app `a_repeated_code_is_refused_in_the_form_the_cell_the_rename_and_the_conversion`; domain `a_taken_code_is_refused_in_every_route`; prueba de uso u50, u55 y u61 | Pasa | Pasa |
+| Lo mismo si el archivo ya trae materiales `001` heredados | store `files_with_inherited_repetitions_do_not_accept_another_one` (esquemas 1 a 4); prueba de uso u62 | Pasa | Pasa |
+| Con un solo precio en su historial se elimina | store `a_removal_that_the_file_protects_deactivates_and_a_use_blocks_it`; prueba de uso u58 | Pasa | Pasa |
+| Con más de un precio, un renglón de cotización o un adjunto se desactiva | La misma prueba; app `a_mixed_removal_deletes_deactivates_and_blocks_in_one_command` | Pasa | Pasa |
+| Con un uso simulado se bloquea y ofrece desactivar o reemplazar | Las dos anteriores; app `a_resource_in_use_is_neither_removed_nor_converted_by_any_command`; prueba de uso u59 | Pasa | Pasa |
+| El inactivo no sale en el buscador por omisión | app `states_change_nothing_but_the_state`; prueba de uso u60 | Pasa | Pasa |
+| Todo se deshace | app `everything_undoes_and_redoes_step_by_step`; store `undo_works_the_same_before_and_after_saving_and_the_file_keeps_what_happened`; prueba de uso u56 y u57 | Pasa | Pasa |
+| Registro inicial y un registro por cada cambio de precio | domain `an_edit_changes_everything_or_nothing_and_records_the_price_with_the_new_formulas`; prueba de uso u49, u52 y u54 | Pasa | Pasa |
+| Conversión de tipo | domain `conversion_drops_only_what_the_target_cannot_have`; prueba de uso u61 | Pasa | Pasa |
 
 ## 3. Una sola regla para todo
 
@@ -87,28 +88,35 @@ Este es el único lugar del documento con las cifras de las pruebas.
 
 ### 5.1 Verificación final
 
-Código probado: **`b933ac3`**, en Linux, el 24/12/2026. El commit que agrega este texto
-solo cambia documentos y capturas de `docs/`.
+Código probado: **`c1e5617`**, el 24/12/2026. El commit que agrega este texto solo cambia
+documentos. Linux es el equipo de desarrollo; Windows es la corrida
+[51516722660](https://github.com/JAAM08/NEODAPUS/actions/runs/51516722660) de GitHub Actions,
+lanzada a mano sobre `revision/m1.2.3`, sin pull request. Esa corrida repite también los
+trabajos de Linux: **4 de 4 correctos**.
 
-| Grupo | Resultado |
-|---|---|
-| Formato (`cargo fmt --check`) y Clippy con `-D warnings` | Sin avisos |
-| Suite automática (`cargo test --workspace --locked`) | **374 pasan, 0 fallan:** dominio 94, cálculo 26, servicios 83, persistencia 144, escritorio 27 |
-| Recorrido de la interfaz (`--screenshot`) | **85 de 85** |
-| Prueba de uso (`--prueba-de-uso`) | **196 de 196** |
-| Mini Súper | 47 conceptos, $402,567.80, al centavo. Usa datos privados que no están en el repositorio; no corre en la CI |
-| Mismo importe con otra fecha y con la misma fecha | 4 pruebas automáticas y 3 comprobaciones de uso (§11.1); ya contadas arriba |
-| Costos 0.00 heredados de obras de M1.1 | 2 pruebas automáticas (§11.7); ya contadas arriba |
+| Grupo | Linux | Windows |
+|---|---|---|
+| Formato y Clippy con `-D warnings` | Sin avisos, también con Clippy 1.100, el de la CI | No aplica: la CI los corre en Linux |
+| Suite automática (`cargo test --workspace --locked`) | **374 pasan, 0 fallan** | **374 pasan, 0 fallan** |
+| Por crate (dominio, cálculo, servicios, persistencia, escritorio) | 94, 26, 83, 144 y 27 | 94, 26, 83, 144 y 27 |
+| Recorrido de la interfaz (`--screenshot`) | **85 de 85** | **85 de 85,** con el ejecutable Release |
+| Prueba de uso (`--prueba-de-uso`) | **196 de 196** | **196 de 196,** con el ejecutable Release |
+| Mini Súper | 47 conceptos, $402,567.80, al centavo | **No se ejecutó.** Usa datos privados que no están en el repositorio |
 
-La suite salta tres pruebas al correr completa, y no están entre las 374: el Mini Súper,
-que se corre aparte; una medición de tiempos con 10,000 recursos, que no comprueba nada;
-y un proceso auxiliar que lanza otra prueba.
-
-**Windows: no se ha ejecutado** ninguna prueba de M1.2.3. Antonio decide cuándo.
+- Las dos listas de comprobaciones, la del recorrido y la de uso, son iguales en los dos
+  sistemas.
+- Van contadas arriba las pruebas del mismo importe con otra fecha (§11.1) y las de los
+  costos 0.00 heredados (§11.7).
+- La suite salta tres pruebas al correr completa, y no están entre las 374: el Mini Súper,
+  que se corre aparte; una medición de tiempos con 10,000 recursos, que no comprueba nada; y
+  un proceso auxiliar que lanza otra prueba.
+- En la CI el ejecutable se prueba con OpenGL por software (Mesa), porque ese equipo no tiene
+  tarjeta de video. Quedan para revisión manual los diálogos de archivo de Windows y pegar
+  desde Excel abierto, como en M1.1.
 
 ### 5.2 Resultados de cada etapa (históricos)
 
-Cada renglón es del código de su commit. Solo el último describe el código final.
+Cada renglón es del código de su commit, en Linux. Solo el último describe el código final.
 
 | Etapa | Commit del código | Automáticas | Recorrido | Uso | Mini Súper |
 |---|---|---|---|---|---|
@@ -117,7 +125,8 @@ Cada renglón es del código de su commit. Solo el último describe el código f
 | P-01 a P-03 y desactivados (§10) | `3a52b6a` | 368 | 85 de 85 | 193 de 193 | Al centavo |
 | Revisión final (§11.1 a §11.5) | `d51e35e` | 372 | 85 de 85 | 196 de 196 | Al centavo |
 | Detalles de la auditoría (§11.6) | `8f911a7` | 372 | 85 de 85 | 196 de 196 | Al centavo |
-| **Ceros heredados de M1.1 (§11.7)** | **`b933ac3`** | **374** | **85 de 85** | **196 de 196** | **Al centavo** |
+| Ceros heredados de M1.1 (§11.7) | `b933ac3` | 374 | 85 de 85 | 196 de 196 | Al centavo |
+| **Validación en Windows (§11.8)** | **`c1e5617`** | **374** | **85 de 85** | **196 de 196** | **Al centavo** |
 
 - `b5b44c2` y `ad01d3f` solo cambiaron documentos: les corresponden las cifras de
   `6abea57`.
@@ -125,8 +134,8 @@ Cada renglón es del código de su commit. Solo el último describe el código f
   aparte de cada commit (automáticas, recorrido y uso). Las de `5080561` y los Mini Súper
   anteriores son los que se anotaron en su momento; no se repitieron.
 - `fc30905` solo cambió documentos: le corresponden las cifras de `d51e35e`. En `8f911a7`
-  el total no sube porque se ampliaron dos pruebas que ya existían. `b9da371` también es
-  solo de documentos.
+  el total no sube porque se ampliaron dos pruebas que ya existían. `b9da371`, `8c64e24` y
+  `5b49b5b` también son solo de documentos.
 - Desglose por crate (dominio, cálculo, servicios, persistencia, escritorio): `6abea57`
   92, 26, 83, 135 y 25; `3a52b6a` 93, 26, 83, 140 y 26.
 - **Regresión:** las pruebas con que cerraron M1.2.1 y M1.2.2 siguen todas y pasan, con
@@ -379,7 +388,6 @@ Los puntos 3, 5, 7 y 8 de §7 siguen el diseño aprobado.
 
 ### 11.5 Limitaciones conocidas
 
-- **Windows** sin probar.
 - **Usos reales** de un recurso: hasta M1.3 el bloqueo se prueba con usos simulados.
 - **Costos con más de unas 16 cifras.** El trigger compara los costos con la precisión
   numérica de SQLite. Dos costos que solo difieren más allá de eso, por ejemplo
@@ -428,3 +436,21 @@ fallan.
 que el archivo no dice si un 0.00 lo capturó alguien o significaba «sin costo». NEODAPUS no
 lo supone: lo muestra como está. Si no debía tener costo, el usuario puede quitarlo donde no
 es obligatorio, y el historial lo anota.
+
+### 11.8 Validación en Windows
+
+Autorizada por Antonio el 24/12/2026, 05:13 UTC, solo sobre `revision/m1.2.3`.
+
+| Corrida | Commit | Resultado |
+|---|---|---|
+| [51515855336](https://github.com/JAAM08/NEODAPUS/actions/runs/51515855336) | `5b49b5b` | Windows, completo y correcto: 374 pruebas, 85 de 85 y 196 de 196. **Falló Clippy en Linux,** y por eso sus pruebas y su recorrido no corrieron |
+| [51516722660](https://github.com/JAAM08/NEODAPUS/actions/runs/51516722660) | `c1e5617` | **4 de 4 trabajos correctos** |
+
+**Qué falló.** Ni el programa ni una prueba: un aviso de estilo. La CI usa Clippy 1.100, más
+nuevo que el del equipo de desarrollo (1.97), y pide recorrer de otra forma los seis índices
+de la ficha (`dialogs/resource.rs`). Se cambiaron dos líneas; la ficha enseña y guarda lo
+mismo. Se repitió todo en Linux y en Windows.
+
+**Mensajes que no son fallas.** Al cerrar el recorrido en la pantalla virtual de Linux salen
+dos mensajes de X11 (`BadWindow`), después de terminar las comprobaciones. No salían en
+M1.2.2 ni salen en Windows. La causa no se investigó.

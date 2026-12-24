@@ -82,7 +82,7 @@ orden, cada una con la revisión de Antonio antes de la siguiente:
 |---|---|
 | M1.2.1 Modelo de datos, migraciones y tipos de archivo | **APROBADA Y CERRADA** (23/12/2026), `c494625` (`ENTREGA_M1.2.1.md`) |
 | M1.2.2 Tres monedas y fórmulas de costo | **APROBADA Y CERRADA** (23/12/2026), `89bf675` (`ENTREGA_M1.2.2.md`) |
-| M1.2.3 Ficha, alta, edición, estados y eliminación segura | Por revisar (`ENTREGA_M1.2.3.md`) |
+| M1.2.3 Ficha, alta, edición, estados y eliminación segura | Probada en Linux y Windows; falta la aprobación definitiva (`ENTREGA_M1.2.3.md`) |
 | M1.2.4 a M1.2.9 | Sin iniciar |
 
 ## M1.3 · Matrices y análisis de precios unitarios
