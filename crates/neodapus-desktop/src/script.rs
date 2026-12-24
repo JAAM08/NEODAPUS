@@ -79,6 +79,13 @@ pub enum Injected {
     Event(egui::Event),
     /// Pedir que se cierre la ventana, como con la X o Alt+F4.
     CloseWindow,
+    /// Preparar o anotar algo entre un clic y otro.
+    Call(fn(&mut crate::app::NeoApp, &Context)),
+    /// Arrastrar con el ratón el control marcado.
+    Drag {
+        key: String,
+        by: egui::Vec2,
+    },
     /// Clic con el botón principal en el centro del widget marcado. Si el
     /// widget aún no se dibuja o se está moviendo (una lista que se desplaza),
     /// espera hasta `tries` cuadros. Con `times` 2 es un doble clic sin mover el ratón.
@@ -97,6 +104,25 @@ pub fn feed(queue: &mut VecDeque<Injected>, ctx: &Context, input: &mut egui::Raw
     match next {
         Injected::Frame => {}
         Injected::Event(e) => input.events.push(e),
+        Injected::Call(_) => unreachable!("la aplicación las atiende antes"),
+        Injected::Drag { key, by } => {
+            let Some(from) = rect(ctx, &key).map(|r| r.center()) else {
+                tracing::warn!("prueba: no apareció el control «{key}»");
+                return true;
+            };
+            let button = |pos, pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            input.events.push(egui::Event::PointerMoved(from));
+            queue.push_front(Injected::Event(button(from + by, false)));
+            queue.push_front(Injected::Event(egui::Event::PointerMoved(from + by)));
+            queue.push_front(Injected::Event(egui::Event::PointerMoved(from + by * 0.5)));
+            queue.push_front(Injected::Event(button(from, true)));
+            queue.push_front(Injected::Frame);
+        }
         Injected::CloseWindow => {
             let window = input.viewports.entry(input.viewport_id).or_default();
             window.events.push(egui::ViewportEvent::Close);

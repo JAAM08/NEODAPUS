@@ -7,6 +7,7 @@
 mod actions;
 mod app;
 mod dialogs;
+mod drafts;
 mod icons;
 mod screenshot;
 mod script;

@@ -45,6 +45,8 @@ pub struct NeoApp {
     pub palette: Palette,
     /// Acción pendiente de confirmar porque hay cambios sin guardar.
     pub confirm_discard: Option<Action>,
+    /// Lo no aplicado se descartó en la pregunta y falta contestar la de guardar.
+    pub drafts_discarded: bool,
     pub(crate) allow_close: bool,
     last_title: String,
     pub screenshot: Option<ScreenshotScript>,
@@ -96,6 +98,7 @@ impl NeoApp {
             search_query: String::new(),
             focus_search: false,
             confirm_discard: None,
+            drafts_discarded: false,
             allow_close: false,
             last_title: String::new(),
             screenshot: opts
@@ -303,6 +306,7 @@ impl NeoApp {
     fn replace_session(&mut self, session: Session, path: Option<&Path>) {
         self.session = Some(session);
         self.views = ViewStates::default();
+        self.dialogs.project = None;
         self.close_project_views();
         if let Some(p) = path {
             self.prefs.push_recent(p.to_path_buf());
@@ -351,7 +355,7 @@ impl NeoApp {
 
     /// Si al dejar la obra se perdería algo: cambios sin guardar o una celda abierta que
     /// no se puede aceptar.
-    fn would_lose_work(&mut self) -> bool {
+    pub fn would_lose_work(&mut self) -> bool {
         !self.accept_open_cell() || self.is_dirty()
     }
 
@@ -376,7 +380,14 @@ impl NeoApp {
         };
         match result {
             Ok(path) => {
-                self.log.success(format!("Obra guardada en {}", path.display()));
+                // «Guardada» no incluye lo que se escribió y no se ha aplicado (N-02).
+                match self.drafts_text().filter(|_| !self.drafts_discarded) {
+                    Some(left) => self.log.warn(format!(
+                        "Obra guardada en {}, pero falta aplicar: {left}. Eso no está en el archivo.",
+                        path.display()
+                    )),
+                    None => self.log.success(format!("Obra guardada en {}", path.display())),
+                }
                 self.prefs.push_recent(path);
                 true
             }
@@ -544,11 +555,7 @@ impl NeoApp {
     // ------------------------------------------------------------------ despacho
 
     pub fn dispatch(&mut self, ctx: &egui::Context, action: Action) {
-        if action.discards_project() && self.would_lose_work() {
-            if self.confirm_discard.is_none() {
-                self.confirm_discard = Some(action);
-                self.dialogs.confirm_open = true;
-            }
+        if action.discards_project() && self.asks_before_leaving(action.clone()) {
             return;
         }
         self.run(ctx, action);
@@ -1105,7 +1112,7 @@ impl NeoApp {
     fn handle_shortcuts(&mut self, ctx: &egui::Context) {
         use egui::{Key, KeyboardShortcut as K, Modifiers as M};
         // Con una ficha o su diálogo abiertos, las teclas son suyas.
-        if self.dialogs.resource.is_open() || self.dialogs.currency.is_some() {
+        if self.dialogs.resource.is_open() || self.dialogs.currency.is_some() || self.dialogs.drafts.is_some() {
             return;
         }
         let text_focus = ctx.memory(|m| m.focused().is_some()) && ctx.egui_wants_keyboard_input();
@@ -1176,6 +1183,10 @@ impl eframe::App for NeoApp {
     /// La prueba de uso entrega aquí sus teclas, como si las escribiera una
     /// persona: pasan por la misma entrada de egui que el teclado real.
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        while let Some(crate::script::Injected::Call(f)) = self.injected.front().cloned() {
+            self.injected.pop_front();
+            f(self, ctx);
+        }
         if crate::script::feed(&mut self.injected, ctx, raw_input) {
             raw_input.focused = true;
         }
@@ -1192,12 +1203,8 @@ impl eframe::App for NeoApp {
             if form {
                 // La ficha hace su propia pregunta; al contestarla se puede cerrar.
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            } else if self.would_lose_work() {
+            } else if self.asks_before_leaving(Action::Exit) {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-                if self.confirm_discard.is_none() {
-                    self.confirm_discard = Some(Action::Exit);
-                    self.dialogs.confirm_open = true;
-                }
             }
         }
 
@@ -1243,6 +1250,9 @@ impl eframe::App for NeoApp {
         {
             self.log.success("Datos de la obra actualizados.");
         }
+        if let Some(answer) = self.dialogs.take_drafts_answer() {
+            self.drafts_answered(&ctx, answer);
+        }
         if let Some(answer) = self.dialogs.take_confirm() {
             let pending = self.confirm_discard.take();
             if let Some(action) = pending {
@@ -1256,6 +1266,7 @@ impl eframe::App for NeoApp {
                     crate::dialogs::ConfirmAnswer::Cancel => {}
                 }
             }
+            self.drafts_discarded = false;
         }
 
         let title = self.window_title();

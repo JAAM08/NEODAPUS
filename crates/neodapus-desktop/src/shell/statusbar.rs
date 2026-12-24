@@ -31,11 +31,14 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
         direct: String,
         file: Option<(String, String)>,
     }
+    let pending = !app.drafts().is_empty();
     let info = app.session.as_ref().map(|s| {
         let chip = if s.doc().info.is_demo {
             ("DEMOSTRACIÓN · datos ficticios", pal.warn, pal.warn_soft)
         } else if s.is_dirty() {
             ("Cambios sin guardar", pal.warn, pal.warn_soft)
+        } else if pending {
+            ("Cambios sin aplicar", pal.warn, pal.warn_soft)
         } else {
             ("Guardado", pal.ok, pal.surface_alt)
         };
@@ -92,6 +95,7 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
                             ui.label(RichText::new("Sin obra abierta").color(pal.text_muted));
                         }
                         Some(i) => {
+                            crate::script::mark(ui.ctx(), format!("estado.{}", i.chip.0), ui.max_rect());
                             status_chip(ui, i.chip.0, i.chip.1, i.chip.2);
                             let (glyph, color, text) = if i.errors > 0 {
                                 (Icon::Error, pal.error, format!("{} error(es) · {} aviso(s)", i.errors, i.warns))

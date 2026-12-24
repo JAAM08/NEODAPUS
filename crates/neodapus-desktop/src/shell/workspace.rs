@@ -68,6 +68,7 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
     egui::CentralPanel::default().frame(egui::Frame::new().fill(pal.app_bg).inner_margin(egui::Margin::same(2))).show(
         ui,
         |ui| {
+            crate::script::mark(ui.ctx(), "vistas", ui.max_rect());
             if dock.iter_all_tabs().next().is_none() {
                 ui.centered_and_justified(|ui| {
                     ui.label(

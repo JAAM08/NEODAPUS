@@ -20,6 +20,7 @@ pub fn edit(st: &mut CostFormulasState, doc: &ProjectDocument, kind: ResourceKin
     let same_kind = st.editing.is_some_and(|(k, _)| k == kind);
     st.editing = Some((kind, part));
     st.text = doc.catalog.formulas.get(kind, part).unwrap_or_default().to_string();
+    st.original = st.text.clone();
     (st.request_focus, st.fresh) = (true, true);
     if !same_kind {
         // La prueba empieza con el primer recurso de la naturaleza que tenga precio.
@@ -39,7 +40,7 @@ pub fn load_sample(st: &mut CostFormulasState, r: Option<&neodapus_domain::Resou
     st.indices = std::array::from_fn(|i| text(r.and_then(|r| r.indices[i])));
 }
 
-fn part_label(part: CostPart) -> &'static str {
+pub fn part_label(part: CostPart) -> &'static str {
     match part {
         CostPart::National => "Fórmula nacional",
         CostPart::Foreign => "Fórmula extranjera",

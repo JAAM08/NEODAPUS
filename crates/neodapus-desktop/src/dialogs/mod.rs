@@ -12,6 +12,7 @@ use neodapus_app::{APP_DISPLAY_NAME, APP_TECHNICAL_NAME, DEVELOPMENT_STAGE, PROJ
 use neodapus_domain::ProjectInfo;
 
 use crate::app::NeoApp;
+use crate::drafts::{DraftsAnswer, DraftsPrompt};
 
 pub use currency::CurrencyDialog;
 pub use open::OpenDialog;
@@ -64,6 +65,9 @@ pub struct Dialogs {
     pub shortcuts: bool,
     pub confirm_open: bool,
     confirm_result: Option<ConfirmAnswer>,
+    /// Pregunta de lo escrito y no aplicado.
+    pub drafts: Option<DraftsPrompt>,
+    drafts_result: Option<DraftsAnswer>,
     /// Obra que se va a enviar a la papelera, en espera de confirmación.
     pub delete_project: Option<std::path::PathBuf>,
 }
@@ -84,6 +88,9 @@ impl Dialogs {
     }
     pub fn take_project_params(&mut self) -> Option<neodapus_app::Command> {
         self.project_result.take()
+    }
+    pub fn take_drafts_answer(&mut self) -> Option<DraftsAnswer> {
+        self.drafts_result.take()
     }
     pub fn take_confirm(&mut self) -> Option<ConfirmAnswer> {
         self.confirm_result.take()
@@ -129,6 +136,7 @@ pub fn show(app: &mut NeoApp, ctx: &egui::Context) {
     }
     sheet::show(app, ctx);
     resource::show(app, ctx);
+    drafts(app, ctx);
     confirm(app, ctx);
     confirm_delete(app, ctx);
     about(app, ctx);
@@ -394,6 +402,44 @@ fn explosion(app: &mut NeoApp, ctx: &egui::Context) {
     }
 }
 
+/// «Cambios sin aplicar»: lo escrito que todavía no está en la obra.
+fn drafts(app: &mut NeoApp, ctx: &egui::Context) {
+    let Some(prompt) = &app.dialogs.drafts else { return };
+    let pal = app.palette;
+    let names: Vec<String> = app.drafts().iter().map(|d| app.draft_label(d)).collect();
+    let mut answer = None;
+    egui::Modal::new(egui::Id::unique("drafts_prompt")).show(ctx, |ui| {
+        ui.set_width(440.0);
+        ui.heading("Cambios sin aplicar");
+        ui.label("Escribió esto y todavía no lo aplica. No está en la obra ni en el archivo:");
+        for n in &names {
+            ui.label(RichText::new(format!("• {n}")).strong());
+        }
+        if let Some(e) = &prompt.error {
+            ui.add_space(4.0);
+            ui.label(RichText::new(format!("No se aplicó nada. {e}")).color(pal.error));
+        }
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            for (label, key, a) in [
+                ("Aplicar", "borradores.aplicar", DraftsAnswer::Apply),
+                ("Descartar", "borradores.descartar", DraftsAnswer::Discard),
+                ("Cancelar", "borradores.cancelar", DraftsAnswer::Cancel),
+            ] {
+                let r = ui.button(label);
+                crate::script::mark(ui.ctx(), key, r.rect);
+                if r.clicked() {
+                    answer = Some(a);
+                }
+            }
+        });
+        if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+            answer = Some(DraftsAnswer::Cancel);
+        }
+    });
+    app.dialogs.drafts_result = answer;
+}
+
 fn confirm(app: &mut NeoApp, ctx: &egui::Context) {
     if !app.dialogs.confirm_open {
         return;
@@ -406,7 +452,9 @@ fn confirm(app: &mut NeoApp, ctx: &egui::Context) {
         ui.label(format!("La obra «{name}» tiene cambios sin guardar. ¿Desea guardarlos antes de continuar?"));
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            if ui.button("Guardar").clicked() {
+            let save = ui.button("Guardar");
+            crate::script::mark(ui.ctx(), "cambios.guardar", save.rect);
+            if save.clicked() {
                 answer = Some(ConfirmAnswer::Save);
             }
             let discard = ui.button("No guardar");

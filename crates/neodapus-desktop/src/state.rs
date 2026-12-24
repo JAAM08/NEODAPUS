@@ -458,8 +458,8 @@ pub struct ViewStates {
     pub grouped_filter: String,
     /// Ficha activa del desglose (None = todos los tipos de insumo).
     pub breakdown_kind: Option<ResourceKind>,
-    /// Nota en edición en el panel contextual: (elemento, texto).
-    pub notes: Option<(NodeId, String)>,
+    /// Nota en edición en el panel contextual.
+    pub notes: Option<crate::drafts::NoteDraft>,
     pub catalogs: HashMap<ResourceKind, CatalogViewState>,
     /// Selección de «Todos los insumos».
     pub all_resources: CatalogViewState,
@@ -479,6 +479,8 @@ pub struct ViewStates {
 pub struct CostFormulasState {
     pub editing: Option<(ResourceKind, CostPart)>,
     pub text: String,
+    /// La fórmula que tenía la obra al empezar.
+    pub original: String,
     pub request_focus: bool,
     /// Se acaba de elegir otra fórmula.
     pub fresh: bool,

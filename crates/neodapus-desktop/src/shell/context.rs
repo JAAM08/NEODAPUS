@@ -7,6 +7,7 @@ use neodapus_domain::{NodeField, NodeValue};
 
 use crate::actions::Action;
 use crate::app::NeoApp;
+use crate::drafts::NoteDraft;
 use crate::state::ContextTab;
 use crate::widgets::stage_badge;
 
@@ -25,6 +26,8 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
                 .stroke(egui::Stroke::new(1.0, pal.border)),
         )
         .show(ui, |ui| {
+            let edge = egui::pos2(ui.max_rect().center().x, ui.max_rect().top() - 6.0);
+            crate::script::mark(ui.ctx(), "panel.borde", egui::Rect::from_center_size(edge, egui::Vec2::ZERO));
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
                 for t in ContextTab::ALL {
@@ -38,7 +41,9 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
                     if t == ContextTab::Messages && app.log.unread() > 0 && app.prefs.context_tab != t {
                         label = format!("{label} •");
                     }
-                    if ui.selectable_label(app.prefs.context_tab == t, RichText::new(label).size(11.5)).clicked() {
+                    let r = ui.selectable_label(app.prefs.context_tab == t, RichText::new(label).size(11.5));
+                    crate::script::mark(ui.ctx(), format!("panel.{}", t.label()), r.rect);
+                    if r.clicked() {
                         app.prefs.context_tab = t;
                     }
                 }
@@ -51,20 +56,26 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
                 });
             });
             ui.separator();
+            // El contenido se desplaza dentro de lo que queda del panel: si lo rebasara, el
+            // panel crecería sobre el área de vistas y sus pestañas quedarían tapadas (N-03).
+            let height = ui.available_height();
             match app.prefs.context_tab {
-                ContextTab::Breakdown => breakdown(app, ui),
+                ContextTab::Breakdown => scroll().show(ui, |ui| breakdown(app, ui, height)).inner,
                 ContextTab::Detail => detail(app, ui),
-                ContextTab::Takeoff => pending(
-                    app,
-                    ui,
-                    neodapus_app::Stage::M1_9,
-                    "Números generadores del concepto: operaciones lineales, áreas, volúmenes y piezas.",
-                ),
-                ContextTab::Notes => notes(app, ui),
+                ContextTab::Takeoff => {
+                    let what = "Números generadores del concepto: operaciones lineales, áreas, volúmenes y piezas.";
+                    scroll().show(ui, |ui| pending(app, ui, neodapus_app::Stage::M1_9, what));
+                }
+                ContextTab::Notes => scroll().show(ui, |ui| notes(app, ui)).inner,
                 ContextTab::Validation => validation(app, ui),
                 ContextTab::Messages => messages(app, ui),
             }
         });
+}
+
+/// Desplazamiento vertical que cabe en cualquier alto.
+fn scroll() -> egui::ScrollArea {
+    egui::ScrollArea::vertical().auto_shrink([false, false]).min_scrolled_height(0.0)
 }
 
 fn pending(app: &NeoApp, ui: &mut egui::Ui, stage: neodapus_app::Stage, what: &str) {
@@ -93,7 +104,7 @@ fn detail(app: &mut NeoApp, ui: &mut egui::Ui) {
     let depth = s.doc().budget.depth(id);
     let t = s.totals();
     let r = info.rounding;
-    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+    scroll().show(ui, |ui| {
         Grid::new("detail_grid").num_columns(4).spacing([16.0, 3.0]).striped(false).show(ui, |ui| {
             let kind = if n.is_group() { info.level_label(depth).to_string() } else { "Concepto".to_string() };
             let k = |ui: &mut egui::Ui, s: &str| {
@@ -145,22 +156,26 @@ fn notes(app: &mut NeoApp, ui: &mut egui::Ui) {
         return;
     };
     let text_id = egui::Id::unique("notas_del_renglon");
-    if app.views.notes.as_ref().is_none_or(|(nid, _)| *nid != id) {
+    // Otro renglón, o la nota cambió por fuera (deshacer) sin nada escrito aquí.
+    if app.views.notes.as_ref().is_none_or(|n| n.id != id || (n.text == n.original && n.original != current)) {
         crate::widgets::forget_undo(ui.ctx(), text_id);
-        app.views.notes = Some((id, current.clone()));
+        app.views.notes = Some(NoteDraft { id, text: current.clone(), original: current.clone() });
     }
     let mut save = false;
-    if let Some((_, buf)) = app.views.notes.as_mut() {
-        ui.add(
+    if let Some(NoteDraft { text: buf, .. }) = app.views.notes.as_mut() {
+        let r = ui.add(
             egui::TextEdit::multiline(buf)
                 .id(text_id)
                 .desired_rows(4)
                 .desired_width(f32::INFINITY)
                 .hint_text("Notas del renglón (se guardan con la obra)"),
         );
+        crate::script::mark(ui.ctx(), "notas.texto", r.rect);
         ui.horizontal(|ui| {
             let changed = *buf != current;
-            if ui.add_enabled(changed, egui::Button::new("Aplicar nota")).clicked() {
+            let apply = ui.add_enabled(changed, egui::Button::new("Aplicar nota"));
+            crate::script::mark(ui.ctx(), "notas.aplicar", apply.rect);
+            if apply.clicked() {
                 save = true;
             }
             if ui.add_enabled(changed, egui::Button::new("Descartar")).clicked() {
@@ -171,8 +186,13 @@ fn notes(app: &mut NeoApp, ui: &mut egui::Ui) {
             }
         });
     }
-    if save && let Some((nid, buf)) = app.views.notes.clone() {
-        app.execute(Command::SetField { id: nid, field: NodeField::Notes, value: NodeValue::Text(buf) });
+    if save
+        && let Some(n) = app.views.notes.clone()
+        && app
+            .execute(Command::SetField { id, field: NodeField::Notes, value: NodeValue::Text(n.text.clone()) })
+            .is_some()
+    {
+        app.views.notes = Some(NoteDraft { original: n.text.clone(), ..n });
     }
 }
 
@@ -189,7 +209,7 @@ fn validation(app: &mut NeoApp, ui: &mut egui::Ui) {
         return;
     }
     let mut goto = None;
-    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+    scroll().show(ui, |ui| {
         for issue in s.issues() {
             let (g, c) = match issue.severity {
                 Severity::Error => (crate::icons::Icon::Error, pal.error),
@@ -222,7 +242,7 @@ fn messages(app: &mut NeoApp, ui: &mut egui::Ui) {
             app.log.clear();
         }
     });
-    egui::ScrollArea::vertical().auto_shrink([false, false]).stick_to_bottom(true).show(ui, |ui| {
+    scroll().stick_to_bottom(true).show(ui, |ui| {
         for m in app.log.items() {
             let c = match m.level {
                 MessageLevel::Error => pal.error,
@@ -242,7 +262,7 @@ fn messages(app: &mut NeoApp, ui: &mut egui::Ui) {
 /// Desglose del concepto activo: fichas por tipo de insumo con su subtotal y
 /// la tabla de insumos de la matriz. En M1.0 no hay matrices: se muestra la
 /// estructura sin cifras y el precio unitario capturado del concepto.
-fn breakdown(app: &mut NeoApp, ui: &mut egui::Ui) {
+fn breakdown(app: &mut NeoApp, ui: &mut egui::Ui, height: f32) {
     use crate::icons::{self, Icon};
     use neodapus_domain::ResourceKind as K;
     let pal = app.palette;
@@ -331,8 +351,11 @@ fn breakdown(app: &mut NeoApp, ui: &mut egui::Ui) {
 
     // Tabla de insumos de la matriz (estructura de M1.3, vacía en M1.0).
     use egui_extras::{Column, TableBuilder};
+    let table = (height - ui.min_rect().height() - 30.0).max(40.0);
     TableBuilder::new(ui)
         .id_salt("breakdown_table")
+        .min_scrolled_height(0.0)
+        .max_scroll_height(table)
         .striped(true)
         .resizable(true)
         .auto_shrink([false, false])

@@ -28,6 +28,7 @@ use crate::actions::Action;
 use crate::app::NeoApp;
 use crate::screenshot::{Setup, Step, check};
 use crate::script::Injected;
+use crate::state::ContextTab;
 
 type C = Vec<(String, bool)>;
 
@@ -214,6 +215,26 @@ pub fn steps() -> (Vec<Step>, Vec<Option<Setup>>) {
         ("u99_doble_clic_de_regreso", sheet_twice, sheet_twice_check),
         ("u100_columnas_en_un_catalogo", catalog_columns, catalog_columns_check),
         ("u101_columnas_en_la_hoja", |_, _, _| {}, sheet_columns_check),
+        ("u102_deshacer_en_las_notas", undo_in_notes, undo_in_notes_check),
+        ("u103_deshacer_en_las_formulas", undo_in_formulas, undo_in_formulas_check),
+        ("u104_panel_a_1366x768", panel_small, panel_small_check),
+        ("u105_panel_nota_con_el_raton", panel_note, panel_note_check),
+        ("u106_panel_al_minimo", panel_lowest, panel_lowest_check),
+        ("u107_borrador_ninguno", no_drafts, no_drafts_check),
+        ("u108_borrador_nota_pregunta", draft_asks::<0>, draft_asks_check::<0>),
+        ("u109_borrador_nota_cancelar_y_aplicar", draft_applies::<0>, draft_applies_check::<0>),
+        ("u110_borrador_nota_descartar", draft_discards::<0>, draft_discards_check::<0>),
+        ("u111_borrador_formula_pregunta", draft_asks::<1>, draft_asks_check::<1>),
+        ("u112_borrador_formula_cancelar_y_aplicar", draft_applies::<1>, draft_applies_check::<1>),
+        ("u113_borrador_formula_descartar", draft_discards::<1>, draft_discards_check::<1>),
+        ("u114_borrador_parametros_pregunta", draft_asks::<2>, draft_asks_check::<2>),
+        ("u115_borrador_parametros_cancelar_y_aplicar", draft_applies::<2>, draft_applies_check::<2>),
+        ("u116_borrador_parametros_descartar", draft_discards::<2>, draft_discards_check::<2>),
+        ("u117_borradores_guardar", drafts_save, drafts_save_check),
+        ("u118_borradores_dato_invalido", drafts_invalid, drafts_invalid_check),
+        ("u119_borradores_formula_invalida", drafts_bad_formula, drafts_bad_formula_check),
+        ("u120_borradores_aplicar_todos", drafts_apply_all, drafts_apply_all_check),
+        ("u121_borradores_descartar_y_arrepentirse", drafts_second_thoughts, drafts_second_thoughts_check),
     ];
     let mut steps = Vec::new();
     let mut verifies = Vec::new();
@@ -2571,4 +2592,422 @@ fn catalog_columns_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
 fn sheet_columns_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
     check(c, "F-25: en la hoja, Vista › Columnas sigue funcionando", app.dialogs.sheet.columns.take().is_some());
     click(app, "cinta.Principal");
+}
+
+// ------------------------------ 102 y 103. los otros dos lugares de F-01 (N-04)
+
+fn undo_in_notes(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    app.dispatch(ctx, Action::OpenView(ViewId::BudgetSheet));
+    app.prefs.show_context = true;
+    app.prefs.context_tab = ContextTab::Notes;
+    let concepts: Vec<_> =
+        app.session.as_ref().map(|s| s.doc().budget.concepts().iter().map(|n| n.id).collect()).unwrap_or_default();
+    app.views.budget.select_only(concepts[0]);
+    idle(app, 5);
+    type_field(app, "notas.texto", "Nota del primero");
+    // Un segundo quieto: es cuando el cuadro de texto guarda lo escrito para deshacer.
+    app.injected.push_back(Injected::Call(|_, _| std::thread::sleep(std::time::Duration::from_millis(1100))));
+    idle(app, 5);
+    click(app, "notas.aplicar");
+}
+
+fn undo_in_notes_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let concepts: Vec<_> = app
+        .session
+        .as_ref()
+        .map(|s| s.doc().budget.concepts().iter().map(|n| (n.id, n.notes.clone())).collect())
+        .unwrap_or_default();
+    check(c, "Notas: la nota del primer concepto se aplica", concepts[0].1 == "Nota del primero");
+    app.views.budget.select_only(concepts[1].0);
+    idle(app, 5);
+    click(app, "notas.texto");
+    push(app, key(Key::Z, ctrl()));
+    idle(app, 5);
+}
+
+fn undo_in_formulas(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    let second = app.views.notes.as_ref().map(|n| n.text.clone());
+    check(c, "F-01: Ctrl+Z en la nota de un renglón no trae la de otro", second.as_deref() == Some(""));
+    app.dispatch(ctx, Action::OpenView(ViewId::CostFormulas));
+    idle(app, 5);
+    click(app, "formulas.material.nacional");
+    type_field(app, "formulas.texto", "costo * 2");
+    click(app, "formulas.guardar");
+    click(app, "formulas.material.extranjera");
+    click(app, "formulas.texto");
+    push(app, key(Key::Z, ctrl()));
+    idle(app, 5);
+}
+
+fn undo_in_formulas_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let saved = app.session.as_ref().is_some_and(|s| {
+        s.doc().catalog.formulas.get(ResourceKind::Material, CostPart::National).is_some_and(|f| f == "costo * 2")
+    });
+    let st = &app.views.cost_formulas;
+    let foreign = st.editing == Some((ResourceKind::Material, CostPart::Foreign));
+    check(c, "F-01: Ctrl+Z en una fórmula general no trae la de otra", saved && foreign && st.text.is_empty());
+    app.views.cost_formulas.editing = None;
+}
+
+// ------------------------------ 104 a 106. panel inferior en pantallas bajas (N-03)
+
+/// Por cada pestaña del panel: si el clic la abrió y si las seis se veían antes (con
+/// «Desglose», la más alta) y después (con ella abierta).
+static REACHED: Mutex<Vec<(ContextTab, bool, bool)>> = Mutex::new(Vec::new());
+
+fn click_panel_tabs(app: &mut NeoApp) {
+    REACHED.lock().expect("estado de la prueba").clear();
+    for t in ContextTab::ALL {
+        app.injected.push_back(Injected::Call(|app, _| app.prefs.context_tab = ContextTab::Breakdown));
+        idle(app, 15);
+        app.injected.push_back(Injected::Call(|_, ctx| {
+            let mut g = REACHED.lock().expect("estado de la prueba");
+            let t = ContextTab::ALL[g.len()];
+            g.push((t, false, panel_tabs_in_view(ctx)));
+        }));
+        click(app, &format!("panel.{}", t.label()));
+        idle(app, 15);
+        app.injected.push_back(Injected::Call(|app, ctx| {
+            let mut g = REACHED.lock().expect("estado de la prueba");
+            let last = g.last_mut().expect("anotada antes del clic");
+            last.1 = app.prefs.context_tab == last.0;
+            last.2 &= panel_tabs_in_view(ctx);
+        }));
+    }
+}
+
+/// Comprueba que cada pestaña se vio y se abrió con el clic.
+fn check_panel_tabs(c: &mut C, when: &str) {
+    let g = REACHED.lock().expect("estado de la prueba");
+    let all = g.len() == ContextTab::ALL.len();
+    check(c, format!("N-03: {when} las seis pestañas del panel se ven completas"), all && g.iter().all(|t| t.2));
+    check(c, format!("N-03: {when} cada pestaña se abre con un clic"), all && g.iter().all(|t| t.1));
+}
+
+/// Un control del panel, completo: dentro de la ventana y sin que el área de vistas, que
+/// se dibuja después, lo tape.
+fn in_view(ctx: &egui::Context, key: &str) -> bool {
+    let at = |key: &str| crate::script::last_rect(ctx, key);
+    let free = |r: egui::Rect| at("vistas").is_some_and(|v| v.bottom() <= r.top() + 0.5);
+    at(key).is_some_and(|r| ctx.content_rect().contains_rect(r) && free(r))
+}
+
+fn panel_tabs_in_view(ctx: &egui::Context) -> bool {
+    ContextTab::ALL.iter().all(|t| in_view(ctx, &format!("panel.{}", t.label())))
+}
+
+fn low_screen(ctx: &egui::Context) {
+    ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(1366.0, 768.0)));
+}
+
+fn panel_small(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    low_screen(ctx);
+    app.dispatch(ctx, Action::OpenView(ViewId::BudgetSheet));
+    app.prefs.show_context = true;
+    app.prefs.context_tab = ContextTab::Breakdown;
+    idle(app, 20);
+    click_panel_tabs(app);
+}
+
+fn panel_small_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    let size = ctx.content_rect().size();
+    check(c, "Panel inferior: la ventana mide 1366 × 768", (size - egui::vec2(1366.0, 768.0)).length() < 2.0);
+    check_panel_tabs(c, "a 1366 × 768");
+    app.prefs.context_tab = ContextTab::Breakdown;
+    idle(app, 5);
+}
+
+fn panel_note(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    low_screen(ctx);
+    idle(app, 20);
+    let first = app.session.as_ref().and_then(|s| s.doc().budget.concepts().first().map(|n| n.id));
+    app.views.budget.select_only(first.expect("la obra tiene conceptos"));
+    click(app, "panel.Notas");
+    type_field(app, "notas.texto", "Nota escrita a 1366 × 768");
+    click(app, "notas.aplicar");
+}
+
+fn panel_note_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    let note = app.session.as_ref().and_then(|s| s.doc().budget.concepts().first().map(|n| n.notes.clone()));
+    let button = in_view(ctx, "notas.aplicar") && in_view(ctx, "notas.texto") && panel_tabs_in_view(ctx);
+    check(
+        c,
+        "N-03: a 1366 × 768 se abre Notas, se escribe y se aplica con el ratón",
+        note.as_deref() == Some("Nota escrita a 1366 × 768") && button,
+    );
+}
+
+/// Arrastrar el borde del panel hasta abajo: ni así se tapan las pestañas.
+fn panel_lowest(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    low_screen(ctx);
+    app.prefs.context_tab = ContextTab::Breakdown;
+    idle(app, 20);
+    app.injected.push_back(Injected::Drag { key: "panel.borde".into(), by: egui::vec2(0.0, 400.0) });
+    idle(app, 10);
+    click_panel_tabs(app);
+}
+
+fn panel_lowest_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check_panel_tabs(c, "con el panel al mínimo");
+    app.prefs.context_tab = ContextTab::Breakdown;
+}
+
+// ------------------------------ 107 a 121. cerrar con cambios sin aplicar (N-02)
+
+/// Los tres lugares: la nota de un renglón, una fórmula general y Parámetros.
+const DRAFTS: [&str; 3] = ["Nota de «Primero, sin Enter»", "Fórmula nacional de Materiales", "Parámetros del proyecto"];
+
+fn reopen_resources(app: &mut NeoApp, ctx: &egui::Context) {
+    if app.session.is_none() {
+        app.dispatch(ctx, Action::OpenPath(resources_path()));
+        idle(app, 5);
+    }
+}
+
+fn first_concept(app: &NeoApp) -> Option<neodapus_domain::NodeId> {
+    app.session.as_ref()?.doc().budget.concepts().first().map(|n| n.id)
+}
+
+/// Escribe en el lugar `n` sin aplicarlo, con el ratón y el teclado.
+fn write_draft(app: &mut NeoApp, ctx: &egui::Context, n: usize, text: &str) {
+    match n {
+        0 => {
+            app.dispatch(ctx, Action::OpenView(ViewId::BudgetSheet));
+            app.views.budget.select_only(first_concept(app).expect("la obra tiene conceptos"));
+            idle(app, 10);
+            click(app, "panel.Notas");
+            type_field(app, "notas.texto", text);
+        }
+        1 => {
+            app.injected.push_back(Injected::Call(|app, ctx| {
+                app.dispatch(ctx, Action::OpenView(ViewId::CostFormulas));
+            }));
+            idle(app, 5);
+            click(app, "formulas.material.nacional");
+            type_field(app, "formulas.texto", text);
+        }
+        _ => {
+            open_params(app);
+            click(app, "datos.Información financiera");
+            type_field(app, "datos.campo.tax", text);
+        }
+    }
+}
+
+/// Lo que hay de cada lugar en una obra.
+fn applied(d: &ProjectDocument, n: usize) -> String {
+    match n {
+        0 => d.budget.concepts().first().map(|n| n.notes.clone()).unwrap_or_default(),
+        1 => d.catalog.formulas.get(ResourceKind::Material, CostPart::National).unwrap_or_default().to_string(),
+        _ => d.info.financial.tax_rate.0.to_string(),
+    }
+}
+
+fn applied_now(app: &NeoApp, n: usize) -> String {
+    app.session.as_ref().map(|s| applied(s.doc(), n)).unwrap_or_default()
+}
+
+fn close_window(app: &mut NeoApp) {
+    app.injected.push_back(Injected::CloseWindow);
+    idle(app, 5);
+}
+
+fn close_project(app: &mut NeoApp) {
+    app.injected.push_back(Injected::Call(|app, ctx| app.dispatch(ctx, Action::CloseProject)));
+    idle(app, 5);
+}
+
+fn pending(app: &NeoApp) -> Vec<String> {
+    app.drafts().iter().map(|d| app.draft_label(d)).collect()
+}
+
+/// Con el editor de fórmulas y Parámetros abiertos sin cambiar nada no hay qué preguntar.
+fn no_drafts(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    app.dispatch(ctx, Action::OpenView(ViewId::CostFormulas));
+    app.prefs.context_tab = ContextTab::Notes;
+    click(app, "formulas.material.nacional");
+    open_params(app);
+    for section in [
+        "Concursante",
+        "Cliente",
+        "Licitación",
+        "Información financiera",
+        "Cálculos",
+        "Explosión y suministros",
+        "Monedas",
+        "Maquinaria y equipo",
+        "Niveles de agrupación",
+        "Datos del contrato",
+        "Convenios",
+        "Firmas",
+        "Obra",
+    ] {
+        click(app, &format!("datos.{section}"));
+    }
+}
+
+fn no_drafts_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let open = app.dialogs.project.is_some() && app.views.cost_formulas.editing.is_some();
+    check(c, "N-02: ver una nota, una fórmula y Parámetros sin cambiarlos no cuenta como pendiente", {
+        open && app.drafts().is_empty()
+    });
+    click(app, "datos.cancelar");
+    push(app, key(Key::S, ctrl()));
+}
+
+const FIRST: [&str; 3] = ["Nota aplicada al cerrar", "costo * 3", "8"];
+
+fn draft_asks<const N: usize>(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    reopen_resources(app, ctx);
+    write_draft(app, ctx, N, FIRST[N]);
+    close_window(app);
+}
+
+fn draft_asks_check<const N: usize>(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(
+        c,
+        format!("N-02: cerrar NEODAPUS con «{}» sin aplicar pregunta y dice qué es", DRAFTS[N]),
+        app.dialogs.drafts.is_some() && pending(app) == [DRAFTS[N]] && !app.is_dirty(),
+    );
+}
+
+fn draft_applies<const N: usize>(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    click(app, "borradores.cancelar");
+    app.injected.push_back(Injected::Call(|app, _| {
+        let kept = app.session.is_some() && app.dialogs.drafts.is_none() && app.drafts().len() == 1;
+        *CANCELLED.lock().expect("estado de la prueba") = kept;
+    }));
+    // Otra vez, y ahora se aplica; como la obra cambió, se pregunta si se guarda.
+    close_project(app);
+    click(app, "borradores.aplicar");
+    click(app, "cambios.guardar");
+}
+
+static CANCELLED: Mutex<bool> = Mutex::new(false);
+
+fn draft_applies_check<const N: usize>(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let kept = *CANCELLED.lock().expect("estado de la prueba");
+    check(c, format!("N-02: «{}»: Cancelar deja todo abierto y lo escrito en su lugar", DRAFTS[N]), kept);
+    check(
+        c,
+        format!("N-02: «{}»: Aplicar y Guardar lo dejan en el archivo", DRAFTS[N]),
+        app.session.is_none() && applied(&on_disk(app), N) == FIRST[N],
+    );
+}
+
+fn draft_discards<const N: usize>(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    reopen_resources(app, ctx);
+    write_draft(app, ctx, N, ["Nota que se descarta", "costo * 4", "11"][N]);
+    close_project(app);
+    click(app, "borradores.descartar");
+}
+
+fn draft_discards_check<const N: usize>(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(
+        c,
+        format!("N-02: «{}»: Descartar cierra y el archivo queda como estaba", DRAFTS[N]),
+        app.session.is_none() && app.dialogs.project.is_none() && applied(&on_disk(app), N) == FIRST[N],
+    );
+}
+
+const SECOND: [&str; 3] = ["Segunda nota", "costo * 5", "12"];
+
+/// Ctrl+S con los tres lugares sin aplicar.
+fn drafts_save(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    reopen_resources(app, ctx);
+    for (n, text) in SECOND.iter().enumerate() {
+        write_draft(app, ctx, n, text);
+    }
+    push(app, key(Key::S, ctrl()));
+    idle(app, 5);
+}
+
+fn drafts_save_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    let last = app.log.last().cloned();
+    let warned = last
+        .is_some_and(|m| m.level == neodapus_app::MessageLevel::Warning && DRAFTS.iter().all(|d| m.text.contains(d)));
+    check(c, "N-02: Ctrl+S con cambios sin aplicar no dice solo «guardada»: nombra los tres", warned);
+    check(
+        c,
+        "N-02: después de guardar los tres siguen escritos y la barra dice «Cambios sin aplicar»",
+        pending(app).len() == 3 && !app.is_dirty() && crate::script::was_drawn(ctx, "estado.Cambios sin aplicar"),
+    );
+}
+
+/// Un dato que no es válido en Parámetros.
+fn drafts_invalid(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    type_field(app, "datos.campo.tax", "doce");
+    close_window(app);
+    click(app, "borradores.aplicar");
+}
+
+fn nothing_applied(app: &NeoApp) -> bool {
+    (0..3).all(|n| applied_now(app, n) == FIRST[n]) && pending(app).len() == 3 && !app.is_dirty()
+}
+
+fn prompt_error(app: &NeoApp) -> String {
+    app.dialogs.drafts.as_ref().and_then(|d| d.error.clone()).unwrap_or_default()
+}
+
+fn drafts_invalid_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let e = prompt_error(app);
+    check(
+        c,
+        "N-02: con un dato inválido en Parámetros no se cierra, no se aplica nada y dice cuál es",
+        e.starts_with(DRAFTS[2]) && e.contains("Tasa de impuesto") && nothing_applied(app),
+    );
+}
+
+/// Una fórmula inválida, con la nota y Parámetros bien.
+fn drafts_bad_formula(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    click(app, "borradores.cancelar");
+    type_field(app, "datos.campo.tax", SECOND[2]);
+    app.injected.push_back(Injected::Call(|app, _| app.views.cost_formulas.text = "costo * indice4".into()));
+    close_window(app);
+    click(app, "borradores.aplicar");
+}
+
+fn drafts_bad_formula_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(
+        c,
+        "N-02: con una fórmula inválida no se cierra, no se aplica nada y dice cuál es",
+        prompt_error(app).starts_with(DRAFTS[1]) && nothing_applied(app),
+    );
+}
+
+fn drafts_apply_all(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    click(app, "borradores.cancelar");
+    app.injected.push_back(Injected::Call(|app, _| app.views.cost_formulas.text = SECOND[1].into()));
+    close_window(app);
+    click(app, "borradores.aplicar");
+}
+
+fn drafts_apply_all_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(
+        c,
+        "N-02: Aplicar deja los tres en la obra y después pregunta si se guarda",
+        (0..3).all(|n| applied_now(app, n) == SECOND[n])
+            && app.drafts().is_empty()
+            && app.dialogs.confirm_open
+            && app.is_dirty(),
+    );
+    push(app, key(Key::Escape, Modifiers::NONE));
+    idle(app, 3);
+}
+
+/// Descartar y, en la pregunta de guardar, cancelar: lo escrito sigue ahí.
+fn drafts_second_thoughts(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    write_draft(app, ctx, 0, "Nota que casi se pierde");
+    close_window(app);
+    click(app, "borradores.descartar");
+    push(app, key(Key::Escape, Modifiers::NONE));
+    idle(app, 3);
+}
+
+fn drafts_second_thoughts_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(
+        c,
+        "N-02: descartar y luego cancelar el cierre conserva lo escrito",
+        app.session.is_some() && pending(app) == [DRAFTS[0]] && !app.drafts_discarded && !app.dialogs.confirm_open,
+    );
 }

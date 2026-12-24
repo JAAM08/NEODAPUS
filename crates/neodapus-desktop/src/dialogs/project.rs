@@ -158,6 +158,8 @@ type CurrencyCheck = Result<CurrencyPreview, Vec<String>>;
 /// Campos numéricos y de fecha se editan como texto y se validan al aceptar.
 pub struct ProjectDialog {
     draft: ProjectInfo,
+    /// Lo que tenía al abrirse, para saber si se capturó algo.
+    opened: Box<(ProjectInfo, HashMap<&'static str, String>, CurrencyDraft)>,
     section: Section,
     project_tab: ProjectTab,
     text: HashMap<&'static str, String>,
@@ -203,8 +205,10 @@ impl ProjectDialog {
         text.insert("indicator", info.financial.indicator_rate.0.to_string());
         text.insert("levels", info.level_labels.join(", "));
         let currencies = CurrencySet::default().described();
+        let money = CurrencyDraft::new(&currencies);
         Self {
-            money: CurrencyDraft::new(&currencies),
+            opened: Box::new((info.clone(), text.clone(), money.clone())),
+            money,
             currencies,
             preview: None,
             kept_for: None,
@@ -225,7 +229,11 @@ impl ProjectDialog {
     /// Diálogo con los datos y las monedas de una obra abierta.
     pub fn for_doc(doc: &ProjectDocument) -> Self {
         let currencies = doc.catalog.currencies.clone();
-        Self { money: CurrencyDraft::new(&currencies), currencies, ..Self::new(doc.info.clone()) }
+        let mut dialog = Self::new(doc.info.clone());
+        dialog.money = CurrencyDraft::new(&currencies);
+        dialog.opened.2 = dialog.money.clone();
+        dialog.currencies = currencies;
+        dialog
     }
 
     /// Monedas que se aplicarían. `None` = no cambiaron, así que no se exige nada a
@@ -265,6 +273,25 @@ impl ProjectDialog {
     /// Vista previa que se está mostrando en Monedas (la usa la prueba de uso).
     pub fn preview(&self) -> Option<&CurrencyPreview> {
         self.preview.as_ref().filter(|(m, _)| *m == self.money).and_then(|(_, c)| c.as_ref().ok())
+    }
+
+    /// Si se capturó algo desde que se abrió.
+    pub fn changed(&self) -> bool {
+        let (draft, text, money) = &*self.opened;
+        let same = |k: &'static str| self.text.get(k).map_or("", |s| s) == text.get(k).map_or("", |s| s);
+        self.draft != *draft
+            || !self.text.keys().chain(text.keys()).all(|k| same(k))
+            || self.money != *money
+            || self.imported_sheet.is_some()
+            || self.imported_formulas.is_some()
+    }
+
+    /// Lo mismo que «Aceptar». Si algo no es válido, lo deja señalado en el diálogo.
+    pub fn try_accept(&mut self, doc: &ProjectDocument) -> Result<Command, String> {
+        self.accept(doc).map_err(|e| {
+            self.errors = e;
+            self.errors.join(" ")
+        })
     }
 
     /// Todo lo aceptado como un solo comando.
@@ -496,7 +523,8 @@ impl ProjectDialog {
     fn text_field(&mut self, ui: &mut egui::Ui, label: &str, key: &'static str, hint: &str) {
         ui.label(label);
         let v = self.text.entry(key).or_default();
-        ui.add(egui::TextEdit::singleline(v).desired_width(140.0).hint_text(hint));
+        let r = ui.add(egui::TextEdit::singleline(v).desired_width(140.0).hint_text(hint));
+        crate::script::mark(ui.ctx(), format!("datos.campo.{key}"), r.rect);
         ui.end_row();
     }
 
