@@ -430,6 +430,7 @@ impl ScreenshotScript {
             Step { name: "48_ficha_formulas", size: None, setup: m123::form_formulas },
             Step { name: "49_ficha_datos_del_tipo", size: None, setup: m123::form_kind },
             Step { name: "50_ficha_oscuro_1366x768", size: Some([1366.0, 768.0]), setup: m123::form_dark },
+            Step { name: "59_atajos_1366x768", size: None, setup: m123::shortcuts },
             Step { name: "51_todos_los_insumos", size: Some([1600.0, 900.0]), setup: m123::all_resources },
             Step { name: "52_eliminar_recursos", size: None, setup: m123::removal },
             Step { name: "53_convertir_recurso", size: None, setup: m123::convert },
@@ -1169,8 +1170,17 @@ mod m123 {
         app.dialogs.resource.form = Some(d);
     }
 
-    pub fn all_resources(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    /// La lista de atajos completa en la pantalla más baja que se usa (F-04).
+    pub fn shortcuts(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
         app.dialogs.resource.form = None;
+        app.dispatch(ctx, Action::Shortcuts);
+    }
+
+    pub fn all_resources(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+        let (window, screen) = (crate::script::last_rect(ctx, "atajos.ventana"), ctx.content_rect());
+        let inside = window.is_some_and(|w| screen.contains_rect(w));
+        check(c, "Atajos en 1366×768: la ventana completa, con su título y su X, cabe en la pantalla", inside);
+        app.dialogs.shortcuts = false;
         app.dispatch(ctx, Action::ToggleTheme);
         app.dispatch(ctx, Action::OpenView(ViewId::AllResources));
     }

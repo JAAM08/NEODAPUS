@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use neodapus_calc::BudgetTotals;
-use neodapus_domain::Money;
+use neodapus_domain::{Money, RoundingStrategy};
 
 use crate::PROJECT_FILE_EXTENSION;
 use crate::ports::ProjectStore;
@@ -18,6 +18,8 @@ pub struct ProjectSummary {
     pub client: String,
     pub city: String,
     pub direct_cost: Money,
+    /// Criterio de redondeo de la obra, para mostrar su costo directo.
+    pub rounding: RoundingStrategy,
     pub concepts: usize,
     pub versions: usize,
     pub is_demo: bool,
@@ -109,6 +111,7 @@ pub fn scan_folder(store: &dyn ProjectStore, dir: &Path, recursive: bool, query:
                     client: i.client.name.clone(),
                     city: i.city.clone(),
                     direct_cost: totals.direct_cost,
+                    rounding: i.rounding.strategy,
                     concepts: totals.concept_count,
                     versions: doc.versions().len(),
                     is_demo: i.is_demo,

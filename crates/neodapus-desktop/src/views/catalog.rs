@@ -8,7 +8,9 @@ use neodapus_app::resources::{CellField, cell_text, set_cell, undo_warning};
 use neodapus_app::search::matches;
 use neodapus_app::{ProjectDocument, Stage, ViewId};
 use neodapus_calc::CostTable;
-use neodapus_domain::{Currency, CurrencySet, FamilyTree, Money, Resource, ResourceId, ResourceKind, ResourceStatus};
+use neodapus_domain::{
+    Currency, CurrencySet, FamilyTree, Money, Resource, ResourceId, ResourceKind, ResourceStatus, RoundingPolicy,
+};
 
 use crate::actions::Action;
 use crate::app::NeoApp;
@@ -33,8 +35,15 @@ pub enum CostCell {
 /// Celda de costo de un recurso. Los costos capturados van en su moneda; los
 /// derivados, en la de la obra. Un cero capturado es un importe: solo lo que no se
 /// capturó sale vacío o «por analizar».
-pub fn cost_cell(r: &Resource, costs: &CostTable, set: &CurrencySet, column: CatalogColumn, decimals: u32) -> CostCell {
-    let amount = |c: &Currency, m: Money| CostCell::Amount(c.format(m, decimals));
+pub fn cost_cell(
+    r: &Resource,
+    costs: &CostTable,
+    set: &CurrencySet,
+    column: CatalogColumn,
+    rounding: &RoundingPolicy,
+) -> CostCell {
+    let amount =
+        |c: &Currency, m: Money| CostCell::Amount(c.format(m, rounding.unit_price_decimals, rounding.strategy));
     let analyzed = matches!(r.kind, ResourceKind::Equipment | ResourceKind::Auxiliary | ResourceKind::Matrix);
     let Some(price) = r.price else {
         return match column {
@@ -164,11 +173,11 @@ pub fn start_edit(app: &mut NeoApp, kind: ResourceKind, id: ResourceId, column: 
     let buffer = cell_text(catalog, r, field);
     let st = app.views.catalogs.entry(kind).or_default();
     st.select_only(id);
-    st.editing = Some(ResourceEdit { id, column, buffer, error: None, request_focus: true });
+    st.editing = Some(ResourceEdit { id, column, buffer, error: None, request_focus: true, fresh: true });
 }
 
 /// Aplica la celda en edición con las reglas de la ficha. `true` si terminó.
-fn commit_edit(app: &mut NeoApp, kind: ResourceKind) -> bool {
+pub fn commit_edit(app: &mut NeoApp, kind: ResourceKind) -> bool {
     let Some(edit) = app.views.catalogs.entry(kind).or_default().editing.clone() else { return true };
     let (Some(field), Some(s)) = (edit.column.cell(), app.session.as_ref()) else { return true };
     let catalog = &s.doc().catalog;
@@ -215,9 +224,11 @@ enum EditOutcome {
 
 fn edit_ui(ui: &mut egui::Ui, pal: &crate::theme::Palette, edit: &mut ResourceEdit) -> Option<EditOutcome> {
     let numeric = matches!(edit.column, CatalogColumn::NationalCost | CatalogColumn::ForeignCost);
-    let mut te = egui::TextEdit::singleline(&mut edit.buffer)
-        .desired_width(f32::INFINITY)
-        .id(egui::Id::unique("catalog_cell_edit"));
+    let id = egui::Id::unique("catalog_cell_edit");
+    if std::mem::take(&mut edit.fresh) {
+        crate::widgets::forget_undo(ui.ctx(), id);
+    }
+    let mut te = egui::TextEdit::singleline(&mut edit.buffer).desired_width(f32::INFINITY).id(id);
     if numeric {
         te = te.align(egui::Align2::RIGHT_CENTER);
     }
@@ -320,6 +331,24 @@ pub fn context_menu(
     menu_future(ui, pal, Some(I::Equal), "Homologar", Stage::M1_2, "Sustituir por otro recurso (M1.2.7)");
 }
 
+/// Los recursos que enseña el catálogo con su filtro y su orden.
+pub fn visible<'a>(
+    doc: &'a ProjectDocument,
+    costs: &CostTable,
+    st: &CatalogViewState,
+    kind: ResourceKind,
+) -> Vec<&'a Resource> {
+    let items = doc.catalog.resources.of_kind(kind).filter(|r| st.status.accepts(r.status));
+    let mut list = rows(items, &doc.catalog.families, costs, &st.filter, st.sort, st.ascending);
+    // El renglón en edición no desaparece aunque ya no cumpla el filtro.
+    if let Some(r) = st.editing.as_ref().and_then(|e| doc.catalog.resources.get(e.id))
+        && !list.iter().any(|x| x.id == r.id)
+    {
+        list.push(r);
+    }
+    list
+}
+
 pub fn show(app: &mut NeoApp, ui: &mut egui::Ui, kind: ResourceKind) {
     let pal = app.palette;
     let Some(session) = app.session.as_ref() else { return };
@@ -354,14 +383,7 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui, kind: ResourceKind) {
         ui.label(RichText::new("Recursos de demostración: costos ficticios.").small().color(pal.warn));
     }
     let costs = session.costs();
-    let items = doc.catalog.resources.of_kind(kind).filter(|r| st.status.accepts(r.status));
-    let mut list = rows(items, &doc.catalog.families, costs, &st.filter, st.sort, st.ascending);
-    // El renglón en edición no desaparece aunque ya no cumpla el filtro.
-    if let Some(r) = st.editing.as_ref().and_then(|e| doc.catalog.resources.get(e.id))
-        && !list.iter().any(|x| x.id == r.id)
-    {
-        list.push(r);
-    }
+    let list = visible(doc, costs, st, kind);
     let ids: Vec<ResourceId> = list.iter().map(|r| r.id).collect();
     if focused {
         list_keyboard(ui, st, &ids);
@@ -390,7 +412,7 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui, kind: ResourceKind) {
         }
         return;
     }
-    let decimals = doc.info.rounding.unit_price_decimals;
+    let rounding = doc.info.rounding;
     let set = &doc.catalog.currencies;
     // Sin moneda extranjera en la obra, su columna no se muestra.
     let columns: Vec<CatalogColumn> =
@@ -514,7 +536,7 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui, kind: ResourceKind) {
                                             RichText::new(doc.catalog.families.label(r.family)).color(pal.text_muted),
                                         );
                                     }
-                                    _ => cost_ui(ui, &pal, &cost_cell(r, costs, set, c, decimals)),
+                                    _ => cost_ui(ui, &pal, &cost_cell(r, costs, set, c, &rounding)),
                                 }
                             });
                             if let Some(field) = c.cell() {
@@ -607,6 +629,30 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui, kind: ResourceKind) {
 mod tests {
     use super::*;
 
+    /// F-05: los catálogos enseñan los costos con el criterio de redondeo de la obra.
+    #[test]
+    fn costs_are_shown_with_the_rounding_rule_of_the_project() {
+        use neodapus_domain::RoundingStrategy::{HalfAwayFromZero, HalfEven, Truncate};
+        let mut doc = neodapus_app::demo::demo_document();
+        let id = doc.catalog.resources.find_code(ResourceKind::Material, "MAT-001").unwrap();
+        let today = crate::dialogs::resource::today();
+        for (captured, rule, shown) in
+            [("10.129", HalfAwayFromZero, "$10.13"), ("10.129", Truncate, "$10.12"), ("10.125", HalfEven, "$10.12")]
+        {
+            let c = set_cell(&doc.catalog, id, CellField::National, captured, chrono::Utc::now(), today);
+            if let Some(c) = c.unwrap() {
+                c.apply(&mut doc).unwrap();
+            }
+            let costs = CostTable::compute(&doc.catalog, rule);
+            let rounding = RoundingPolicy { strategy: rule, ..RoundingPolicy::default() };
+            let r = doc.catalog.resources.get(id).unwrap();
+            for column in [CatalogColumn::NationalCost, CatalogColumn::BaseCost, CatalogColumn::FinalCost] {
+                let cell = cost_cell(r, &costs, &doc.catalog.currencies, column, &rounding);
+                assert_eq!(cell, CostCell::Amount(shown.into()), "{captured} {rule:?} {column:?}");
+            }
+        }
+    }
+
     fn own_formula(
         doc: &mut neodapus_app::ProjectDocument,
         id: neodapus_domain::ResourceId,
@@ -659,7 +705,7 @@ mod tests {
             let costs = CostTable::compute(&doc.catalog, doc.info.rounding.strategy);
             let r = doc.catalog.resources.get(id).unwrap();
             [CatalogColumn::NationalCost, CatalogColumn::ForeignCost, CatalogColumn::BaseCost, CatalogColumn::FinalCost]
-                .map(|c| cost_cell(r, &costs, &doc.catalog.currencies, c, 2))
+                .map(|c| cost_cell(r, &costs, &doc.catalog.currencies, c, &RoundingPolicy::default()))
         };
         let amount = |t: &str| CostCell::Amount(t.into());
         let id = find(&doc, ResourceKind::Material, "MAT-009");
@@ -688,7 +734,7 @@ mod tests {
                 for id in [15, 16, 17, 18, 19, 28, 30].map(neodapus_domain::ResourceId) {
                     let r = s.doc().catalog.resources.get(id).unwrap();
                     for c in [CatalogColumn::NationalCost, CatalogColumn::BaseCost, CatalogColumn::FinalCost] {
-                        let cell = cost_cell(r, s.costs(), &s.doc().catalog.currencies, c, 2);
+                        let cell = cost_cell(r, s.costs(), &s.doc().catalog.currencies, c, &RoundingPolicy::default());
                         assert_eq!(cell, CostCell::Amount("$0.00".into()), "esquema {version}: {id:?} {c:?}");
                     }
                 }
@@ -750,7 +796,7 @@ mod tests {
                     CatalogColumn::BaseCost,
                     CatalogColumn::FinalCost,
                 ]
-                .map(|c| cost_cell(r, &costs, &doc.catalog.currencies, c, 2))
+                .map(|c| cost_cell(r, &costs, &doc.catalog.currencies, c, &RoundingPolicy::default()))
             };
             let [zero, usd] = [amount("$0.00"), amount("US$0.00")];
             let blank = CostCell::Empty;

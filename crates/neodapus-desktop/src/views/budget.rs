@@ -330,11 +330,11 @@ pub(crate) fn cell_text(app: &NeoApp, id: NodeId, key: ColumnKey) -> String {
             return match &f.kind {
                 CustomFieldKind::Text | CustomFieldKind::Number { .. } => match n.extra.get(&fid) {
                     Some(FieldValue::Text(t)) => t.clone(),
-                    Some(FieldValue::Number(v)) => group_thousands(*v, f.kind.decimals()),
+                    Some(FieldValue::Number(v)) => group_thousands(*v, f.kind.decimals(), r.strategy),
                     None => String::new(),
                 },
                 CustomFieldKind::Formula { decimals, .. } => match s.custom_values().get(id, fid) {
-                    Some(Ok(v)) => group_thousands(*v, *decimals),
+                    Some(Ok(v)) => group_thousands(*v, *decimals, r.strategy),
                     Some(Err(_)) => "#ERROR".into(),
                     None => String::new(),
                 },
@@ -345,18 +345,18 @@ pub(crate) fn cell_text(app: &NeoApp, id: NodeId, key: ColumnKey) -> String {
         BudgetColumn::Code => n.code.clone(),
         BudgetColumn::Description => n.description.clone(),
         BudgetColumn::Unit if !n.is_group() || r.group_quantities => n.unit.clone(),
-        BudgetColumn::Quantity if !n.is_group() => n.quantity.format(r.quantity_decimals),
+        BudgetColumn::Quantity if !n.is_group() => n.quantity.format(r.quantity_decimals, r.strategy),
         // Agrupador con cantidad (si la obra lo permite): se ve como un
         // renglón de concepto, con precio unitario = suma de sus hijos.
         // Vacía si no se capturó (cuenta como 1); «0.000» si es cero explícito.
         BudgetColumn::Quantity if r.group_quantities => {
-            n.group_quantity.map(|q| q.format(r.quantity_decimals)).unwrap_or_default()
+            n.group_quantity.map(|q| q.format(r.quantity_decimals, r.strategy)).unwrap_or_default()
         }
-        BudgetColumn::UnitPrice if !n.is_group() => n.unit_price.format(r.unit_price_decimals),
+        BudgetColumn::UnitPrice if !n.is_group() => n.unit_price.format(r.unit_price_decimals, r.strategy),
         BudgetColumn::UnitPrice if r.group_quantities => {
-            s.totals().group_price(id).map(|p| p.format(r.amount_decimals)).unwrap_or_default()
+            s.totals().group_price(id).map(|p| p.format(r.amount_decimals, r.strategy)).unwrap_or_default()
         }
-        BudgetColumn::Amount => s.totals().amount(id).format(r.amount_decimals),
+        BudgetColumn::Amount => s.totals().amount(id).format(r.amount_decimals, r.strategy),
         BudgetColumn::Share => s.totals().share_percent(id).map(|p| format!("{p:.2} %")).unwrap_or_default(),
         BudgetColumn::Origin if !n.is_group() => n.price_origin.label().to_string(),
         _ => String::new(),
@@ -423,11 +423,12 @@ pub fn start_edit(app: &mut NeoApp, id: NodeId, col: impl Into<ColumnKey>) {
         _ => cell_text(app, id, col),
     };
     app.views.budget.select_only(id);
-    app.views.budget.editing = Some(CellEdit { id, column: col, buffer, error: None, request_focus: true });
+    app.views.budget.editing =
+        Some(CellEdit { id, column: col, buffer, error: None, request_focus: true, fresh: true });
 }
 
 /// Intenta aplicar la edición; devuelve `true` si terminó (aplicada o sin cambios).
-fn commit_edit(app: &mut NeoApp) -> bool {
+pub fn commit_edit(app: &mut NeoApp) -> bool {
     let Some(edit) = app.views.budget.editing.clone() else { return true };
     if let ColumnKey::Custom(fid) = edit.column {
         let Some(s) = app.session.as_ref() else { return true };
@@ -436,12 +437,13 @@ fn commit_edit(app: &mut NeoApp) -> bool {
             Err(e) => return fail(app, &e.to_string()),
         };
         let current = s.doc().budget.get(edit.id).and_then(|n| n.extra.get(&fid).cloned());
-        app.views.budget.editing = None;
         if let Command::SetExtra { value, .. } = &cmd
             && *value != current
+            && let Err(e) = app.try_execute(cmd)
         {
-            app.execute(cmd);
+            return fail(app, &e.to_string());
         }
+        app.views.budget.editing = None;
         return true;
     }
     let ColumnKey::Builtin(builtin) = edit.column else { return true };
@@ -473,10 +475,13 @@ fn commit_edit(app: &mut NeoApp) -> bool {
         _ => NodeValue::Text(edit.buffer.clone()),
     };
     let current = app.session.as_ref().and_then(|s| s.doc().budget.field(edit.id, field).ok());
-    app.views.budget.editing = None;
-    if current.as_ref() != Some(&value) {
-        app.execute(Command::SetField { id: edit.id, field, value });
+    // Si la obra no lo acepta, la celda se queda abierta con el motivo.
+    if current.as_ref() != Some(&value)
+        && let Err(e) = app.try_execute(Command::SetField { id: edit.id, field, value })
+    {
+        return fail(app, &e.to_string());
     }
+    app.views.budget.editing = None;
     true
 }
 
@@ -576,7 +581,7 @@ fn table(app: &mut NeoApp, ui: &mut egui::Ui, rows: &[VisibleRow]) {
     let mut header_menu: Option<Action> = None;
 
     let level_labels: Vec<String> = session.doc().info.level_labels.clone();
-    let direct_cost = session.totals().direct_cost.format(2);
+    let direct_cost = session.totals().direct_cost.format(2, session.doc().info.rounding.strategy);
     let filtered: Vec<ColumnKey> = app.views.budget.column_filters.iter().map(|f| f.column).collect();
     let current_hint = app.views.budget.drop_hint;
 
@@ -944,9 +949,11 @@ fn edit_cell(app: &mut NeoApp, ui: &mut egui::Ui) -> Option<EditOutcome> {
     let pal = app.palette;
     let edit = app.views.budget.editing.as_mut()?;
     let numeric = app.session.as_ref().is_some_and(|s| is_numeric_column(&s.doc().sheet, edit.column));
-    let mut te = egui::TextEdit::singleline(&mut edit.buffer)
-        .desired_width(f32::INFINITY)
-        .id(egui::Id::unique("budget_cell_edit"));
+    let id = egui::Id::unique("budget_cell_edit");
+    if std::mem::take(&mut edit.fresh) {
+        crate::widgets::forget_undo(ui.ctx(), id);
+    }
+    let mut te = egui::TextEdit::singleline(&mut edit.buffer).desired_width(f32::INFINITY).id(id);
     if numeric {
         te = te.align(egui::Align2::RIGHT_CENTER);
     }

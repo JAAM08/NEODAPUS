@@ -71,7 +71,8 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
                         ui.label(v.created.format("%d/%m/%Y %H:%M").to_string());
                     });
                     row.col(|ui| {
-                        ui.label(RichText::new(neodapus_app::versions::totals(v).direct_cost.format(2)).monospace());
+                        let cost = neodapus_app::versions::totals(v).direct_cost.format(2, v.rounding.strategy);
+                        ui.label(RichText::new(cost).monospace());
                     });
                     row.col(|ui| {
                         let txt = if base == Some(v.id) {
@@ -129,20 +130,25 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
     {
         let name = s.doc().versions.get(id).map(|v| v.name.clone()).unwrap_or_default();
         ui.label(RichText::new(format!("«{name}» contra el presupuesto de trabajo")).strong());
+        // Cada costo con el criterio con que se calculó.
+        let rule = s.doc().info.rounding.strategy;
+        let version_rule = s.doc().versions.get(id).map_or(rule, |v| v.rounding.strategy);
         let delta = diff.current_direct_cost.0 - diff.version_direct_cost.0;
         egui::Grid::new("ver_diff").num_columns(2).spacing([16.0, 3.0]).show(ui, |ui| {
             ui.label("Costo directo de la versión");
-            ui.label(RichText::new(diff.version_direct_cost.format(2)).monospace());
+            ui.label(RichText::new(diff.version_direct_cost.format(2, version_rule)).monospace());
             ui.end_row();
             ui.label("Costo directo de trabajo");
-            ui.label(RichText::new(diff.current_direct_cost.format(2)).monospace());
+            ui.label(RichText::new(diff.current_direct_cost.format(2, rule)).monospace());
             ui.end_row();
             ui.label("Diferencia");
-            ui.label(RichText::new(neodapus_domain::Money(delta).format(2)).monospace().color(if delta.is_zero() {
-                pal.text
-            } else {
-                pal.brand
-            }));
+            ui.label(
+                RichText::new(neodapus_domain::Money(delta).format(2, rule)).monospace().color(if delta.is_zero() {
+                    pal.text
+                } else {
+                    pal.brand
+                }),
+            );
             ui.end_row();
             ui.label("Conceptos nuevos / quitados / modificados");
             ui.label(format!("{} / {} / {}", diff.added.len(), diff.removed.len(), diff.changed.len()));

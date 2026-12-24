@@ -659,7 +659,7 @@ impl ProjectDialog {
             }
             Ok(p) => {
                 let after = self.money.build().map(|s| s.project).unwrap_or_else(|_| self.money.project.clone());
-                preview_ui(ui, pal, &p, &self.currencies.project, &after, doc.info.rounding.unit_price_decimals);
+                preview_ui(ui, pal, &p, &self.currencies.project, &after, &doc.info.rounding);
                 if !p.kept.is_empty() {
                     ui.add_space(4.0);
                     ui.colored_label(pal.warn, "Estos importes conservan su número y cambian de moneda:");
@@ -999,13 +999,20 @@ fn factor_field(ui: &mut egui::Ui, key: &str, v: &mut String) {
 }
 
 /// Recursos de muestra con su costo base antes y después.
-fn preview_ui(ui: &mut egui::Ui, pal: &Palette, p: &CurrencyPreview, old: &Currency, new: &Currency, decimals: u32) {
+fn preview_ui(
+    ui: &mut egui::Ui,
+    pal: &Palette,
+    p: &CurrencyPreview,
+    old: &Currency,
+    new: &Currency,
+    rounding: &RoundingPolicy,
+) {
     if p.priced == 0 {
         ui.label(RichText::new("La obra todavía no tiene recursos con precio.").color(pal.text_muted));
         return;
     }
     let cost = |ui: &mut egui::Ui, c: &Currency, v: &Result<neodapus_domain::Money, String>| match v {
-        Ok(m) => ui.label(RichText::new(c.format(*m, decimals)).monospace()),
+        Ok(m) => ui.label(RichText::new(c.format(*m, rounding.unit_price_decimals, rounding.strategy)).monospace()),
         Err(e) => ui.colored_label(pal.error, "Error").on_hover_text(e),
     };
     egui::Grid::new("pmon_preview").num_columns(3).striped(true).spacing([14.0, 4.0]).show(ui, |ui| {
@@ -1037,6 +1044,20 @@ mod tests {
     use neodapus_app::Peek;
 
     use super::*;
+
+    /// F-06: la ruta que dicen los avisos es la que tienen los menús.
+    #[test]
+    fn the_path_to_the_currencies_is_the_one_in_the_menus() {
+        let (group, sections) = TREE[1];
+        assert!(sections.contains(&Section::Currencies));
+        let path = [
+            neodapus_app::RibbonTab::Project.label(),
+            crate::shell::ribbon::PROJECT_PARAMS,
+            group,
+            Section::Currencies.label(),
+        ];
+        assert_eq!(neodapus_app::CURRENCIES_PATH, path.join(" › "));
+    }
 
     #[test]
     fn build_validates_dates_and_numbers() {

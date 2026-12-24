@@ -1,6 +1,6 @@
 //! Aplicación de escritorio: estado de la ventana y despacho de acciones.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use egui_dock::DockState;
@@ -211,11 +211,47 @@ impl NeoApp {
         }
     }
 
-    /// Recursos seleccionados en la vista activa, el activo primero.
+    /// Recursos que enseña la lista de la vista activa.
+    fn visible_resources(&mut self) -> BTreeSet<ResourceId> {
+        match (self.active_view(), self.session.as_ref()) {
+            (Some(ViewId::Catalog(kind)), Some(s)) => {
+                let st = self.views.catalogs.entry(kind).or_default();
+                crate::views::catalog::visible(s.doc(), s.costs(), st, kind).iter().map(|r| r.id).collect()
+            }
+            (Some(ViewId::AllResources), Some(_)) => crate::views::grouped::visible(self).into_iter().collect(),
+            _ => BTreeSet::new(),
+        }
+    }
+
+    /// Recursos seleccionados y a la vista, el activo primero. Lo que el filtro oculta
+    /// sigue seleccionado, pero ninguna acción lo alcanza (F-03): se avisa cuántos son.
     fn selected_resources(&mut self) -> Vec<ResourceId> {
+        let visible = self.visible_resources();
         let Some(st) = self.resource_list() else { return Vec::new() };
         let active = st.active.filter(|a| st.selection.contains(a));
-        active.into_iter().chain(st.selection.iter().copied().filter(|id| Some(*id) != active)).collect()
+        let mut ids: Vec<ResourceId> =
+            active.into_iter().chain(st.selection.iter().copied().filter(|id| Some(*id) != active)).collect();
+        let all = ids.len();
+        ids.retain(|id| visible.contains(id));
+        if all > ids.len() {
+            self.log.warn(format!("{} seleccionado(s) no están a la vista y no se incluyen.", all - ids.len()));
+        }
+        ids
+    }
+
+    /// Avisa si lo que se acaba de agregar no se ve en la lista activa.
+    pub fn warn_if_hidden(&mut self, ids: &[ResourceId]) {
+        if self.resource_list().is_none() {
+            return;
+        }
+        let visible = self.visible_resources();
+        let Some(s) = self.session.as_ref() else { return };
+        for r in ids.iter().filter(|id| !visible.contains(id)).filter_map(|id| s.doc().catalog.resources.get(*id)) {
+            self.log.warn(format!(
+                "«{}» se agregó, pero la lista no lo enseña por el filtro o porque su grupo está contraído.",
+                r.code
+            ));
+        }
     }
 
     /// Deshace dando otra clave a los recursos indicados (RN‑05).
@@ -296,8 +332,36 @@ impl NeoApp {
         name.chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).take(60).collect()
     }
 
-    /// Guarda; devuelve `true` si quedó guardado.
+    /// Acepta la celda que siga abierta, como al salir de ella con Enter. `false` si no
+    /// se puede: se queda abierta con el motivo, o espera la respuesta de un aviso.
+    fn accept_open_cell(&mut self) -> bool {
+        if !crate::views::budget::commit_edit(self) {
+            self.open_view(ViewId::BudgetSheet);
+            return false;
+        }
+        let open: Vec<_> = self.views.catalogs.iter().filter(|(_, s)| s.editing.is_some()).map(|(k, _)| *k).collect();
+        for kind in open {
+            if !crate::views::catalog::commit_edit(self, kind) {
+                self.open_view(ViewId::Catalog(kind));
+                return false;
+            }
+        }
+        self.dialogs.resource.confirm.is_none()
+    }
+
+    /// Si al dejar la obra se perdería algo: cambios sin guardar o una celda abierta que
+    /// no se puede aceptar.
+    fn would_lose_work(&mut self) -> bool {
+        !self.accept_open_cell() || self.is_dirty()
+    }
+
+    /// Guarda; devuelve `true` si quedó guardado. Lo escrito en una celda abierta entra
+    /// en el guardado; si no es válido, no se guarda nada (F-02).
     pub fn save(&mut self, force_dialog: bool) -> bool {
+        if !self.accept_open_cell() {
+            self.log.warn("No se guardó: antes corrija la celda abierta o cancélela con Esc, o conteste el aviso.");
+            return false;
+        }
         let Some(session) = self.session.as_ref() else { return false };
         let needs_dialog = force_dialog || session.path().is_none();
         let result = if needs_dialog {
@@ -480,7 +544,7 @@ impl NeoApp {
     // ------------------------------------------------------------------ despacho
 
     pub fn dispatch(&mut self, ctx: &egui::Context, action: Action) {
-        if action.discards_project() && self.is_dirty() {
+        if action.discards_project() && self.would_lose_work() {
             if self.confirm_discard.is_none() {
                 self.confirm_discard = Some(action);
                 self.dialogs.confirm_open = true;
@@ -691,6 +755,7 @@ impl NeoApp {
                             .unwrap_or_default(),
                         error: None,
                         request_focus: true,
+                        fresh: true,
                     });
                 }
             }
@@ -823,7 +888,7 @@ impl NeoApp {
                 self.log.info(format!(
                     "Recalculado: {} concepto(s), costo directo {}. {} observación(es) de validación.",
                     t.concept_count,
-                    t.direct_cost.format(2),
+                    t.direct_cost.format(2, s.doc().info.rounding.strategy),
                     issues
                 ));
             }
@@ -870,7 +935,7 @@ impl NeoApp {
                 self.prefs.show_context = true;
                 self.prefs.context_tab = ContextTab::Messages;
             }
-            Action::Shortcuts => self.dialogs.shortcuts = true,
+            Action::Shortcuts => self.dialogs.shortcuts = !self.dialogs.shortcuts,
             Action::About => self.dialogs.about = true,
         }
     }
@@ -1049,6 +1114,10 @@ impl NeoApp {
                 q.push(a);
             }
         };
+        // Esc cierra la lista de atajos antes de que otra cosa lo use.
+        if self.dialogs.shortcuts && ctx.input_mut(|i| i.consume_key(M::NONE, Key::Escape)) {
+            self.dialogs.shortcuts = false;
+        }
         let mut q = Vec::new();
         fire(K::new(M::COMMAND, Key::N), Action::NewProject, &mut q);
         fire(K::new(M::COMMAND, Key::O), Action::OpenProjectDialog, &mut q);
@@ -1107,7 +1176,7 @@ impl eframe::App for NeoApp {
     /// La prueba de uso entrega aquí sus teclas, como si las escribiera una
     /// persona: pasan por la misma entrada de egui que el teclado real.
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
-        if crate::script::feed(&mut self.injected, ctx, &mut raw_input.events) {
+        if crate::script::feed(&mut self.injected, ctx, raw_input) {
             raw_input.focused = true;
         }
     }
@@ -1118,11 +1187,17 @@ impl eframe::App for NeoApp {
         self.palette = Palette::for_mode(self.prefs.theme);
 
         // Cierre de ventana con cambios pendientes.
-        if ctx.input(|i| i.viewport().close_requested()) && !self.allow_close && self.is_dirty() {
-            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            if self.confirm_discard.is_none() {
-                self.confirm_discard = Some(Action::Exit);
-                self.dialogs.confirm_open = true;
+        if ctx.input(|i| i.viewport().close_requested()) && !self.allow_close {
+            let form = self.dialogs.resource.form.as_mut().is_some_and(|f| f.ask_before_losing());
+            if form {
+                // La ficha hace su propia pregunta; al contestarla se puede cerrar.
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            } else if self.would_lose_work() {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                if self.confirm_discard.is_none() {
+                    self.confirm_discard = Some(Action::Exit);
+                    self.dialogs.confirm_open = true;
+                }
             }
         }
 

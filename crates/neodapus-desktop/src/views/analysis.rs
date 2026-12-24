@@ -20,7 +20,7 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
     let Some(session) = app.session.as_ref() else { return };
     let doc = session.doc();
     let b = &doc.budget;
-    let decimals = doc.info.rounding.unit_price_decimals;
+    let rounding = doc.info.rounding;
     let concepts: Vec<_> = b
         .preorder()
         .into_iter()
@@ -98,7 +98,11 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
                 }
                 row.col(|ui| {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        ui.label(RichText::new(n.unit_price.format(decimals)).monospace().strong());
+                        ui.label(
+                            RichText::new(n.unit_price.format(rounding.unit_price_decimals, rounding.strategy))
+                                .monospace()
+                                .strong(),
+                        );
                     });
                 });
             });

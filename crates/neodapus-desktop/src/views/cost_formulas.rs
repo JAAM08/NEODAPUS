@@ -20,7 +20,7 @@ pub fn edit(st: &mut CostFormulasState, doc: &ProjectDocument, kind: ResourceKin
     let same_kind = st.editing.is_some_and(|(k, _)| k == kind);
     st.editing = Some((kind, part));
     st.text = doc.catalog.formulas.get(kind, part).unwrap_or_default().to_string();
-    st.request_focus = true;
+    (st.request_focus, st.fresh) = (true, true);
     if !same_kind {
         // La prueba empieza con el primer recurso de la naturaleza que tenga precio.
         let first =
@@ -152,10 +152,14 @@ fn editor(
         title.scroll_to_me(Some(egui::Align::TOP));
     }
     let mut save = false;
+    let id = egui::Id::unique("cost_formula_text");
+    if std::mem::take(&mut st.fresh) {
+        crate::widgets::forget_undo(ui.ctx(), id);
+    }
     let field = ui.horizontal(|ui| {
         let r = ui.add(
             egui::TextEdit::singleline(&mut st.text)
-                .id(egui::Id::unique("cost_formula_text"))
+                .id(id)
                 .desired_width(520.0)
                 .hint_text("vacía = sin fórmula")
                 .font(egui::TextStyle::Monospace),
@@ -357,7 +361,7 @@ fn breakdown(
 ) {
     let set = &doc.catalog.currencies;
     let decimals = doc.info.rounding.unit_price_decimals.max(4);
-    let show = |c: &Currency, v: Decimal| c.format(Money(v), decimals);
+    let show = |c: &Currency, v: Decimal| c.format(Money(v), decimals, doc.info.rounding.strategy);
     ui.horizontal(|ui| {
         ui.label(format!("Costo base: {}", show(&set.project, steps.result.base.0)));
         ui.separator();

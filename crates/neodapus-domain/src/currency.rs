@@ -102,8 +102,8 @@ impl Currency {
 
     /// Importe con el símbolo de la moneda; sin símbolo capturado usa el usual y,
     /// si no lo hay, el código.
-    pub fn format(&self, v: Money, decimals: u32) -> String {
-        let number = group_thousands(v.0, decimals);
+    pub fn format(&self, v: Money, decimals: u32, strategy: RoundingStrategy) -> String {
+        let number = group_thousands(v.0, decimals, strategy);
         let symbol = if self.symbol.trim().is_empty() {
             Self::described(&self.code, self.factor).symbol
         } else {
@@ -389,11 +389,11 @@ mod tests {
     #[test]
     fn amounts_show_the_symbol_of_their_currency() {
         let v = Money(dec!(1234.5));
-        assert_eq!(Currency::new("MXN", Decimal::ONE).format(v, 2), "$1,234.50");
-        assert_eq!(Currency::described("USD", dec!(0.05)).format(v, 2), "US$1,234.50");
-        assert_eq!(Currency::new("CAD", dec!(0.07)).format(v, 2), "1,234.50 CAD");
+        assert_eq!(Currency::new("MXN", Decimal::ONE).format(v, 2, RoundingStrategy::default()), "$1,234.50");
+        assert_eq!(Currency::described("USD", dec!(0.05)).format(v, 2, RoundingStrategy::default()), "US$1,234.50");
+        assert_eq!(Currency::new("CAD", dec!(0.07)).format(v, 2, RoundingStrategy::default()), "1,234.50 CAD");
         let own = Currency { symbol: "Dlls ".into(), ..Currency::new("USD", dec!(0.05)) };
-        assert_eq!(own.format(v, 2), "Dlls1,234.50");
+        assert_eq!(own.format(v, 2, RoundingStrategy::default()), "Dlls1,234.50");
     }
 
     #[test]

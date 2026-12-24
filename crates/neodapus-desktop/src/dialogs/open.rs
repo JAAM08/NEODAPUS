@@ -27,7 +27,7 @@ impl Summary {
     pub fn read(store: &dyn neodapus_app::ports::ProjectStore, path: &Path) -> Result<Self, String> {
         let peek = store.peek(path).map_err(|e| e.to_string())?;
         let info = peek.info();
-        let total = BudgetTotals::compute(peek.budget(), &info.rounding).direct_cost.format(2);
+        let total = BudgetTotals::compute(peek.budget(), &info.rounding).direct_cost.format(2, info.rounding.strategy);
         let currency = peek.currencies().map_or("(sin moneda definida)", |c| c.project.code.as_str());
         Ok(Self {
             name: info.name.clone(),

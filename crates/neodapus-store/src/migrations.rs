@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 
 use chrono::{Local, NaiveDateTime, Utc};
 use neodapus_app::ids::new_uid;
-use neodapus_app::{MissingCurrency, StoreFailure};
+use neodapus_app::{CURRENCIES_PATH, MissingCurrency, StoreFailure};
 use neodapus_domain::{
     CODE_NORM_VERSION, CurrencyRole, CurrencySet, FileKind, FinancialSettings, ResourceId, ResourceKind,
     legacy_duplicates, norm_v1,
@@ -572,12 +572,12 @@ fn project_5_data(tx: &Transaction<'_>, up: &mut Upgrade<'_>) -> Result<(), Stor
             )
         } else if converted {
             format!(
-                "Revise el tipo de cambio de {0}: ahora se guarda como {1} {0} por 1 {base} (antes, {rate} {base} por 1 {0}). Ningún importe cambia. Se corrige en Datos de la obra › Monedas.",
+                "Revise el tipo de cambio de {0}: ahora se guarda como {1} {0} por 1 {base} (antes, {rate} {base} por 1 {0}). Ningún importe cambia. Se corrige en {CURRENCIES_PATH}.",
                 f.code, f.factor
             )
         } else {
             format!(
-                "Revise el tipo de cambio de {0}: el anterior ({rate}) no se puede expresar en {0} por 1 {base} y quedó en 1. Ningún importe cambia. Corríjalo en Datos de la obra › Monedas.",
+                "Revise el tipo de cambio de {0}: el anterior ({rate}) no se puede expresar en {0} por 1 {base} y quedó en 1. Ningún importe cambia. Corríjalo en {CURRENCIES_PATH}.",
                 f.code
             )
         });

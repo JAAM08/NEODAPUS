@@ -105,7 +105,7 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
                         ui.label(&p.client);
                     });
                     row.col(|ui| {
-                        ui.label(RichText::new(p.direct_cost.format(2)).monospace());
+                        ui.label(RichText::new(p.direct_cost.format(2, p.rounding)).monospace());
                     });
                     row.col(|ui| {
                         ui.label(p.versions.to_string());

@@ -22,6 +22,9 @@ use crate::icons::Icon;
 use crate::theme::Palette;
 use crate::widgets::{menu_future, menu_item, pending_tooltip, ribbon_button, ribbon_group, small_ribbon_button};
 
+/// Entrada del menú Proyecto que abre los datos de la obra.
+pub const PROJECT_PARAMS: &str = "Parámetros del proyecto";
+
 /// Páginas de la cinta.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Page {
@@ -194,6 +197,7 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
                     if selected {
                         ui.painter().hline(r.rect.x_range(), r.rect.bottom(), egui::Stroke::new(2.0, pal.brand));
                     }
+                    crate::script::mark(ui.ctx(), format!("cinta.{}", t.label()), r.rect);
                     if r.clicked() {
                         if collapsed {
                             app.prefs.ribbon_collapsed = false;
@@ -223,7 +227,7 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
                         match mem.page {
                             Page::Home => home(&mut c, ui),
                             Page::Reports => reports(&mut c, ui),
-                            Page::View => view_page(&mut c, ui),
+                            Page::View => view_page(&mut c, ui, kind),
                             Page::Principal => principal(&mut c, ui, kind, wrap, groups_only),
                             Page::Tools => tools(&mut c, ui, kind),
                         }
@@ -274,7 +278,7 @@ fn project_menu(app: &mut NeoApp, ctx: &egui::Context, anchor: egui::Pos2) {
                 menu_future(ui, &pal, Some(Icon::Print), "Imprimir", Stage::M1_8, "Vista preliminar e impresión");
                 ui.separator();
                 item(ui, Icon::Settings, "Configuración general", "", Action::GeneralSettings, true);
-                item(ui, Icon::Project, "Parámetros del proyecto", "Ctrl+P", Action::ProjectParams, has);
+                item(ui, Icon::Project, PROJECT_PARAMS, "Ctrl+P", Action::ProjectParams, has);
                 item(ui, Icon::Table, "Obra de demostración", "", Action::OpenDemo, true);
                 ui.separator();
                 item(ui, Icon::Help, "Mostrar ayuda", "F1", Action::Shortcuts, true);
@@ -375,7 +379,7 @@ fn reports(c: &mut Ctx<'_>, ui: &mut egui::Ui) {
     });
 }
 
-fn view_page(c: &mut Ctx<'_>, ui: &mut egui::Ui) {
+fn view_page(c: &mut Ctx<'_>, ui: &mut egui::Ui, kind: ViewKind) {
     let pal = c.pal;
     ribbon_group(ui, &pal, "Paneles", |ui| {
         c.act(
@@ -405,7 +409,12 @@ fn view_page(c: &mut Ctx<'_>, ui: &mut egui::Ui) {
     });
     ribbon_group(ui, &pal, "Apariencia", |ui| {
         c.act(ui, Icon::Theme, "Tema", Action::ToggleTheme, false, "Tema claro u oscuro");
-        c.act(ui, Icon::Columns, "Columnas", Action::ConfigureColumns, true, "Columnas visibles de la hoja");
+        // Las columnas que se configuran hoy son las de la hoja, no las de un catálogo (F-25).
+        if kind == ViewKind::Catalog {
+            c.future(ui, Icon::Columns, "Columnas", Stage::M1_2, "Elegir las columnas del catálogo (M1.2.4)");
+        } else {
+            c.act(ui, Icon::Columns, "Columnas", Action::ConfigureColumns, true, "Columnas visibles de la hoja");
+        }
     });
     ribbon_group(ui, &pal, "Ayuda", |ui| {
         c.act(ui, Icon::Messages, "Mensajes", Action::ShowMessages, false, "Bitácora de la sesión");

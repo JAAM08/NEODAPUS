@@ -216,27 +216,28 @@ impl Money {
         Money(self.0 * p.as_fraction())
     }
 
-    /// Formato contable mexicano: `$1,234,567.89` con `decimals` cifras.
-    pub fn format(self, decimals: u32) -> String {
-        format!("${}", group_thousands(self.0, decimals))
+    /// Formato contable mexicano: `$1,234,567.89` con `decimals` cifras y el criterio de
+    /// redondeo de la obra, para que lo que se ve sea lo que se calcula (RN‑15).
+    pub fn format(self, decimals: u32, strategy: RoundingStrategy) -> String {
+        format!("${}", group_thousands(self.0, decimals, strategy))
     }
 }
 
 impl Quantity {
-    pub fn format(self, decimals: u32) -> String {
-        group_thousands(self.0, decimals)
+    pub fn format(self, decimals: u32, strategy: RoundingStrategy) -> String {
+        group_thousands(self.0, decimals, strategy)
     }
 }
 
 impl fmt::Display for Money {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.format(2))
+        f.write_str(&self.format(2, RoundingStrategy::default()))
     }
 }
 
-/// Agrupa miles con coma y fija `decimals` cifras (redondeo a la par solo para mostrar).
-pub fn group_thousands(value: Decimal, decimals: u32) -> String {
-    let rounded = value.round_dp_with_strategy(decimals, DecStrategy::MidpointAwayFromZero);
+/// Agrupa miles con coma y fija `decimals` cifras con ese criterio de redondeo.
+pub fn group_thousands(value: Decimal, decimals: u32, strategy: RoundingStrategy) -> String {
+    let rounded = value.round_dp_with_strategy(decimals, strategy.into());
     let negative = rounded.is_sign_negative() && !rounded.is_zero();
     let abs = rounded.abs();
     let text = format!("{abs:.prec$}", prec = decimals as usize);
@@ -389,7 +390,10 @@ mod tests {
         assert_eq!("1,234,567.891".parse::<Quantity>().unwrap().0, dec!(1234567.891));
         assert_eq!("-$5".parse::<Money>().unwrap().0, dec!(-5));
         assert_eq!("$-1,000.00".parse::<Money>().unwrap().0, dec!(-1000.00));
-        assert_eq!(Money(dec!(-1234.5)).format(2).parse::<Money>().unwrap().0, dec!(-1234.50));
+        assert_eq!(
+            Money(dec!(-1234.5)).format(2, RoundingStrategy::default()).parse::<Money>().unwrap().0,
+            dec!(-1234.50)
+        );
         assert_eq!(" 16 % ".parse::<Percent>().unwrap().0, dec!(16));
         assert_eq!("0.5".parse::<Quantity>().unwrap().0, dec!(0.5));
         assert_eq!(".5".parse::<Quantity>().unwrap().0, dec!(0.5));
@@ -410,11 +414,32 @@ mod tests {
 
     #[test]
     fn format_groups_thousands() {
-        assert_eq!(Money(dec!(1234567.891)).format(2), "$1,234,567.89");
-        assert_eq!(Money(dec!(-1000)).format(2), "$-1,000.00");
-        assert_eq!(Quantity(dec!(12.5)).format(3), "12.500");
-        assert_eq!(Money(dec!(999.995)).format(2), "$1,000.00");
-        assert_eq!(group_thousands(dec!(100), 0), "100");
+        let usual = RoundingStrategy::default();
+        assert_eq!(Money(dec!(1234567.891)).format(2, usual), "$1,234,567.89");
+        assert_eq!(Money(dec!(-1000)).format(2, usual), "$-1,000.00");
+        assert_eq!(Quantity(dec!(12.5)).format(3, usual), "12.500");
+        assert_eq!(Money(dec!(999.995)).format(2, usual), "$1,000.00");
+        assert_eq!(group_thousands(dec!(100), 0, usual), "100");
+    }
+
+    /// F-05: lo que se ve sigue el criterio de la obra, igual que lo que se calcula.
+    #[test]
+    fn the_format_follows_the_rounding_rule_of_the_project() {
+        use RoundingStrategy::{HalfAwayFromZero, HalfEven, Truncate};
+        for (value, rule, shown) in [
+            (dec!(10.129), HalfAwayFromZero, "$10.13"),
+            (dec!(10.129), HalfEven, "$10.13"),
+            (dec!(10.129), Truncate, "$10.12"),
+            (dec!(10.125), HalfAwayFromZero, "$10.13"),
+            (dec!(10.125), HalfEven, "$10.12"),
+            (dec!(10.125), Truncate, "$10.12"),
+            (dec!(-0.009), Truncate, "$0.00"),
+            (dec!(1999.999), Truncate, "$1,999.99"),
+        ] {
+            let m = Money(value);
+            assert_eq!(m.format(2, rule), shown, "{value} {rule:?}");
+            assert_eq!(m.round(2, rule).format(2, HalfAwayFromZero), shown, "lo mismo que el cálculo");
+        }
     }
 
     #[test]

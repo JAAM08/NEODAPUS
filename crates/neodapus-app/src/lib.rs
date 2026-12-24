@@ -56,5 +56,7 @@ pub const APP_TECHNICAL_NAME: &str = "neodapus";
 pub const PROJECT_FILE_EXTENSION: &str = "neodapus";
 /// Extensión de las bibliotecas de referencia (M1.2).
 pub const LIBRARY_FILE_EXTENSION: &str = "neodapuslib";
+/// Dónde se capturan las monedas de la obra, como lo dicen los menús.
+pub const CURRENCIES_PATH: &str = "Proyecto › Parámetros del proyecto › Configuración › Monedas";
 /// Etapa de desarrollo de esta compilación.
 pub const DEVELOPMENT_STAGE: &str = "M1.1";

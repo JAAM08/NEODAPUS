@@ -7,12 +7,22 @@ use crate::icons::{self, Icon};
 
 use crate::theme::Palette;
 
+/// El cuadro de texto `id` pasa a ser de otro dato: Ctrl+Z ya no regresa a lo que
+/// se escribió para el anterior (F-01).
+pub fn forget_undo(ctx: &egui::Context, id: egui::Id) {
+    if let Some(mut state) = egui::text_edit::TextEditState::load(ctx, id) {
+        state.clear_undoer();
+        state.store(ctx, id);
+    }
+}
+
 /// Botón de la cinta: ícono arriba y texto abajo, ancho fijo.
 pub fn ribbon_button(ui: &mut Ui, pal: &Palette, glyph: Icon, label: &str, enabled: bool, tooltip: &str) -> Response {
     // El ancho crece con el texto para que ninguna palabra se corte.
     let text_w = ui.painter().layout_no_wrap(label.to_string(), egui::FontId::proportional(11.0), pal.text).size().x;
     let size = Vec2::new((text_w + 6.0).max(46.0), 50.0);
     let (rect, resp) = ui.allocate_exact_size(size, if enabled { Sense::click() } else { Sense::hover() });
+    crate::script::mark(ui.ctx(), format!("cinta.{label}"), rect);
     if ui.is_rect_visible(rect) {
         let hovered = enabled && resp.hovered();
         if hovered {
@@ -35,20 +45,25 @@ pub fn ribbon_button(ui: &mut Ui, pal: &Palette, glyph: Icon, label: &str, enabl
     resp.on_hover_text(tooltip)
 }
 
+/// Alto del contenido de un grupo de la cinta: cuatro botones pequeños en columna. Todos
+/// los grupos lo ocupan, para que la cinta mida igual en todas las vistas: si cambiara de
+/// alto al abrir una, el segundo clic de un doble clic caería en otro renglón (F-24).
+const RIBBON_CONTENT_HEIGHT: f32 = 4.0 * 16.0 + 3.0;
+
 /// Grupo de la cinta con su título abajo.
 pub fn ribbon_group(ui: &mut Ui, pal: &Palette, title: &str, add: impl FnOnce(&mut Ui)) {
     ui.vertical(|ui| {
-        ui.horizontal(|ui| {
+        let content = ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 1.0;
             add(ui);
         });
-        ui.add_space(1.0);
+        ui.add_space(1.0 + (RIBBON_CONTENT_HEIGHT - content.response.rect.height()).max(0.0));
         let w = ui.min_rect().width();
         ui.allocate_ui_with_layout(egui::vec2(w, 12.0), Layout::top_down(Align::Center), |ui| {
             ui.label(RichText::new(title).size(10.0).color(pal.text_muted));
         });
     });
-    let sep_height = 64.0;
+    let sep_height = RIBBON_CONTENT_HEIGHT + 14.0;
     let (rect, _) = ui.allocate_exact_size(egui::vec2(7.0, sep_height), Sense::hover());
     ui.painter().vline(rect.center().x, rect.y_range(), Stroke::new(1.0, pal.border));
 }
@@ -220,4 +235,46 @@ pub fn menu_item(ui: &mut Ui, pal: &Palette, glyph: Option<Icon>, label: &str, s
 pub fn menu_future(ui: &mut Ui, pal: &Palette, glyph: Option<Icon>, label: &str, stage: Stage, what: &str) {
     let r = ui.scope(|ui| menu_item(ui, pal, glyph, label, stage.code(), false)).response;
     r.on_hover_text(pending_tooltip(stage, what));
+}
+
+#[cfg(test)]
+mod tests {
+    use egui::{Event, Key, Modifiers};
+
+    /// F-01: un mismo cuadro de texto sirve a varios datos (celdas, notas, fórmulas). Al
+    /// cambiar de dato, Ctrl+Z no regresa a lo que se escribió para el anterior.
+    #[test]
+    fn a_text_box_that_changes_owner_forgets_what_was_typed_before() {
+        let id = egui::Id::unique("cuadro_compartido");
+        for (forget, expected) in [(false, "del primero"), (true, "del segundo")] {
+            let ctx = egui::Context::default();
+            let mut time = 0.0;
+            let mut frame = |text: &mut String, forget: bool, events: Vec<Event>| {
+                time += 2.0;
+                let input = egui::RawInput { time: Some(time), events, focused: true, ..Default::default() };
+                let mut out = ctx.run_ui(input, |ui| {
+                    if forget {
+                        super::forget_undo(ui.ctx(), id);
+                    }
+                    ui.add(egui::TextEdit::singleline(text).id(id)).request_focus();
+                });
+                out.textures_delta.clear();
+            };
+            let mut text = "del primero".to_string();
+            frame(&mut text, false, vec![]);
+            frame(&mut text, false, vec![Event::Text("!".into())]);
+            frame(&mut text, false, vec![]);
+            text = "del segundo".into();
+            frame(&mut text, forget, vec![]);
+            let key = Event::Key {
+                key: Key::Z,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::COMMAND,
+            };
+            frame(&mut text, false, vec![key]);
+            assert!(text.starts_with(expected), "{forget}: {text}");
+        }
+    }
 }

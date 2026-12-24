@@ -38,12 +38,14 @@ pub fn clear_marks(ctx: &Context) {
     });
 }
 
+/// Dónde se dibujó el widget en el cuadro anterior.
+pub fn last_rect(ctx: &Context, key: &str) -> Option<Rect> {
+    ctx.data(|d| d.get_temp::<HashMap<String, Rect>>(marks_id().with("anterior"))?.get(key).copied())
+}
+
 /// Si el widget se dibujó en el cuadro anterior.
 pub fn was_drawn(ctx: &Context, key: &str) -> bool {
-    ctx.data(|d| {
-        let last = d.get_temp::<HashMap<String, Rect>>(marks_id().with("anterior"));
-        last.is_some_and(|m| m.contains_key(key))
-    })
+    last_rect(ctx, key).is_some()
 }
 
 static PICKS: Mutex<VecDeque<PathBuf>> = Mutex::new(VecDeque::new());
@@ -75,26 +77,33 @@ pub enum Injected {
     /// Un cuadro sin eventos.
     Frame,
     Event(egui::Event),
+    /// Pedir que se cierre la ventana, como con la X o Alt+F4.
+    CloseWindow,
     /// Clic con el botón principal en el centro del widget marcado. Si el
     /// widget aún no se dibuja o se está moviendo (una lista que se desplaza),
-    /// espera hasta `tries` cuadros.
+    /// espera hasta `tries` cuadros. Con `times` 2 es un doble clic sin mover el ratón.
     Click {
         key: String,
         tries: u32,
         /// Dónde estaba en el cuadro anterior.
         seen: Option<egui::Rect>,
+        times: u32,
     },
 }
 
 /// Convierte la entrada pendiente en eventos de este cuadro.
-pub fn feed(queue: &mut VecDeque<Injected>, ctx: &Context, events: &mut Vec<egui::Event>) -> bool {
+pub fn feed(queue: &mut VecDeque<Injected>, ctx: &Context, input: &mut egui::RawInput) -> bool {
     let Some(next) = queue.pop_front() else { return false };
     match next {
         Injected::Frame => {}
-        Injected::Event(e) => events.push(e),
-        Injected::Click { key, tries, seen } => match rect(ctx, &key) {
+        Injected::Event(e) => input.events.push(e),
+        Injected::CloseWindow => {
+            let window = input.viewports.entry(input.viewport_id).or_default();
+            window.events.push(egui::ViewportEvent::Close);
+        }
+        Injected::Click { key, tries, seen, times } => match rect(ctx, &key) {
             Some(r) if tries > 0 && seen != Some(r) => {
-                queue.push_front(Injected::Click { key, tries: tries - 1, seen: Some(r) });
+                queue.push_front(Injected::Click { key, tries: tries - 1, seen: Some(r), times });
             }
             Some(r) => {
                 let pos = r.center();
@@ -104,12 +113,15 @@ pub fn feed(queue: &mut VecDeque<Injected>, ctx: &Context, events: &mut Vec<egui
                     pressed,
                     modifiers: egui::Modifiers::NONE,
                 };
-                events.push(egui::Event::PointerMoved(pos));
-                queue.push_front(Injected::Frame);
-                queue.push_front(Injected::Event(button(false)));
-                queue.push_front(Injected::Event(button(true)));
+                input.events.push(egui::Event::PointerMoved(pos));
+                for _ in 0..times {
+                    // Entre un clic y otro la pantalla alcanza a cambiar.
+                    (0..3).for_each(|_| queue.push_front(Injected::Frame));
+                    queue.push_front(Injected::Event(button(false)));
+                    queue.push_front(Injected::Event(button(true)));
+                }
             }
-            None if tries > 0 => queue.push_front(Injected::Click { key, tries: tries - 1, seen: None }),
+            None if tries > 0 => queue.push_front(Injected::Click { key, tries: tries - 1, seen: None, times }),
             None => tracing::warn!("prueba: no apareció el control «{key}»"),
         },
     }

@@ -523,7 +523,7 @@ pub const SHORTCUTS: &[(&str, &str)] = &[
     ("En la ficha: Enter · Ctrl+Enter", "Aceptar / aceptar y nuevo"),
     ("F7 · F8", "Mostrar u ocultar explorador / panel inferior"),
     ("Ctrl+F1", "Contraer o expandir la cinta"),
-    ("F1", "Esta lista"),
+    ("F1", "Abrir o cerrar esta lista (también se cierra con Esc)"),
 ];
 
 fn shortcuts(app: &mut NeoApp, ctx: &egui::Context) {
@@ -537,14 +537,19 @@ fn shortcuts(app: &mut NeoApp, ctx: &egui::Context) {
         .resizable(false)
         .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
         .show(ctx, |ui| {
-            egui::Grid::new("shortcuts").num_columns(2).striped(true).spacing([16.0, 3.0]).show(ui, |ui| {
-                for (k, d) in SHORTCUTS {
-                    ui.label(RichText::new(*k).monospace());
-                    ui.label(*d);
-                    ui.end_row();
-                }
+            // Cabe en cualquier pantalla: lo que no, se desplaza (F-04).
+            let height = (ctx.content_rect().height() - 90.0).max(120.0);
+            egui::ScrollArea::vertical().max_height(height).show(ui, |ui| {
+                egui::Grid::new("shortcuts").num_columns(2).striped(true).spacing([16.0, 3.0]).show(ui, |ui| {
+                    for (k, d) in SHORTCUTS {
+                        ui.label(RichText::new(*k).monospace());
+                        ui.label(*d);
+                        ui.end_row();
+                    }
+                });
             });
-        });
+        })
+        .inspect(|w| crate::script::mark(ctx, "atajos.ventana", w.response.rect));
     app.dialogs.shortcuts = open;
 }
 

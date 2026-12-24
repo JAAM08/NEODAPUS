@@ -126,9 +126,7 @@ fn tree(app: &mut NeoApp, ui: &mut egui::Ui) {
                                 })
                                 .inner;
                             let r = r.on_hover_text(info.purpose).on_disabled_hover_text(info.purpose);
-                            if v == ViewId::AllResources {
-                                crate::script::mark(&r.ctx, "vista.todos", r.rect);
-                            }
+                            crate::script::mark(&r.ctx, format!("vista.{v:?}"), r.rect);
                             if r.clicked() {
                                 open = Some(v);
                             }

@@ -127,6 +127,8 @@ pub struct CellEdit {
     pub buffer: String,
     pub error: Option<String>,
     pub request_focus: bool,
+    /// Recién abierta: el cuadro de texto todavía recuerda lo de la celda anterior.
+    pub fresh: bool,
 }
 
 /// Estado de la hoja de presupuesto.
@@ -280,6 +282,8 @@ pub struct ResourceEdit {
     pub buffer: String,
     pub error: Option<String>,
     pub request_focus: bool,
+    /// Recién abierta: el cuadro de texto todavía recuerda lo de la celda anterior.
+    pub fresh: bool,
 }
 
 /// Qué recursos se ven según su estado.
@@ -476,6 +480,8 @@ pub struct CostFormulasState {
     pub editing: Option<(ResourceKind, CostPart)>,
     pub text: String,
     pub request_focus: bool,
+    /// Se acaba de elegir otra fórmula.
+    pub fresh: bool,
     /// Recurso del que se tomaron los datos de la prueba.
     pub sample: Option<ResourceId>,
     /// Costo nacional, costo extranjero e índices 1 a 6, como se escriben.

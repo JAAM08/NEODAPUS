@@ -56,13 +56,24 @@ fn build<'a>(
     out
 }
 
+/// Los recursos que enseña «Todos los insumos»: los que cumplen el filtro y cuyo grupo
+/// no está contraído.
+pub fn visible(app: &NeoApp) -> Vec<ResourceId> {
+    let Some(s) = app.session.as_ref() else { return Vec::new() };
+    let (filter, collapsed) = (&app.views.grouped_filter, &app.views.grouped_collapsed);
+    build(&s.doc().catalog, filter, collapsed, &ResourceKind::ALL)
+        .iter()
+        .filter_map(|r| if let Row::Item(x) = r { Some(x.id) } else { None })
+        .collect()
+}
+
 pub fn show(app: &mut NeoApp, ui: &mut egui::Ui, mode: Mode) {
     let pal = app.palette;
     let Some(session) = app.session.as_ref() else { return };
     let doc = session.doc();
-    let decimals = doc.info.rounding.unit_price_decimals;
+    let rounding = doc.info.rounding;
     let currencies = &doc.catalog.currencies;
-    let direct_cost = session.totals().direct_cost.format(2);
+    let direct_cost = session.totals().direct_cost.format(2, rounding.strategy);
 
     ui.horizontal(|ui| {
         let (title, stage) = match mode {
@@ -228,7 +239,7 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui, mode: Mode) {
                             row.col(|ui| {
                                 ui.label(RichText::new(&r.unit).color(color));
                             });
-                            let cost = cost_cell(r, session.costs(), currencies, CatalogColumn::FinalCost, decimals);
+                            let cost = cost_cell(r, session.costs(), currencies, CatalogColumn::FinalCost, &rounding);
                             match mode {
                                 Mode::AllResources => {
                                     row.col(|ui| {

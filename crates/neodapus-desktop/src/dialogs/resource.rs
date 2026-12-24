@@ -4,12 +4,13 @@
 //! Aquí solo se escribe y se muestra: qué se admite lo dice
 //! [`neodapus_app::resources`], igual que en las celdas.
 
-use std::collections::BTreeMap;
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{Local, NaiveDate, Utc};
 use egui::{Align, Key, Layout, RichText};
 use neodapus_app::resources::{COMMON_UNITS, RemovalPlan, ResourceForm, problems, removal_plan};
-use neodapus_app::{Command, ProjectDocument, Session, cost_ops};
+use neodapus_app::{CURRENCIES_PATH, Command, ProjectDocument, Session, cost_ops};
 use neodapus_domain::{
     CostPart, FormField, FormProblem, Ownership, PercentBase, Provenance, ResourceId, ResourceKind, ResourceStatus,
     ResourceSubkind, takes_supplier,
@@ -78,6 +79,8 @@ pub struct FormDialog {
     discarding: bool,
     /// Falla al guardar que no es de un dato.
     error: Option<String>,
+    /// Datos que ya se han enseñado en esta ficha: su cuadro de texto ya es de ella.
+    seen: BTreeSet<String>,
     /// Se pidió dejar la ficha e ir al recurso que ya tiene esa clave.
     go_to: Option<ResourceId>,
 }
@@ -85,7 +88,16 @@ pub struct FormDialog {
 impl FormDialog {
     fn new(form: ResourceForm) -> Self {
         let focus_code = form.is_new();
-        Self { form, tab: FormTab::General, attempted: false, focus_code, discarding: false, error: None, go_to: None }
+        Self {
+            form,
+            tab: FormTab::General,
+            attempted: false,
+            focus_code,
+            discarding: false,
+            error: None,
+            seen: BTreeSet::new(),
+            go_to: None,
+        }
     }
 
     pub fn for_new(kind: ResourceKind) -> Self {
@@ -94,6 +106,17 @@ impl FormDialog {
 
     pub fn for_edit(doc: &ProjectDocument, id: ResourceId) -> Option<Self> {
         doc.catalog.resources.get(id).map(|r| Self::new(ResourceForm::for_edit(r)))
+    }
+
+    /// Al cerrar la ventana: si hay algo escrito, hace la misma pregunta que Esc y
+    /// contesta `true` (F-02).
+    pub fn ask_before_losing(&mut self) -> bool {
+        self.discarding |= self.form.is_touched(today());
+        self.discarding
+    }
+
+    pub fn asks_to_discard(&self) -> bool {
+        self.discarding
     }
 
     /// `true` si el problema se muestra ya. En un alta no se reclama lo que falta
@@ -184,9 +207,20 @@ struct Notes<'a> {
     pal: &'a Palette,
     problems: Vec<&'a FormProblem>,
     warnings: &'a [(FormField, String)],
+    seen: &'a RefCell<BTreeSet<String>>,
 }
 
 impl Notes<'_> {
+    /// Identificador del cuadro de texto de un dato. Todas las fichas usan el mismo, así
+    /// que la primera vez olvida lo que se escribió en la ficha anterior.
+    fn id(&self, ui: &egui::Ui, key: &str) -> egui::Id {
+        let id = egui::Id::unique(("ficha", key));
+        if self.seen.borrow_mut().insert(key.to_string()) {
+            crate::widgets::forget_undo(ui.ctx(), id);
+        }
+        id
+    }
+
     /// Bajo el dato: por qué no se acepta, o qué conviene saber.
     fn show(&self, ui: &mut egui::Ui, field: FormField) {
         for p in self.problems.iter().filter(|p| p.field == field) {
@@ -211,7 +245,7 @@ impl Notes<'_> {
         let r = ui
             .vertical(|ui| {
                 let bad = self.problems.iter().any(|p| p.field == field);
-                let mut edit = egui::TextEdit::singleline(text).desired_width(width);
+                let mut edit = egui::TextEdit::singleline(text).id(self.id(ui, key)).desired_width(width);
                 if bad {
                     edit = edit.text_color(self.pal.error);
                 }
@@ -243,7 +277,9 @@ fn form(app: &mut NeoApp, ctx: &egui::Context) {
     let (catalog, now) = (&doc.catalog, today());
     let all = dlg.form.problems(catalog, now);
     let warnings = dlg.form.warnings(catalog, now);
-    let notes = Notes { pal: &pal, problems: all.iter().filter(|p| dlg.shows(p.field)).collect(), warnings: &warnings };
+    let seen = RefCell::new(std::mem::take(&mut dlg.seen));
+    let problems = all.iter().filter(|p| dlg.shows(p.field)).collect();
+    let notes = Notes { pal: &pal, problems, warnings: &warnings, seen: &seen };
     let current = dlg.form.id().and_then(|id| catalog.resources.get(id));
     let merged = current.is_some_and(|r| r.status == ResourceStatus::Merged);
     let mut answer = None;
@@ -358,6 +394,7 @@ fn form(app: &mut NeoApp, ctx: &egui::Context) {
         }
     });
     drop(notes);
+    dlg.seen = seen.into_inner();
     if let Some(id) = dlg.go_to {
         app.queue.push(crate::actions::Action::SelectResource(id));
         return;
@@ -392,8 +429,11 @@ fn accept(app: &mut NeoApp, mut dlg: FormDialog, another: bool) {
         Ok(Some(cmd)) => {
             let (label, kind) = (cmd.label(), dlg.form.kind());
             match app.try_execute(cmd) {
-                Ok(_) => {
+                Ok(effect) => {
                     app.log.success(format!("{label}. Ctrl+Z para deshacer."));
+                    if dlg.form.is_new() {
+                        app.warn_if_hidden(&effect.resources);
+                    }
                     if another {
                         // La siguiente ficha empieza con la misma clasificación.
                         let mut next = FormDialog::for_new(kind);
@@ -466,7 +506,8 @@ fn general(ui: &mut egui::Ui, doc: &ProjectDocument, dlg: &mut FormDialog, n: &N
         n.text(ui, "Clave de usuario", F::UserCode, "clave_usuario", &mut f.user_code, 230.0);
         ui.label("Descripción");
         ui.vertical(|ui| {
-            let r = ui.add(egui::TextEdit::multiline(&mut f.description).desired_rows(3).desired_width(460.0));
+            let edit = egui::TextEdit::multiline(&mut f.description).id(n.id(ui, "descripcion"));
+            let r = ui.add(edit.desired_rows(3).desired_width(460.0));
             mark(ui.ctx(), "ficha.descripcion", r.rect);
             *multiline |= r.has_focus();
             n.show(ui, F::Description);
@@ -475,7 +516,7 @@ fn general(ui: &mut egui::Ui, doc: &ProjectDocument, dlg: &mut FormDialog, n: &N
         ui.label("Unidad");
         ui.vertical(|ui| {
             ui.horizontal(|ui| {
-                let r = ui.add(egui::TextEdit::singleline(&mut f.unit).desired_width(90.0));
+                let r = ui.add(egui::TextEdit::singleline(&mut f.unit).id(n.id(ui, "unidad")).desired_width(90.0));
                 mark(ui.ctx(), "ficha.unidad", r.rect);
                 egui::ComboBox::from_id_salt("ficha_unidades").selected_text("Usuales").width(90.0).show_ui(ui, |ui| {
                     for u in COMMON_UNITS {
@@ -550,7 +591,7 @@ fn price(ui: &mut egui::Ui, session: &Session, f: &mut ResourceForm, n: &Notes<'
             None => {
                 ui.label("Costo extranjero");
                 ui.label(
-                    RichText::new("La obra no tiene moneda extranjera (Datos de la obra › Monedas).")
+                    RichText::new(format!("La obra no tiene moneda extranjera ({CURRENCIES_PATH})."))
                         .small()
                         .color(n.pal.text_muted),
                 );
@@ -596,8 +637,10 @@ fn price(ui: &mut egui::Ui, session: &Session, f: &mut ResourceForm, n: &Notes<'
     let records = f.id().and_then(|id| doc.catalog.prices.of(id)).map_or(&[][..], |h| h.records());
     if !records.is_empty() {
         crate::widgets::section(ui, n.pal, "Historial");
-        let decimals = doc.info.rounding.unit_price_decimals;
-        let amount = |c: &str, m: neodapus_domain::Money| format!("{} {c}", m.format(decimals));
+        let rounding = doc.info.rounding;
+        let amount = |c: &str, m: neodapus_domain::Money| {
+            format!("{} {c}", m.format(rounding.unit_price_decimals, rounding.strategy))
+        };
         egui::Grid::new("ficha_historial").num_columns(6).striped(true).spacing([14.0, 3.0]).show(ui, |ui| {
             for h in ["Registrado", "Fecha del precio", "Capturado", "Costo final", "Origen", "Nota"] {
                 ui.label(RichText::new(h).small().strong().color(n.pal.text_muted));
@@ -684,8 +727,8 @@ fn steps(ui: &mut egui::Ui, doc: &ProjectDocument, r: &neodapus_domain::Resource
         Some(Ok(x)) => x,
     };
     let project = &doc.catalog.currencies.project;
-    let decimals = doc.info.rounding.unit_price_decimals;
-    let money = |v| project.format(neodapus_domain::Money(v), decimals);
+    let rounding = doc.info.rounding;
+    let money = |v| project.format(neodapus_domain::Money(v), rounding.unit_price_decimals, rounding.strategy);
     let part = |ui: &mut egui::Ui, name: &str, b, formula: &str, f: &Option<Result<rust_decimal::Decimal, String>>| {
         let Some(b) = b else { return };
         ui.label(name);
@@ -749,8 +792,10 @@ fn formulas(ui: &mut egui::Ui, doc: &ProjectDocument, f: &mut ResourceForm, n: &
             for (i, text) in f.indices.iter_mut().enumerate().skip(row).take(3) {
                 ui.label(format!("Índice {}", i + 1));
                 ui.vertical(|ui| {
-                    let r = ui.add_sized([80.0, 20.0], egui::TextEdit::singleline(text));
-                    mark(ui.ctx(), format!("ficha.indice{}", i + 1), r.rect);
+                    let key = format!("indice{}", i + 1);
+                    let edit = egui::TextEdit::singleline(text).id(n.id(ui, &key));
+                    let r = ui.add_sized([80.0, 20.0], edit);
+                    mark(ui.ctx(), format!("ficha.{key}"), r.rect);
                     n.show(ui, FormField::Index(i as u8 + 1));
                 });
             }
@@ -814,7 +859,8 @@ fn kind_data(ui: &mut egui::Ui, f: &mut ResourceForm, n: &Notes<'_>, multiline: 
         ResourceKind::Subcontract => grid(ui, "ficha_tipo", |ui| {
             ui.label("Alcance");
             ui.vertical(|ui| {
-                let r = ui.add(egui::TextEdit::multiline(&mut f.scope).desired_rows(8).desired_width(460.0));
+                let edit = egui::TextEdit::multiline(&mut f.scope).id(n.id(ui, "alcance"));
+                let r = ui.add(edit.desired_rows(8).desired_width(460.0));
                 mark(ui.ctx(), "ficha.alcance", r.rect);
                 *multiline |= r.has_focus();
                 n.show(ui, F::Scope);
@@ -837,7 +883,8 @@ fn more(ui: &mut egui::Ui, f: &mut ResourceForm, n: &Notes<'_>, multiline: &mut 
         n.text(ui, "Índice INEGI", F::Inegi, "inegi", &mut f.inegi, 260.0);
         ui.label("Especificaciones");
         ui.vertical(|ui| {
-            let r = ui.add(egui::TextEdit::multiline(&mut f.specs).desired_rows(10).desired_width(460.0));
+            let edit = egui::TextEdit::multiline(&mut f.specs).id(n.id(ui, "especificaciones"));
+            let r = ui.add(edit.desired_rows(10).desired_width(460.0));
             mark(ui.ctx(), "ficha.especificaciones", r.rect);
             *multiline |= r.has_focus();
             n.show(ui, F::Specs);

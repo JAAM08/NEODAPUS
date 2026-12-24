@@ -29,11 +29,11 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui, id: NodeId) {
         };
         if !n.is_group() {
             row("Unidad", n.unit.clone());
-            row("Cantidad", n.quantity.format(r.quantity_decimals));
-            row("Precio unitario", n.unit_price.format(r.unit_price_decimals));
+            row("Cantidad", n.quantity.format(r.quantity_decimals, r.strategy));
+            row("Precio unitario", n.unit_price.format(r.unit_price_decimals, r.strategy));
             row("Origen del PU", n.price_origin.label().into());
         }
-        row("Importe", s.totals().amount(id).format(r.amount_decimals));
+        row("Importe", s.totals().amount(id).format(r.amount_decimals, r.strategy));
         row("Participación", s.totals().share_percent(id).map(|p| format!("{p:.2} %")).unwrap_or_default());
         let path: Vec<String> = {
             let mut v = Vec::new();

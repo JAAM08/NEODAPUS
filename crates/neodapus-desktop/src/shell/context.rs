@@ -105,7 +105,7 @@ fn detail(app: &mut NeoApp, ui: &mut egui::Ui) {
             ui.label(RichText::new(&n.code).monospace());
             ui.end_row();
             k(ui, "Importe");
-            ui.label(RichText::new(t.amount(id).format(r.amount_decimals)).strong());
+            ui.label(RichText::new(t.amount(id).format(r.amount_decimals, r.strategy)).strong());
             k(ui, "% del costo directo");
             ui.label(t.share_percent(id).map(|p| format!("{p} %")).unwrap_or_else(|| "—".into()));
             ui.end_row();
@@ -113,10 +113,10 @@ fn detail(app: &mut NeoApp, ui: &mut egui::Ui) {
                 k(ui, "Unidad");
                 ui.label(&n.unit);
                 k(ui, "Cantidad");
-                ui.label(n.quantity.format(r.quantity_decimals));
+                ui.label(n.quantity.format(r.quantity_decimals, r.strategy));
                 ui.end_row();
                 k(ui, "Precio unitario");
-                ui.label(n.unit_price.format(r.unit_price_decimals));
+                ui.label(n.unit_price.format(r.unit_price_decimals, r.strategy));
                 k(ui, "Origen del PU");
                 ui.label(
                     RichText::new(format!("{} (sin matriz: llega en M1.3)", n.price_origin.label()))
@@ -144,13 +144,16 @@ fn notes(app: &mut NeoApp, ui: &mut egui::Ui) {
     let Some(current) = app.session.as_ref().and_then(|s| s.doc().budget.get(id)).map(|n| n.notes.clone()) else {
         return;
     };
+    let text_id = egui::Id::unique("notas_del_renglon");
     if app.views.notes.as_ref().is_none_or(|(nid, _)| *nid != id) {
+        crate::widgets::forget_undo(ui.ctx(), text_id);
         app.views.notes = Some((id, current.clone()));
     }
     let mut save = false;
     if let Some((_, buf)) = app.views.notes.as_mut() {
         ui.add(
             egui::TextEdit::multiline(buf)
+                .id(text_id)
                 .desired_rows(4)
                 .desired_width(f32::INFINITY)
                 .hint_text("Notas del renglón (se guardan con la obra)"),
@@ -245,7 +248,7 @@ fn breakdown(app: &mut NeoApp, ui: &mut egui::Ui) {
     let pal = app.palette;
     let Some(s) = app.session.as_ref() else { return };
     let node = app.views.budget.active.and_then(|id| s.doc().budget.get(id)).cloned();
-    let pu_decimals = s.doc().info.rounding.unit_price_decimals;
+    let rounding = s.doc().info.rounding;
 
     // Fichas por tipo de insumo.
     let tabs: [(Option<K>, &str, Icon); 9] = [
@@ -319,7 +322,7 @@ fn breakdown(app: &mut NeoApp, ui: &mut egui::Ui) {
             "{}  {} · PU capturado {} · sin matriz",
             n.code,
             n.description.chars().take(90).collect::<String>(),
-            n.unit_price.format(pu_decimals)
+            n.unit_price.format(rounding.unit_price_decimals, rounding.strategy)
         ),
         Some(n) => format!("{}  {} · los agrupadores no tienen matriz", n.code, n.description),
         None => "Seleccione un concepto del presupuesto para ver su desglose.".to_string(),

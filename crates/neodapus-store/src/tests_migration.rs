@@ -87,7 +87,8 @@ fn files_of_every_previous_schema_open_with_the_same_content() {
         // Avisos: tipo de cambio, costos sin fecha y un aviso por grupo repetido.
         let warnings: Vec<_> = s.issues().iter().map(|i| i.message.clone()).collect();
         let has = |parts: &[&str]| warnings.iter().filter(|w| parts.iter().all(|p| w.contains(p))).count();
-        assert_eq!(has(&["Revise el tipo de cambio de USD", "0.054054054054"]), 1, "{warnings:#?}");
+        let menu = neodapus_app::CURRENCIES_PATH;
+        assert_eq!(has(&["Revise el tipo de cambio de USD", "0.054054054054", menu]), 1, "{warnings:#?}");
         assert_eq!(has(&["2 recurso(s) tenían costo sin fecha", "«SIN-FECHA»", "«#30»"]), 1, "{warnings:#?}");
         assert_eq!(has(&["Materiales: clave «001» repetida en 3 recursos"]), 1, "{warnings:#?}");
         assert_eq!(has(&["Materiales: clave «Ácido» repetida en 2 recursos"]), 1, "{warnings:#?}");

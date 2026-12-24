@@ -44,6 +44,7 @@ fn cases() -> Vec<(&'static str, Vec<Price>, bool)> {
         ),
         ("mismo importe, otra fecha", vec![on("99999.123456789012", "", 1), on("99999.123456789012", "", 2)], true),
         ("sin costo extranjero y con costo extranjero en cero", vec![on("10", "", 1), on("10", "0", 1)], true),
+        ("el mismo importe pasa de nacional a extranjero", vec![on("10", "", 1), on("", "10", 1)], true),
         ("diez y cien", vec![on("10", "", 1), on("100", "", 1)], true),
         ("10, 10.0 y 10.00", vec![on("10", "", 1), None, on("10.0", "", 1), None, on("10.00", "", 1)], false),
         (

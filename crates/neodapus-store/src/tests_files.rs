@@ -137,6 +137,8 @@ fn a_library_is_not_a_project_and_the_other_way_around() {
         SqliteStore.backup(&lib, &dir.path().join("respaldo.neodapus")).unwrap_err(),
     ] {
         assert!(e.0.contains(is_library), "{e}");
+        // F-06: no manda a un menú que no existe.
+        assert!(e.0.contains("todavía no abre bibliotecas") && !e.0.contains('›'), "{e}");
     }
     for e in
         [SqliteLibraryStore.open(&obra).unwrap_err(), SqliteLibraryStore.save(&obra, None, &library()).unwrap_err()]

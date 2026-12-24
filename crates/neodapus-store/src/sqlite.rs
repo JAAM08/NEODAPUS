@@ -546,7 +546,7 @@ pub(crate) fn check_identity(conn: &Connection, expected: FileKind) -> Result<()
     };
     if actual != expected {
         return Err(StoreFailure(match actual {
-            FileKind::Library => "el archivo es una biblioteca de recursos (.neodapuslib), no es una obra; las bibliotecas se abren desde Insumos › Biblioteca".into(),
+            FileKind::Library => "el archivo es una biblioteca de recursos (.neodapuslib), no es una obra; esta versión del programa todavía no abre bibliotecas".into(),
             FileKind::Project => {
                 "el archivo es una obra (.neodapus), no es una biblioteca; ábrala desde Proyecto › Abrir".into()
             }
