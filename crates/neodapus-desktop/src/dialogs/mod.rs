@@ -6,6 +6,7 @@ pub mod lists;
 mod open;
 mod project;
 pub mod resource;
+pub mod resource_search;
 pub mod sheet;
 
 use egui::RichText;
@@ -63,6 +64,7 @@ pub struct Dialogs {
     pub sheet: sheet::SheetDialogs,
     pub resource: resource::ResourceDialogs,
     pub lists: lists::ListDialogs,
+    pub search: Option<resource_search::ResourceSearchDraft>,
     pub about: bool,
     pub shortcuts: bool,
     pub confirm_open: bool,
@@ -81,7 +83,7 @@ impl Dialogs {
     }
     /// Un diálogo de los recursos o de sus listas está abierto: el teclado es suyo.
     pub fn covers_lists(&self) -> bool {
-        self.resource.is_open() || self.lists.is_open()
+        self.resource.is_open() || self.lists.is_open() || self.search.is_some()
     }
     pub fn take_open(&mut self) -> Option<OpenRequest> {
         self.open_result.take()
@@ -143,6 +145,7 @@ pub fn show(app: &mut NeoApp, ctx: &egui::Context) {
     sheet::show(app, ctx);
     resource::show(app, ctx);
     lists::show(app, ctx);
+    resource_search::show(app, ctx);
     crate::views::families::dialogs(app, ctx);
     drafts(app, ctx);
     confirm(app, ctx);

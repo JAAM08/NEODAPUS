@@ -287,6 +287,19 @@ fn compare(catalog: &Catalog, costs: &CostTable, a: &Resource, b: &Resource, col
     }
 }
 
+/// Ordena por varias columnas; los empates, por clave.
+pub fn sort(catalog: &Catalog, costs: &CostTable, v: &mut [&Resource], by: &[(ResourceColumn, bool)]) {
+    v.sort_by(|a, b| {
+        for (column, ascending) in by {
+            let o = compare(catalog, costs, a, b, *column);
+            if o != Ordering::Equal {
+                return if *ascending { o } else { o.reverse() };
+            }
+        }
+        natural_cmp(&a.code, &b.code).then(a.kind.cmp(&b.kind)).then(a.id.0.cmp(&b.id.0))
+    });
+}
+
 /// Nombre del grupo de un recurso y si es de los que no tienen el dato.
 fn group_of(catalog: &Catalog, r: &Resource, by: GroupBy, with_family: bool) -> (bool, String) {
     let (family, sub) = family_names(catalog, r.family);
@@ -324,15 +337,7 @@ pub fn build(
             && (q.filters.is_empty() || if q.any { q.filters.iter().any(one) } else { q.filters.iter().all(one) })
     };
     let mut v: Vec<&Resource> = items.into_iter().filter(|r| Some(r.id) == keep || passes(r)).collect();
-    v.sort_by(|a, b| {
-        for (column, ascending) in &q.sort {
-            let o = compare(catalog, costs, a, b, *column);
-            if o != Ordering::Equal {
-                return if *ascending { o } else { o.reverse() };
-            }
-        }
-        natural_cmp(&a.code, &b.code).then(a.kind.cmp(&b.kind)).then(a.id.0.cmp(&b.id.0))
-    });
+    sort(catalog, costs, &mut v, &q.sort);
     let mut out = ListView { matching: v.len(), total, ..ListView::default() };
     let group: Vec<GroupBy> = q.group.iter().copied().filter(|g| g.applies_to(list)).collect();
     push_groups(catalog, q, &group, 0, "", v, &mut out);

@@ -12,7 +12,7 @@ use rust_decimal::Decimal;
 use super::*;
 use crate::state::ListPlace;
 
-pub(super) const STEPS: [(&str, Setup, Setup); 21] = [
+pub(super) const STEPS: [(&str, Setup, Setup); 24] = [
     ("u133_lista_orden_por_dos_columnas", sort_two, sort_two_check),
     ("u134_lista_filtro_por_columna", column_filter, column_filter_check),
     ("u135_lista_filtro_mal_escrito", wrong_filter, wrong_filter_check),
@@ -32,8 +32,11 @@ pub(super) const STEPS: [(&str, Setup, Setup); 21] = [
     ("u149_copiar_en_la_misma_vista", copy_drag, copy_drag_check),
     ("u150_todos_editar_en_la_celda", edit_in_all, edit_in_all_check),
     ("u151_unidad_porcentual_en_la_celda", percent_cell, percent_cell_check),
-    ("u152_lista_a_1366x768", small_list, small_list_check),
-    ("u153_cinco_mil_recursos", many, many_check),
+    ("u152_buscador_palabras", search_words, search_words_check),
+    ("u153_buscador_teclado_e_inactivos", search_keys, search_keys_check),
+    ("u154_buscador_ir_a_varios", search_go, search_go_check),
+    ("u155_lista_a_1366x768", small_list, small_list_check),
+    ("u156_cinco_mil_recursos", many, many_check),
 ];
 
 const MATERIALS: ListPlace = ListPlace::Catalog(ResourceKind::Material);
@@ -509,7 +512,101 @@ fn percent_cell_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
     click(app, "ficha.descartar");
 }
 
-// ------------------------------ 152 y 153. pantalla chica y 5 000 recursos
+// ------------------------------ 152 a 154. buscador (págs. 61 a 65)
+
+fn found(app: &NeoApp) -> Vec<String> {
+    let (Some(d), Some(s)) = (app.dialogs.search.as_ref(), app.session.as_ref()) else { return Vec::new() };
+    let r = &s.doc().catalog.resources;
+    d.found.iter().filter_map(|id| r.get(*id)).map(|r| r.code.clone()).collect()
+}
+
+fn search_words(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    app.dispatch(ctx, Action::OpenView(ViewId::AllResources));
+    idle(app, 5);
+    click(app, "cinta.En catálogos");
+    idle(app, 5);
+    push(app, [Some(Event::Text("concreto electricista".into())), None]);
+    push(app, key(Key::Enter, Modifiers::NONE));
+    idle(app, 5);
+    note_midway(app, |app| app.dialogs.search.is_some() && found(app).is_empty());
+    click(app, "buscador.alguna");
+}
+
+fn search_words_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "Buscador: con todas las palabras no sale nada, porque ningún recurso las tiene juntas", midway());
+    let got = found(app);
+    check(
+        c,
+        "Buscador: con «al menos una» salen los que tienen cualquiera, de varias naturalezas",
+        got.contains(&"MO-003".to_string()) && got.contains(&"MAT-005".to_string()) && got.len() > 2,
+    );
+    click(app, "buscador.todas");
+}
+
+fn search_keys(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    // Se desactiva uno por fuera del buscador, para pedirlo después.
+    app.injected.push_back(Injected::Call(|app, _| {
+        let id = material(app, "MAT-002").map(|r| r.id);
+        let s = app.session.as_ref().expect("obra");
+        let cmd = neodapus_app::resources::set_active(
+            &s.doc().catalog,
+            id.as_slice(),
+            false,
+            chrono::DateTime::from_timestamp(1_798_000_000, 0).expect("fecha"),
+        );
+        app.execute(cmd.expect("comando"));
+    }));
+    push(app, key(Key::Num2, Modifiers::ALT));
+    idle(app, 3);
+    push(app, key(Key::A, ctrl()));
+    push(app, [Some(Event::Text("mat-00".into())), None]);
+    push(app, key(Key::Enter, Modifiers::NONE));
+    idle(app, 5);
+    note_midway(app, |app| found(app).len() == 8 && !found(app).contains(&"MAT-002".into()));
+    click(app, "buscador.inactivos");
+    idle(app, 5);
+    push(app, key(Key::ArrowDown, Modifiers::NONE));
+    push(app, key(Key::Space, Modifiers::NONE));
+    push(app, key(Key::ArrowDown, Modifiers::NONE));
+    push(app, key(Key::Space, Modifiers::NONE));
+    idle(app, 5);
+}
+
+fn search_keys_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "Buscador: Alt+2 busca en la clave y sin pedirlo no salen los inactivos", midway());
+    let d = app.dialogs.search.as_ref();
+    let marked: Vec<String> = d
+        .map(|d| d.marked.iter().filter_map(|id| app.session.as_ref()?.doc().catalog.resources.get(*id)).collect())
+        .map(|v: Vec<_>| v.iter().map(|r| r.code.clone()).collect())
+        .unwrap_or_default();
+    check(
+        c,
+        "Buscador: «Incluir inactivos» los suma; las flechas y Espacio marcan el segundo y el tercero",
+        found(app).len() == 9 && marked == codes(&["MAT-002", "MAT-003"]),
+    );
+}
+
+fn search_go(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    push(app, key(Key::Enter, Modifiers::NONE));
+    idle(app, 10);
+}
+
+fn search_go_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let selected: Vec<String> = app
+        .selected_resources()
+        .iter()
+        .filter_map(|id| app.session.as_ref()?.doc().catalog.resources.get(*id))
+        .map(|r| r.code.clone())
+        .collect();
+    check(
+        c,
+        "Buscador: Intro lleva a Materiales con los marcados seleccionados",
+        app.dialogs.search.is_none() && app.active_view() == Some(MATERIALS.view()) && selected.len() == 2,
+    );
+    undo_once(app);
+}
+
+// ------------------------------ 155 y 156. pantalla chica y 5 000 recursos
 
 fn small_list(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
     low_screen(ctx);

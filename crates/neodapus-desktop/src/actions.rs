@@ -104,6 +104,10 @@ pub enum Action {
     ToggleResourceActive,
     /// Convertir el recurso activo a otra naturaleza.
     ConvertResource,
+    /// Buscar recursos en los catálogos de la obra.
+    SearchResources,
+    /// Mostrar y seleccionar esos recursos en su catálogo, o en «Todos» si son de varios.
+    ShowResources(Vec<neodapus_domain::ResourceId>),
     /// Cambiar la familia de la selección (Ctrl+Mayús+F).
     ChangeFamily,
     /// Condiciones por columna de la lista abierta; con una columna, agrega una sobre ella.

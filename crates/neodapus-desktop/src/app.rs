@@ -229,6 +229,26 @@ impl NeoApp {
         }
     }
 
+    /// Enseña esos recursos ya seleccionados: en su catálogo, o en «Todos» si son de varios.
+    fn show_resources(&mut self, ids: &[ResourceId]) {
+        let resources = &self.session.as_ref().expect("verificado").doc().catalog.resources;
+        let found: Vec<_> = ids.iter().filter_map(|id| resources.get(*id)).map(|r| (r.id, r.kind, r.status)).collect();
+        let Some(&(first, kind, _)) = found.first() else { return };
+        let place = if found.iter().all(|(_, k, _)| *k == kind) { ListPlace::Catalog(kind) } else { ListPlace::All };
+        self.open_view(place.view());
+        let st = self.views.list(place);
+        // Nada de la lista los puede esconder: ni un filtro ni un grupo contraído.
+        let keep = st.query.status;
+        st.query.clear_filters();
+        if found.iter().all(|(_, _, status)| keep.accepts(*status)) {
+            st.query.status = keep;
+        }
+        st.query.collapsed.clear();
+        let ids: Vec<ResourceId> = found.iter().map(|(id, ..)| *id).collect();
+        st.select_all(&ids);
+        st.scroll_to = Some(first);
+    }
+
     /// Copia recursos dentro de su catálogo, con clave consecutiva (manual, pág. 253).
     pub fn copy_resources_here(&mut self, ids: &[ResourceId]) {
         let Some(s) = self.session.as_ref() else { return };
@@ -248,7 +268,7 @@ impl NeoApp {
 
     /// Recursos seleccionados y a la vista, el activo primero. Lo que el filtro oculta
     /// sigue seleccionado, pero ninguna acción lo alcanza (F-03): se avisa cuántos son.
-    fn selected_resources(&mut self) -> Vec<ResourceId> {
+    pub fn selected_resources(&mut self) -> Vec<ResourceId> {
         let visible = self.visible_resources();
         let Some(place) = self.list_place() else { return Vec::new() };
         let st = self.views.list(place);
@@ -747,21 +767,14 @@ impl NeoApp {
                     None => self.log.info("Seleccione un recurso para convertirlo."),
                 }
             }
-            Action::SelectResource(id) => {
-                let catalog = &self.session.as_ref().expect("verificado").doc().catalog;
-                let Some(r) = catalog.resources.get(id) else { return };
-                let (kind, status) = (r.kind, r.status);
-                self.open_view(ViewId::Catalog(kind));
-                let st = self.views.list(ListPlace::Catalog(kind));
-                // Nada de la lista lo puede esconder: ni un filtro ni un grupo contraído.
-                let keep = st.query.status;
-                st.query.clear_filters();
-                if keep.accepts(status) {
-                    st.query.status = keep;
-                }
-                st.query.collapsed.clear();
-                st.select_only(id);
-                st.scroll_to = Some(id);
+            Action::SelectResource(id) => self.show_resources(&[id]),
+            Action::ShowResources(ids) => self.show_resources(&ids),
+            Action::SearchResources => {
+                let kind = match self.list_place() {
+                    Some(ListPlace::Catalog(kind)) => Some(kind),
+                    _ => None,
+                };
+                self.dialogs.search = Some(crate::dialogs::resource_search::ResourceSearchDraft::new(kind));
             }
             Action::InsertGroup | Action::InsertConcept => {
                 self.open_view(ViewId::BudgetSheet);

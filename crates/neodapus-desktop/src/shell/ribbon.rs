@@ -660,9 +660,9 @@ fn principal(c: &mut Ctx<'_>, ui: &mut egui::Ui, kind: ViewKind, wrap: bool, gro
                     ui,
                     Icon::Search,
                     "En catálogos",
-                    Action::FocusSearch,
-                    false,
-                    "Buscar en presupuesto y catálogos (F5)",
+                    Action::SearchResources,
+                    true,
+                    "Buscar recursos en los catálogos de la obra",
                 );
             });
             ribbon_group(ui, &pal, "Filtrar", |ui| {

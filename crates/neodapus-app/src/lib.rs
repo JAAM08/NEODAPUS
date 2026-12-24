@@ -31,6 +31,7 @@ pub mod messages;
 pub mod params;
 pub mod ports;
 pub mod resource_list;
+pub mod resource_search;
 pub mod resources;
 pub mod search;
 pub mod session;
