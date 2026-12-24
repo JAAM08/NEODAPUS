@@ -296,7 +296,7 @@ impl ViewId {
                 T::Budget,
                 p,
                 Stage::M1_0,
-                "Capítulos, partidas y conceptos con cantidades, precios unitarios e importes; abajo, el desglose del concepto seleccionado. En M1.0 el precio unitario se captura; en M1.3 vendrá de su matriz.",
+                "Capítulos, partidas y conceptos con cantidades, precios unitarios e importes; abajo, el desglose del concepto seleccionado. Hoy el precio unitario se captura; en M1.3 vendrá de su matriz.",
             ),
             ViewId::BudgetAnalysis => i(
                 "Análisis de presupuesto",
@@ -373,14 +373,14 @@ impl ViewId {
                 tab: T::Resources,
                 group: Some(G::Resources),
                 stage: Stage::M1_2,
-                purpose: "Todos los recursos de la obra agrupados por tipo. En M1.0 solo consulta, filtro y orden.",
+                purpose: "Todos los recursos de la obra agrupados por tipo: consultar, filtrar, agregar, abrir la ficha, desactivar y eliminar.",
             },
             ViewId::Catalog(k) => ViewInfo {
                 title: k.catalog_label(),
                 tab: T::Resources,
                 group: Some(G::Resources),
                 stage: Stage::M1_2,
-                purpose: "Catálogo de recursos con familias, búsqueda e inserción, historial de precios y cotizaciones. En M1.0 solo consulta, filtro y orden.",
+                purpose: "Recursos de esta naturaleza: agregar, editar en la ficha o en la celda, desactivar, eliminar, filtrar y ordenar. La ficha muestra el historial de precios.",
             },
             ViewId::Families => i(
                 "Familias y subfamilias",
@@ -591,6 +591,17 @@ mod tests {
         for v in &all {
             assert!(!v.info().title.is_empty());
             assert!(!v.info().purpose.is_empty());
+        }
+    }
+
+    /// Hallazgo N-01: la ayuda dice qué hace hoy la vista. Una etapa solo se nombra para
+    /// decir qué falta, así que nunca es una que ya terminó.
+    #[test]
+    fn the_help_of_a_view_never_names_a_finished_stage() {
+        for v in ViewId::all() {
+            for finished in [Stage::M1_0, Stage::M1_1] {
+                assert!(!v.info().purpose.contains(finished.code()), "{v:?}: {}", v.info().purpose);
+            }
         }
     }
 

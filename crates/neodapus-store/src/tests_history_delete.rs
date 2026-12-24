@@ -197,6 +197,30 @@ fn the_sql_form_of_a_decimal_is_the_same_only_for_the_same_number() {
     assert_ne!(form(None), form(Some("0")));
 }
 
+/// Una sentencia que alcanza a un recurso protegido no elimina ninguno, y lo que ya se
+/// había hecho en la transacción sigue ahí.
+#[test]
+fn a_refused_delete_removes_nothing_and_keeps_the_transaction() {
+    let (c, ids) = catalog();
+    let dir = tempfile::tempdir().unwrap();
+    for path in files(dir.path(), &c) {
+        let mut sql = conn(&path);
+        let tx = sql.transaction().unwrap();
+        // El último recurso no ha tenido precio: ese sí se elimina.
+        assert!(!refused(&tx, *ids.last().unwrap()));
+        let left = |c: &Connection, t: &str| -> i64 {
+            c.query_row(&format!("SELECT count(*) FROM {t}"), [], |r| r.get(0)).unwrap()
+        };
+        let before = (left(&tx, "resource"), left(&tx, "price_record"));
+        assert_eq!(before.0, ids.len() as i64 - 1);
+        let e = tx.execute("DELETE FROM resource", []).unwrap_err().to_string();
+        assert!(e.contains("historial de precios; se desactiva"), "{e}");
+        assert_eq!((left(&tx, "resource"), left(&tx, "price_record")), before);
+        tx.commit().unwrap();
+        assert_eq!((left(&sql, "resource"), left(&sql, "price_record")), before);
+    }
+}
+
 /// Por cada camino hacia el archivo: con la conexión del programa, sin llaves foráneas
 /// ni triggers recursivos, y desde un programa ajeno.
 #[test]
