@@ -171,8 +171,10 @@ fn a_empty_cells_keep_their_place() {
 fn b_a_foreign_header_never_lands_on_the_national_cost() {
     for (header, foreign, want) in [
         ("Costo MXN", Some("USD"), "7 / -"),
-        ("Costo", Some("USD"), "7 / -"),
-        ("Costo unitario", Some("USD"), "7 / -"),
+        // Sin moneda no se supone nada: se detiene (D‑131).
+        ("Costo", Some("USD"), "100 / -"),
+        ("Costo unitario", Some("USD"), "100 / -"),
+        ("Costo", None, "100 / -"),
         ("Costo nacional MXN", Some("USD"), "7 / -"),
         ("Costo USD", Some("USD"), "100 / 7"),
         ("Precio USD", Some("USD"), "100 / 7"),
@@ -290,8 +292,10 @@ fn f_one_bad_cell_does_not_move_its_column() {
     assert!(got[1].starts_with("2: no: "), "{got:?}");
     // Con más columnas y con clave, igual.
     let mut w = site();
-    let s = w.propose(MATERIALS, "M-1\tUno\tpza\t10\nM-2\tDos\tpza\tN/A\nM-3\tTres\tpza\t30", None);
-    assert_eq!(s.columns[3], NATIONAL, "la columna de costos sigue siendo la de costos");
+    let mut s = w.propose(MATERIALS, "M-1\tUno\tpza\t10\nM-2\tDos\tpza\tN/A\nM-3\tTres\tpza\t30", None);
+    // Sin encabezado se pregunta qué costo es (D‑132), con la celda mala o sin ella.
+    assert_eq!((s.columns[3], s.unnamed().len()), (Target::Unset, 1), "se pregunta por la columna de números");
+    s.set_currency(3, CostPart::National);
     w.apply(&s);
     assert_eq!(w.costs()[..3], ["10 / -", "200 / -", "30 / -"]);
     assert_eq!(w.get("M-2").description, "Recurso M-2", "un renglón rechazado no cambia nada");
@@ -332,7 +336,7 @@ fn h_from_ordinary_to_percentage_the_cost_leaves_on_the_record() {
     let before = w.s.doc().clone();
     let s = w.propose(list, "Clave\tUnidad\nH-1\t(%)mo", None);
     let p = w.plan(&s);
-    assert_eq!(p.updated(), 1, "{:?}", short(&p));
+    assert_eq!((p.updated(), p.losing_cost()), (1, 1), "{:?}", short(&p));
     assert!(p.rows[0].notes.iter().any(|n| n.contains("quita") && n.contains("80")), "{:?}", p.rows[0].notes);
     assert_eq!(w.s.doc(), &before, "la vista previa no cambia nada");
     w.apply(&s);
@@ -349,9 +353,9 @@ fn h_from_ordinary_to_percentage_the_cost_leaves_on_the_record() {
     // De regreso exige el costo; con un importe la porcentual se rechaza.
     let s = w.propose(list, "Clave\tUnidad\nH-1\tpza", None);
     assert!(short(&w.plan(&s))[0].contains("capture el costo"));
-    let s = w.propose(list, "Clave\tUnidad\tCosto\nH-1\t(%)m\t5", None);
+    let s = w.propose(list, "Clave\tUnidad\tCosto MXN\nH-1\t(%)m\t5", None);
     assert!(short(&w.plan(&s))[0].contains("no tiene costo propio"));
-    let s = w.propose(list, "Clave\tUnidad\tCosto\nH-1\tpza\t5", None);
+    let s = w.propose(list, "Clave\tUnidad\tCosto MXN\nH-1\tpza\t5", None);
     w.apply(&s);
     assert_eq!(cost(w.get("H-1")), "5 / -");
 }
@@ -362,7 +366,7 @@ fn h_from_ordinary_to_percentage_the_cost_leaves_on_the_record() {
 #[test]
 fn a_rejected_row_does_not_reserve_the_code() {
     let mut w = site();
-    let got = w.paste("Clave\tDescripción\tUnidad\tCosto\nN-1\tMalo\tpza\tx\nN-1\tBueno\tpza\t8", None);
+    let got = w.paste("Clave\tDescripción\tUnidad\tCosto MXN\nN-1\tMalo\tpza\tx\nN-1\tBueno\tpza\t8", None);
     assert!(got[0].starts_with("2: no: "), "{got:?}");
     assert_eq!(got[1], "3: alta");
     assert_eq!((w.get("N-1").description.as_str(), cost(w.get("N-1")).as_str()), ("Bueno", "8 / -"));
@@ -375,7 +379,7 @@ fn undo_goes_all_the_way_back_after_saving() {
     let c = set_cell(w.catalog(), w.id("M-2"), CellField::Description, "Antes", now(), today()).unwrap().unwrap();
     w.s.execute(c).unwrap();
     let mut s =
-        w.propose(MATERIALS, "Clave\tDescripción\tUnidad\tCosto\tFamilia\nN-1\tNuevo\tpza\t8\tTornillería", None);
+        w.propose(MATERIALS, "Clave\tDescripción\tUnidad\tCosto MXN\tFamilia\nN-1\tNuevo\tpza\t8\tTornillería", None);
     s.new_families = true;
     w.apply(&s);
     let c = set_cell(w.catalog(), w.id("N-1"), CellField::National, "9", now(), today()).unwrap().unwrap();
@@ -547,6 +551,67 @@ fn a_block_without_code_lands_cell_by_cell() {
     println!("aplicados {applied}, sin cambio {kept}, con pregunta {asked}");
 }
 
+/// Un costo que no dice su moneda detiene el pegado hasta elegirla (decisión de Antonio, D‑131).
+#[test]
+fn a_cost_without_currency_waits_for_it() {
+    for title in [
+        "Costo",
+        "COSTO",
+        "Precio",
+        "P. Unitario",
+        "P.U.",
+        "PU",
+        "CU",
+        "Precio unitario",
+        "Costo unitario",
+        "Salario",
+        "Salario base",
+        "$ Costo",
+    ] {
+        for foreign in [Some("USD"), None] {
+            let mut w = site_with(foreign);
+            let mut s = w.propose(MATERIALS, &format!("Clave\t{title}\nM-1\t7\nM-2\t8"), None);
+            assert_eq!((s.doubt(), s.columns[1], s.unnamed().len()), (None, Target::Unset, 1), "{title}");
+            assert!(s.check().unwrap_err().contains("no dice su moneda"), "{title}: {:?}", s.check());
+            assert_eq!(w.plan(&s).command, None, "{title}: nada se aplica sin elegir");
+            let untouched = w.costs();
+            assert_eq!(w.apply(&s).len(), w.plan(&s).rows.len());
+            assert_eq!(w.costs(), untouched, "{title}");
+            // Se elige y entra donde se dijo; se puede cambiar antes de aplicar.
+            s.set_currency(1, CostPart::National);
+            assert_eq!(s.check(), Ok(()), "{title}");
+            if foreign.is_some() {
+                s.set_currency(1, CostPart::Foreign);
+                w.apply(&s);
+                assert_eq!(w.costs()[..3], ["100 / 7", "200 / 8", "300 / -"], "{title}");
+            } else {
+                w.apply(&s);
+                assert_eq!(w.costs()[..3], ["7 / -", "8 / -", "300 / -"], "{title}");
+            }
+            w.reopen();
+            w.s.undo().unwrap();
+            assert_eq!(w.costs(), untouched, "{title}: deshacer");
+        }
+    }
+    let w = site();
+    // Sin clave también se pregunta, y «no usar» es una respuesta.
+    let mut s = w.propose(MATERIALS, "Costo\tUnidad\n7\tm", Some(("M-1", C::NationalCost)));
+    assert!(s.check().is_err());
+    s.columns[0] = Target::Ignore;
+    assert_eq!(s.check(), Ok(()));
+    // Dos costos sin moneda: hay que contestar los dos, y no pueden ser el mismo.
+    let mut s = w.propose(MATERIALS, "Clave\tCosto\tPrecio\nM-1\t7\t8", None);
+    s.set_currency(1, CostPart::National);
+    assert!(s.check().unwrap_err().contains("«Precio»"));
+    s.set_currency(2, CostPart::National);
+    assert!(s.check().unwrap_err().contains("Dos columnas"));
+    s.set_currency(2, CostPart::Foreign);
+    assert_eq!(s.check(), Ok(()));
+    // Una columna de costo vacía no pregunta nada.
+    let s = w.propose(MATERIALS, "Clave\tUnidad\tCosto\nM-1\tm\t", None);
+    assert!(s.unnamed().is_empty());
+}
+
 /// Un dato dudoso no se aplica: se pregunta, y cada respuesta hace lo que dice.
 #[test]
 fn what_cannot_be_known_is_asked() {
@@ -622,6 +687,59 @@ fn a_copy_without_headers_remembers_its_currencies() {
     assert_eq!(short(&a.plan(&open(&a, &format!("{}\r\n", text.replace('\n', "\r\n"))))), ["1: igual"]);
 }
 
+/// R‑05: lo que se recuerda vale solo para ese texto. Uno distinto, aunque sea por una cifra o
+/// por el orden, no dice qué es cada columna y se pregunta.
+#[test]
+fn what_is_remembered_only_counts_for_that_text() {
+    let w = site();
+    let columns = [C::Code, C::Description, C::Unit, C::NationalCost];
+    let ids = [w.id("M-1"), w.id("M-2")];
+    let text = to_tsv(w.catalog(), w.s.costs(), &columns, &ids, false);
+    let currencies = w.catalog().currencies.clone();
+    let copied = Copied { text: text.clone(), columns: columns.to_vec(), currencies, with_header: false };
+    let open = |text: &str| {
+        let view = visible(MATERIALS);
+        let to = Place { visible: &view, clicked: None, targets: Vec::new(), copied: Some(&copied) };
+        Setup::new(w.catalog(), MATERIALS, text, to).unwrap()
+    };
+    let s = open(&text);
+    assert_eq!(
+        (s.check(), s.columns[3], short(&w.plan(&s))),
+        (Ok(()), NATIONAL, ["1: igual", "2: igual"].map(String::from).to_vec())
+    );
+    let lines: Vec<&str> = text.lines().collect();
+    for other in [
+        text.replace("200", "201"),
+        lines[0].to_string(),
+        format!("{}\n{}", lines[1], lines[0]),
+        format!("{text}\nM-3\tRecurso M-3\tpza\t9"),
+        text.replace("pza", "m"),
+        "M-1\t45".to_string(),
+    ] {
+        let s = open(&other);
+        assert!(s.check().is_err() && w.plan(&s).command.is_none(), "{other:?} se tomó por la copia: {:?}", s.columns);
+    }
+    // Uno con encabezados se lee por ellos, no por lo que se copió antes.
+    let s = open("Clave\tCosto extranjero USD\nM-1\t9");
+    assert_eq!((s.check(), s.columns.as_slice()), (Ok(()), [CODE, FOREIGN].as_slice()));
+}
+
+/// R‑05: el aviso cuenta a los que pierden su costo, y solo a ellos.
+#[test]
+fn the_notice_counts_the_ones_that_lose_their_cost() {
+    let w = site();
+    for (text, want) in [
+        ("Clave\tUnidad\nM-1\t(%)mo\nM-2\t(%)m\nM-3\tkg\nM-4\t", 2),
+        ("Clave\tUnidad\nM-1\tkg\nM-2\tpza", 0),
+        // Uno se rechaza porque además trae un costo, y otro es nuevo y no tenía.
+        ("Clave\tUnidad\tCosto MXN\nM-1\t(%)mo\t5\nM-2\t(%)mo\t", 1),
+        ("Clave\tDescripción\tUnidad\nN-1\tMermas\t(%)m", 0),
+    ] {
+        let p = w.plan(&w.propose(MATERIALS, text, None));
+        assert_eq!(p.losing_cost(), want, "{text:?}: {:?}", short(&p));
+    }
+}
+
 /// Con varios recursos elegidos van a ellos y solo a ellos; con uno, de ahí hacia abajo.
 #[test]
 fn the_selection_decides_the_resources() {
@@ -653,7 +771,7 @@ fn a_code_repeated_since_m11_is_not_guessed() {
     let mut doc = w.s.doc().clone();
     doc.catalog.resources = ResourceCatalog::from_stored(items, marks).unwrap();
     w.s = Session::from_document(doc, None);
-    let got = w.paste("Clave\tCosto\nM-1\t7\nM-2\t8", None);
+    let got = w.paste("Clave\tCosto MXN\nM-1\t7\nM-2\t8", None);
     assert!(got[0].contains("hay 2 recursos con esa clave"), "{got:?}");
     assert_eq!(got[1], "3: Costo nacional");
     assert!(w.catalog().resources.all().iter().filter(|r| r.code == "M-1").all(|r| cost(r) == "100 / -"));
@@ -690,7 +808,7 @@ fn undo_never_gets_stuck() {
             let family = w.catalog().families.all().first().map(|f| f.id);
             let command = match rng.pick(8) {
                 0 => {
-                    let text = format!("Clave\tDescripción\tUnidad\tCosto\tFamilia\nN-{i}\tx\tpza\t8\tFam {i}");
+                    let text = format!("Clave\tDescripción\tUnidad\tCosto MXN\tFamilia\nN-{i}\tx\tpza\t8\tFam {i}");
                     let mut s = w.propose(MATERIALS, &text, None);
                     s.new_families = true;
                     w.plan(&s).command
@@ -772,7 +890,7 @@ fn amounts_are_read_exactly_or_not_at_all() {
         ("1000000000000", None),
     ] {
         let mut w = site();
-        let got = w.paste(&format!("Clave\tCosto\nM-1\t{text}"), None);
+        let got = w.paste(&format!("Clave\tCosto MXN\nM-1\t{text}"), None);
         let want = want.map_or("100 / -".to_string(), |n| format!("{n} / -"));
         assert_eq!(cost(w.get("M-1")), want, "{text:?}: {got:?}");
     }

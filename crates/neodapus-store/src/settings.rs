@@ -251,6 +251,21 @@ pub fn write_resource_columns(tx: &Transaction<'_>, columns: &ResourceColumns) -
     Ok(rows)
 }
 
+/// Cambia lo guardado por esas columnas. Si la tabla falta o no tiene sus campos, que es de
+/// lo que se avisa al abrir, se vuelve a crear como la hace la migración.
+pub fn replace_resource_columns(tx: &Transaction<'_>, columns: &ResourceColumns) -> rusqlite::Result<usize> {
+    let usable = tx.prepare("SELECT list, sort_index, key, visible, width FROM resource_column").is_ok();
+    let mut rows = 0;
+    if usable {
+        rows += tx.execute("DELETE FROM resource_column", [])?;
+    } else {
+        tx.execute_batch("DROP TABLE IF EXISTS resource_column")?;
+        tx.execute_batch(crate::migrations::RESOURCE_COLUMN_TABLE)?;
+    }
+    rows += write_resource_columns(tx, columns)?;
+    Ok(rows)
+}
+
 /// Lee las columnas de las listas de recursos.
 pub fn read_resource_columns(conn: &Connection) -> Result<ResourceColumns, StoreFailure> {
     let ctx = "lectura de las columnas de los catálogos";

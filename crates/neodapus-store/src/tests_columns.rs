@@ -145,6 +145,41 @@ fn damaged_columns_open_with_the_initial_ones_and_a_notice() {
     assert!(Session::open(&SqliteStore, &path).is_err(), "lo demás se comprueba igual");
 }
 
+/// R‑04: aunque la tabla falte o haya perdido un campo, la obra abre, avisa, y al acomodar
+/// las columnas y guardar queda como la de una obra nueva.
+#[test]
+fn a_lost_table_of_columns_is_made_again_on_save() {
+    let dir = tempfile::tempdir().unwrap();
+    let clean = dir.path().join("buena.neodapus");
+    let mut doc = neodapus_app::demo::demo_document();
+    SqliteStore.save(&clean, &doc).unwrap();
+    let shape = |p: &std::path::Path| -> Vec<String> {
+        let c = external(p);
+        let mut q = c.prepare("SELECT sql FROM sqlite_master WHERE tbl_name = 'resource_column'").unwrap();
+        q.query_map([], |r| r.get::<_, Option<String>>(0)).unwrap().map(|x| x.unwrap().unwrap_or_default()).collect()
+    };
+    doc.resource_columns.set(MATERIALS, arranged(MATERIALS)).unwrap();
+    for (i, damage) in [
+        "DROP TABLE resource_column",
+        "ALTER TABLE resource_column DROP COLUMN width",
+        "ALTER TABLE resource_column RENAME COLUMN key TO otra",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let path = dir.path().join(format!("{i}.neodapus"));
+        std::fs::copy(&clean, &path).unwrap();
+        external(&path).execute_batch(damage).unwrap();
+        let mut s = Session::open(&SqliteStore, &path).unwrap();
+        assert_eq!(s.notices().len(), 1, "{damage}: {:?}", s.notices());
+        s.execute(Command::SetResourceColumns { list: MATERIALS, columns: arranged(MATERIALS) }).unwrap();
+        s.save(&SqliteStore).unwrap_or_else(|e| panic!("{damage}: {e}"));
+        assert_eq!(SqliteStore.load(&path).unwrap(), doc, "{damage}");
+        assert_eq!(shape(&path), shape(&clean), "{damage}: la misma tabla que en una obra nueva");
+        assert!(Session::open(&SqliteStore, &path).unwrap().notices().is_empty(), "{damage}");
+    }
+}
+
 /// Eliminar una familia con recursos los mueve, y se deshace igual después de guardar.
 #[test]
 fn families_removed_and_merged_are_saved_and_return_after_saving() {

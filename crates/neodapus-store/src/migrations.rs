@@ -314,7 +314,14 @@ UPDATE version_node SET quantity_set = 1 WHERE kind = 'agrupador' AND CAST(quant
         version: 8,
         description: "M1.2.4: columnas de cada lista de recursos",
         // Sin renglones, la lista usa las columnas iniciales (bitácora D-114).
-        sql: r#"
+        sql: RESOURCE_COLUMN_TABLE,
+        code: None,
+    },
+];
+
+/// Columnas de cada lista de recursos. Solo es apariencia: si el archivo la perdió o está
+/// dañada, al acomodar las columnas y guardar se vuelve a crear (R‑04).
+pub(crate) const RESOURCE_COLUMN_TABLE: &str = r#"
 CREATE TABLE resource_column (
     list       TEXT NOT NULL,
     sort_index INTEGER NOT NULL CHECK (sort_index >= 0),
@@ -323,10 +330,7 @@ CREATE TABLE resource_column (
     width      INTEGER,
     PRIMARY KEY (list, key)
 );
-"#,
-        code: None,
-    },
-];
+"#;
 
 /// Esquema de la biblioteca de referencia (`.neodapuslib`).
 pub const LIBRARY_MIGRATIONS: &[Migration] = &[

@@ -6,7 +6,7 @@ use egui_extras::{Column, TableBuilder};
 use neodapus_app::paste_columns::{Doubt, Start, Target};
 use neodapus_app::resource_paste::{Outcome, Plan, PlanRow, Setup, date_in_words, plan};
 use neodapus_app::resources::CellField;
-use neodapus_domain::{ResourceKind, ResourceList, ResourceSubkind};
+use neodapus_domain::{CostPart, ResourceKind, ResourceList, ResourceSubkind};
 
 use super::resource::{buttons, modal, today};
 use crate::app::NeoApp;
@@ -118,16 +118,16 @@ fn choice<T: Copy + PartialEq>(
 fn options(ui: &mut egui::Ui, pal: &crate::theme::Palette, d: &mut PasteDraft) {
     let doubt = d.setup.doubt();
     if doubt == Some(Doubt::Header) {
-        let question = RichText::new("El primer renglón").strong().color(pal.warn);
+        let question = RichText::new(format!("El renglón {}", d.setup.heading_line())).strong().color(pal.warn);
         let options =
-            [(true, "son_encabezados", "son encabezados"), (false, "son_datos", "son datos y también se pega")];
+            [(true, "son_encabezados", "es un título y no se pega"), (false, "son_datos", "trae datos y se pega")];
         if let Some(header) = choice(ui, question, None, options) {
             d.setup.set_header(header);
         }
     } else {
         ui.horizontal(|ui| {
             let mut header = d.setup.header();
-            let r = ui.checkbox(&mut header, "El primer renglón trae encabezados");
+            let r = ui.checkbox(&mut header, format!("El renglón {} trae encabezados", d.setup.heading_line()));
             mark(ui.ctx(), "pegar.encabezado", r.rect);
             if r.changed() {
                 d.setup.set_header(header);
@@ -139,7 +139,17 @@ fn options(ui: &mut egui::Ui, pal: &crate::theme::Palette, d: &mut PasteDraft) {
             }
         });
     }
-    if let Some(start) = d.setup.start().filter(|_| doubt != Some(Doubt::Header)) {
+    if let Some((line, text)) = d.setup.second_line().filter(|_| doubt == Some(Doubt::Second)) {
+        let short: String = text.chars().take(40).collect();
+        let what = if short.is_empty() { "vacío".to_string() } else { format!("«{short}»") };
+        let question = RichText::new(format!("El renglón {line}, {what},")).strong().color(pal.warn);
+        let data = if short.is_empty() { "guarda el lugar de un recurso" } else { "es un dato y se pega" };
+        let options = [(true, "sigue_encabezado", "es parte del encabezado"), (false, "ya_es_dato", data)];
+        if let Some(heading) = choice(ui, question, None, options) {
+            d.setup.set_second(heading);
+        }
+    }
+    if let Some(start) = d.setup.start().filter(|_| matches!(doubt, None | Some(Doubt::Start))) {
         let asked = doubt == Some(Doubt::Start);
         let question = RichText::new("La primera columna");
         let question = if asked { question.strong().color(pal.warn) } else { question };
@@ -149,6 +159,36 @@ fn options(ui: &mut egui::Ui, pal: &crate::theme::Palette, d: &mut PasteDraft) {
             d.setup.set_start(s);
         }
     }
+    // Una hoja ancha sin encabezado trae muchas: se recorren, sin que crezca la ventana.
+    egui::ScrollArea::vertical().id_salt("pegar_costos").max_height(118.0).auto_shrink([false, true]).show(ui, |ui| {
+        for (column, why, chosen) in d.setup.unnamed().into_iter().filter(|_| doubt.is_none()) {
+            let set = d.setup.currencies().clone();
+            let name = |f| Target::Cell(f).label_in(&set);
+            ui.horizontal(|ui| {
+                let missing = d.setup.columns[column] == Target::Unset;
+                let question = RichText::new(format!("{why}. Es"));
+                ui.label(if missing { question.strong().color(pal.warn) } else { question });
+                for (part, field, key) in [
+                    (CostPart::National, CellField::National, "nacional"),
+                    (CostPart::Foreign, CellField::Foreign, "extranjero"),
+                ] {
+                    if part == CostPart::Foreign && set.foreign.is_none() {
+                        continue;
+                    }
+                    let r = ui.radio(chosen == Some(part), name(field));
+                    mark(ui.ctx(), format!("pegar.moneda.{column}.{key}"), r.rect);
+                    if r.clicked() {
+                        d.setup.set_currency(column, part);
+                    }
+                }
+                let r = ui.radio(d.setup.columns[column] == Target::Ignore, "no se usa");
+                mark(ui.ctx(), format!("pegar.moneda.{column}.no_usar"), r.rect);
+                if r.clicked() {
+                    d.setup.columns[column] = Target::Ignore;
+                }
+            });
+        }
+    });
     let notes = d.setup.notes();
     if !notes.is_empty() {
         let text = notes.iter().take(3).map(|n| format!("{n}.")).collect::<Vec<_>>().join(" ");
@@ -255,8 +295,8 @@ fn table(ui: &mut egui::Ui, pal: &crate::theme::Palette, d: &mut PasteDraft) {
     let options = Target::options(d.setup.list);
     let currencies = d.setup.currencies().clone();
     let skip = d.setup.skipped();
-    // El encabezado también se enseña: así se ve qué renglón no se pega.
-    let mut shown: Vec<usize> = if skip > 0 { vec![skip - 1] } else { Vec::new() };
+    // El encabezado y lo que tiene arriba también se enseñan: así se ve qué no se pega.
+    let mut shown: Vec<usize> = (0..skip).filter(|i| d.setup.rows[*i].1.iter().any(|c| !c.is_empty())).collect();
     shown.extend((skip..d.setup.rows.len()).filter(|i| {
         !d.only_rejected || d.plan.rows.get(i - skip).is_some_and(|r| matches!(r.outcome, Outcome::Reject(_)))
     }));
@@ -292,8 +332,9 @@ fn table(ui: &mut egui::Ui, pal: &crate::theme::Palette, d: &mut PasteDraft) {
                     let r = egui::ComboBox::from_id_salt(("destino", i))
                         .selected_text(RichText::new(c.label_in(&currencies)).color(color))
                         .width(ui.available_width())
-                        .height(440.0)
+                        .height(560.0)
                         .show_ui(ui, |ui| {
+                            mark(ui.ctx(), format!("pegar.columna.{i}.lista"), ui.clip_rect());
                             for o in &options {
                                 let r = ui.selectable_value(c, *o, o.label_in(&currencies));
                                 mark(ui.ctx(), format!("pegar.columna.{i}.{}", o.label()), r.rect);
@@ -322,7 +363,7 @@ fn table(ui: &mut egui::Ui, pal: &crate::theme::Palette, d: &mut PasteDraft) {
                 row.col(|ui| match of_plan {
                     Some(r) => outcome_ui(ui, pal, r),
                     None if i < skip => {
-                        ui.label(RichText::new("Encabezados: este renglón no se pega").color(pal.text_muted));
+                        ui.label(RichText::new("Encabezado o título: este renglón no se pega").color(pal.text_muted));
                     }
                     None => {}
                 });
@@ -358,4 +399,56 @@ fn apply(app: &mut NeoApp, d: PasteDraft) {
         }
     }
     app.warn_if_hidden(&effect.resources);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use neodapus_app::resource_paste::Place;
+
+    /// C‑04: la lista para decir qué es una columna enseña todas sus opciones a la vez, también
+    /// en una pantalla de 1366 × 768. Antes las últimas quedaban fuera y no se podían elegir.
+    #[test]
+    fn the_list_of_a_column_shows_every_option() {
+        let catalog = neodapus_app::demo::demo_document().catalog;
+        let pal = crate::theme::Palette::light();
+        for list in ResourceList::all() {
+            for size in [egui::vec2(1366.0, 768.0), egui::vec2(1920.0, 1080.0)] {
+                let place = Place { visible: &[], clicked: None, targets: Vec::new(), copied: None };
+                let setup = Setup::new(&catalog, list, "Clave\tCosto EUR\nX-1\t7", place).unwrap();
+                let mut d = PasteDraft::new(ListPlace::All, setup);
+                let ctx = egui::Context::default();
+                crate::theme::apply(&ctx, crate::theme::ThemeMode::Light);
+                let mut time = 0.0;
+                let mut frame = |events: Vec<egui::Event>| {
+                    time += 0.1;
+                    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+                    let input =
+                        egui::RawInput { screen_rect: Some(screen), time: Some(time), events, ..Default::default() };
+                    let mut out = ctx.run_ui(input, |ui| {
+                        modal(ui.ctx(), "prueba", "Pegar", 1100.0, |ui| table(ui, &pal, &mut d));
+                    });
+                    out.textures_delta.clear();
+                };
+                (0..4).for_each(|_| frame(vec![]));
+                let pos = crate::script::rect(&ctx, "pegar.columna.1").expect("se dibujó").center();
+                let press = |pressed| egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                };
+                frame(vec![egui::Event::PointerMoved(pos)]);
+                frame(vec![press(true)]);
+                frame(vec![press(false)]);
+                (0..6).for_each(|_| frame(vec![]));
+                let seen = crate::script::rect(&ctx, "pegar.columna.1.lista").expect("la lista abrió");
+                let seen = seen.intersect(ctx.content_rect()).expand(1.0);
+                for o in Target::options(list) {
+                    let r = crate::script::rect(&ctx, &format!("pegar.columna.1.{}", o.label())).expect("la opción");
+                    assert!(seen.contains_rect(r), "{list:?} a {size}: «{}» queda fuera: {r} en {seen}", o.label());
+                }
+            }
+        }
+    }
 }

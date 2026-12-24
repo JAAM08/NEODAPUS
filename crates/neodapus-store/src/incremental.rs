@@ -15,7 +15,7 @@ use rusqlite::{Transaction, params};
 
 use crate::catalog_write::{self, SaveError};
 use crate::nodes::{Tree, TreeWriter};
-use crate::settings::{delete_version, write_info_extra, write_resource_columns, write_sheet, write_version};
+use crate::settings::{delete_version, replace_resource_columns, write_info_extra, write_sheet, write_version};
 use crate::sqlite::{SqliteStore, id_to_sql};
 
 /// Renglón de un elemento sin sus valores personalizados ni sus hijos.
@@ -104,8 +104,7 @@ pub(crate) fn write_changes(
         rows += write_sheet(tx, &doc.sheet)?;
     }
     if base.resource_columns != doc.resource_columns {
-        rows += tx.execute("DELETE FROM resource_column", [])?;
-        rows += write_resource_columns(tx, &doc.resource_columns)?;
+        rows += replace_resource_columns(tx, &doc.resource_columns)?;
     }
     rows += write_budget_changes(tx, &base.budget, &doc.budget)?;
     if base.budget.next_id() != doc.budget.next_id()

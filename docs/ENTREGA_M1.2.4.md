@@ -2,9 +2,9 @@
 
 > **Estado: EN REVISIÓN. No está cerrada.** Está en `main` por decisión de Antonio (bitácora D-125).
 > La auditoría final encontró 22 defectos, 4 de ellos críticos, que la primera entrega y sus pruebas no
-> detectaron. Están corregidos y falta que se verifiquen aparte: **el inventario, las pruebas, la paridad con
-> OPUS y lo que queda por comprobar están en `auditorias/CORRECCIONES_M1.2.4.md`.** M1.2.5 no empieza hasta que
-> Antonio cierre esta etapa. Diseño: `DISEÑO_M1.2.md`, revisión 2.14, §10.
+> detectaron. La verificación de esas correcciones encontró 5 más, 3 críticos, al pegar (bitácora D-132). Todo está
+> corregido: **el inventario, las pruebas, la paridad con OPUS y lo que queda por comprobar están en
+> `auditorias/CORRECCIONES_M1.2.4.md`.** M1.2.5 no empieza hasta que Antonio cierre esta etapa. Diseño: `DISEÑO_M1.2.md`, revisión 2.14, §10.
 >
 > Las páginas son las impresas del manual de OPUS. [D] lo dice el manual, [R] se deduce de él y [P] es
 > regla propia de NEODAPUS.
@@ -122,7 +122,7 @@ nuevas (D-116).
 |---|---|
 | Otra sesión | Verificar las correcciones por separado |
 | Antonio | Probar en Windows, con Excel abierto, copiar un catálogo y pegar cambios. No se puede automatizar |
-| Antonio | Contestar las tres preguntas de `CORRECCIONES_M1.2.4.md`, §6 |
+| Antonio | Contestar la pregunta de `CORRECCIONES_M1.2.4.md`, §6 |
 | Antonio | Definir la etapa de S-02 (propuesta: M1.4), S-03 (M1.5) y S-06 (M1.9 o fuera de alcance) |
 | Antonio | Su dictamen. Solo él cierra M1.2.4 |
 

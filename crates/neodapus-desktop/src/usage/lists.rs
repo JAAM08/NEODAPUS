@@ -12,7 +12,7 @@ use rust_decimal::Decimal;
 use super::*;
 use crate::state::ListPlace;
 
-pub(super) const STEPS: [(&str, Setup, Setup); 53] = [
+pub(super) const STEPS: [(&str, Setup, Setup); 58] = [
     ("u133_lista_orden_por_dos_columnas", sort_two, sort_two_check),
     ("u134_lista_filtro_por_columna", column_filter, column_filter_check),
     ("u135_lista_filtro_mal_escrito", wrong_filter, wrong_filter_check),
@@ -66,6 +66,11 @@ pub(super) const STEPS: [(&str, Setup, Setup); 53] = [
     ("u183_familias_botones", family_buttons, family_buttons_check),
     ("u184_copiar_claves_de_treinta", copy_long, copy_long_check),
     ("u185_lo_que_oculta_el_filtro_no_se_toca", hidden_ones, hidden_ones_check),
+    ("u186_pegar_costo_sin_moneda", paste_unnamed, paste_unnamed_check),
+    ("u187_pegar_con_titulos_arriba", paste_titles, paste_titles_check),
+    ("u188_pegar_columna_de_moneda", paste_mixed, paste_mixed_check),
+    ("u189_pegar_sin_encabezado_y_con_clave", paste_headless, paste_headless_check),
+    ("u190_pegar_titulo_no_reconocido", paste_stray, paste_stray_check),
 ];
 
 const ALL: ListPlace = ListPlace::All;
@@ -756,6 +761,9 @@ fn paste_all(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
     // Hay una celda elegida de antes y el bloque no cabe desde ella: se pregunta (D-127).
     note_midway(app, blocked);
     click(app, "pegar.desde_clave");
+    // Sin encabezado, 450 y 800 no dicen qué son: también se pregunta (D-132).
+    note_midway(app, blocked);
+    click(app, "pegar.moneda.3.nacional");
     note_midway(app, |app| {
         app.dialogs.paste.as_ref().is_some_and(|d| d.plan.rejected() == 2 && d.plan.command.is_none())
     });
@@ -1305,7 +1313,7 @@ fn paste_other_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
 fn sort_alike(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
     fresh(app, ctx, "Textos parecidos");
     let names = ["Tubo 1", "tubo 1", "Tubo 01", "tubo 01"];
-    let mut text = String::from("Clave\tDescripción\tUnidad\tCosto\n");
+    let mut text = String::from("Clave\tDescripción\tUnidad\tCosto MXN\n");
     for i in 0..200usize {
         text += &format!("T-{i:03}\t{}\tpza\t{i}\n", names[(i * 7919 + i / 3) % 4]);
     }
@@ -1364,7 +1372,7 @@ fn family_buttons_check(_app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
 fn copy_long(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
     app.dispatch(ctx, Action::OpenView(MATERIALS.view()));
     idle(app, 5);
-    let mut text = String::from("Clave\tDescripción\tUnidad\tCosto\n");
+    let mut text = String::from("Clave\tDescripción\tUnidad\tCosto MXN\n");
     for i in 88..100 {
         text += &format!("TUBO-CONDUIT-PG-GALVANIZADO-{i}\tTubo {i}\tm\t1\n");
     }
@@ -1426,5 +1434,109 @@ fn hidden_ones_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
         "Copiar, cambiar de familia, eliminar y arrastrar solo toman lo que se ve, no lo que oculta el filtro",
         noted() && one,
     );
+    app.dispatch(ctx, Action::Save);
+}
+
+fn paste_unnamed(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    fresh(app, ctx, "Sin moneda");
+    paste(app, "Clave\tCosto\nMAT-003\t7");
+    note_midway(app, |app| {
+        blocked(app) && app.dialogs.paste.as_ref().is_some_and(|d| d.setup.check().unwrap_err().contains("moneda"))
+    });
+    // Con Intro tampoco se aplica: falta elegir.
+    push(app, key(Key::Enter, Modifiers::NONE));
+    app.injected.push_back(Injected::Call(|app, _| note(app.dialogs.paste.is_some())));
+    click(app, "pegar.moneda.1.extranjero");
+    click(app, "pegar.aceptar");
+    idle(app, 5);
+}
+
+fn paste_unnamed_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    check(c, "D-131: «Costo» sin moneda no deja pegar hasta elegirla, tampoco con Intro", midway() && noted());
+    let price = material(app, "MAT-003").and_then(|r| r.price);
+    let right =
+        price.is_some_and(|p| p.foreign.map(|m| m.0) == Some(dec!(7)) && p.national.map(|m| m.0) == Some(dec!(465)));
+    check(c, "D-131: al elegir la extranjera, los 7 van a ese costo y el nacional no cambia", right);
+    app.dispatch(ctx, Action::Save);
+}
+
+// ------------------------------ 187 a 190. verificación de 6356476 (D-132)
+
+fn both(app: &NeoApp, code: &str) -> (Option<Decimal>, Option<Decimal>) {
+    let p = material(app, code).and_then(|r| r.price);
+    (p.and_then(|p| p.national).map(|m| m.0), p.and_then(|p| p.foreign).map(|m| m.0))
+}
+
+fn paste_titles(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    fresh(app, ctx, "Con títulos");
+    app.injected.push_back(Injected::Call(|app, _| remember(app)));
+    // El título dice dólares y la columna es la nacional: se pregunta.
+    paste(app, "PRECIOS EN USD\nClave\tCosto nacional\nMAT-003\t45");
+    note_midway(app, blocked);
+    click(app, "pegar.cancelar");
+    paste(app, "LISTA DE PRECIOS 2026\n\nClave\tDescripción\tUnidad\tCosto\n\t\t\tUSD\nMAT-003\t\t\t45");
+    note_midway(app, |app| going(app) == codes(&["MAT-003"]) && same_catalog(app));
+    click(app, "pegar.aceptar");
+    idle(app, 5);
+}
+
+fn paste_titles_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "R-01: un título en dólares sobre el costo nacional no deja pegar; los títulos no se pegan", midway());
+    let right = both(app, "MAT-003") == (Some(dec!(465)), Some(dec!(45)));
+    check(c, "R-01: con el encabezado en dos renglones, 45 dólares van al costo extranjero", right);
+    undo_once(app);
+}
+
+fn paste_mixed(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    paste(app, "Clave\tCosto\tMoneda\nMAT-003\t45\tUSD\nMAT-004\t22000\tMXN");
+    note_midway(app, blocked);
+    click(app, "pegar.moneda.1.nacional");
+}
+
+fn paste_mixed_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "R-01: con una columna «Moneda» no se pega hasta decir qué costo es", midway());
+    let counts = app.dialogs.paste.as_ref().map(|d| (d.plan.updated(), d.plan.rejected()));
+    check(c, "R-01: el renglón en USD no entra al costo nacional, y dice por qué", counts == Some((1, 1)));
+    click(app, "pegar.cancelar");
+}
+
+fn paste_headless(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    app.injected.push_back(Injected::Call(|app, _| remember(app)));
+    click(app, "celda.MAT-003.National");
+    paste(app, "MAT-004\t10\nMAT-003\t20");
+    note_midway(app, |app| blocked(app) && same_catalog(app));
+    click(app, "pegar.cancelar");
+    paste(app, "MAT-003\tGrava\tm3\t12.5\t480");
+    note_midway(app, |app| blocked(app) && same_catalog(app));
+    click(app, "pegar.moneda.3.no_usar");
+    click(app, "pegar.moneda.4.nacional");
+}
+
+fn paste_headless_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "R-02: con clave y sin encabezado, los números no se acomodan solos", midway());
+    let ready = app.dialogs.paste.as_ref().is_some_and(|d| d.setup.check().is_ok() && d.plan.updated() == 1);
+    check(c, "R-02: dicho que 12.5 no se usa y 480 es el nacional, ya se puede pegar", ready);
+    click(app, "pegar.aceptar");
+    idle(app, 5);
+}
+
+fn paste_stray(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let right = both(app, "MAT-003") == (Some(dec!(480)), None) && both(app, "MAT-004").0 == Some(dec!(21800));
+    check(c, "R-02: 480 queda en el costo nacional de MAT-003, y nada más cambia de precio", right);
+    undo_once(app);
+    click(app, "celda.MAT-003.National");
+    paste(app, "VALOR DE LISTA\n45\n46");
+    note_midway(app, blocked);
+    click(app, "pegar.son_encabezados");
+    note_midway(app, blocked);
+    click(app, "pegar.moneda.0.nacional");
+}
+
+fn paste_stray_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    check(c, "R-03: un título que no se reconoce se pregunta y no deja pegar", midway());
+    let right = going(app) == codes(&["MAT-003", "MAT-004"]);
+    check(c, "R-03: el título no ocupa el lugar de MAT-003: 45 va a él y 46 al que sigue", right);
+    click(app, "pegar.aceptar");
+    idle(app, 5);
     app.dispatch(ctx, Action::Save);
 }

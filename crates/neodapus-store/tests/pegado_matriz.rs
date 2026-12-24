@@ -195,17 +195,28 @@ fn run(case: Case, base: &(Session, Sheet), store: Option<&std::path::Path>) -> 
     // Se elige la celda de donde empieza el bloque y se contesta lo que pregunte.
     let catalog = &s.doc().catalog;
     let targets = catalog.resources.all().iter().map(|r| r.id).collect();
-    let clicked = if case.with_code { None } else { Some(columns[0]) };
+    // Con la clave se elige su celda: sin elegir ninguna, un importe sin encabezado se pregunta
+    // (D‑132; lo prueba `pegado_recursos.rs`).
+    let clicked = Some(columns[0]);
     let place = Place { visible: view, clicked, targets, copied: None };
     let mut set = Setup::new(catalog, MATERIALS, &text, place).unwrap();
     while let Some(doubt) = set.doubt() {
         assert!(plan(catalog, &set, now(), today()).command.is_none(), "{label}: con duda no se aplica");
         match doubt {
             Doubt::Header => set.set_header(case.header.is_some()),
+            Doubt::Second => panic!("{label}: el encabezado es de un renglón"),
             Doubt::Start => set.set_start(if case.with_code { Start::Code } else { Start::Clicked }),
         }
     }
     assert_eq!(set.header(), case.header.is_some(), "{label}");
+    // Un costo que no dice su moneda espera a que se elija (D‑131).
+    if case.header.is_some_and(|(a, _)| a == "Costo") {
+        assert!(set.check().is_err(), "{label}: sin moneda");
+        assert!(plan(catalog, &set, now(), today()).command.is_none(), "{label}: sin moneda no se aplica");
+        for (column, ..) in set.unnamed() {
+            set.set_currency(column, CostPart::National);
+        }
+    }
     // Una moneda que no es de la obra detiene todo el pegado.
     if case.header.is_some_and(|(a, b)| a.contains("EUR") || b.contains("EUR")) {
         assert!(set.check().is_err(), "{label}: euros");

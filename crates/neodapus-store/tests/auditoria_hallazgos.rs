@@ -30,7 +30,13 @@ fn nuevo(
     clicked: Option<C>,
     targets: Vec<ResourceId>,
 ) -> Option<Setup> {
-    Setup::new(c, list, text, Place { visible, clicked, targets, copied: None })
+    let mut s = Setup::new(c, list, text, Place { visible, clicked, targets, copied: None })?;
+    // «Costo» sin moneda ya no se supone nacional (decisión de Antonio, D‑131): se elige, como
+    // hará quien pega. Lo que se prueba aquí es lo demás.
+    for (column, ..) in s.unnamed() {
+        s.set_currency(column, CostPart::National);
+    }
+    Some(s)
 }
 const MAT: ResourceList = ResourceList::Kind(ResourceKind::Material);
 fn today() -> NaiveDate {
@@ -139,8 +145,17 @@ fn encabezado(h: &str) -> (Option<Decimal>, Option<Decimal>) {
 }
 #[test]
 fn p02_moneda_nacional() {
-    for h in ["Costo MXN", "Costo nacional MXN", "Costo nacional", "Costo", "Costo unitario"] {
+    for h in ["Costo MXN", "Costo nacional MXN", "Costo nacional"] {
         assert_eq!(encabezado(h), (Some(dec("10")), None), "{h}");
+    }
+    // La auditoría aceptaba estos dos como nacionales. Antonio decidió después que se detengan
+    // hasta elegir la moneda (D‑131).
+    for h in ["Costo", "Costo unitario"] {
+        let d = demo::demo_document();
+        let place = Place { visible: &vis(MAT), clicked: None, targets: vec![], copied: None };
+        let s = Setup::new(&d.catalog, MAT, &format!("Clave\t{h}\nMAT-003\t10"), place).unwrap();
+        assert!(s.check().is_err() && plan(&d.catalog, &s, Utc::now(), today()).command.is_none(), "{h}");
+        assert_eq!(encabezado(h), (Some(dec("10")), None), "{h}, ya elegida la nacional");
     }
 }
 #[test]

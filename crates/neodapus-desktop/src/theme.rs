@@ -189,6 +189,9 @@ pub fn apply(ctx: &egui::Context, mode: ThemeMode) {
             s.spacing.item_spacing = egui::vec2(6.0, 4.0);
             s.spacing.button_padding = egui::vec2(6.0, 2.0);
             s.spacing.interact_size.y = 20.0;
+            // Es el tope de alto de las listas que se despliegan; con los 400 de egui no caben
+            // las 21 opciones de una columna al pegar (C‑04).
+            s.spacing.default_area_size.y = 600.0;
             s.spacing.menu_margin = Margin::same(4);
             s.spacing.window_margin = Margin::same(10);
             s.text_styles = [

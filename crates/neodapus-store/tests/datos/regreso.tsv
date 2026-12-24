@@ -1,0 +1,10 @@
+Estado	Compuesto	Clave	Descripción	Unidad	Familia	Subfamilia	Costo nacional MXN	Costo extranjero USD	Costo base MXN	Costo final MXN	Fecha del precio	Fecha
+Activo		MAT-001	Cemento gris CPC 30R en saco de 50 kg	ton	Cementantes		3950		3950	3950	01/12/26	01/12/26
+Activo		MAT-002	Arena de río cribada	m3	Agregados		420		420	420	01/12/26	01/12/26
+Activo		MAT-003	Grava de 3/4"	m3	Agregados		465		465	465	01/12/26	01/12/26
+Activo		MAT-004	Varilla corrugada fy=4200 kg/cm² de 3/8"	ton	Acero		21800		21800	21800	01/12/26	01/12/26
+Activo		MAT-005	Block hueco de concreto 12×20×40 cm	pza	Mampostería		14.2		14.2	14.2	01/12/26	01/12/26
+Activo		MAT-006	Tubo conduit PVC pesado de 21 mm	m	Eléctrico		18.3		18.3	18.3	01/12/26	01/12/26
+Activo		MAT-007	Cable THW-LS calibre 12 AWG	m	Eléctrico		9.1		9.1	9.1	01/12/26	01/12/26
+Activo		MAT-008	Pintura vinílica para interiores	l	Acabados		86		86	86	01/12/26	01/12/26
+Activo		MAT-009	Luminaria LED importada de 60×60 cm	pza	Eléctrico		35	42	875	875	01/12/26	01/12/26

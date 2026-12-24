@@ -27,7 +27,13 @@ fn nuevo(
     clicked: Option<C>,
     targets: Vec<ResourceId>,
 ) -> Option<Setup> {
-    Setup::new(c, list, text, Place { visible, clicked, targets, copied: None })
+    let mut s = Setup::new(c, list, text, Place { visible, clicked, targets, copied: None })?;
+    // «Costo» sin moneda ya no se supone nacional (decisión de Antonio, D‑131): se elige, como
+    // hará quien pega. Lo que se prueba aquí es lo demás.
+    for (column, ..) in s.unnamed() {
+        s.set_currency(column, CostPart::National);
+    }
+    Some(s)
 }
 struct R(u64);
 impl R {
@@ -61,7 +67,16 @@ fn copia_en_la_misma_vista() {
             ids.truncate(1 + g.n(4));
             let t = to_tsv(&d.catalog, &costs, &cols, &ids, header);
             let clic = cols[g.n(cols.len())];
-            let s = nuevo(&d.catalog, MAT, &t, &cols, Some(clic), ids.clone()).unwrap();
+            let to = Place { visible: &cols, clicked: Some(clic), targets: ids.clone(), copied: None };
+            let mut s = Setup::new(&d.catalog, MAT, &t, to).unwrap();
+            // Sin encabezados se pregunta qué costo es cada columna de números (D‑132). Se
+            // contesta la verdad, como quien acaba de copiarla de esta misma vista.
+            if !s.unnamed().is_empty() {
+                assert!(plan(&d.catalog, &s, Utc::now(), today()).command.is_none(), "{cols:?} desde {clic:?}");
+            }
+            for (i, ..) in s.unnamed() {
+                s.columns[i] = CellField::from_column(cols[i]).map_or(Target::Ignore, Target::Cell);
+            }
             let p = plan(&d.catalog, &s, Utc::now(), today());
             // Con datos: la columna pegada debe ser la misma o no usarse.
             let mal: Vec<String> = cols

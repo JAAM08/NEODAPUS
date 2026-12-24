@@ -34,7 +34,7 @@
 | 2.11 | 24/12/2026 | La clave única sí está en el manual: la pág. 253 dice que «las claves de los recursos son únicas dentro de los catálogos». T10 decía lo contrario (hallazgo F-26, Anexo C, C38). La regla no cambia: hay un catálogo por naturaleza y la clave es única en cada uno (RN‑03, DP‑4). El aviso de §7.7 al abrir una biblioteca como obra dice lo que se puede hacer hoy |
 | 2.12 | 24/12/2026 | Los índices en las listas se asignan a M1.2.4 y editar la nota del historial y ver sus parámetros, a M1.2.5 (§10, bitácora D‑110, `ROADMAP_M1.md`). Ninguna regla cambia |
 | 2.13 | 24/12/2026 | Decisiones del plan de M1.2.4 (bitácora D‑114) y lo que se precisó al construirla (D‑117 a D‑124). Las columnas de cada lista se guardan con la obra: 7 → 8, y la biblioteca se queda en 3 (§8.5). Todo compuesto sin precio dice «por analizar» (RN‑08a). Copiar un recurso arrastrándolo y pegar sin clave entran en M1.2.4 (§10). F5 abre el buscador hasta M1.2.6 (§6.4). «Precio reciente» pasa a M1.2.5 (§7.2) |
-| 2.14 | 24/12/2026 | Correcciones de la auditoría de M1.2.4 (bitácora D‑127 a D‑130): reglas del pegado de recursos (RN‑07a a RN‑07e), qué enseñan «distinto de» y «no contiene» (§7.2), y qué pasa al abrir una obra con las columnas dañadas (§8.5). Ninguna regla de costos cambia |
+| 2.14 | 24/12/2026 | Correcciones de la auditoría de M1.2.4 (bitácora D‑127 a D‑132): reglas del pegado de recursos (RN‑07a a RN‑07e), qué enseñan «distinto de» y «no contiene» (§7.2), y qué pasa al abrir una obra con las columnas dañadas (§8.5). Ninguna regla de costos cambia |
 
 ## Índice
 
@@ -915,13 +915,22 @@ Todas [P] salvo marca distinta. Las que vienen de un dictamen llevan [A].
   estaba. Una celda vacía no borra. Solo se quitan los renglones vacíos del final.
 - **RN‑07b** **Moneda [P, D‑127].** El encabezado de un costo dice su moneda y se compara con las de
   la obra. Si es otra, el importe no entra, aunque la columna se elija a mano: al pegar no se
-  convierte. Sin moneda en el encabezado («Costo», «Precio») va al costo nacional, con aviso. Lo que
-  se copia de NEODAPUS lleva su moneda. «PRECIO IVA» o «CLAVE SAT» no son precio ni clave.
+  convierte. Si el encabezado no dice la moneda («Costo», «Precio», «P. unitario»), el pegado se
+  detiene hasta elegir si es el costo nacional o el extranjero: nunca se supone (decisión de Antonio,
+  D‑131). También se detiene si un título, una nota, un importe («US$ 45») o una columna «Moneda»
+  nombran otra moneda (D‑132). Con columna «Moneda», cada renglón debe estar en la de su costo o se
+  rechaza. Lo que se copia de NEODAPUS lleva su moneda. «PRECIO IVA» o «CLAVE SAT» no son precio ni clave.
 - **RN‑07c** **Sin clave [D p. 60; P el detalle].** El bloque empieza en la celda elegida y sigue el
   orden de las columnas a la vista, sin saltarse ninguna. Con un recurso elegido va de él hacia abajo;
   con varios, solo a los elegidos que se ven. Lo que no cabe se dice y no se acomoda en otro lado.
+- **RN‑07c bis** **Qué dice que un número es un costo [P, D‑132].** El encabezado, la celda elegida
+  cuando el bloque cabe exacto desde ella, la copia recordada, o el usuario en la vista previa. Sin
+  nada de eso se pregunta, con clave o sin ella. Las columnas van seguidas: nunca se salta una para
+  encontrarle lugar a un dato.
 - **RN‑07d** **Ante la duda se pregunta [P, D‑127].** Si no se sabe si el primer renglón es encabezado,
-  o si el bloque empieza en la clave o en la celda elegida, no se aplica nada hasta contestar. Un dato
+  o un título, o si el bloque empieza en la clave o en la celda elegida, no se aplica nada hasta
+  contestar. El encabezado puede estar bajo títulos y ocupar dos renglones. Una columna «ID» es la
+  clave solo si trae claves de la obra. Dos encabezados son dos tablas y no se pegan juntas. Un dato
   malo se rechaza en su renglón y no cambia el destino de su columna.
 - **RN‑07e** **Claves al pegar [P, D‑127].** Entra el primer renglón válido de cada clave y los
   siguientes se rechazan; uno rechazado no la aparta. Una clave que en la obra tienen dos recursos

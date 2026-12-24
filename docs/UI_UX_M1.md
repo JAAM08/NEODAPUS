@@ -930,6 +930,18 @@ si el bloque empieza en la clave o en la celda elegida.
 
 ![Otra moneda](capturas/82_pegar_otra_moneda.png)
 
+**Si el encabezado no dice la moneda,** como «Costo» o «Precio», pregunta cuál es y no pega hasta elegirla:
+
+![Falta la moneda](capturas/84_pegar_costo_sin_moneda.png)
+
+**Sin encabezado, un número no dice qué es.** Pregunta por cada columna: uno de los dos costos, o no se usa:
+
+![Números sin encabezado](capturas/85_pegar_sin_encabezado.png)
+
+**Con títulos arriba,** se enseñan y no se pegan. Si alguno nombra otra moneda, pregunta antes de seguir:
+
+![Títulos arriba](capturas/86_pegar_titulo_con_moneda.png)
+
 Si un renglón pasa de una unidad normal a una porcentual, se avisa que se le quita el costo:
 
 ![Se quita el costo](capturas/83_pegar_unidad_porcentual.png)

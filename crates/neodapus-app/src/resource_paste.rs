@@ -19,7 +19,10 @@ use neodapus_domain::{
 use crate::clipboard::{clean, is_blank, split_rows};
 use crate::command::Command;
 use crate::filters::CellValue;
-use crate::paste_columns::{CompoundMark, Heading, Order, guess_header, read_compound, read_heading};
+use crate::paste_columns::{
+    CompoundMark, Heading, Layout, Order, Signal, amount_with_currency, currency_columns, layout, mentioned,
+    only_currency, read_compound, read_heading, signals, stray_title, titles, words_of,
+};
 pub use crate::paste_columns::{Doubt, Start, Target};
 use crate::resource_list::cell_value;
 use crate::resources::{CellField, DATE_FORMAT, ResourceForm, date_notice, find_family, parse_date};
@@ -121,11 +124,21 @@ pub struct Setup {
     /// Todos los renglones, también los vacíos: un renglón vacío guarda su lugar.
     pub rows: Vec<(usize, Vec<String>)>,
     pub columns: Vec<Target>,
-    /// El primer renglón con algo escrito trae encabezados.
+    /// Hay encabezados: en `head`, y ocupan `span` renglones. Lo de arriba son títulos.
     header: bool,
+    head: usize,
+    span: usize,
+    /// Otro renglón de encabezados entre los datos: son dos tablas y no se pegan juntas.
+    other: Option<usize>,
     start: Start,
     /// Lo que falta que el usuario responda.
     doubt: Option<Doubt>,
+    /// Las columnas se propusieron por su orden, no por un encabezado.
+    by_order: bool,
+    /// Lo que se tomó por encabezado puede ser nada más el nombre de la lista: «PRECIOS EN USD».
+    loose: bool,
+    /// El usuario ya dijo que después del encabezado siguen los datos.
+    settled: bool,
     /// Naturaleza de los renglones que no la dicen; solo en «Todos». Nunca se supone.
     pub kind: Option<ResourceKind>,
     /// Subtipo de las altas que no lo traen.
@@ -140,14 +153,21 @@ pub struct Setup {
     currencies: CurrencySet,
     /// Moneda que dice cada columna, por su encabezado o por la obra de donde se copió.
     sources: Vec<Option<String>>,
+    /// Columnas que dicen la moneda de cada renglón, se usen o no.
+    row_currency: Vec<usize>,
     /// La primera celda de cada renglón ya es la clave de un recurso.
     known: Vec<bool>,
+    /// El renglón trae la clave de un recurso en su columna de claves.
+    keyed: Vec<bool>,
     /// Columnas con claves que ya existen en la obra, diga lo que diga su título.
     codes: Vec<bool>,
     /// Lo que conviene saber de las columnas propuestas.
     notes: Vec<String>,
     /// Columnas con datos que no caben en la vista desde la celda elegida.
     dropped: Vec<usize>,
+    /// Columnas de importes que no dicen cuál costo son, o lo que lo pone en duda, con la
+    /// frase con que se pregunta (D‑131, D‑132).
+    unnamed: Vec<(usize, String)>,
 }
 
 impl Setup {
@@ -175,20 +195,27 @@ impl Setup {
         for (i, c) in rows[head].1.iter().enumerate() {
             codes[i] |= single && exists(c);
         }
-        let keyed = rows[head].1.iter().zip(&codes).any(|(c, codes)| *codes && exists(c));
+        let keyed = |r: &[String]| r.iter().zip(&codes).any(|(c, codes)| *codes && exists(c));
+        let keyed: Vec<bool> = rows.iter().map(|(_, r)| keyed(r)).collect();
         let clicked = place.clicked.filter(|c| !place.targets.is_empty() && place.visible.contains(c));
         let copied = place.copied.filter(|c| c.is(text));
-        let (header, sure) = match copied {
-            Some(c) => (c.with_header, true),
-            None => guess_header(&rows[head..], &catalog.currencies, clicked, keyed),
+        let shape = match copied {
+            Some(c) => Layout { head, span: 1, header: c.with_header, sure: true, other: None },
+            None => layout(&rows, &catalog.currencies, clicked, &keyed),
         };
         let mut s = Self {
             list,
             rows,
             columns: Vec::new(),
-            header,
+            header: shape.header,
+            head: shape.head,
+            span: shape.span,
+            other: shape.other,
             start: Start::Code,
-            doubt: (!sure).then_some(Doubt::Header),
+            doubt: (!shape.sure).then_some(Doubt::Header),
+            by_order: false,
+            loose: false,
+            settled: false,
             kind: None,
             subkinds: BTreeMap::new(),
             new_families: false,
@@ -198,10 +225,13 @@ impl Setup {
             copied: copied.map(|c| c.columns.clone()),
             currencies: catalog.currencies.clone(),
             sources: Vec::new(),
+            row_currency: Vec::new(),
             known,
+            keyed,
             codes,
             notes: Vec::new(),
             dropped: Vec::new(),
+            unnamed: Vec::new(),
         };
         if let Some(from) = copied {
             // Sin encabezados, la moneda es la de la obra de donde se copió.
@@ -220,66 +250,148 @@ impl Setup {
     fn propose(&mut self, start: Option<Start>) {
         self.notes.clear();
         self.dropped.clear();
+        self.unnamed.clear();
         let width = self.rows.iter().map(|(_, r)| r.len()).max().unwrap_or(0);
-        let head = self.head();
-        let first = self.rows.get(head).map(|(_, r)| r.clone()).unwrap_or_default();
-        let read: Vec<Option<Heading>> =
-            (0..width).map(|i| first.get(i).and_then(|c| read_heading(c, &self.currencies))).collect();
+        let titles = titles(&self.rows, self.head, self.span, &self.currencies);
+        let read: Vec<Option<Heading>> = titles.iter().map(|t| read_heading(t, &self.currencies)).collect();
         if self.copied.is_none() {
             // Aunque el usuario diga que no es un encabezado, la moneda escrita ahí cuenta.
-            self.sources = read.iter().map(|h| h.as_ref().and_then(|h| h.currency.clone())).collect();
+            self.sources = read
+                .iter()
+                .zip(&titles)
+                .map(|(h, t)| {
+                    if amount_with_currency(t) {
+                        return None; // «US$ 45» es un importe, no el título de su columna
+                    }
+                    let own = h.as_ref().and_then(|h| h.currency.clone());
+                    own.or_else(|| Some(mentioned(t, &self.currencies)).filter(|m| m.len() == 1)?.pop())
+                })
+                .collect();
         }
-        if self.header {
-            let priced = read.iter().flatten().any(|h| h.target.part().is_some());
-            let coded = read.iter().flatten().any(|h| h.target == Target::Cell(CellField::Code));
-            self.columns.clear();
-            for (i, h) in read.into_iter().enumerate() {
-                let title = first.get(i).map_or("", String::as_str);
-                let data = self.body().iter().any(|(_, r)| r.get(i).is_some_and(|c| !c.is_empty()));
-                let Some(h) = h else {
-                    let name = if title.is_empty() { format!("La columna {}", i + 1) } else { format!("«{title}»") };
-                    if !coded && self.codes[i] {
-                        // Sin clave los importes irían por posición; con ella, a su recurso.
-                        self.notes.push(format!("{name} trae claves de la obra: diga si es la clave"));
-                        self.columns.push(Target::Unset);
-                        continue;
-                    }
-                    if data {
-                        self.notes.push(format!("{name} no se reconoce y no se usa"));
-                    }
-                    self.columns.push(Target::Ignore);
-                    continue;
-                };
-                // «Precio anterior» junto a «Precio» no estorba: no se usa y se dice.
-                let aside = h.target == Target::Unset && h.currency.is_none() && priced;
-                if aside {
-                    self.notes.push(format!("«{title}» no se usa"));
-                } else {
-                    self.notes.extend(h.note);
-                }
-                self.columns.push(if aside { Target::Ignore } else { h.target });
+        let first = if self.header { self.head + self.span } else { 0 };
+        self.row_currency = match self.copied {
+            Some(_) => Vec::new(),
+            None => {
+                let named = if self.header { titles.as_slice() } else { &[] };
+                currency_columns(&self.rows[first..], named, width, &self.currencies)
             }
-            return;
-        }
-        if let Some(columns) = &self.copied {
+        };
+        // Un título que no dice nada de las columnas: se salta y lo de abajo va sin encabezado.
+        self.by_order = self.copied.is_none() && (!self.header || read.iter().all(Option::is_none));
+        self.loose = self.copied.is_none() && read.iter().flatten().all(|h| h.vague);
+        if self.by_order {
+            self.without_heading(start, &titles);
+        } else if self.header {
+            self.with_heading(read, &titles);
+        } else if let Some(columns) = &self.copied {
             // Copiado de una lista de NEODAPUS: cada columna es la que era.
             self.columns = columns.iter().map(|c| Target::of_column(ResourceList::All, *c)).collect();
             self.columns.resize(width, Target::Ignore);
-            return;
         }
+        if self.copied.is_none() {
+            self.doubt_currencies(&titles);
+        }
+        if self.header && self.head > self.top() {
+            let (a, b) = (self.rows[self.top()].0, self.rows[self.head].0);
+            let what = if b - a == 1 {
+                format!("El renglón {a} está")
+            } else {
+                format!("Los renglones {a} a {} están", b - 1)
+            };
+            self.notes
+                .push(format!("{what} arriba de los encabezados y no se pega{}", if b - a == 1 { "" } else { "n" }));
+        }
+        if self.doubt.is_none() && self.header && self.copied.is_none() && self.by_position() {
+            // Sin clave, un renglón de más recorrería todos los importes.
+            let gap = self.loose && self.rows.get(first).is_some_and(|(_, r)| is_blank(r));
+            let next = self.second().is_some_and(|i| stray_title(&self.rows, i, self.keyed[i]));
+            if !self.settled && (gap || next) {
+                self.doubt = Some(Doubt::Second);
+            }
+        }
+    }
+
+    /// Las columnas por su encabezado.
+    fn with_heading(&mut self, read: Vec<Option<Heading>>, titles: &[String]) {
+        let priced = read.iter().flatten().any(|h| h.target.part().is_some() || (h.ask.is_some() && !h.vague));
+        let exact = read.iter().zip(titles).any(|(h, t)| {
+            h.as_ref().is_some_and(|h| h.target == Target::Cell(CellField::Code)) && words_of(t) != ["id"]
+        });
+        let coded = read.iter().flatten().any(|h| h.target == Target::Cell(CellField::Code));
+        self.columns.clear();
+        for (i, h) in read.into_iter().enumerate() {
+            let title = titles[i].split_whitespace().collect::<Vec<_>>().join(" ");
+            let data = self.body().iter().any(|(_, r)| r.get(i).is_some_and(|c| !c.is_empty()));
+            if self.row_currency.contains(&i) {
+                self.columns.push(Target::Currency);
+                continue;
+            }
+            // «ID» puede ser la clave o el número del renglón: 1, 2, 3 darían de alta recursos.
+            let id = words_of(&title) == ["id"];
+            if id && !self.codes[i] {
+                if exact {
+                    self.notes.push(format!("«{title}» no se usa: la clave viene en otra columna"));
+                } else {
+                    self.notes.push(format!("«{title}» no trae claves de la obra: diga si es la clave o no se usa"));
+                }
+                self.columns.push(if exact { Target::Ignore } else { Target::Unset });
+                continue;
+            }
+            let Some(h) = h else {
+                let name = if title.is_empty() { format!("La columna {}", i + 1) } else { format!("«{title}»") };
+                if !coded && self.codes[i] {
+                    // Sin clave los importes irían por posición; con ella, a su recurso.
+                    self.notes.push(format!("{name} trae claves de la obra: diga si es la clave"));
+                    self.columns.push(Target::Unset);
+                    continue;
+                }
+                if data {
+                    self.notes.push(format!("{name} no se reconoce y no se usa"));
+                }
+                self.columns.push(Target::Ignore);
+                continue;
+            };
+            // «Precio anterior» o «Importe» junto a «Precio» no estorban: no se usan y se dice.
+            let aside = h.target == Target::Unset && h.currency.is_none() && priced && (h.vague || h.ask.is_none());
+            if let Some(ask) = h.ask.filter(|_| data && !aside) {
+                self.unnamed.push((i, format!("«{title}» {ask}")));
+                self.columns.push(Target::Unset);
+                continue;
+            }
+            if aside {
+                self.notes.push(format!("«{title}» no se usa"));
+            } else {
+                self.notes.extend(h.note);
+            }
+            self.columns.push(if aside { Target::Ignore } else { h.target });
+        }
+    }
+
+    /// Las columnas de una tabla sin encabezado, por la celda elegida o por la clave.
+    fn without_heading(&mut self, start: Option<Start>, titles: &[String]) {
+        let first = self.skipped();
         let order = Order {
             list: self.list,
-            rows: &self.rows,
-            width,
+            rows: &self.rows[first..],
+            width: titles.len(),
             visible: &self.visible,
             clicked: self.clicked,
-            known: &self.known,
+            known: &self.known[first..],
             codes: &self.codes,
+            currency: &self.row_currency,
         };
         let (guess, sure) = order.guess();
         let begin = start.unwrap_or(guess);
-        let columns = if begin == Start::Code { order.code_columns() } else { order.clicked_columns() };
+        let (mut columns, asked) = order.propose(begin);
         let mut notes = Vec::new();
+        for (i, t) in columns.iter_mut().enumerate().filter(|_| self.header) {
+            // El título que no se entendió está sobre los importes: puede decir qué son.
+            let title = titles.get(i).filter(|c| !c.is_empty());
+            if let Some(title) = title.filter(|_| t.part().is_some()) {
+                self.unnamed.push((i, format!("«{title}» no dice qué costo es")));
+                *t = Target::Unset;
+            }
+        }
         if begin == Start::Clicked {
             self.dropped = order.overflow();
             if !self.dropped.is_empty() {
@@ -292,29 +404,28 @@ impl Setup {
                 notes.push(format!("Lo pegado es más ancho que la vista a partir de «{from}»: {what} y no se usa"));
             }
         }
+        for i in &asked {
+            let why = "trae números y sin encabezado no se sabe qué son";
+            self.unnamed.push((*i, format!("La columna {} {why}", i + 1)));
+        }
+        let at = self.clicked.and_then(|c| self.visible.iter().position(|v| *v == c));
         for (i, t) in columns.iter().enumerate() {
-            let data = self.rows.iter().any(|(_, r)| r.get(i).is_some_and(|c| !c.is_empty()));
-            let at = self.clicked.and_then(|c| self.visible.iter().position(|v| *v == c));
-            if begin == Start::Clicked && *t == Target::Ignore && data {
-                if let Some(c) = at.and_then(|at| self.visible.get(at + i)) {
-                    notes.push(format!("«{}» no se captura aquí: esa columna no se usa", c.label()));
-                }
-            } else if *t == Target::Unset && notes.is_empty() {
-                notes.push(
-                    "Lo copiado no tiene las mismas columnas que esta vista: cópielo con encabezados o diga qué es \
-                     cada columna"
-                        .into(),
-                );
+            let data = order.rows.iter().any(|(_, r)| r.get(i).is_some_and(|c| !c.is_empty()));
+            if begin == Start::Clicked
+                && *t == Target::Ignore
+                && data
+                && let Some(c) = at.and_then(|at| self.visible.get(at + i))
+            {
+                notes.push(format!("«{}» no se captura aquí: esa columna no se usa", c.label()));
             }
         }
-        if begin == Start::Code
-            && let Some(i) = order.skipped(&columns)
-        {
-            notes.push(format!(
-                "Sin encabezados: la columna {} se toma como «{}» por lo que trae; revise que sea ésa",
-                i + 1,
-                columns[i].label_in(&self.currencies)
-            ));
+        let known = |i: usize| self.unnamed.iter().any(|(k, _)| *k == i);
+        if columns.iter().enumerate().any(|(i, t)| *t == Target::Unset && !known(i)) {
+            notes.push(
+                "Lo pegado no corresponde a las columnas de esta vista: péguelo con encabezados o diga qué es cada \
+                 columna"
+                    .into(),
+            );
         }
         if columns.contains(&Target::Cell(CellField::Foreign))
             && let Some(f) = &self.currencies.foreign
@@ -328,9 +439,90 @@ impl Setup {
         }
     }
 
+    /// Un costo ya reconocido se pregunta si algo más de lo pegado nombra otra moneda: un
+    /// título, un importe escrito «US$ 45» o la columna «Moneda» (D‑132).
+    fn doubt_currencies(&mut self, titles: &[String]) {
+        let body = self.skipped();
+        let head = if self.by_order { body } else { self.head };
+        let mut found = signals(&self.rows, head, body, &self.row_currency, &self.currencies);
+        // Un título que no es de un costo también puede decirla: «Notas (precios en USD)».
+        let priced = |k: usize| read_heading(&titles[k], &self.currencies).is_some_and(|h| h.is_cost());
+        for (_, t) in titles.iter().enumerate().filter(|(k, _)| !self.by_order && !priced(*k)) {
+            for currency in mentioned(t, &self.currencies) {
+                found.push(Signal { currency, place: format!("el encabezado dice «{t}»"), column: None });
+            }
+        }
+        for i in 0..self.columns.len() {
+            let Some(own) = self.columns[i].part().and_then(|p| self.code_of(p)) else { continue };
+            let other = |code: &str| !code.trim().eq_ignore_ascii_case(own.trim());
+            let declared = |code: &str| {
+                let of = |(k, s): (usize, &Option<String>)| {
+                    k != i && s.as_deref() == Some(code) && !self.by_order && priced(k)
+                };
+                self.sources.iter().enumerate().any(of)
+            };
+            let sign = found.iter().find(|s: &&Signal| {
+                other(&s.currency) && s.column.is_none_or(|c| c == i) && (s.column.is_some() || !declared(&s.currency))
+            });
+            let row = self.rows[body..].iter().find_map(|(line, r)| {
+                let amount = r.get(i).is_some_and(|c| !c.is_empty());
+                let said = self
+                    .row_currency
+                    .iter()
+                    .filter_map(|k| r.get(*k))
+                    .find(|c| !c.is_empty() && only_currency(c, &self.currencies).is_none_or(|code| other(&code)));
+                said.filter(|_| amount).map(|c| format!("el renglón {line} dice «{c}» en su moneda"))
+            });
+            let Some(why) = row.or_else(|| sign.map(|s| s.place.clone())) else { continue };
+            let title = titles.get(i).filter(|t| !self.by_order && !t.is_empty());
+            let name = title.map_or_else(
+                || format!("En la columna {}, «{}»", i + 1, self.columns[i].label_in(&self.currencies)),
+                |t| format!("En «{t}»"),
+            );
+            self.unnamed.push((i, format!("{name} hay duda: {why}")));
+            self.columns[i] = Target::Unset;
+        }
+        self.unnamed.sort();
+    }
+
+    fn code_of(&self, part: CostPart) -> Option<String> {
+        match part {
+            CostPart::National => Some(self.currencies.national.code.clone()),
+            CostPart::Foreign => self.currencies.foreign.as_ref().map(|c| c.code.clone()),
+        }
+    }
+
     /// El primer renglón con algo escrito.
-    fn head(&self) -> usize {
+    fn top(&self) -> usize {
         self.rows.iter().position(|(_, r)| !is_blank(r)).unwrap_or(0)
+    }
+
+    /// El renglón que puede ser de encabezados.
+    pub fn heading_line(&self) -> usize {
+        self.rows.get(self.head).map_or(1, |(n, _)| *n)
+    }
+
+    /// El renglón que se pregunta después del encabezado. Bajo el nombre de una lista, uno
+    /// vacío puede ser una separación; bajo un encabezado es el dato que falta.
+    fn second(&self) -> Option<usize> {
+        let first = self.head + self.span;
+        (first..self.rows.len()).find(|i| self.loose || !is_blank(&self.rows[*i].1))
+    }
+
+    /// El número de ese renglón y lo que dice.
+    pub fn second_line(&self) -> Option<(usize, String)> {
+        let (n, r) = &self.rows[self.second()?];
+        Some((*n, r.iter().filter(|c| !c.is_empty()).cloned().collect::<Vec<_>>().join(" · ")))
+    }
+
+    /// El usuario dice si ese renglón todavía es del encabezado o ya es un dato.
+    pub fn set_second(&mut self, heading: bool) {
+        self.doubt = None;
+        self.settled = !heading;
+        if let Some(i) = self.second().filter(|_| heading) {
+            self.span = i - self.head + 1;
+        }
+        self.propose(None);
     }
 
     pub fn header(&self) -> bool {
@@ -340,7 +532,7 @@ impl Setup {
     /// El usuario dice si el primer renglón trae encabezados. Se vuelven a proponer las
     /// columnas: las de un encabezado no sirven sin él.
     pub fn set_header(&mut self, header: bool) {
-        (self.header, self.doubt) = (header, None);
+        (self.header, self.doubt, self.settled) = (header, None, false);
         if self.copied.take().is_some() {
             self.sources.clear();
         }
@@ -350,7 +542,7 @@ impl Setup {
     /// Dónde empieza una tabla sin encabezados. Solo hay de dónde elegir si trae varias
     /// columnas y hay una celda elegida.
     pub fn start(&self) -> Option<Start> {
-        let choice = !self.header
+        let choice = self.by_order
             && self.copied.is_none()
             && self.columns.len() > 1
             && self.clicked.is_some_and(|c| c != C::Code);
@@ -376,15 +568,26 @@ impl Setup {
         &self.currencies
     }
 
+    /// Los importes de los que falta decir qué costo son: la columna, por qué se pregunta y lo
+    /// que se eligió.
+    pub fn unnamed(&self) -> Vec<(usize, String, Option<CostPart>)> {
+        self.unnamed.iter().map(|(i, why)| (*i, why.clone(), self.columns[*i].part())).collect()
+    }
+
+    /// El usuario dice en qué costo, y por lo tanto en qué moneda, está una columna.
+    pub fn set_currency(&mut self, column: usize, part: CostPart) {
+        self.columns[column] = Target::of_part(part);
+    }
+
     /// Lo que conviene saber de las columnas. Lo de una columna que el usuario ya cambió
     /// sigue siendo cierto de lo pegado.
     pub fn notes(&self) -> &[String] {
         &self.notes
     }
 
-    /// Renglones que no son datos: el del encabezado y los vacíos que tenga arriba.
+    /// Renglones que no son datos: los del encabezado y lo que tenga arriba.
     pub fn skipped(&self) -> usize {
-        if self.header { self.head() + 1 } else { 0 }
+        if self.header { self.head + self.span } else { 0 }
     }
 
     /// Los renglones de datos.
@@ -401,14 +604,30 @@ impl Setup {
     pub fn check(&self) -> Result<(), String> {
         match self.doubt {
             Some(Doubt::Header) => {
-                return Err("El primer renglón puede ser de encabezados o de datos: dígalo arriba para seguir.".into());
+                let line = self.heading_line();
+                return Err(format!("El renglón {line} puede ser un título o un dato: dígalo arriba para seguir."));
             }
             Some(Doubt::Start) => {
                 return Err(
                     "La primera columna puede ser la clave o el dato que eligió: dígalo arriba para seguir.".into()
                 );
             }
+            Some(Doubt::Second) => {
+                let line = self.second_line().map_or(0, |(n, _)| n);
+                return Err(format!(
+                    "El renglón {line} puede ser del encabezado o un dato: dígalo arriba para seguir."
+                ));
+            }
             None => {}
+        }
+        if let Some(i) = self.other {
+            return Err(format!(
+                "El renglón {} parece otro encabezado: son dos tablas. Pegue cada una por separado.",
+                self.rows[i].0
+            ));
+        }
+        if let Some((_, why)) = self.unnamed.iter().find(|(i, _)| self.columns[*i] == Target::Unset) {
+            return Err(format!("{why}. Elija arriba qué costo es para seguir."));
         }
         if self.columns.contains(&Target::Unset) {
             return Err("Falta decir qué es una columna: elíjalo en su título, o «(no usar)».".into());
@@ -435,7 +654,7 @@ impl Setup {
         }
         if !seen.iter().any(|t| t.is_data()) {
             return Err(
-                match self.clicked.filter(|c| !self.header && Target::of_column(self.list, *c) == Target::Ignore) {
+                match self.clicked.filter(|c| self.by_order && Target::of_column(self.list, *c) == Target::Ignore) {
                     Some(c) => format!("«{}» no se captura en la lista. Elija la celda de otra columna.", c.label()),
                     None => "Diga qué dato es al menos una columna.".into(),
                 },
@@ -745,6 +964,7 @@ fn read_row(
             row.notes.push(format!("«{t}» no cabe en la vista y no se usa"));
         }
     }
+    check_currency(s, cells, row)?;
     let old: Option<&Resource>;
     let kind;
     if position {
@@ -901,6 +1121,31 @@ fn read_row(
     Ok(Some(Command::SetResource { resource: Box::new(new), at: now, origin: PriceChange::Pasted }))
 }
 
+/// La moneda que dice el propio renglón debe ser la de la columna de su importe.
+fn check_currency(s: &Setup, cells: &[String], row: &mut PlanRow) -> Result<(), String> {
+    if s.row_currency.is_empty() && !s.columns.contains(&Target::Currency) {
+        return Ok(());
+    }
+    let marked = s.columns.iter().enumerate().filter(|(_, t)| **t == Target::Currency).map(|(i, _)| i);
+    let of_row: BTreeSet<usize> = s.row_currency.iter().copied().chain(marked).collect();
+    for (t, text) in s.columns.iter().zip(cells) {
+        let Some(part) = t.part().filter(|_| !text.is_empty()) else { continue };
+        let own = s.code_of(part).unwrap_or_default();
+        let said: Vec<&String> = of_row.iter().filter_map(|i| cells.get(*i)).filter(|c| !c.is_empty()).collect();
+        if said.is_empty() {
+            row.notes.push(format!("no dice su moneda; se toma en {own}, la de la columna"));
+        }
+        for c in said {
+            match only_currency(c, &s.currencies) {
+                Some(code) if code.trim().eq_ignore_ascii_case(own.trim()) => {}
+                Some(code) => return Err(format!("está en {code} y «{}» es en {own}", t.label())),
+                None => return Err(format!("su moneda dice «{c}», que no se reconoce")),
+            }
+        }
+    }
+    Ok(())
+}
+
 fn name_of(r: &Resource) -> String {
     format!("{} · {}", r.code, r.description)
 }
@@ -1028,12 +1273,26 @@ mod tests {
         let columns: Vec<C> = C::ALL.to_vec();
         for header in [true, false] {
             let text = to_tsv(&doc.catalog, &costs, &columns, &ids, header);
-            let s = place(&doc, ResourceList::All, &text, &columns, None, Vec::new()).unwrap();
+            let copied = Copied {
+                text: text.clone(),
+                columns: columns.clone(),
+                currencies: doc.catalog.currencies.clone(),
+                with_header: header,
+            };
+            let to = Place { visible: &columns, clicked: None, targets: Vec::new(), copied: Some(&copied) };
+            let s = Setup::new(&doc.catalog, ResourceList::All, &text, to).unwrap();
             assert_eq!(s.header(), header);
             let p = run(&doc, &s);
             assert_eq!((p.rows.len(), p.same()), (ids.len(), ids.len()), "{:?}", short(&p));
             assert!(p.command.is_none());
         }
+        // Los mismos renglones sin encabezado, si ya no se recuerda que se copiaron de aquí, no
+        // dicen qué costo es cada importe: se pregunta, salvo que se elija la celda de la clave.
+        let text = to_tsv(&doc.catalog, &costs, &columns, &ids, false);
+        let s = place(&doc, ResourceList::All, &text, &columns, None, Vec::new()).unwrap();
+        assert!(s.check().is_err() && run(&doc, &s).command.is_none(), "{:?}", s.columns);
+        let s = place(&doc, ResourceList::All, &text, &columns, Some(C::Code), ids.clone()).unwrap();
+        assert_eq!((s.check(), run(&doc, &s).same()), (Ok(()), ids.len()));
         // En una obra vacía entran todos iguales, salvo el subtipo, que se elige.
         let mut other = ProjectDocument { catalog: Catalog::default(), ..crate::demo::demo_document() };
         other.catalog.currencies = doc.catalog.currencies.clone();
@@ -1189,15 +1448,25 @@ mod tests {
         use CellField as F;
         let cells = |s: &Setup| s.columns.clone();
         let c = Target::Cell;
-        // Clave, descripción, unidad y precio, como suele venir: el precio no cae en Familia.
+        // Clave, descripción, unidad y precio, como suele venir. Antes el precio se saltaba
+        // Familia y Subfamilia y entraba como costo nacional; así 12.5 piezas entraban como
+        // pesos y el precio como dólares (R‑02). Ahora se pregunta qué es (D‑132).
         let s = setup(MATERIALS, "A-1\tTubo\tm\t18.30\nA-2\tCople\tpza\t$2.10");
-        assert_eq!((s.header(), cells(&s)), (false, vec![c(F::Code), c(F::Description), c(F::Unit), c(F::National)]));
-        let s = setup(MATERIALS, "A-1\tTubo\tm\tEléctrico\tTubería\t18.30\t\t01/12/2026");
-        assert_eq!(cells(&s)[3..6], [c(F::Family), c(F::Subfamily), c(F::National)]);
-        assert_eq!(cells(&s)[7], c(F::PriceDate));
+        assert_eq!((s.header(), cells(&s)), (false, vec![c(F::Code), c(F::Description), c(F::Unit), Target::Unset]));
+        assert!(s.unnamed().len() == 1 && s.check().unwrap_err().contains("La columna 4 trae números"));
+        // Aunque caiga justo en su lugar: sin una celda elegida nadie ha dicho que lo sea.
+        let text = "A-1\tTubo\tm\tEléctrico\tTubería\t18.30";
+        let s = setup(MATERIALS, text);
+        assert_eq!(cells(&s)[3..], [c(F::Family), c(F::Subfamily), Target::Unset]);
+        let doc = crate::demo::demo_document();
+        let (view, all) = (visible(MATERIALS), doc.catalog.resources.all().iter().map(|r| r.id).collect());
+        let s = place(&doc, MATERIALS, text, &view, Some(C::Code), all).unwrap();
+        assert_eq!((cells(&s)[5], s.check()), (c(F::National), Ok(())));
         let s = setup(MATERIALS, "CÓDIGO\tconcepto\tU.M.\tP. Unitario\tProveedor\nA-1\tTubo\tm\t1\tAcme");
         assert!(s.header());
-        assert_eq!(cells(&s), [c(F::Code), c(F::Description), c(F::Unit), c(F::National), Target::Ignore]);
+        // «P. Unitario» no dice su moneda: se elige antes de pegar (D‑131).
+        assert_eq!(cells(&s), [c(F::Code), c(F::Description), c(F::Unit), Target::Unset, Target::Ignore]);
+        assert!(s.unnamed() == [(3, "«P. Unitario» no dice su moneda".to_string(), None)] && s.check().is_err());
         // Lo que calcula el programa se reconoce y no se usa.
         let s = setup(MATERIALS, "Clave\tCosto base MXN\tCosto final MXN\nA-1\t1\t2");
         assert_eq!(cells(&s), [c(F::Code), Target::Ignore, Target::Ignore]);
