@@ -369,11 +369,11 @@ impl ViewId {
                 "Días laborables, feriados, interrupciones y fechas de inicio y término.",
             ),
             ViewId::AllResources => ViewInfo {
-                title: "Todos los insumos",
+                title: "Todos los recursos",
                 tab: T::Resources,
                 group: Some(G::Resources),
                 stage: Stage::M1_2,
-                purpose: "Todos los recursos de la obra agrupados por tipo: consultar, filtrar, agregar, abrir la ficha, desactivar y eliminar.",
+                purpose: "Los recursos de las ocho naturalezas en una lista: agregar, editar en la ficha o en la celda, desactivar, eliminar, ordenar, filtrar y agrupar.",
             },
             ViewId::Catalog(k) => ViewInfo {
                 title: k.catalog_label(),
@@ -387,7 +387,7 @@ impl ViewId {
                 T::Resources,
                 Some(G::Resources),
                 Stage::M1_2,
-                "Clasificación jerárquica de recursos para filtrar, depurar y homologar.",
+                "Clasificación de los recursos en dos niveles: agregar, renombrar, fusionar y eliminar familias, y arrastrar recursos a otra.",
             ),
             ViewId::CostFormulas => i(
                 "Fórmulas de costo",
@@ -547,6 +547,7 @@ impl ViewId {
                 | ViewId::Messages
                 | ViewId::Catalog(_)
                 | ViewId::AllResources
+                | ViewId::Families
                 | ViewId::BudgetVersions
                 | ViewId::ConceptBreakdown(_)
                 | ViewId::ProjectLibrary
@@ -609,8 +610,9 @@ mod tests {
     fn only_available_views_claim_to_work() {
         for v in ViewId::all() {
             // Las de M1.2 que ya tienen contenido parcial; su etapa sigue en curso.
-            if v.has_working_content() && !matches!(v, ViewId::Catalog(_) | ViewId::AllResources | ViewId::CostFormulas)
-            {
+            let partial =
+                matches!(v, ViewId::Catalog(_) | ViewId::AllResources | ViewId::Families | ViewId::CostFormulas);
+            if v.has_working_content() && !partial {
                 assert!(v.info().stage.is_available(), "{v:?}");
             }
             if v.is_other_module() {

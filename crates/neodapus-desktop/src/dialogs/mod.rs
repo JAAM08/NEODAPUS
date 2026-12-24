@@ -2,6 +2,7 @@
 //! confirmación de cambios sin guardar, atajos y «Acerca de».
 
 mod currency;
+pub mod lists;
 mod open;
 mod project;
 pub mod resource;
@@ -61,6 +62,7 @@ pub struct Dialogs {
     project_result: Option<neodapus_app::Command>,
     pub sheet: sheet::SheetDialogs,
     pub resource: resource::ResourceDialogs,
+    pub lists: lists::ListDialogs,
     pub about: bool,
     pub shortcuts: bool,
     pub confirm_open: bool,
@@ -76,6 +78,10 @@ impl Dialogs {
     pub fn open_new_project(&mut self, folder: &std::path::Path) {
         self.new_project =
             Some(NewProjectDraft { name: String::new(), folder: folder.display().to_string(), show_params: true });
+    }
+    /// Un diálogo de los recursos o de sus listas está abierto: el teclado es suyo.
+    pub fn covers_lists(&self) -> bool {
+        self.resource.is_open() || self.lists.is_open()
     }
     pub fn take_open(&mut self) -> Option<OpenRequest> {
         self.open_result.take()
@@ -136,6 +142,8 @@ pub fn show(app: &mut NeoApp, ctx: &egui::Context) {
     }
     sheet::show(app, ctx);
     resource::show(app, ctx);
+    lists::show(app, ctx);
+    crate::views::families::dialogs(app, ctx);
     drafts(app, ctx);
     confirm(app, ctx);
     confirm_delete(app, ctx);
@@ -596,6 +604,8 @@ pub const SHORTCUTS: &[(&str, &str)] = &[
     ("En catálogos: Mayús+F2 · doble clic", "Ficha del recurso"),
     ("En catálogos: Supr", "Eliminar o desactivar, con vista previa"),
     ("En catálogos: Ctrl+Mayús+D", "Desactivar o reactivar"),
+    ("En catálogos: Ctrl+Mayús+F", "Cambiar la familia de la selección"),
+    ("En catálogos: Mayús+clic en un título", "Ordenar también por esa columna"),
     ("En la ficha: Enter · Ctrl+Enter", "Aceptar / aceptar y nuevo"),
     ("F7 · F8", "Mostrar u ocultar explorador / panel inferior"),
     ("Ctrl+F1", "Contraer o expandir la cinta"),

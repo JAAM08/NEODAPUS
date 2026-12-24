@@ -11,7 +11,7 @@
 use std::fmt;
 
 use crate::catalog::Catalog;
-use crate::check::{check_code, check_line, check_number, check_text};
+use crate::check::{check_code, check_line, check_number, check_paragraph, check_text};
 use crate::currency::{CostPart, MAX_FORMULA_CHARS};
 use crate::error::DomainError;
 use crate::resource::{
@@ -168,7 +168,7 @@ impl Resource {
         };
         test(F::Code, check_code(&self.code));
         test(F::UserCode, check_line("", &self.user_code, 0, 30));
-        test(F::Description, check_text("", &self.description, 1, 2000));
+        test(F::Description, check_paragraph("", &self.description, 1, 2000));
         test(F::Unit, check_line("", &self.unit, 1, 12));
         test(F::Formula(CostPart::National), check_text("", &self.formula_national, 0, MAX_FORMULA_CHARS));
         test(F::Formula(CostPart::Foreign), check_text("", &self.formula_foreign, 0, MAX_FORMULA_CHARS));
@@ -814,6 +814,8 @@ mod tests {
             (Resource { description: " ".into(), unit: String::new(), ..ok.clone() }, vec![F::Description, F::Unit]),
             (Resource { unit: "metro cuadrado".into(), ..ok.clone() }, vec![F::Unit]),
             (Resource { unit: "m\n2".into(), ..ok.clone() }, vec![F::Unit]),
+            (Resource { description: "Cable\u{7}THW".into(), ..ok.clone() }, vec![F::Description]),
+            (Resource { description: "Cable\tTHW".into(), ..ok.clone() }, vec![F::Description]),
             (Resource { indices: [None, Some(dec!(-1)), None, None, None, None], ..ok.clone() }, vec![F::Index(2)]),
             (Resource { weight_kg: Some(dec!(-1)), ..ok.clone() }, vec![F::Weight]),
             (

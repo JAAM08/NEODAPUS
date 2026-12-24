@@ -134,7 +134,7 @@ fn parse_strict(input: &str, symbol: Symbol) -> Result<Decimal, ParseNumberError
     };
     let value = Decimal::from_str(&text).map_err(|_| err("está fuera del rango que se puede guardar"))?;
     if value.abs() >= MAX_ABS_VALUE {
-        return Err(err("es demasiado grande (el máximo es 999,999,999,999.99)"));
+        return Err(err("es demasiado grande (debe ser menor que 1,000,000,000,000)"));
     }
     Ok(value)
 }

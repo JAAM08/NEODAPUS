@@ -15,7 +15,7 @@ use crate::actions::Action;
 use crate::dialogs::Dialogs;
 use crate::drafts::DraftScope;
 use crate::screenshot::ScreenshotScript;
-use crate::state::{CatalogViewState, ContextTab, Prefs, ViewStates};
+use crate::state::{ContextTab, ListPlace, Prefs, ResourceListState, ViewStates};
 use crate::theme::{self, Palette};
 
 const PREFS_KEY: &str = "neodapus.prefs";
@@ -180,14 +180,18 @@ impl NeoApp {
         Ok(effect)
     }
 
-    /// Selecciona lo que cambió y olvida lo que ya no existe, en cada catálogo.
+    /// Selecciona lo que cambió y olvida lo que ya no existe, en cada lista.
     fn after_resources(&mut self, effect: &Effect) {
         let Some(session) = self.session.as_ref() else { return };
         let resources = &session.doc().catalog.resources;
-        for (kind, st) in &mut self.views.catalogs {
-            st.prune(|id| resources.get(id).is_some_and(|r| r.kind == *kind));
+        for (place, st) in &mut self.views.lists {
+            st.prune(|id| {
+                resources.get(id).is_some_and(|r| match place {
+                    ListPlace::Catalog(kind) => r.kind == *kind,
+                    ListPlace::All | ListPlace::Families => true,
+                })
+            });
         }
-        self.views.all_resources.prune(|id| resources.get(id).is_some());
         for n in &effect.notices {
             self.log.warn(n.clone());
         }
@@ -198,32 +202,47 @@ impl NeoApp {
             .copied()
             .filter(|id| resources.get(*id).is_some_and(|r| r.kind == first.kind))
             .collect();
-        let st = self.views.catalogs.entry(first.kind).or_default();
-        st.select_all(&same);
-        st.scroll_to = Some(first.id);
-        let st = &mut self.views.all_resources;
-        st.select_all(&effect.resources);
-        st.scroll_to = Some(first.id);
-    }
-
-    /// Lista de recursos de la vista activa: un catálogo o «Todos los insumos».
-    fn resource_list(&mut self) -> Option<&mut CatalogViewState> {
-        match self.active_view()? {
-            ViewId::Catalog(kind) => Some(self.views.catalogs.entry(kind).or_default()),
-            ViewId::AllResources => Some(&mut self.views.all_resources),
-            _ => None,
+        for (place, ids) in [
+            (ListPlace::Catalog(first.kind), &same),
+            (ListPlace::All, &effect.resources),
+            (ListPlace::Families, &effect.resources),
+        ] {
+            let st = self.views.list(place);
+            st.select_all(ids);
+            st.scroll_to = Some(first.id);
         }
     }
 
+    /// Dónde está la lista de recursos abierta, si la vista activa es una.
+    pub fn list_place(&mut self) -> Option<ListPlace> {
+        ListPlace::of(self.active_view()?)
+    }
+
     /// Recursos que enseña la lista de la vista activa.
-    fn visible_resources(&mut self) -> BTreeSet<ResourceId> {
-        match (self.active_view(), self.session.as_ref()) {
-            (Some(ViewId::Catalog(kind)), Some(s)) => {
-                let st = self.views.catalogs.entry(kind).or_default();
-                crate::views::catalog::visible(s.doc(), s.costs(), st, kind).iter().map(|r| r.id).collect()
+    pub fn visible_resources(&mut self) -> BTreeSet<ResourceId> {
+        match (self.list_place(), self.session.as_ref()) {
+            (Some(place), Some(s)) => {
+                let st = self.views.lists.entry(place).or_insert_with(|| ResourceListState::new(place.list()));
+                st.view(s, place.list()).ids.iter().copied().collect()
             }
-            (Some(ViewId::AllResources), Some(_)) => crate::views::grouped::visible(self).into_iter().collect(),
             _ => BTreeSet::new(),
+        }
+    }
+
+    /// Copia recursos dentro de su catálogo, con clave consecutiva (manual, pág. 253).
+    pub fn copy_resources_here(&mut self, ids: &[ResourceId]) {
+        let Some(s) = self.session.as_ref() else { return };
+        let Some(cmd) = neodapus_app::resources::duplicate(&s.doc().catalog, ids, chrono::Utc::now()) else { return };
+        if let Some(effect) = self.execute(cmd) {
+            let resources = &self.session.as_ref().expect("verificado").doc().catalog.resources;
+            let codes: Vec<String> =
+                effect.resources.iter().filter_map(|id| resources.get(*id)).map(|r| r.code.clone()).collect();
+            let what = match codes.as_slice() {
+                [one] => format!("Copia creada con la clave «{one}»"),
+                many => format!("{} copias creadas, de «{}» a «{}»", many.len(), many[0], many[many.len() - 1]),
+            };
+            self.log.success(format!("{what}. Ctrl+Z para deshacer."));
+            self.warn_if_hidden(&effect.resources);
         }
     }
 
@@ -231,7 +250,8 @@ impl NeoApp {
     /// sigue seleccionado, pero ninguna acción lo alcanza (F-03): se avisa cuántos son.
     fn selected_resources(&mut self) -> Vec<ResourceId> {
         let visible = self.visible_resources();
-        let Some(st) = self.resource_list() else { return Vec::new() };
+        let Some(place) = self.list_place() else { return Vec::new() };
+        let st = self.views.list(place);
         let active = st.active.filter(|a| st.selection.contains(a));
         let mut ids: Vec<ResourceId> =
             active.into_iter().chain(st.selection.iter().copied().filter(|id| Some(*id) != active)).collect();
@@ -245,7 +265,7 @@ impl NeoApp {
 
     /// Avisa si lo que se acaba de agregar no se ve en la lista activa.
     pub fn warn_if_hidden(&mut self, ids: &[ResourceId]) {
-        if self.resource_list().is_none() {
+        if self.list_place().is_none() {
             return;
         }
         let visible = self.visible_resources();
@@ -344,14 +364,14 @@ impl NeoApp {
             self.open_view(ViewId::BudgetSheet);
             return false;
         }
-        let open: Vec<_> = self.views.catalogs.iter().filter(|(_, s)| s.editing.is_some()).map(|(k, _)| *k).collect();
-        for kind in open {
-            if !crate::views::catalog::commit_edit(self, kind) {
-                self.open_view(ViewId::Catalog(kind));
+        let open: Vec<_> = self.views.lists.iter().filter(|(_, s)| s.editing.is_some()).map(|(p, _)| *p).collect();
+        for place in open {
+            if !crate::views::catalog::commit_edit(self, place) {
+                self.open_view(place.view());
                 return false;
             }
         }
-        self.dialogs.resource.confirm.is_none()
+        self.dialogs.resource.confirm.is_none() && self.dialogs.resource.unit.is_none()
     }
 
     /// Si al dejar la obra se perdería algo: cambios sin guardar o una celda abierta que
@@ -694,11 +714,11 @@ impl NeoApp {
             }
             Action::EditResourceCell => {
                 let id = self.selected_resources().first().copied();
-                match (self.active_view(), id) {
-                    (Some(ViewId::Catalog(kind)), Some(id)) => {
-                        crate::views::catalog::start_edit(self, kind, id, crate::state::CatalogColumn::Description);
+                match (self.list_place(), id) {
+                    (Some(place), Some(id)) => {
+                        let column = crate::views::catalog::column_to_edit(self, place);
+                        crate::views::catalog::start_edit(self, place, id, column);
                     }
-                    (_, Some(_)) => self.queue.push(Action::EditResource),
                     _ => self.log.info("Seleccione un recurso para modificarlo."),
                 }
             }
@@ -732,11 +752,14 @@ impl NeoApp {
                 let Some(r) = catalog.resources.get(id) else { return };
                 let (kind, status) = (r.kind, r.status);
                 self.open_view(ViewId::Catalog(kind));
-                let st = self.views.catalogs.entry(kind).or_default();
-                st.filter.clear();
-                if !st.status.accepts(status) {
-                    st.status = crate::state::StatusFilter::All;
+                let st = self.views.list(ListPlace::Catalog(kind));
+                // Nada de la lista lo puede esconder: ni un filtro ni un grupo contraído.
+                let keep = st.query.status;
+                st.query.clear_filters();
+                if keep.accepts(status) {
+                    st.query.status = keep;
                 }
+                st.query.collapsed.clear();
                 st.select_only(id);
                 st.scroll_to = Some(id);
             }
@@ -807,6 +830,56 @@ impl NeoApp {
                     self.views.budget.collapsed =
                         b.preorder().into_iter().filter(|id| b.get(*id).is_some_and(|n| n.is_group())).collect();
                 }
+            }
+            Action::ChangeFamily => {
+                let ids = self.selected_resources();
+                if ids.is_empty() {
+                    self.log.info("Seleccione los recursos que cambian de familia.");
+                } else {
+                    let (family, subfamily) = crate::dialogs::lists::common_family(self, &ids);
+                    self.dialogs.lists.family = Some(crate::dialogs::lists::FamilyDraft { ids, family, subfamily });
+                }
+            }
+            Action::FilterResources(column) => match self.list_place() {
+                Some(place) => {
+                    let q = &self.views.list(place).query;
+                    let (mut rows, any) = (q.filters.clone(), q.any);
+                    if rows.is_empty() || column.is_some() {
+                        let c = column.unwrap_or(neodapus_domain::ResourceColumn::Description);
+                        rows.push(crate::dialogs::lists::new_filter(c));
+                    }
+                    self.dialogs.lists.filter =
+                        Some(crate::dialogs::lists::FilterDraft { place, rows, any, error: None });
+                }
+                None => self.log.info("Abra un catálogo para filtrar por columna."),
+            },
+            Action::GroupResources(by) => {
+                if let Some(place) = self.list_place() {
+                    let q = &mut self.views.list(place).query;
+                    if !q.group.contains(&by) {
+                        q.group.push(by);
+                    }
+                }
+            }
+            Action::FitResourceColumns(only) => {
+                if let Some(place) = self.list_place() {
+                    let columns = crate::views::resource_list::fitted(self, ctx, place, only);
+                    self.set_resource_columns(place, columns);
+                }
+            }
+            Action::HideResourceColumn(c) => {
+                if let (Some(place), Some(s)) = (self.list_place(), self.session.as_ref()) {
+                    let mut columns = s.doc().resource_columns.of(place.list());
+                    for x in columns.iter_mut().filter(|x| x.column == c) {
+                        x.visible = false;
+                    }
+                    self.set_resource_columns(place, columns);
+                }
+            }
+            Action::ConfigureColumns if self.list_place().is_some() => {
+                let place = self.list_place().expect("verificado");
+                let columns = self.session.as_ref().expect("verificado").doc().resource_columns.of(place.list());
+                self.dialogs.lists.columns = Some(crate::dialogs::lists::ColumnsDraft { place, columns, error: None });
             }
             Action::ConfigureColumns => {
                 let sheet = self.session.as_ref().expect("verificado").doc().sheet.clone();
@@ -963,6 +1036,13 @@ impl NeoApp {
     }
 
     /// Desactiva la selección, o la reactiva si toda está inactiva.
+    fn set_resource_columns(&mut self, place: ListPlace, columns: Vec<neodapus_domain::ResourceColumnSpec>) {
+        let list = place.list();
+        if self.session.as_ref().is_some_and(|s| s.doc().resource_columns.of(list) != columns) {
+            self.execute(Command::SetResourceColumns { list, columns });
+        }
+    }
+
     fn toggle_active(&mut self) {
         let ids = self.selected_resources();
         let Some(s) = self.session.as_ref() else { return };
@@ -1127,7 +1207,11 @@ impl NeoApp {
     fn handle_shortcuts(&mut self, ctx: &egui::Context) {
         use egui::{Key, KeyboardShortcut as K, Modifiers as M};
         // Con una ficha o su diálogo abiertos, las teclas son suyas.
-        if self.dialogs.resource.is_open() || self.dialogs.currency.is_some() || self.dialogs.drafts.is_some() {
+        if self.dialogs.covers_lists()
+            || crate::views::families::is_open(self)
+            || self.dialogs.currency.is_some()
+            || self.dialogs.drafts.is_some()
+        {
             return;
         }
         let text_focus = ctx.memory(|m| m.focused().is_some()) && ctx.egui_wants_keyboard_input();
@@ -1145,6 +1229,10 @@ impl NeoApp {
         fire(K::new(M::COMMAND, Key::O), Action::OpenProjectDialog, &mut q);
         fire(K::new(M::COMMAND | M::SHIFT, Key::S), Action::SaveAs, &mut q);
         fire(K::new(M::COMMAND, Key::S), Action::Save, &mut q);
+        // Antes que Ctrl+F, que también acepta Mayús.
+        if self.list_place().is_some() {
+            fire(K::new(M::COMMAND | M::SHIFT, Key::F), Action::ChangeFamily, &mut q);
+        }
         fire(K::new(M::COMMAND, Key::F), Action::FocusSearch, &mut q);
         fire(K::new(M::NONE, Key::F5), Action::FocusSearch, &mut q);
         fire(K::new(M::NONE, Key::F7), Action::ToggleExplorer, &mut q);
@@ -1156,7 +1244,7 @@ impl NeoApp {
             fire(K::new(M::COMMAND | M::SHIFT, Key::Z), Action::Redo, &mut q);
             fire(K::new(M::COMMAND, Key::Z), Action::Undo, &mut q);
             fire(K::new(M::COMMAND, Key::Y), Action::Redo, &mut q);
-            if matches!(self.active_view(), Some(ViewId::Catalog(_) | ViewId::AllResources)) {
+            if self.list_place().is_some() {
                 fire(K::new(M::COMMAND | M::SHIFT, Key::D), Action::ToggleResourceActive, &mut q);
                 fire(K::new(M::SHIFT, Key::F2), Action::EditResource, &mut q);
                 fire(K::new(M::NONE, Key::F2), Action::EditResourceCell, &mut q);

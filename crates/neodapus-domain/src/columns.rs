@@ -1,4 +1,4 @@
-//! Columnas de las listas de recursos: los ocho catálogos y «Todos los insumos».
+//! Columnas de las listas de recursos: los ocho catálogos y «Todos los recursos».
 //! Cuáles se ven, en qué orden y con qué ancho se guarda con la obra, como en la hoja
 //! de presupuesto (bitácora D‑114).
 
@@ -171,7 +171,7 @@ impl ResourceColumn {
     }
 }
 
-/// Una lista de recursos: un catálogo o «Todos los insumos».
+/// Una lista de recursos: un catálogo o «Todos los recursos».
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum ResourceList {
     All,
@@ -196,7 +196,7 @@ impl ResourceList {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::All => "Todos los insumos",
+            Self::All => "Todos los recursos",
             Self::Kind(k) => k.catalog_label(),
         }
     }

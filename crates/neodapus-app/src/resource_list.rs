@@ -1,5 +1,5 @@
 //! Lo que enseña una lista de recursos: búsqueda, filtros, orden y grupos. Es puro: no
-//! dibuja nada y no cambia la obra. Lo usan los ocho catálogos, «Todos los insumos» y
+//! dibuja nada y no cambia la obra. Lo usan los ocho catálogos, «Todos los recursos» y
 //! «Familias y subfamilias».
 
 use std::cmp::Ordering;
@@ -428,7 +428,7 @@ mod tests {
         for i in 0..n {
             let kind = rng.of(&ResourceKind::ALL);
             let name = rng.of(&["Cable THW", "cáble desnudo", "Ñandú", "Tubo", "ÁNGULO", "Cemento gris"]);
-            let mut r = Resource::new(crate::ids::new_uid(), kind, &format!("X-{i}"), &format!("{name} {i}"), "pza");
+            let mut r = Resource::new(crate::ids::new_uid(), kind, format!("X-{i}"), format!("{name} {i}"), "pza");
             r.user_code = if rng.pick(3) == 0 { format!("u{}", rng.pick(50)) } else { String::new() };
             r.family = rng.of(&families);
             r.is_compound = kind == ResourceKind::Matrix || (kind != ResourceKind::Tool && rng.pick(4) == 0);

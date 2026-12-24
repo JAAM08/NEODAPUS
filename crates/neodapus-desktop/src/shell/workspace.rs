@@ -38,11 +38,10 @@ impl TabViewer for Viewer<'_> {
             ViewId::Catalog(kind) if app.session.is_some() => crate::views::catalog::show(app, ui, kind),
             ViewId::BudgetAnalysis if app.session.is_some() => crate::views::analysis::show(app, ui),
             ViewId::AllResources if app.session.is_some() => {
-                crate::views::grouped::show(app, ui, crate::views::grouped::Mode::AllResources)
+                crate::views::resource_list::show(app, ui, crate::state::ListPlace::All)
             }
-            ViewId::ResourceExplosion if app.session.is_some() => {
-                crate::views::grouped::show(app, ui, crate::views::grouped::Mode::Explosion)
-            }
+            ViewId::Families if app.session.is_some() => crate::views::families::show(app, ui),
+            ViewId::ResourceExplosion if app.session.is_some() => crate::views::grouped::show(app, ui),
             ViewId::Messages => crate::views::messages::show(app, ui),
             ViewId::BudgetVersions if app.session.is_some() => crate::views::versions::show(app, ui),
             ViewId::ConceptBreakdown(id) if app.session.is_some() => crate::views::breakdown::show(app, ui, id),

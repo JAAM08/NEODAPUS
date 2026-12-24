@@ -45,6 +45,15 @@ pub fn check_line(field: &'static str, s: &str, min: usize, max: usize) -> Resul
     }
 }
 
+/// Como [`check_line`], pero admite varios renglones: para la descripción (F‑23).
+pub fn check_paragraph(field: &'static str, s: &str, min: usize, max: usize) -> Result<(), DomainError> {
+    check_text(field, s, min, max)?;
+    match s.chars().find(|c| c.is_control() && !matches!(c, '\n' | '\r')) {
+        Some(c) => Err(invalid(field, format!("tiene un carácter que no se admite (U+{:04X})", c as u32))),
+        None => Ok(()),
+    }
+}
+
 /// `true` si el carácter no se admite en una clave (RN‑02): control, formato
 /// invisible o uso privado.
 fn forbidden_in_code(c: char) -> bool {
@@ -76,6 +85,14 @@ pub fn check_code(code: &str) -> Result<(), DomainError> {
 mod tests {
     use super::*;
     use rust_decimal_macros::dec;
+
+    #[test]
+    fn a_description_may_have_several_lines_but_no_control_characters() {
+        assert!(check_paragraph("descripción", "Cable THW\r\nen dos renglones", 1, 2000).is_ok());
+        for bad in ["Cable\u{7}THW", "Cable\tTHW", "\u{0}x", ""] {
+            assert!(check_paragraph("descripción", bad, 1, 2000).is_err(), "{bad:?}");
+        }
+    }
 
     #[test]
     fn code_rules() {

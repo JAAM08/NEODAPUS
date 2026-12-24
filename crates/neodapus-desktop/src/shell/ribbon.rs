@@ -64,7 +64,7 @@ impl ViewKind {
     pub fn of(view: Option<ViewId>) -> Self {
         match view {
             Some(ViewId::BudgetSheet) => Self::Budget,
-            Some(ViewId::Catalog(_) | ViewId::AllResources | ViewId::CostFormulas) => Self::Catalog,
+            Some(ViewId::Catalog(_) | ViewId::AllResources | ViewId::Families | ViewId::CostFormulas) => Self::Catalog,
             Some(ViewId::ResourceExplosion) => Self::Explosion,
             Some(ViewId::BudgetAnalysis) => Self::Analysis,
             _ => Self::Other,
@@ -409,12 +409,9 @@ fn view_page(c: &mut Ctx<'_>, ui: &mut egui::Ui, kind: ViewKind) {
     });
     ribbon_group(ui, &pal, "Apariencia", |ui| {
         c.act(ui, Icon::Theme, "Tema", Action::ToggleTheme, false, "Tema claro u oscuro");
-        // Las columnas que se configuran hoy son las de la hoja, no las de un catálogo (F-25).
-        if kind == ViewKind::Catalog {
-            c.future(ui, Icon::Columns, "Columnas", Stage::M1_2, "Elegir las columnas del catálogo (M1.2.4)");
-        } else {
-            c.act(ui, Icon::Columns, "Columnas", Action::ConfigureColumns, true, "Columnas visibles de la hoja");
-        }
+        // En una lista de recursos se configuran las suyas; en lo demás, las de la hoja (F-25).
+        let tip = if kind == ViewKind::Catalog { "Columnas de esta lista" } else { "Columnas visibles de la hoja" };
+        c.act(ui, Icon::Columns, "Columnas", Action::ConfigureColumns, true, tip);
     });
     ribbon_group(ui, &pal, "Ayuda", |ui| {
         c.act(ui, Icon::Messages, "Mensajes", Action::ShowMessages, false, "Bitácora de la sesión");
@@ -654,6 +651,8 @@ fn principal(c: &mut Ctx<'_>, ui: &mut egui::Ui, kind: ViewKind, wrap: bool, gro
                     c.small(ui, Icon::Check, "Activo / inactivo", Some(Action::ToggleResourceActive), tip);
                     let tip = "Pasar el recurso a otra naturaleza, si no tiene información relacionada";
                     c.small(ui, Icon::Refresh, "Convertir a…", Some(Action::ConvertResource), tip);
+                    let tip = "Familia y subfamilia de los recursos seleccionados (Ctrl+Mayús+F)";
+                    c.small(ui, Icon::Family, "Cambiar familia", Some(Action::ChangeFamily), tip);
                 });
             });
             ribbon_group(ui, &pal, "Buscar", |ui| {
@@ -667,7 +666,11 @@ fn principal(c: &mut Ctx<'_>, ui: &mut egui::Ui, kind: ViewKind, wrap: bool, gro
                 );
             });
             ribbon_group(ui, &pal, "Filtrar", |ui| {
-                c.future(ui, Icon::Filter, "Por columna", Stage::M1_2, "Filtrar por el valor de una columna");
+                let tip = "Condiciones sobre las columnas de la lista";
+                c.act(ui, Icon::Filter, "Por columna", Action::FilterResources(None), true, tip);
+            });
+            ribbon_group(ui, &pal, "Lista", |ui| {
+                c.act(ui, Icon::Columns, "Columnas", Action::ConfigureColumns, true, "Orden, visibilidad y anchos");
             });
             ribbon_group(ui, &pal, "Herramientas", |ui| {
                 c.act(
@@ -676,7 +679,7 @@ fn principal(c: &mut Ctx<'_>, ui: &mut egui::Ui, kind: ViewKind, wrap: bool, gro
                     "Matrices donde\nse usa",
                     Action::ToggleUsagePanel,
                     true,
-                    "Mostrar u ocultar las matrices que usan el insumo seleccionado",
+                    "Mostrar u ocultar las matrices que usan el recurso seleccionado",
                 );
                 c.view(ui, Icon::Family, "Familias", ViewId::Families);
                 c.view(ui, Icon::Formula, "Fórmulas\nde costo", ViewId::CostFormulas);

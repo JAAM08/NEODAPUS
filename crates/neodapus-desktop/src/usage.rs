@@ -15,6 +15,8 @@
 //! En la CI corre con el ejecutable de Windows. Escribe `verificacion.txt` y
 //! una captura por paso; termina con código 1 si algo falla.
 
+mod lists;
+
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -32,7 +34,7 @@ use crate::app::NeoApp;
 use crate::drafts::DraftScope;
 use crate::screenshot::{Setup, Step, check};
 use crate::script::Injected;
-use crate::state::ContextTab;
+use crate::state::{ContextTab, ListPlace};
 
 type C = Vec<(String, bool)>;
 
@@ -87,13 +89,25 @@ fn idle(app: &mut NeoApp, frames: usize) {
 
 /// Clic real (ratón) en el control marcado con `key`, esperando a que se dibuje.
 fn click(app: &mut NeoApp, key: &str) {
-    app.injected.push_back(Injected::Click { key: key.to_string(), tries: 120, seen: None, times: 1 });
+    app.injected.push_back(Injected::Click {
+        key: key.to_string(),
+        tries: 120,
+        seen: None,
+        times: 1,
+        modifiers: Modifiers::NONE,
+    });
     idle(app, 3);
 }
 
 /// Doble clic real: los dos clics caen en el mismo punto, aunque la pantalla cambie.
 fn double_click(app: &mut NeoApp, key: &str) {
-    app.injected.push_back(Injected::Click { key: key.to_string(), tries: 120, seen: None, times: 2 });
+    app.injected.push_back(Injected::Click {
+        key: key.to_string(),
+        tries: 120,
+        seen: None,
+        times: 2,
+        modifiers: Modifiers::NONE,
+    });
     idle(app, 5);
 }
 
@@ -117,7 +131,7 @@ fn saved_doc() -> Option<ProjectDocument> {
 }
 
 pub fn steps() -> (Vec<Step>, Vec<Option<Setup>>) {
-    let list: Vec<(&'static str, Setup, Setup)> = vec![
+    let mut list: Vec<(&'static str, Setup, Setup)> = vec![
         ("u01_obra_nueva", create, create_check),
         ("u02_captura_con_teclado", type_concept, type_concept_check),
         ("u03_pegar_desde_excel", paste_excel, paste_excel_check),
@@ -251,6 +265,12 @@ pub fn steps() -> (Vec<Step>, Vec<Option<Setup>>) {
         ("u131_formula_cerrar", formula_closed, formula_closed_check),
         ("u132_aviso_largo_en_mensajes", long_message, long_message_check),
     ];
+    list.extend(lists::STEPS);
+    // Para trabajar en un paso sin esperar los demás: el primero prepara las rutas. La CI no lo usa.
+    if let Ok(from) = std::env::var("NEODAPUS_PASOS_DESDE") {
+        let from = list.iter().position(|(n, ..)| n.starts_with(&from)).expect("paso de la prueba");
+        list.drain(1..from.max(1));
+    }
     let mut steps = Vec::new();
     let mut verifies = Vec::new();
     for (name, setup, verify) in list {
@@ -1449,7 +1469,7 @@ fn form_repeated_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
 }
 
 fn form_other_kind(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
-    let active = app.views.catalogs.get(&ResourceKind::Material).and_then(|s| s.active);
+    let active = app.views.lists.get(&ListPlace::Catalog(ResourceKind::Material)).and_then(|s| s.active);
     check(
         c,
         "«Ir al recurso que ya la tiene»: cierra el alta y selecciona el 001",
@@ -1502,7 +1522,7 @@ fn form_other_kind_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
 }
 
 fn form_edit(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
-    click(app, "todos.material.001");
+    click(app, "renglon.material.001");
     push(app, key(Key::F2, Modifiers::SHIFT));
     idle(app, 5);
     type_field(app, "ficha.descripcion", "Cable THW-LS calibre 12 AWG, rollo de 100 m");
@@ -1549,15 +1569,25 @@ fn as_remembered(app: &NeoApp) -> bool {
     g.is_some() && app.session.as_ref().map(|s| s.doc()) == g.as_ref()
 }
 
+/// Con Tab, de la celda de la unidad a la del costo nacional: en medio están la familia y
+/// la subfamilia.
+fn unit_to_cost(app: &mut NeoApp) {
+    for _ in 0..3 {
+        idle(app, 3);
+        push(app, key(Key::Tab, Modifiers::NONE));
+    }
+    idle(app, 3);
+}
+
 fn cells(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
     click(app, "ficha.descartar");
     app.dispatch(ctx, Action::OpenView(ViewId::Catalog(ResourceKind::Material)));
-    click(app, "celda.001.Code");
+    click(app, "celda.001.Description");
     push(app, key(Key::F2, Modifiers::NONE));
     type_cell(app, "Cable calibre 12");
     push(app, key(Key::Tab, Modifiers::NONE));
     type_cell(app, "rollo");
-    push(app, key(Key::Tab, Modifiers::NONE));
+    unit_to_cost(app);
     type_cell(app, "1100.25");
     push(app, key(Key::Enter, Modifiers::NONE));
     idle(app, 5);
@@ -1571,13 +1601,13 @@ fn cells_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
         national(app, ResourceKind::Material, "001") == Some(dec!(1100.25))
             && r.is_some_and(|r| r.description == "Cable calibre 12" && r.unit == "rollo" && records(app, r.id) == 3),
     );
-    let st = app.views.catalogs.get(&ResourceKind::Material);
+    let st = app.views.lists.get(&ListPlace::Catalog(ResourceKind::Material));
     check(c, "Celdas: al terminar no queda ninguna en edición", st.is_some_and(|s| s.editing.is_none()));
 }
 
 fn cell_repeated(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
     remember(app);
-    click(app, "celda.002.Unit");
+    click(app, "celda.002.Description");
     push(app, key(Key::F2, Modifiers::NONE));
     idle(app, 3);
     push(app, key(Key::Tab, Modifiers::SHIFT));
@@ -1587,7 +1617,7 @@ fn cell_repeated(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
 }
 
 fn cell_repeated_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
-    let e = app.views.catalogs.get(&ResourceKind::Material).and_then(|s| s.editing.as_ref());
+    let e = app.views.lists.get(&ListPlace::Catalog(ResourceKind::Material)).and_then(|s| s.editing.as_ref());
     check(
         c,
         "Celda: la clave « 001 » repetida se rechaza y se queda en edición con el motivo",
@@ -1883,13 +1913,9 @@ fn price_removal(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
             r.cost_date() == day(2026, 1, 6) && r.date == Some(crate::dialogs::resource::today()) && r.price.is_some()
         }),
     );
-    // F2 empieza en la descripción; el costo es la segunda celda que sigue.
-    click(app, "celda.MZ-1.Code");
+    // F2 edita la celda del último clic.
+    click(app, "celda.MZ-1.National");
     push(app, key(Key::F2, Modifiers::NONE));
-    for _ in 0..2 {
-        idle(app, 3);
-        push(app, key(Key::Tab, Modifiers::NONE));
-    }
     idle(app, 3);
     push(app, key(Key::A, ctrl()));
     push(app, key(Key::Delete, Modifiers::NONE));
@@ -2099,7 +2125,7 @@ fn new_priced(app: &mut NeoApp, code: &str, unit: &str, cost: &str) {
 /// Lo que dice la vista en la columna de costo final.
 fn final_cell(app: &NeoApp, kind: ResourceKind, code: &str) -> Option<crate::views::catalog::CostCell> {
     let (r, s) = (find(app, kind, code)?, app.session.as_ref()?);
-    let column = crate::state::CatalogColumn::FinalCost;
+    let column = neodapus_domain::ResourceColumn::FinalCost;
     Some(crate::views::catalog::cost_cell(&r, s.costs(), &s.doc().catalog.currencies, column, &s.doc().info.rounding))
 }
 
@@ -2261,7 +2287,7 @@ fn concept_names(d: &ProjectDocument) -> Vec<String> {
 
 /// F2 sobre un material y escribir en su descripción, sin aceptar.
 fn describe_in_cell(app: &mut NeoApp, code: &str, text: &str) {
-    click(app, &format!("celda.{code}.Code"));
+    click(app, &format!("celda.{code}.Description"));
     push(app, key(Key::F2, Modifiers::NONE));
     type_cell(app, text);
 }
@@ -2282,7 +2308,7 @@ fn undo_in_cell(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
     push(app, key(Key::Enter, Modifiers::NONE));
     idle(app, 5);
     // En otro recurso, Ctrl+Z dentro de la celda y Enter.
-    click(app, "celda.FA-2.Code");
+    click(app, "celda.FA-2.Description");
     push(app, key(Key::F2, Modifiers::NONE));
     idle(app, 5);
     push(app, key(Key::Z, ctrl()));
@@ -2394,8 +2420,7 @@ fn save_open_cell_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
 fn save_wrong_cell(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
     describe_in_cell(app, "FA-1", "Banco, con costo malo");
     push(app, key(Key::Tab, Modifiers::NONE)); // unidad
-    idle(app, 3);
-    push(app, key(Key::Tab, Modifiers::NONE)); // costo nacional
+    unit_to_cost(app);
     type_cell(app, "12,5");
     push(app, key(Key::S, ctrl()));
     idle(app, 5);
@@ -2403,7 +2428,7 @@ fn save_wrong_cell(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
 
 fn save_wrong_cell_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
     let before = BEFORE.lock().expect("estado de la prueba").clone();
-    let st = app.views.catalogs.get(&ResourceKind::Material);
+    let st = app.views.lists.get(&ListPlace::Catalog(ResourceKind::Material));
     let open = st.and_then(|s| s.editing.as_ref()).is_some_and(|e| e.buffer == "12,5" && e.error.is_some());
     check(c, "F-02: con un costo mal escrito no se guarda nada y la celda queda abierta", {
         before.as_ref().is_some_and(|b| b.catalog == on_disk(app).catalog) && open && app.is_dirty()
@@ -2458,9 +2483,9 @@ fn close_with_form_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
 /// Selecciona materiales y filtra la lista, como al escribir en el filtro.
 fn select_and_filter(app: &mut NeoApp, codes: &[&str], filter: &str) {
     let ids: Vec<_> = codes.iter().filter_map(|x| material(app, x)).map(|r| r.id).collect();
-    let st = app.views.catalogs.entry(ResourceKind::Material).or_default();
+    let st = app.views.list(ListPlace::Catalog(ResourceKind::Material));
     st.select_all(&ids);
-    st.filter = filter.into();
+    st.query.search.text = filter.into();
 }
 
 fn hidden_by_filter(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
@@ -2475,7 +2500,7 @@ fn hidden_by_filter(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
 }
 
 fn hidden_by_filter_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
-    let editing = app.views.catalogs.get(&ResourceKind::Material).is_some_and(|s| s.editing.is_some());
+    let editing = app.views.lists.get(&ListPlace::Catalog(ResourceKind::Material)).is_some_and(|s| s.editing.is_some());
     check(
         c,
         "F-03: desactivar, eliminar, abrir la ficha y editar no alcanzan un recurso que el filtro oculta",
@@ -2507,12 +2532,13 @@ fn hidden_in_groups(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
 fn hidden_in_groups_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
     let said = app.log.items().iter().rev().take(3).any(|m| m.text.contains("«FB-1» se agregó"));
     check(c, "F-03: un alta que el filtro oculta se avisa", said && material(app, "FB-1").is_some());
-    app.views.catalogs.entry(ResourceKind::Material).or_default().filter.clear();
+    app.views.list(ListPlace::Catalog(ResourceKind::Material)).query.search.text.clear();
     // En «Todos», con el grupo contraído.
     let id = material(app, "FA-1").map(|r| r.id);
     app.dispatch(ctx, Action::OpenView(ViewId::AllResources));
-    app.views.all_resources.select_all(id.as_slice());
-    app.views.grouped_collapsed = [ResourceKind::Material].into();
+    app.views.list(ListPlace::All).select_all(id.as_slice());
+    let q = &mut app.views.list(ListPlace::All).query;
+    q.collapsed.insert(format!("\u{1f}Kind:{}", ResourceKind::Material.catalog_label()));
     remember(app);
     idle(app, 3);
     push(app, key(Key::D, Modifiers { shift: true, ..ctrl() }));
@@ -2523,10 +2549,10 @@ fn hidden_in_groups_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
 fn shortcuts_open(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
     check(
         c,
-        "F-03: en «Todos los insumos» tampoco se alcanza lo que está en un grupo contraído",
+        "F-03: en «Todos los recursos» tampoco se alcanza lo que está en un grupo contraído",
         as_remembered(app) && !app.dialogs.resource.is_open(),
     );
-    app.views.grouped_collapsed.clear();
+    app.views.list(ListPlace::All).query.collapsed.clear();
     push(app, key(Key::F1, Modifiers::NONE));
     idle(app, 5);
 }
@@ -2596,8 +2622,9 @@ fn catalog_columns(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
 fn catalog_columns_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
     check(
         c,
-        "F-25: en un catálogo, Vista › Columnas está apagado y no abre las columnas de la hoja",
-        app.dialogs.sheet.columns.is_none() && crate::script::was_drawn(ctx, "cinta.Columnas"),
+        "F-25: en un catálogo, Vista › Columnas abre las del catálogo y no las de la hoja",
+        app.dialogs.sheet.columns.is_none()
+            && app.dialogs.lists.columns.take().is_some_and(|d| d.place == ListPlace::Catalog(ResourceKind::Material)),
     );
     app.dispatch(ctx, Action::OpenView(ViewId::BudgetSheet));
     idle(app, 5);

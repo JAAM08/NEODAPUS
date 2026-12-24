@@ -6,14 +6,14 @@
 //! fórmulas, que interpreta `neodapus-calc`. La ficha, las celdas y el comando
 //! usan la misma función: [`problems`].
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::str::FromStr;
 
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use neodapus_domain::{
     CapturedPrice, Catalog, CostPart, EquipmentData, FormField, FormProblem, KindData, LaborData, MaterialData, Money,
-    Ownership, PriceChange, Provenance, Quantity, RelatedInfo, Resource, ResourceId, ResourceKind, ResourceStatus,
-    ResourceSubkind, WorkData, norm_v1,
+    Ownership, PercentBase, PriceChange, Provenance, Quantity, RelatedInfo, Resource, ResourceColumn, ResourceId,
+    ResourceKind, ResourceStatus, ResourceSubkind, WorkData, norm_v1,
 };
 use rust_decimal::Decimal;
 
@@ -31,6 +31,24 @@ pub const COMMON_UNITS: [&str; 18] = [
     "pza", "m", "m2", "m3", "kg", "ton", "l", "hr", "jor", "lote", "sal", "viaje", "juego", "saco", "(%)mo", "(%)m",
     "(%)e", "(%)he",
 ];
+
+/// La unidad que el manual da como habitual en un alta (H‑19): jornada en mano de obra
+/// (pág. 73), porcentaje de mano de obra en herramienta (pág. 75) y hora en equipo
+/// (pág. 77). De las demás no dice ninguna. Solo se sugiere: la escribe el usuario.
+pub fn usual_unit(kind: ResourceKind) -> Option<&'static str> {
+    match kind {
+        ResourceKind::Labor => Some("jor"),
+        ResourceKind::Tool => Some(PercentBase::Labor.unit()),
+        ResourceKind::Equipment => Some("hr"),
+        _ => None,
+    }
+}
+
+/// `true` si esa unidad pasa el recurso de ordinario a porcentual o al revés. Cambia
+/// también su costo, así que se confirma en la ficha y no en la celda (H‑12).
+pub fn switches_percent(r: &Resource, unit: &str) -> bool {
+    PercentBase::from_unit(unit).is_some() != r.percent_base.is_some()
+}
 
 /// Lo que impide aceptar esa ficha en la obra. Vacío = se puede guardar.
 pub fn problems(catalog: &Catalog, r: &Resource) -> Vec<FormProblem> {
@@ -337,11 +355,17 @@ impl ResourceForm {
     pub fn warnings(&self, catalog: &Catalog, today: NaiveDate) -> Vec<(FormField, String)> {
         let (r, _) = self.read(today);
         let mut out = Vec::new();
-        if let Some(p) = r.price
-            && p.date > today
-            && self.base.price.map(|p| p.date) != Some(p.date)
-        {
-            out.push((FormField::PriceDate, format!("la fecha del precio ({}) todavía no llega", date_text(p.date))));
+        let dates = [
+            (FormField::Date, r.date, self.base.date),
+            (FormField::PriceDate, r.price.map(|p| p.date), self.base.price.map(|p| p.date)),
+        ];
+        for (field, now, before) in dates {
+            if let Some(d) = now.filter(|_| now != before)
+                && let Some(why) = date_notice(d, today)
+            {
+                let name = if field == FormField::Date { "la fecha del recurso" } else { "la fecha del precio" };
+                out.push((field, format!("{name} ({}) {why}", date_text(d))));
+            }
         }
         if let Some(w) = self.id().and_then(|id| undo_warning(catalog, id, Some((r.kind, &r.code)))) {
             out.push((FormField::Code, w));
@@ -379,20 +403,46 @@ pub enum CellField {
     Code,
     Description,
     Unit,
+    UserCode,
     Family,
+    Subfamily,
     National,
     Foreign,
     Date,
     PriceDate,
+    /// Índice 1 a 6 (A‑01).
+    Index(u8),
 }
 
 impl CellField {
+    /// El dato que se captura en esa columna; `None` si solo se consulta.
+    pub fn from_column(c: ResourceColumn) -> Option<Self> {
+        use ResourceColumn as C;
+        Some(match c {
+            C::Code => Self::Code,
+            C::UserCode => Self::UserCode,
+            C::Description => Self::Description,
+            C::Unit => Self::Unit,
+            C::Family => Self::Family,
+            C::Subfamily => Self::Subfamily,
+            C::NationalCost => Self::National,
+            C::ForeignCost => Self::Foreign,
+            C::PriceDate => Self::PriceDate,
+            C::Date => Self::Date,
+            C::Index(n) => Self::Index(n),
+            C::Status | C::Compound | C::Kind | C::BaseCost | C::FinalCost => return None,
+        })
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Self::Code => "clave",
             Self::Description => "descripción",
             Self::Unit => "unidad",
+            Self::UserCode => "clave de usuario",
             Self::Family => "familia",
+            Self::Subfamily => "subfamilia",
+            Self::Index(_) => "índice",
             Self::National => "costo nacional",
             Self::Foreign => "costo extranjero",
             Self::Date => "fecha",
@@ -408,7 +458,10 @@ pub fn cell_text(catalog: &Catalog, r: &Resource, field: CellField) -> String {
         CellField::Code => f.code,
         CellField::Description => f.description,
         CellField::Unit => f.unit,
-        CellField::Family => r.family.map(|id| catalog.families.label(Some(id))).unwrap_or_default(),
+        CellField::UserCode => f.user_code,
+        CellField::Family => crate::resource_list::family_names(catalog, r.family).0.to_string(),
+        CellField::Subfamily => crate::resource_list::family_names(catalog, r.family).1.to_string(),
+        CellField::Index(n) => f.indices[usize::from(n) - 1].clone(),
         CellField::National => f.national,
         CellField::Foreign => f.foreign,
         CellField::Date => f.date,
@@ -436,6 +489,55 @@ pub fn find_family(catalog: &Catalog, text: &str) -> Result<Option<u64>, String>
     }
 }
 
+/// La familia que queda al escribir en la columna Familia. Escribir la que ya tenía no
+/// quita su subfamilia.
+fn family_for_cell(catalog: &Catalog, current: Option<u64>, text: &str) -> Result<Option<u64>, String> {
+    let (family, _) = crate::resource_list::family_names(catalog, current);
+    if !text.trim().is_empty() && norm_v1(text) == norm_v1(family) {
+        return Ok(current);
+    }
+    match catalog.families.find(None, text) {
+        Some(f) => Ok(Some(f)),
+        None => find_family(catalog, text),
+    }
+}
+
+/// La familia que queda al escribir en la columna Subfamilia: una de las de su familia,
+/// o la única con ese nombre si no tiene. Vacía, se queda solo con la familia.
+fn subfamily_for_cell(catalog: &Catalog, current: Option<u64>, text: &str) -> Result<Option<u64>, String> {
+    let now = current.and_then(|id| catalog.families.get(id));
+    let family = now.map(|f| f.parent.unwrap_or(f.id));
+    let wanted = norm_v1(text);
+    if wanted.is_empty() {
+        return Ok(family);
+    }
+    if let Some(f) = family {
+        return catalog
+            .families
+            .find(Some(f), text)
+            .map(Some)
+            .ok_or_else(|| format!("«{}» no tiene la subfamilia «{}»", catalog.families.label(Some(f)), text.trim()));
+    }
+    let same: Vec<u64> =
+        catalog.families.all().iter().filter(|f| f.parent.is_some() && f.name_norm() == wanted).map(|f| f.id).collect();
+    match same.as_slice() {
+        [one] => Ok(Some(*one)),
+        [] => Err(format!("la subfamilia «{}» no existe en la obra", text.trim())),
+        _ => Err(format!("hay varias «{}»; escriba primero la familia", text.trim())),
+    }
+}
+
+/// Aviso sobre una fecha que se puede guardar pero conviene revisar (F‑10).
+pub fn date_notice(d: NaiveDate, today: NaiveDate) -> Option<&'static str> {
+    if d.year() < 1900 {
+        Some("es anterior a 1900; revise el año")
+    } else if d > today {
+        Some("todavía no llega")
+    } else {
+        None
+    }
+}
+
 /// Edita una celda con las mismas reglas que la ficha. `None` si no cambia nada.
 pub fn set_cell(
     catalog: &Catalog,
@@ -452,7 +554,10 @@ pub fn set_cell(
         CellField::Code => f.code = text,
         CellField::Description => f.description = text,
         CellField::Unit => f.unit = text,
-        CellField::Family => f.family = find_family(catalog, &text).map_err(AppError::Invalid)?,
+        CellField::UserCode => f.user_code = text,
+        CellField::Family => f.family = family_for_cell(catalog, r.family, &text).map_err(AppError::Invalid)?,
+        CellField::Subfamily => f.family = subfamily_for_cell(catalog, r.family, &text).map_err(AppError::Invalid)?,
+        CellField::Index(n) => f.indices[usize::from(n) - 1] = text,
         CellField::National => f.national = text,
         CellField::Foreign => f.foreign = text,
         CellField::Date => f.date = text,
@@ -465,6 +570,54 @@ pub fn set_cell(
 }
 
 // ---------------------------------------------------------------- estados y eliminación
+
+/// Clave consecutiva libre: «MAT-003» da la primera libre desde «MAT-004»; una clave sin
+/// número al final, «CEMENTO», da «CEMENTO-2». `taken` son otras que ya se van a usar.
+pub fn consecutive_code(
+    catalog: &Catalog,
+    kind: ResourceKind,
+    code: &str,
+    taken: &BTreeSet<(ResourceKind, String)>,
+) -> String {
+    let free = |c: &str| catalog.resources.find_code(kind, c).is_none() && !taken.contains(&(kind, norm_v1(c)));
+    let head = code.trim().trim_end_matches(|c: char| c.is_ascii_digit());
+    let digits = &code.trim()[head.len()..];
+    if let Ok(n) = digits.parse::<u64>()
+        && n < u64::MAX / 2
+    {
+        let next = (n + 1..).map(|n| format!("{head}{n:0width$}", width = digits.len())).find(|c| free(c));
+        if let Some(c) = next.filter(|c| c.chars().count() <= 30) {
+            return c;
+        }
+    }
+    let mut code = catalog.resources.free_code(kind, code);
+    while !free(&code) {
+        code = consecutive_code(catalog, kind, &code, taken);
+    }
+    code
+}
+
+/// Copia recursos dentro de su catálogo, con clave consecutiva (manual, pág. 253). Cada
+/// copia es un recurso nuevo: su historial empieza con el precio que copia.
+pub fn duplicate(catalog: &Catalog, ids: &[ResourceId], now: DateTime<Utc>) -> Option<Command> {
+    let mut taken = BTreeSet::new();
+    let mut commands = Vec::new();
+    for r in ids.iter().filter_map(|id| catalog.resources.get(*id)).filter(|r| r.status != ResourceStatus::Merged) {
+        let code = consecutive_code(catalog, r.kind, &r.code, &taken);
+        taken.insert((r.kind, norm_v1(&code)));
+        let copy = Resource {
+            code,
+            uid: crate::ids::new_uid(),
+            origin: None,
+            created: None,
+            updated: None,
+            status: ResourceStatus::Active,
+            ..r.clone()
+        };
+        commands.push(Command::AddResource { resource: Box::new(copy), at: now });
+    }
+    batch("Copiar", commands)
+}
 
 /// Comando que activa o desactiva esos recursos. Los homologados y los que ya
 /// están así no cambian; `None` si no queda ninguno.
@@ -885,12 +1038,30 @@ mod tests {
         assert_eq!(get(&s, id).family, Some(f));
         assert!(cell(&mut s, id, Cell::Family, "cables").unwrap());
         assert_eq!(get(&s, id).family, Some(sub));
-        let label = cell_text(&s.doc().catalog, get(&s, id), Cell::Family);
-        assert!(!cell(&mut s, id, Cell::Family, &label).unwrap(), "la etiqueta completa es la misma: {label}");
+        let texts = [Cell::Family, Cell::Subfamily].map(|c| cell_text(&s.doc().catalog, get(&s, id), c));
+        assert_eq!(texts, ["Eléctrico", "Cables"]);
+        assert!(!cell(&mut s, id, Cell::Family, "ELECTRICO").unwrap(), "la misma familia no quita la subfamilia");
+        assert!(!cell(&mut s, id, Cell::Family, "Eléctrico › Cables").unwrap());
+        assert!(cell(&mut s, id, Cell::Subfamily, "").unwrap());
+        assert_eq!(get(&s, id).family, Some(f), "sin subfamilia se queda con la familia");
+        assert!(cell(&mut s, id, Cell::Subfamily, "varios").unwrap(), "la de su familia, aunque haya otra igual");
+        assert!(s.doc().catalog.families.label(get(&s, id).family) == "Eléctrico › Varios");
+        assert!(cell(&mut s, id, Cell::Subfamily, "nueva").unwrap_err().contains("no tiene la subfamilia"));
         assert!(cell(&mut s, id, Cell::Family, "varios").unwrap_err().contains("hay varias"));
         assert!(cell(&mut s, id, Cell::Family, "nueva").unwrap_err().contains("no existe"));
         assert!(cell(&mut s, id, Cell::Family, " ").unwrap());
         assert_eq!(get(&s, id).family, None);
+        assert!(cell(&mut s, id, Cell::Subfamily, "varios").unwrap_err().contains("escriba primero la familia"));
+        assert!(cell(&mut s, id, Cell::Subfamily, "cables").unwrap());
+        assert_eq!(get(&s, id).family, Some(sub));
+        // Índices y clave de usuario (A-01).
+        assert!(cell(&mut s, id, Cell::Index(3), "1.25").unwrap() && cell(&mut s, id, Cell::UserCode, "u-7").unwrap());
+        assert_eq!((get(&s, id).indices[2], get(&s, id).user_code.as_str()), (Some(dec!(1.25)), "u-7"));
+        assert_eq!(cell_text(&s.doc().catalog, get(&s, id), Cell::Index(3)), "1.25");
+        assert!(cell(&mut s, id, Cell::Index(6), "-1").is_err());
+        s.undo().unwrap();
+        s.undo().unwrap();
+        assert_eq!((get(&s, id).indices[2], get(&s, id).user_code.as_str()), (None, ""));
         for (field, text) in [
             (Cell::Code, ""),
             (Cell::Description, "  "),
@@ -913,6 +1084,54 @@ mod tests {
         cell(&mut s, id, Cell::National, "").unwrap();
         assert_eq!(get(&s, id).price.unwrap().national, None, "queda el costo extranjero");
         assert!(cell(&mut s, id, Cell::Foreign, "").is_err(), "no se queda sin ningún costo");
+    }
+
+    #[test]
+    fn dates_out_of_place_are_noticed_and_accepted() {
+        let s = session();
+        let mut f = form(K::Material, "A");
+        let of = |f: &ResourceForm| -> Vec<String> {
+            f.warnings(&s.doc().catalog, today()).into_iter().map(|(_, w)| w).collect()
+        };
+        assert!(of(&f).is_empty());
+        f.date = "24/12/0206".into();
+        f.price_date = "01/01/2099".into();
+        let w = of(&f);
+        assert!(w[0].contains("la fecha del recurso (24/12/0206) es anterior a 1900"), "{w:?}");
+        assert!(w[1].contains("la fecha del precio (01/01/2099) todavía no llega"), "{w:?}");
+        assert!(f.command(&s.doc().catalog, now(), today()).is_ok(), "avisa, no rechaza");
+    }
+
+    #[test]
+    fn a_copy_takes_the_next_code_and_starts_its_own_history() {
+        let mut s = session();
+        let a = add(&mut s, &form(K::Material, "MAT-009")).unwrap();
+        add(&mut s, &form(K::Material, "MAT-010")).unwrap();
+        let b = add(&mut s, &form(K::Material, "CEMENTO")).unwrap();
+        let labor = add(&mut s, &form(K::Labor, "MAT-009")).unwrap();
+        cell(&mut s, a, Cell::National, "77").unwrap();
+        let before = s.doc().clone();
+        let c = duplicate(&s.doc().catalog, &[a, a, b, labor], now()).unwrap();
+        let ids = s.execute(c).unwrap().resources;
+        let codes: Vec<_> = ids.iter().map(|id| get(&s, *id).code.clone()).collect();
+        assert_eq!(codes, ["MAT-011", "MAT-012", "CEMENTO-2", "MAT-010"]);
+        let copy = get(&s, ids[0]);
+        assert_eq!(copy.price, get(&s, a).price);
+        assert_ne!(copy.uid, get(&s, a).uid);
+        let history = |id| s.doc().catalog.prices.of(id).unwrap().records().len();
+        assert_eq!((history(a), history(ids[0])), (2, 1));
+        s.undo().unwrap();
+        assert_eq!(s.doc().catalog.resources.all(), before.catalog.resources.all());
+        assert_eq!(consecutive_code(&s.doc().catalog, K::Material, "9", &BTreeSet::new()), "10");
+        assert_eq!(consecutive_code(&s.doc().catalog, K::Material, "A99", &BTreeSet::new()), "A100");
+    }
+
+    #[test]
+    fn usual_units_are_the_three_of_the_manual() {
+        let all: Vec<_> = K::ALL.into_iter().filter_map(|k| usual_unit(k).map(|u| (k, u))).collect();
+        assert_eq!(all, [(K::Labor, "jor"), (K::Tool, "(%)mo"), (K::Equipment, "hr")]);
+        let r = Resource::new(crate::ids::new_uid(), K::Material, "A", "x", "pza");
+        assert!(switches_percent(&r, "%mo") && !switches_percent(&r, "m2"));
     }
 
     fn quote(supplier: u64) -> Quote {

@@ -104,6 +104,15 @@ pub enum Action {
     ToggleResourceActive,
     /// Convertir el recurso activo a otra naturaleza.
     ConvertResource,
+    /// Cambiar la familia de la selección (Ctrl+Mayús+F).
+    ChangeFamily,
+    /// Condiciones por columna de la lista abierta; con una columna, agrega una sobre ella.
+    FilterResources(Option<neodapus_domain::ResourceColumn>),
+    /// Agrupar la lista abierta también por eso.
+    GroupResources(neodapus_app::resource_list::GroupBy),
+    /// Ajustar al contenido una columna de la lista abierta, o todas.
+    FitResourceColumns(Option<neodapus_domain::ResourceColumn>),
+    HideResourceColumn(neodapus_domain::ResourceColumn),
     /// Ir a un recurso en su catálogo.
     SelectResource(neodapus_domain::ResourceId),
     // Navegación y entorno

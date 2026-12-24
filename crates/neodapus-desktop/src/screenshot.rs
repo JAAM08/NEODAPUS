@@ -14,7 +14,7 @@ use neodapus_domain::ResourceKind;
 
 use crate::actions::Action;
 use crate::app::NeoApp;
-use crate::state::{BudgetColumn, ContextTab};
+use crate::state::{BudgetColumn, ContextTab, ListPlace};
 
 /// Resultado del recorrido para el código de salida del programa:
 /// 0 = aún no termina, 1 = todo correcto, 2 = hubo fallas.
@@ -160,7 +160,7 @@ impl ScreenshotScript {
                 setup: |app, ctx, c| {
                     check(
                         c,
-                        "Vista «Todos los insumos» abierta",
+                        "Vista «Todos los recursos» abierta",
                         app.dock.as_ref().and_then(|d| d.find_tab(&ViewId::AllResources)).is_some(),
                     );
                     app.dispatch(ctx, Action::OpenView(ViewId::ResourceExplosion));
@@ -344,7 +344,7 @@ impl ScreenshotScript {
                             .map(|r| r.id)
                     });
                     if let Some(id) = first {
-                        app.views.catalogs.entry(ResourceKind::Material).or_default().selection.insert(id);
+                        app.views.list(ListPlace::Catalog(ResourceKind::Material)).selection.insert(id);
                     }
                 },
             },
@@ -1098,6 +1098,7 @@ mod m12 {
 
 /// Pasos de M1.2.3: ficha, estados y eliminación, con la obra de demostración.
 mod m123 {
+    use crate::state::ListPlace;
     use neodapus_app::ViewId;
     use neodapus_app::resources::{CellField, set_active, set_cell};
     use neodapus_app::usage::{ResourceUse, SimulatedUsage, UseSite};
@@ -1195,14 +1196,14 @@ mod m123 {
             s.set_usage(std::sync::Arc::new(SimulatedUsage([(u, vec![site])].into())));
         }
         app.dispatch(ctx, Action::OpenView(ViewId::Catalog(ResourceKind::Material)));
-        app.views.catalogs.entry(ResourceKind::Material).or_default().select_all(&ids);
+        app.views.list(ListPlace::Catalog(ResourceKind::Material)).select_all(&ids);
         app.dispatch(ctx, Action::RemoveResources);
         check(c, "Eliminar: pide confirmar y dice qué pasa con cada uno", app.dialogs.resource.removal.is_some());
     }
 
     pub fn convert(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
         app.dialogs.resource.removal = None;
-        let st = app.views.catalogs.entry(ResourceKind::Material).or_default();
+        let st = app.views.list(ListPlace::Catalog(ResourceKind::Material));
         if let Some(id) = st.active {
             st.select_only(id);
         }

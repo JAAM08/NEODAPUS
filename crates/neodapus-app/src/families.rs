@@ -157,7 +157,7 @@ mod tests {
         ];
         for (i, family) in ids.iter().map(|f| Some(*f)).chain([None]).enumerate() {
             let kind = ResourceKind::ALL[i % 2];
-            let mut r = Resource::new(crate::ids::new_uid(), kind, &format!("R{i}"), "x", "pza");
+            let mut r = Resource::new(crate::ids::new_uid(), kind, format!("R{i}"), "x", "pza");
             r.family = family;
             doc.catalog.resources.add(r).unwrap();
         }

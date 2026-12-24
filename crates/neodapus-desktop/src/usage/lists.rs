@@ -1,0 +1,568 @@
+//! Pasos de M1.2.4 de la prueba de uso: listas de recursos, columnas, filtros, grupos y
+//! familias, con ratón y teclado, sobre la obra de demostración.
+
+use std::sync::Mutex;
+
+use egui::{Key, Modifiers};
+use neodapus_app::resource_list::{FamilyFilter, ListRow};
+use neodapus_app::{ProjectStore, ViewId};
+use neodapus_domain::{ResourceColumn as Col, ResourceKind, ResourceList};
+use rust_decimal::Decimal;
+
+use super::*;
+use crate::state::ListPlace;
+
+pub(super) const STEPS: [(&str, Setup, Setup); 21] = [
+    ("u133_lista_orden_por_dos_columnas", sort_two, sort_two_check),
+    ("u134_lista_filtro_por_columna", column_filter, column_filter_check),
+    ("u135_lista_filtro_mal_escrito", wrong_filter, wrong_filter_check),
+    ("u136_lista_buscar_y_quitar_filtros", quick_search, quick_search_check),
+    ("u137_columnas_mostrar_ocultar", columns_show, columns_show_check),
+    ("u138_columnas_mover_con_el_raton", columns_move, columns_move_check),
+    ("u139_columnas_ancho_y_deshacer", columns_width, columns_width_check),
+    ("u140_columnas_guardar_y_abrir", columns_saved, columns_saved_check),
+    ("u141_agrupar_arrastrando_el_titulo", group_drag, group_drag_check),
+    ("u142_agrupar_contraer", group_fold, group_fold_check),
+    ("u143_familias_agregar", family_add, family_add_check),
+    ("u144_familias_renombrar", family_rename, family_rename_check),
+    ("u145_familias_arrastrar_un_recurso", family_drop, family_drop_check),
+    ("u146_familias_cambiar_a_varios", family_many, family_many_check),
+    ("u147_familias_fusionar", family_merge, family_merge_check),
+    ("u148_familias_eliminar_y_deshacer", family_remove, family_remove_check),
+    ("u149_copiar_en_la_misma_vista", copy_drag, copy_drag_check),
+    ("u150_todos_editar_en_la_celda", edit_in_all, edit_in_all_check),
+    ("u151_unidad_porcentual_en_la_celda", percent_cell, percent_cell_check),
+    ("u152_lista_a_1366x768", small_list, small_list_check),
+    ("u153_cinco_mil_recursos", many, many_check),
+];
+
+const MATERIALS: ListPlace = ListPlace::Catalog(ResourceKind::Material);
+const LIST: ResourceList = ResourceList::Kind(ResourceKind::Material);
+
+/// Costo directo de la obra de demostración: nada de esta entrega lo mueve.
+static COST: Mutex<Option<Decimal>> = Mutex::new(None);
+
+fn same_cost(app: &NeoApp) -> bool {
+    direct_cost(app).is_some() && direct_cost(app) == *COST.lock().expect("estado de la prueba")
+}
+
+fn lists_path() -> PathBuf {
+    paths().0.join(ext("Listas"))
+}
+
+/// Claves a la vista, en su orden.
+fn shown(app: &mut NeoApp, place: ListPlace) -> Vec<String> {
+    let Some(s) = app.session.as_ref() else { return Vec::new() };
+    let view = app.views.lists.get_mut(&place).map(|st| st.view(s, place.list())).unwrap_or_default();
+    view.ids.iter().filter_map(|id| s.doc().catalog.resources.get(*id)).map(|r| r.code.clone()).collect()
+}
+
+fn codes(list: &[&str]) -> Vec<String> {
+    list.iter().map(|x| x.to_string()).collect()
+}
+
+fn shift_click(app: &mut NeoApp, key: &str) {
+    let modifiers = Modifiers::SHIFT;
+    app.injected.push_back(Injected::Click { key: key.into(), tries: 120, seen: None, times: 1, modifiers });
+    idle(app, 3);
+}
+
+fn drag(app: &mut NeoApp, from: &str, to: &str) {
+    idle(app, 5);
+    app.injected.push_back(Injected::DragTo { from: from.into(), to: to.into() });
+    idle(app, 8);
+}
+
+fn undo_once(app: &mut NeoApp) {
+    push(app, key(Key::Z, ctrl()));
+    idle(app, 5);
+}
+
+fn columns_of(app: &NeoApp) -> Vec<neodapus_domain::ResourceColumnSpec> {
+    app.session.as_ref().map(|s| s.doc().resource_columns.of(LIST)).unwrap_or_default()
+}
+
+fn visible(app: &NeoApp) -> Vec<Col> {
+    columns_of(app).into_iter().filter(|c| c.visible).map(|c| c.column).collect()
+}
+
+fn width(app: &NeoApp, c: Col) -> Option<u16> {
+    columns_of(app).into_iter().find(|x| x.column == c).and_then(|x| x.width)
+}
+
+fn family_of(app: &NeoApp, code: &str) -> String {
+    let id = material(app, code).and_then(|r| r.family);
+    app.session.as_ref().map(|s| s.doc().catalog.families.label(id)).unwrap_or_default()
+}
+
+fn family_named(app: &NeoApp, parent: Option<&str>, name: &str) -> bool {
+    let Some(tree) = app.session.as_ref().map(|s| &s.doc().catalog.families) else { return false };
+    let parent = match parent {
+        Some(p) => match tree.find(None, p) {
+            Some(id) => Some(id),
+            None => return false,
+        },
+        None => None,
+    };
+    tree.find(parent, name).is_some()
+}
+
+// ------------------------------ 133 a 136. orden, filtros y búsqueda
+
+fn sort_two(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    app.dispatch(ctx, Action::Save);
+    app.dispatch(ctx, Action::CloseProject);
+    app.store.save(&lists_path(), &neodapus_app::demo::demo_document()).expect("obra de la prueba");
+    app.dispatch(ctx, Action::OpenPath(lists_path()));
+    app.prefs.show_context = false;
+    *COST.lock().expect("estado de la prueba") = direct_cost(app);
+    app.dispatch(ctx, Action::OpenView(MATERIALS.view()));
+    idle(app, 5);
+    click(app, "encabezado.unidad");
+    shift_click(app, "encabezado.costo_final");
+    shift_click(app, "encabezado.costo_final");
+}
+
+fn sort_two_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let sort = app.views.list(MATERIALS).query.sort.clone();
+    check(
+        c,
+        "Orden: clic y Mayús+clic ordenan por unidad y, dentro, por costo final de mayor a menor",
+        sort == [(Col::Unit, true), (Col::FinalCost, false)],
+    );
+    let r = |app: &NeoApp, code: &str| {
+        let r = material(app, code).expect("material");
+        let cost = app.session.as_ref().and_then(|s| s.costs().get(r.id)?.final_cost.clone().ok()).map(|m| m.0);
+        (r.unit.to_lowercase(), cost.map(|x| -x))
+    };
+    let rows: Vec<_> = shown(app, MATERIALS).iter().map(|x| r(app, x)).collect();
+    check(c, "Orden: los nueve materiales salen en ese orden", rows.len() == 9 && rows.is_sorted());
+}
+
+fn column_filter(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    click(app, "encabezado.clave");
+    click(app, "lista.por_columna");
+    click(app, "filtro.0.condicion");
+    click(app, "filtro.0.condicion.Contains");
+    type_field(app, "filtro.0.valor", "de");
+    click(app, "filtro.agregar");
+    click(app, "filtro.1.condicion");
+    click(app, "filtro.1.condicion.StartsWith");
+    type_field(app, "filtro.1.valor", "cable");
+    click(app, "filtro.alguna");
+    click(app, "filtro.aceptar");
+}
+
+fn column_filter_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    let want: Vec<String> = {
+        let all = &app.session.as_ref().expect("obra").doc().catalog.resources;
+        let mut v: Vec<_> = all
+            .of_kind(ResourceKind::Material)
+            .filter(|r| {
+                let d = r.description.to_lowercase();
+                d.contains("de") || d.starts_with("cable")
+            })
+            .map(|r| r.code.clone())
+            .collect();
+        v.sort();
+        v
+    };
+    let got = shown(app, MATERIALS);
+    check(
+        c,
+        "Filtro por columna: dos condiciones unidas con «alguna» enseñan los que cumplen una u otra",
+        got == want && got.len() < 9 && got.contains(&"MAT-007".to_string()),
+    );
+    check(c, "Filtro: la lista ofrece quitarlo", crate::script::was_drawn(ctx, "lista.quitar_filtros"));
+}
+
+fn wrong_filter(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    click(app, "lista.quitar_filtros");
+    app.injected.push_back(Injected::Call(|app, ctx| app.dispatch(ctx, Action::FilterResources(Some(Col::FinalCost)))));
+    idle(app, 5);
+    click(app, "filtro.0.condicion");
+    click(app, "filtro.0.condicion.Between");
+    type_field(app, "filtro.0.valor", "cien");
+    type_field(app, "filtro.0.segundo", "500");
+    click(app, "filtro.aceptar");
+}
+
+fn wrong_filter_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let d = app.dialogs.lists.filter.as_ref();
+    check(
+        c,
+        "Filtro: un número mal escrito no se aplica y dice por qué",
+        d.is_some_and(|d| d.error.is_some()) && shown(app, MATERIALS).len() == 9,
+    );
+    type_field(app, "filtro.0.valor", "14.20");
+    click(app, "filtro.aceptar");
+}
+
+fn quick_search(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(
+        c,
+        "Filtro «está entre»: 14.20 y 500, con los extremos",
+        shown(app, MATERIALS) == codes(&["MAT-002", "MAT-003", "MAT-005", "MAT-006", "MAT-008"]),
+    );
+    click(app, "lista.quitar_filtros");
+    type_field(app, "lista.buscar", "electrico");
+}
+
+fn quick_search_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let got = shown(app, MATERIALS);
+    let ok = !got.is_empty() && got.iter().all(|x| family_of(app, x) == "Eléctrico");
+    check(c, "Buscar en la vista: «electrico», sin acento, encuentra la familia Eléctrico", ok);
+    check(c, "Filtrar y ordenar no cambian la obra", !app.is_dirty() && same_cost(app));
+    click(app, "lista.quitar_filtros");
+}
+
+// ------------------------------ 137 a 140. columnas (S-04)
+
+fn columns_show(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    click(app, "cinta.Columnas");
+    click(app, "columnas.indice1.visible");
+    click(app, "columnas.fecha.visible");
+    click(app, "columnas.indice1.subir");
+    click(app, "columnas.aceptar");
+}
+
+fn columns_show_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let v = visible(app);
+    check(
+        c,
+        "Columnas: se muestra Índice 1, se oculta Fecha y el cambio va con la obra",
+        v.contains(&Col::Index(1)) && !v.contains(&Col::Date) && app.is_dirty(),
+    );
+}
+
+fn columns_move(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    drag(app, "encabezado.unidad", "encabezado.descripcion");
+}
+
+fn columns_move_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let v = visible(app);
+    let at = |x| v.iter().position(|c| *c == x);
+    check(
+        c,
+        "Columnas: arrastrar el título de Unidad sobre Descripción la pone antes",
+        at(Col::Unit).is_some_and(|i| at(Col::Description) == Some(i + 1)),
+    );
+}
+
+fn columns_width(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    idle(app, 5);
+    app.injected.push_back(Injected::Drag { key: "borde.familia".into(), by: egui::vec2(40.0, 0.0) });
+    idle(app, 8);
+}
+
+fn columns_width_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let w = width(app, Col::Family);
+    let wide = w.is_some_and(|w| w.abs_diff(Col::Family.default_width() + 40) <= 2);
+    let only = columns_of(app).iter().all(|x| x.width.is_none() || x.column == Col::Family);
+    check(c, "Columnas: arrastrar el borde de Familia la hace 40 puntos más ancha, y solo a ella", wide && only);
+    undo_once(app);
+    app.injected.push_back(Injected::Call(|app, _| {
+        note(width(app, Col::Family).is_none());
+    }));
+    push(app, key(Key::Y, ctrl()));
+    idle(app, 5);
+}
+
+fn columns_saved(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "Columnas: Ctrl+Z regresa el ancho y Ctrl+Y lo repone", noted() && width(app, Col::Family).is_some());
+    push(app, key(Key::S, ctrl()));
+    idle(app, 5);
+}
+
+fn columns_saved_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    let before = columns_of(app);
+    app.dispatch(ctx, Action::CloseProject);
+    app.dispatch(ctx, Action::OpenPath(lists_path()));
+    check(
+        c,
+        "Columnas: guardar, cerrar y abrir las conserva con su orden y su ancho",
+        before == columns_of(app) && width(app, Col::Family).is_some() && !app.is_dirty(),
+    );
+    app.dispatch(ctx, Action::OpenView(MATERIALS.view()));
+}
+
+static NOTED: Mutex<bool> = Mutex::new(false);
+
+fn note(ok: bool) {
+    *NOTED.lock().expect("estado de la prueba") = ok;
+}
+
+fn noted() -> bool {
+    std::mem::take(&mut *NOTED.lock().expect("estado de la prueba"))
+}
+
+// ------------------------------ 141 y 142. agrupar (págs. 66 y 67)
+
+fn group_drag(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    drag(app, "encabezado.familia", "agrupar.area");
+}
+
+fn group_drag_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let s = app.session.as_ref().expect("obra");
+    let view = app.views.lists.get_mut(&MATERIALS).expect("lista").view(s, LIST);
+    let groups: Vec<_> = view
+        .rows
+        .iter()
+        .filter_map(|r| match r {
+            ListRow::Group { label, count, .. } => Some((label.clone(), *count)),
+            ListRow::Item(_) => None,
+        })
+        .collect();
+    let total: usize = groups.iter().map(|(_, n)| n).sum();
+    check(
+        c,
+        "Agrupar: arrastrar el título de Familia arma un grupo por familia, con sus nueve materiales",
+        groups.iter().any(|(l, n)| l == "Eléctrico" && *n == 3) && total == 9 && view.ids.len() == 9,
+    );
+}
+
+fn group_fold(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    click(app, "lista.grupo.Eléctrico");
+}
+
+fn group_fold_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let got = shown(app, MATERIALS);
+    check(
+        c,
+        "Agrupar: contraer un grupo esconde solo los suyos",
+        got.len() == 6 && got.iter().all(|x| family_of(app, x) != "Eléctrico"),
+    );
+    click(app, "lista.grupo.Eléctrico");
+    click(app, "grupo.familia.quitar");
+}
+
+// ------------------------------ 143 a 148. familias
+
+fn family_add(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    click(app, "cinta.Familias");
+    click(app, "familias.agregar");
+    type_field(app, "familias.nombre", "Eléctrico BT");
+    push(app, key(Key::Enter, Modifiers::NONE));
+    idle(app, 5);
+    click(app, "familias.agregar_sub");
+    type_field(app, "familias.nombre", "Conductores");
+    push(app, key(Key::Enter, Modifiers::NONE));
+    idle(app, 5);
+}
+
+fn family_add_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(
+        c,
+        "Familias: se agrega una familia y una subfamilia dentro de ella",
+        app.active_view() == Some(ViewId::Families) && family_named(app, Some("Eléctrico BT"), "Conductores"),
+    );
+}
+
+fn family_rename(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    // El nombre de otra familia se rechaza; con uno libre cambia en sus recursos.
+    click(app, "familias.rama.Eléctrico");
+    click(app, "familias.renombrar");
+    type_field(app, "familias.nombre", "eléctrico bt");
+    push(app, key(Key::Enter, Modifiers::NONE));
+    idle(app, 5);
+    app.injected.push_back(Injected::Call(|app, _| {
+        note(app.views.families.error.is_some() && family_of(app, "MAT-007") == "Eléctrico");
+    }));
+    type_field(app, "familias.nombre", "Instalación eléctrica");
+    push(app, key(Key::Enter, Modifiers::NONE));
+    idle(app, 5);
+}
+
+fn family_rename_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "Familias: un nombre repetido, aun con otras mayúsculas, se rechaza y dice por qué", noted());
+    check(
+        c,
+        "Familias: renombrar cambia el nombre en todos sus recursos",
+        family_of(app, "MAT-007") == "Instalación eléctrica" && family_of(app, "MAT-006") == "Instalación eléctrica",
+    );
+}
+
+fn family_drop(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    click(app, "familias.rama.Agregados");
+    drag(app, "renglon.material.MAT-002", "familias.rama.Eléctrico BT.Conductores");
+}
+
+fn family_drop_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let moved = family_of(app, "MAT-002");
+    check(
+        c,
+        "Familias: arrastrar un recurso a una subfamilia lo clasifica ahí",
+        moved.starts_with("Eléctrico BT") && moved.ends_with("Conductores") && family_of(app, "MAT-003") == "Agregados",
+    );
+    undo_once(app);
+}
+
+fn family_many(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    check(c, "Familias: Ctrl+Z regresa la familia anterior", family_of(app, "MAT-002") == "Agregados");
+    app.dispatch(ctx, Action::OpenView(MATERIALS.view()));
+    idle(app, 5);
+    click(app, "celda.MAT-001.Code");
+    shift_click(app, "celda.MAT-003.Code");
+    push(app, key(Key::F, Modifiers { shift: true, ..ctrl() }));
+    idle(app, 5);
+    click(app, "familia.familias.Eléctrico BT");
+    click(app, "familia.subfamilias.Conductores");
+    click(app, "familia.aceptar");
+}
+
+fn family_many_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let all = ["MAT-001", "MAT-002", "MAT-003"].iter().all(|x| family_of(app, x).ends_with("Conductores"));
+    check(c, "Ctrl+Mayús+F cambia la familia de los tres seleccionados", all && !app.dialogs.lists.is_open());
+}
+
+fn family_merge(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    app.dispatch(ctx, Action::OpenView(ViewId::Families));
+    idle(app, 5);
+    click(app, "familias.rama.Acero");
+    click(app, "familias.fusionar");
+    click(app, "familias.destino");
+    click(app, "familias.destino.Acabados");
+    click(app, "familias.mover.aceptar");
+}
+
+fn family_merge_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(
+        c,
+        "Familias: fusionar Acero con Acabados pasa su varilla y quita Acero",
+        family_of(app, "MAT-004") == "Acabados" && !family_named(app, None, "Acero"),
+    );
+}
+
+fn family_remove(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    remember(app);
+    click(app, "familias.rama.Eléctrico BT");
+    click(app, "familias.eliminar");
+    click(app, "familias.mover.aceptar");
+    app.injected.push_back(Injected::Call(|app, _| {
+        let free =
+            ["MAT-001", "MAT-002", "MAT-003"].iter().all(|x| material(app, x).is_some_and(|r| r.family.is_none()));
+        note(free && !family_named(app, None, "Eléctrico BT") && app.views.lists.len() > 1);
+    }));
+    undo_once(app);
+}
+
+fn family_remove_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "Familias: eliminar una con recursos los deja sin familia y no elimina ninguno", noted());
+    check(c, "Familias: Ctrl+Z regresa la familia, su subfamilia y sus recursos", as_remembered(app));
+    check(c, "Las familias no mueven el costo directo", same_cost(app));
+    app.views.list(ListPlace::Families).query.family = FamilyFilter::All;
+}
+
+// ------------------------------ 149 a 151. copiar, editar en «Todos» y unidad porcentual
+
+fn copy_drag(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    app.dispatch(ctx, Action::OpenView(MATERIALS.view()));
+    idle(app, 5);
+    click(app, "celda.MAT-006.Code");
+    drag(app, "celda.MAT-007.Code", "celda.MAT-003.Code");
+}
+
+fn copy_drag_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let of = |x: &str| material(app, x).map(|r| (r.description, r.unit, r.price));
+    check(
+        c,
+        "S-01: soltar un material sobre otro de la misma vista lo copia con la clave que sigue",
+        of("MAT-010").is_some() && of("MAT-010") == of("MAT-007"),
+    );
+    undo_once(app);
+}
+
+fn edit_in_all(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    check(c, "S-01: Ctrl+Z quita la copia", material(app, "MAT-010").is_none());
+    app.dispatch(ctx, Action::OpenView(ViewId::AllResources));
+    idle(app, 5);
+    click(app, "celda.MAT-007.Description");
+    push(app, key(Key::F2, Modifiers::NONE));
+    type_cell(app, "Cable calibre 12, en rollo");
+    push(app, key(Key::Enter, Modifiers::NONE));
+    idle(app, 5);
+}
+
+fn edit_in_all_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "«Todos los recursos» se edita en la celda", described(app, "MAT-007") == "Cable calibre 12, en rollo");
+}
+
+fn percent_cell(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    app.dispatch(ctx, Action::OpenView(ViewId::Catalog(ResourceKind::Material)));
+    idle(app, 5);
+    remember(app);
+    click(app, "celda.MAT-005.Unit");
+    push(app, key(Key::F2, Modifiers::NONE));
+    type_cell(app, "%m");
+    push(app, key(Key::Enter, Modifiers::NONE));
+    idle(app, 5);
+    app.injected.push_back(Injected::Call(|app, _| note(app.dialogs.resource.unit.is_some() && as_remembered(app))));
+    click(app, "unidad.aceptar");
+}
+
+fn percent_cell_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "H-12: una unidad porcentual en la celda no quita el costo: ofrece la ficha", noted());
+    let d = app.dialogs.resource.form.as_ref();
+    check(c, "H-12: la ficha se abre con la unidad ya escrita", d.is_some_and(|d| d.form.unit == "%m"));
+    push(app, key(Key::Escape, Modifiers::NONE));
+    idle(app, 5);
+    click(app, "ficha.descartar");
+}
+
+// ------------------------------ 152 y 153. pantalla chica y 5 000 recursos
+
+fn small_list(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    low_screen(ctx);
+    app.dispatch(ctx, Action::OpenView(ViewId::AllResources));
+    idle(app, 20);
+}
+
+fn small_list_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    let ok = ["lista.buscar", "lista.por_columna", "agrupar.elegir", "lista.naturaleza", "encabezado.clave"]
+        .iter()
+        .all(|k| crate::script::last_rect(ctx, k).is_some_and(|r| ctx.content_rect().contains_rect(r)));
+    check(c, "A 1366 × 768 la lista enseña su buscador, sus filtros y sus grupos", ok);
+    check(c, "Nada de esto movió el costo directo", same_cost(app));
+}
+
+fn many(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    let mut doc = neodapus_app::demo::demo_document();
+    let costing = neodapus_calc::costing(doc.info.rounding.strategy);
+    for i in 0..5000 {
+        let uid = format!("00000000-0000-4000-9000-{i:012x}");
+        let mut r = neodapus_domain::Resource::new(
+            uid,
+            ResourceKind::Material,
+            format!("Z-{i:04}"),
+            format!("Material número {}", (i * 7919) % 5000),
+            "pza",
+        );
+        r.price = Some(neodapus_domain::CapturedPrice {
+            national: Some(neodapus_domain::Money(Decimal::from(i % 977))),
+            foreign: None,
+            date: chrono::NaiveDate::from_ymd_opt(2026, 12, 1).expect("fecha"),
+        });
+        doc.catalog.create_resource(r, chrono::Utc::now(), costing).expect("material");
+    }
+    app.dispatch(ctx, Action::Save);
+    app.dispatch(ctx, Action::CloseProject);
+    let path = paths().0.join(ext("Muchos"));
+    app.store.save(&path, &doc).expect("obra de la prueba");
+    app.dispatch(ctx, Action::OpenPath(path));
+    app.dispatch(ctx, Action::OpenView(MATERIALS.view()));
+    idle(app, 30);
+    app.injected.push_back(Injected::Call(|app, _| {
+        // Treinta cuadros después sigue siendo la misma lista.
+        note(app.views.list(MATERIALS).builds == 1);
+    }));
+    type_field(app, "lista.buscar", "número 4999");
+    click(app, "encabezado.costo_final");
+    idle(app, 20);
+}
+
+fn many_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "Con 5 000 materiales la lista se calcula una vez y no en cada cuadro", noted());
+    let builds = app.views.list(MATERIALS).builds;
+    let one = shown(app, MATERIALS).len() == 2;
+    check(c, "Buscar y ordenar la vuelven a calcular solo cuando cambian", one && builds <= 4);
+}

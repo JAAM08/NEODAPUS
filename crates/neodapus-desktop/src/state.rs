@@ -3,10 +3,12 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use neodapus_app::filters::ColumnFilter;
-use neodapus_app::resources::CellField;
-use neodapus_domain::{ColumnKey, CostPart, NodeId, ResourceId, ResourceKind, ResourceStatus, VersionId};
+use neodapus_app::resource_list::{self, ListQuery, ListView};
+use neodapus_app::{Session, ViewId};
+use neodapus_domain::{ColumnKey, CostPart, NodeId, ResourceColumn, ResourceId, ResourceKind, ResourceList, VersionId};
 use serde::{Deserialize, Serialize};
 
 use crate::theme::ThemeMode;
@@ -209,76 +211,54 @@ impl BudgetViewState {
     }
 }
 
-/// Columnas de los catálogos.
+/// Dónde se ve una lista de recursos.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum CatalogColumn {
-    /// Estado y avisos del recurso.
-    Status,
-    Code,
-    Description,
-    Unit,
-    /// Costos capturados, cada uno en su moneda.
-    NationalCost,
-    ForeignCost,
-    /// Costos derivados, en la moneda de la obra.
-    BaseCost,
-    FinalCost,
-    PriceDate,
-    /// Fecha del recurso.
-    Date,
-    Family,
+pub enum ListPlace {
+    Catalog(ResourceKind),
+    All,
+    /// Los recursos de la rama elegida en «Familias y subfamilias».
+    Families,
 }
 
-impl CatalogColumn {
-    pub const ALL: [CatalogColumn; 11] = [
-        Self::Status,
-        Self::Code,
-        Self::Description,
-        Self::Unit,
-        Self::NationalCost,
-        Self::ForeignCost,
-        Self::BaseCost,
-        Self::FinalCost,
-        Self::PriceDate,
-        Self::Date,
-        Self::Family,
-    ];
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Status => "Est.",
-            Self::Code => "Clave",
-            Self::Description => "Descripción",
-            Self::Unit => "Unidad",
-            Self::NationalCost => "Costo nacional",
-            Self::ForeignCost => "Costo extranjero",
-            Self::BaseCost => "Costo base",
-            Self::FinalCost => "Costo final",
-            Self::PriceDate => "Fecha del precio",
-            Self::Date => "Fecha",
-            Self::Family => "Familia",
-        }
-    }
-    /// Dato que se captura en la celda; `None` si solo se consulta.
-    pub fn cell(self) -> Option<CellField> {
-        Some(match self {
-            Self::Code => CellField::Code,
-            Self::Description => CellField::Description,
-            Self::Unit => CellField::Unit,
-            Self::Family => CellField::Family,
-            Self::NationalCost => CellField::National,
-            Self::ForeignCost => CellField::Foreign,
-            Self::PriceDate => CellField::PriceDate,
-            Self::Date => CellField::Date,
-            Self::Status | Self::BaseCost | Self::FinalCost => return None,
+impl ListPlace {
+    pub fn of(view: ViewId) -> Option<Self> {
+        Some(match view {
+            ViewId::Catalog(kind) => Self::Catalog(kind),
+            ViewId::AllResources => Self::All,
+            ViewId::Families => Self::Families,
+            _ => return None,
         })
     }
+
+    pub fn view(self) -> ViewId {
+        match self {
+            Self::Catalog(kind) => ViewId::Catalog(kind),
+            Self::All => ViewId::AllResources,
+            Self::Families => ViewId::Families,
+        }
+    }
+
+    /// Qué recursos y qué columnas tiene. Familias usa las columnas de «Todos».
+    pub fn list(self) -> ResourceList {
+        match self {
+            Self::Catalog(kind) => ResourceList::Kind(kind),
+            Self::All | Self::Families => ResourceList::All,
+        }
+    }
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Families => "familias",
+            p => p.list().key(),
+        }
+    }
 }
 
-/// Celda de un catálogo en edición.
+/// Celda de una lista de recursos en edición.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ResourceEdit {
     pub id: ResourceId,
-    pub column: CatalogColumn,
+    pub column: ResourceColumn,
     pub buffer: String,
     pub error: Option<String>,
     pub request_focus: bool,
@@ -286,66 +266,70 @@ pub struct ResourceEdit {
     pub fresh: bool,
 }
 
-/// Qué recursos se ven según su estado.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum StatusFilter {
-    #[default]
-    All,
-    Active,
-    Inactive,
-}
-
-impl StatusFilter {
-    pub const ALL: [StatusFilter; 3] = [Self::All, Self::Active, Self::Inactive];
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::All => "Todos los estados",
-            Self::Active => "Solo activos",
-            Self::Inactive => "Solo inactivos",
-        }
-    }
-    pub fn accepts(self, status: ResourceStatus) -> bool {
-        match self {
-            Self::All => true,
-            Self::Active => status == ResourceStatus::Active,
-            Self::Inactive => status == ResourceStatus::Inactive,
-        }
-    }
-}
-
+/// Lo calculado de una lista y con qué: vale mientras no cambie nada de eso.
 #[derive(Clone, Debug)]
-pub struct CatalogViewState {
-    pub filter: String,
-    pub status: StatusFilter,
-    pub sort: CatalogColumn,
-    pub ascending: bool,
+struct Cached {
+    revision: u64,
+    query: ListQuery,
+    keep: Option<ResourceId>,
+    view: Rc<ListView>,
+}
+
+/// Estado de una lista de recursos: qué se ve, la selección y la celda abierta.
+#[derive(Clone, Debug)]
+pub struct ResourceListState {
+    pub query: ListQuery,
     pub selection: BTreeSet<ResourceId>,
     pub active: Option<ResourceId>,
     pub anchor: Option<ResourceId>,
+    /// Última columna pulsada: F2 edita ahí.
+    pub column: Option<ResourceColumn>,
     pub editing: Option<ResourceEdit>,
     pub scroll_to: Option<ResourceId>,
     /// Desplazamiento y alto visible de la lista en el último cuadro.
     pub viewport: (f32, f32),
+    /// Anchos medidos al empezar a arrastrar un borde.
+    pub width_baseline: Option<Vec<f32>>,
+    /// Columnas y anchos con los que se dibujó la tabla.
+    pub layout: Option<(Vec<ResourceColumn>, Vec<u32>)>,
+    cached: Option<Cached>,
+    /// Cuántas veces se calculó la lista: una por cambio, no una por cuadro.
+    pub builds: usize,
 }
 
-impl Default for CatalogViewState {
-    fn default() -> Self {
+impl ResourceListState {
+    pub fn new(list: ResourceList) -> Self {
         Self {
-            filter: String::new(),
-            status: StatusFilter::All,
-            sort: CatalogColumn::Code,
-            ascending: true,
+            query: ListQuery::initial(list),
             selection: BTreeSet::new(),
             active: None,
             anchor: None,
+            column: None,
             editing: None,
             scroll_to: None,
             viewport: (0.0, 0.0),
+            layout: None,
+            width_baseline: None,
+            cached: None,
+            builds: 0,
         }
     }
-}
 
-impl CatalogViewState {
+    /// Lo que se ve de la lista. Solo se calcula si cambió la obra o la consulta.
+    pub fn view(&mut self, session: &Session, list: ResourceList) -> Rc<ListView> {
+        let (revision, keep) = (session.revision(), self.editing.as_ref().map(|e| e.id));
+        if let Some(c) = &self.cached
+            && (c.revision, c.keep) == (revision, keep)
+            && c.query == self.query
+        {
+            return c.view.clone();
+        }
+        let view = Rc::new(resource_list::build(&session.doc().catalog, session.costs(), list, &self.query, keep));
+        self.builds += 1;
+        self.cached = Some(Cached { revision, query: self.query.clone(), keep, view: view.clone() });
+        view
+    }
+
     pub fn select_only(&mut self, id: ResourceId) {
         self.selection = [id].into();
         (self.active, self.anchor) = (Some(id), Some(id));
@@ -452,7 +436,7 @@ impl Default for ExplosionOptions {
 #[derive(Clone, Debug, Default)]
 pub struct ViewStates {
     pub budget: BudgetViewState,
-    /// Tipos contraídos en las vistas agrupadas por tipo (todos los insumos, explosión).
+    /// Tipos contraídos en las vistas agrupadas por tipo de la explosión de insumos.
     pub grouped_collapsed: HashSet<ResourceKind>,
     /// Filtro de las vistas agrupadas por tipo.
     pub grouped_filter: String,
@@ -460,9 +444,9 @@ pub struct ViewStates {
     pub breakdown_kind: Option<ResourceKind>,
     /// Nota en edición en el panel contextual.
     pub notes: Option<crate::drafts::NoteDraft>,
-    pub catalogs: HashMap<ResourceKind, CatalogViewState>,
-    /// Selección de «Todos los insumos».
-    pub all_resources: CatalogViewState,
+    /// Las listas de recursos que se han abierto.
+    pub lists: HashMap<ListPlace, ResourceListState>,
+    pub families: FamiliesState,
     /// La búsqueda global incluye también recursos inactivos.
     pub search_inactive: bool,
     pub explosion: ExplosionOptions,
@@ -472,6 +456,45 @@ pub struct ViewStates {
     pub library: LibraryViewState,
     pub fields: FieldsViewState,
     pub cost_formulas: CostFormulasState,
+}
+
+impl ViewStates {
+    /// La lista de ese lugar, con su estado inicial si no se había abierto.
+    pub fn list(&mut self, place: ListPlace) -> &mut ResourceListState {
+        self.lists.entry(place).or_insert_with(|| ResourceListState::new(place.list()))
+    }
+}
+
+/// Estado de «Familias y subfamilias».
+#[derive(Clone, Debug, Default)]
+pub struct FamiliesState {
+    /// Alta o cambio de nombre en curso.
+    pub naming: Option<FamilyNaming>,
+    pub removing: Option<FamilyMove>,
+    pub merging: Option<FamilyMove>,
+    pub error: Option<String>,
+}
+
+/// Nombre de familia que se escribe.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FamilyNaming {
+    pub target: FamilyTarget,
+    pub name: String,
+    pub request_focus: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FamilyTarget {
+    /// Alta: familia, o subfamilia de la que se da.
+    New(Option<u64>),
+    Rename(u64),
+}
+
+/// Familia que se elimina o se fusiona, y a dónde van sus recursos.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FamilyMove {
+    pub id: u64,
+    pub to: Option<u64>,
 }
 
 /// Estado de «Fórmulas de costo»: la fórmula en edición y los datos de la prueba.
@@ -608,8 +631,8 @@ mod tests {
     fn catalog_selection_with_the_usual_keys() {
         use egui::Modifiers as M;
         let rows: Vec<ResourceId> = [5, 3, 9, 1].map(ResourceId).to_vec();
-        let mut s = CatalogViewState::default();
-        let picked = |s: &CatalogViewState| s.selection.iter().map(|r| r.0).collect::<Vec<_>>();
+        let mut s = ResourceListState::new(ResourceList::All);
+        let picked = |s: &ResourceListState| s.selection.iter().map(|r| r.0).collect::<Vec<_>>();
         s.click(rows[1], M::NONE, &rows);
         s.click(rows[3], M::SHIFT, &rows);
         assert_eq!((picked(&s), s.active), (vec![1, 3, 9], Some(rows[3])));

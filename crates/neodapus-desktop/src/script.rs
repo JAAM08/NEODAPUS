@@ -89,6 +89,11 @@ pub enum Injected {
         key: String,
         by: egui::Vec2,
     },
+    /// Arrastrar con el ratón un control marcado y soltarlo sobre otro.
+    DragTo {
+        from: String,
+        to: String,
+    },
     /// Clic con el botón principal en el centro del widget marcado. Si el
     /// widget aún no se dibuja o se está moviendo (una lista que se desplaza),
     /// espera hasta `tries` cuadros. Con `times` 2 es un doble clic sin mover el ratón, con
@@ -99,6 +104,8 @@ pub enum Injected {
         /// Dónde estaba en el cuadro anterior.
         seen: Option<egui::Rect>,
         times: u32,
+        /// Teclas presionadas durante el clic.
+        modifiers: egui::Modifiers,
     },
 }
 
@@ -132,13 +139,20 @@ pub fn feed(queue: &mut VecDeque<Injected>, ctx: &Context, input: &mut egui::Raw
             queue.push_front(Injected::Event(button(from, true)));
             queue.push_front(Injected::Frame);
         }
+        Injected::DragTo { from, to } => {
+            let (Some(a), Some(b)) = (rect(ctx, &from), rect(ctx, &to)) else {
+                tracing::warn!("prueba: no apareció el control «{from}» o «{to}»");
+                return true;
+            };
+            queue.push_front(Injected::Drag { key: from, by: b.center() - a.center() });
+        }
         Injected::CloseWindow => {
             let window = input.viewports.entry(input.viewport_id).or_default();
             window.events.push(egui::ViewportEvent::Close);
         }
-        Injected::Click { key, tries, seen, times } => match rect(ctx, &key) {
+        Injected::Click { key, tries, seen, times, modifiers } => match rect(ctx, &key) {
             Some(r) if tries > 0 && seen != Some(r) => {
-                queue.push_front(Injected::Click { key, tries: tries - 1, seen: Some(r), times });
+                queue.push_front(Injected::Click { key, tries: tries - 1, seen: Some(r), times, modifiers });
             }
             Some(r) => {
                 let pos = r.center();
@@ -146,13 +160,15 @@ pub fn feed(queue: &mut VecDeque<Injected>, ctx: &Context, input: &mut egui::Raw
                     pos,
                     button: egui::PointerButton::Primary,
                     pressed,
-                    modifiers: egui::Modifiers::NONE,
+                    modifiers,
                 };
                 input.events.push(egui::Event::PointerMoved(pos));
                 if times == 1 {
                     (0..3).for_each(|_| queue.push_front(Injected::Frame));
+                    queue.push_front(Injected::Event(egui::Event::ModifiersChanged(egui::Modifiers::NONE)));
                     queue.push_front(Injected::Event(button(false)));
                     queue.push_front(Injected::Event(button(true)));
+                    queue.push_front(Injected::Event(egui::Event::ModifiersChanged(modifiers)));
                     return true;
                 }
                 // Entre un clic y otro la pantalla alcanza a cambiar.
@@ -164,7 +180,7 @@ pub fn feed(queue: &mut VecDeque<Injected>, ctx: &Context, input: &mut egui::Raw
             None if tries > 0 => {
                 // Una pregunta tarda medio segundo en atender: se espera con reloj.
                 std::thread::sleep(std::time::Duration::from_millis(8));
-                queue.push_front(Injected::Click { key, tries: tries - 1, seen: None, times });
+                queue.push_front(Injected::Click { key, tries: tries - 1, seen: None, times, modifiers });
             }
             None => tracing::warn!("prueba: no apareció el control «{key}»"),
         },

@@ -9,8 +9,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{Local, NaiveDate, Utc};
 use egui::{Align, Key, Layout, RichText};
-use neodapus_app::resources::{COMMON_UNITS, RemovalPlan, ResourceForm, problems, removal_plan};
+use neodapus_app::resources::{COMMON_UNITS, RemovalPlan, ResourceForm, problems, removal_plan, usual_unit};
 use neodapus_app::{CURRENCIES_PATH, Command, ProjectDocument, Session, cost_ops};
+use neodapus_domain::text::natural_cmp;
 use neodapus_domain::{
     CostPart, FormField, FormProblem, Ownership, PercentBase, Provenance, ResourceId, ResourceKind, ResourceStatus,
     ResourceSubkind, takes_supplier,
@@ -168,6 +169,8 @@ pub struct ResourceDialogs {
     pub convert: Option<ConvertDialog>,
     /// Edición en celda que conviene confirmar antes: aviso y comando.
     pub confirm: Option<(String, Box<Command>)>,
+    /// Unidad escrita en una celda que cambia también el costo: se ofrece la ficha (H‑12).
+    pub unit: Option<(ResourceId, String)>,
     pub undo_code: Option<UndoCodeDialog>,
 }
 
@@ -178,6 +181,7 @@ impl ResourceDialogs {
             || self.removal.is_some()
             || self.convert.is_some()
             || self.confirm.is_some()
+            || self.unit.is_some()
             || self.undo_code.is_some()
     }
 }
@@ -192,6 +196,7 @@ pub fn show(app: &mut NeoApp, ctx: &egui::Context) {
     removal(app, ctx);
     convert(app, ctx);
     confirm(app, ctx);
+    unit(app, ctx);
     undo_code(app, ctx);
 }
 
@@ -260,7 +265,7 @@ impl Notes<'_> {
     }
 }
 
-fn capitalized(s: &str) -> String {
+pub fn capitalized(s: &str) -> String {
     let mut c = s.chars();
     let mut out: String = c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default();
     if !out.ends_with('.') {
@@ -534,6 +539,14 @@ fn general(ui: &mut egui::Ui, doc: &ProjectDocument, dlg: &mut FormDialog, n: &N
                         }
                     }
                 });
+                // Solo en un alta con la unidad vacía; la acepta el usuario (H‑19).
+                if let Some(u) = usual_unit(kind).filter(|_| f.is_new() && f.unit.trim().is_empty()) {
+                    let r = ui.small_button(format!("Usar {u}"));
+                    mark(ui.ctx(), "ficha.unidad_sugerida", r.rect);
+                    if r.on_hover_text("La unidad habitual en esta naturaleza; puede escribir otra").clicked() {
+                        f.unit = u.to_string();
+                    }
+                }
                 if let Some(b) = PercentBase::from_unit(&f.unit) {
                     ui.label(
                         RichText::new(format!("Porcentual sobre {}: sin costo propio; se calcula en M1.3.", b.label()))
@@ -556,8 +569,13 @@ fn general(ui: &mut egui::Ui, doc: &ProjectDocument, dlg: &mut FormDialog, n: &N
         ui.vertical(|ui| {
             let mut families: Vec<_> =
                 doc.catalog.families.all().iter().map(|x| (x.id, doc.catalog.families.label(Some(x.id)))).collect();
-            families.sort_by_key(|x| x.1.to_lowercase());
+            families.sort_by(|a, b| natural_cmp(&a.1, &b.1));
             pick(ui, "familia", &mut f.family, "Sin familia", &families);
+            // H‑16: con la lista vacía, cómo crear la primera.
+            if families.is_empty() {
+                let text = "La obra no tiene familias. Agregue la primera en Insumos › Familias y subfamilias.";
+                ui.label(RichText::new(text).small().color(n.pal.text_muted));
+            }
             n.show(ui, F::Family);
         });
         ui.end_row();
@@ -904,11 +922,14 @@ fn more(ui: &mut egui::Ui, f: &mut ResourceForm, n: &Notes<'_>, multiline: &mut 
 
 // ---------------------------------------------------------------- los demás
 
+/// Ancho de los diálogos cortos.
+const WIDTH: f32 = 480.0;
+
 /// Marco de los diálogos cortos: título, contenido y si se pulsó Esc.
-fn modal(ctx: &egui::Context, id: &str, title: &str, add: impl FnOnce(&mut egui::Ui)) -> bool {
+pub fn modal(ctx: &egui::Context, id: &str, title: &str, width: f32, add: impl FnOnce(&mut egui::Ui)) -> bool {
     egui::Modal::new(egui::Id::unique(id))
         .show(ctx, |ui| {
-            ui.set_width(480.0);
+            ui.set_width(width);
             ui.heading(title);
             ui.add_space(4.0);
             add(ui);
@@ -918,9 +939,11 @@ fn modal(ctx: &egui::Context, id: &str, title: &str, add: impl FnOnce(&mut egui:
 }
 
 /// Botones de un diálogo corto. `Some(true)` = aceptar, `Some(false)` = cancelar.
-fn buttons(ui: &mut egui::Ui, key: &str, accept: &str, enabled: bool) -> Option<bool> {
+pub fn buttons(ui: &mut egui::Ui, key: &str, accept: &str, enabled: bool) -> Option<bool> {
     ui.add_space(8.0);
-    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+    // Un renglón y no el alto que sobre: el diálogo mide lo que lleva.
+    let size = egui::vec2(ui.available_width(), ui.spacing().interact_size.y);
+    ui.allocate_ui_with_layout(size, Layout::right_to_left(Align::Center), |ui| {
         let ok = ui.add_enabled(enabled, egui::Button::new(RichText::new(accept).strong()));
         mark(ui.ctx(), format!("{key}.aceptar"), ok.rect);
         let no = ui.button("Cancelar");
@@ -930,14 +953,14 @@ fn buttons(ui: &mut egui::Ui, key: &str, accept: &str, enabled: bool) -> Option<
     .inner
 }
 
-/// Alta desde «Todos los insumos»: primero la naturaleza (RN‑07).
+/// Alta desde «Todos los recursos»: primero la naturaleza (RN‑07).
 fn choose_kind(app: &mut NeoApp, ctx: &egui::Context) {
     if !app.dialogs.resource.choose_kind {
         return;
     }
     let mut picked = None;
     let mut cancel = false;
-    let esc = modal(ctx, "elegir_naturaleza", "Agregar recurso", |ui| {
+    let esc = modal(ctx, "elegir_naturaleza", "Agregar recurso", WIDTH, |ui| {
         ui.label("¿De qué naturaleza es?");
         egui::Grid::new("naturalezas").num_columns(4).spacing([6.0, 6.0]).show(ui, |ui| {
             for (i, k) in ResourceKind::ALL.into_iter().enumerate() {
@@ -998,7 +1021,7 @@ fn removal(app: &mut NeoApp, ctx: &egui::Context) {
     let used = plan.count(|r| matches!(r, neodapus_app::resources::Removal::Blocked(_)));
     let command = plan.command(dlg.deactivate_used, Utc::now());
     let mut answer = None;
-    let esc = modal(ctx, "eliminar_recursos", "Eliminar recursos", |ui| {
+    let esc = modal(ctx, "eliminar_recursos", "Eliminar recursos", WIDTH, |ui| {
         ui.label(RichText::new(plan.summary()).strong());
         ui.add_space(4.0);
         egui::ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
@@ -1053,7 +1076,7 @@ fn convert(app: &mut NeoApp, ctx: &egui::Context) {
     let catalog = &session.doc().catalog;
     let Some(r) = catalog.resources.get(dlg.id) else { return };
     let mut answer = None;
-    let esc = modal(ctx, "convertir_recurso", "Convertir a otra naturaleza", |ui| {
+    let esc = modal(ctx, "convertir_recurso", "Convertir a otra naturaleza", WIDTH, |ui| {
         ui.add(egui::Label::new(format!("{} · {}", r.code, r.description)).truncate());
         ui.label(RichText::new(format!("Hoy está en {}.", r.kind.catalog_label())).color(pal.text_muted));
         let uses = session.usage().uses(session.doc(), r.id).len();
@@ -1124,7 +1147,7 @@ fn convert(app: &mut NeoApp, ctx: &egui::Context) {
 fn confirm(app: &mut NeoApp, ctx: &egui::Context) {
     let Some((text, cmd)) = app.dialogs.resource.confirm.take() else { return };
     let mut answer = None;
-    let esc = modal(ctx, "confirmar_celda", "Cambiar la clave", |ui| {
+    let esc = modal(ctx, "confirmar_celda", "Cambiar la clave", WIDTH, |ui| {
         ui.label(capitalized(&text));
         answer = buttons(ui, "confirmar_celda", "Cambiar", true);
     });
@@ -1137,10 +1160,41 @@ fn confirm(app: &mut NeoApp, ctx: &egui::Context) {
 }
 
 /// Deshacer con otra clave: la anterior ya está ocupada en el archivo.
+/// De unidad ordinaria a porcentual, o al revés, desde la celda (H‑12): un porcentual no
+/// tiene costo propio (pág. 95), así que cambian dos datos y se confirma en la ficha.
+fn unit(app: &mut NeoApp, ctx: &egui::Context) {
+    let Some((id, text)) = app.dialogs.resource.unit.take() else { return };
+    let doc = app.session.as_ref().expect("verificado en show").doc();
+    let Some(r) = doc.catalog.resources.get(id) else { return };
+    let mut answer = None;
+    let esc = modal(ctx, "unidad_porcentual", "Cambiar la unidad", WIDTH, |ui| {
+        ui.label(RichText::new(format!("{} · de «{}» a «{text}»", r.code, r.unit)).strong());
+        ui.label(if r.percent_base.is_none() {
+            "Un recurso porcentual no lleva costo propio, así que también hay que quitar su costo. \
+             Se hace en la ficha, con la unidad ya escrita."
+        } else {
+            "Con esa unidad el recurso lleva costo propio y hay que capturarlo. Se hace en la ficha, con la unidad \
+             ya escrita."
+        });
+        answer = buttons(ui, "unidad", "Abrir la ficha", true);
+    });
+    match answer {
+        Some(true) => {
+            if let Some(mut d) = FormDialog::for_edit(doc, id) {
+                d.form.unit = text;
+                app.dialogs.resource.form = Some(d);
+            }
+        }
+        Some(false) => {}
+        None if esc => {}
+        None => app.dialogs.resource.unit = Some((id, text)),
+    }
+}
+
 fn undo_code(app: &mut NeoApp, ctx: &egui::Context) {
     let Some(mut dlg) = app.dialogs.resource.undo_code.take() else { return };
     let mut answer = None;
-    let esc = modal(ctx, "deshacer_con_clave", "Deshacer con otra clave", |ui| {
+    let esc = modal(ctx, "deshacer_con_clave", "Deshacer con otra clave", WIDTH, |ui| {
         ui.label(capitalized(&dlg.message));
         ui.horizontal(|ui| {
             ui.label("Clave con la que regresa:");

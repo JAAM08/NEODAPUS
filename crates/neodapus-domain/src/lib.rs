@@ -38,10 +38,13 @@ pub use catalog::{
     Catalog, FileKind, LibraryInfo, MergeRecord, MergeSource, PriceBook, PriceMeta, RelatedInfo, ResourceFamily,
     ResourceField, ResourceFieldKind, ResourceState, Returned,
 };
-pub use columns::{ResourceColumn, ResourceColumnSpec, ResourceColumns, ResourceList, check_columns, compound_sign};
+pub use columns::{
+    MIN_RESOURCE_COLUMN, ResourceColumn, ResourceColumnSpec, ResourceColumns, ResourceList, check_columns,
+    compound_sign,
+};
 pub use currency::{CostFormulaSet, CostPart, Currency, CurrencyRole, CurrencySet, initial_currency_code};
 pub use error::DomainError;
-pub use family::{Family, FamilyTree};
+pub use family::{Family, FamilyTree, MAX_FAMILY_CHARS};
 pub use form::{FormField, FormProblem, takes_supplier};
 pub use money::{
     MAX_ABS_VALUE, MAX_INPUT_DECIMALS, Money, ParseNumberError, Percent, Quantity, RoundingPolicy, RoundingStrategy,
