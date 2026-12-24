@@ -100,6 +100,8 @@ depende de `egui`; sólo `store` depende de `rusqlite`.
   se admite; la usan `create_resource`, `update_resource` y `convert_resource`.
   `Catalog::state_of` y `return_to` deshacen por estados (D-075): saben qué está ya en
   el archivo y dejan constancia en el historial en vez de borrarlo.
+- Listas (M1.2.4, `columns`): `ResourceList` y `ResourceColumns`, qué columnas enseña cada
+  catálogo, en qué orden y con qué ancho.
 - Hoja (M1.1, `sheet`): `SheetSettings` (columnas con orden, visibilidad y
   ancho; campos personalizados `CustomField`; estilos por nivel), `ColumnKey`
   (columna del programa o campo), `FieldValue`; cada `BudgetNode` guarda sus
@@ -125,6 +127,11 @@ depende de `egui`; sólo `store` depende de `rusqlite`.
   del historial guarda el resultado y el dominio no depende de `calc`.
 - **Recursos** (`app::resources`, M1.2.3): lee la ficha y las celdas y arma los
   comandos; `removal_plan` dice qué pasa al eliminar cada uno (RN‑45).
+- **Listas de recursos** (M1.2.4): `resource_list` da los renglones de una vista (orden,
+  filtros, búsqueda, grupos) y sirve a los catálogos, a «Todos» y a las familias;
+  `resource_search` es el buscador; `families` arma los comandos de familias; `resource_paste`
+  convierte un texto de Excel en un plan con lo que pasa con cada renglón y un solo comando.
+  Ninguno sabe de la pantalla.
 - **Usos** (`app::usage`): `UsageSource` responde dónde se usa un recurso. Hasta M1.3
   es `NoUsage`; las pruebas usan `SimulatedUsage`. `Session` no ejecuta un comando que
   elimine o convierta un recurso en uso.
@@ -248,7 +255,7 @@ La UI **lee** la sesión para dibujar y **escribe** solo mediante comandos.
 - Las vistas que requieren obra se cierran al cerrar la obra y no se restauran
   sin obra.
 
-## 7. Persistencia: obra, esquema 7; biblioteca, esquema 3
+## 7. Persistencia: obra, esquema 8; biblioteca, esquema 3
 
 | Tabla | Contenido |
 |-------|-----------|
@@ -345,6 +352,13 @@ La migración 7 de la obra y la 3 de la biblioteca (`migrations::catalog_3`, D-0
 solo `resource_protect_delete`: compara los costos con todos sus decimales, sin pasar por `REAL`
 (`catalog_schema::v3::exact`). Ninguna tabla ni dato cambia. El v2 queda congelado
 (`Edition::V2`).
+
+### Columnas de las listas (M1.2.4, 24/12/2026)
+
+La migración 8 de la obra agrega `resource_column` (lista, orden, columna, visible, ancho) y nada
+más (D-118). Son datos de la obra, no del catálogo: la biblioteca no la tiene. Solo guarda las
+listas que difieren de `ResourceColumns::initial`. Al abrir se comprueba que cada lista tenga todas
+sus columnas una vez, con la clave y la descripción a la vista.
 
 Reglas de evolución: nunca se edita una migración publicada; cada etapa agrega
 la suya. M2 agregará tablas propias referidas a `budget_node.id` sin alterar las

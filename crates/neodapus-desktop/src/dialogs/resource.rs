@@ -574,7 +574,8 @@ fn general(ui: &mut egui::Ui, doc: &ProjectDocument, dlg: &mut FormDialog, n: &N
             // H‑16: con la lista vacía, cómo crear la primera.
             if families.is_empty() {
                 let text = "La obra no tiene familias. Agregue la primera en Insumos › Familias y subfamilias.";
-                ui.label(RichText::new(text).small().color(n.pal.text_muted));
+                let r = ui.label(RichText::new(text).small().color(n.pal.text_muted));
+                mark(ui.ctx(), "ficha.sin_familias", r.rect);
             }
             n.show(ui, F::Family);
         });

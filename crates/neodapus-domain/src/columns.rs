@@ -167,7 +167,7 @@ impl ResourceColumn {
     }
 
     fn starts_visible(self) -> bool {
-        !matches!(self, Self::UserCode | Self::Kind | Self::Index(_))
+        !matches!(self, Self::UserCode | Self::Index(_))
     }
 }
 

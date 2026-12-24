@@ -153,3 +153,30 @@ fn families_removed_and_merged_are_saved_and_return_after_saving() {
         assert_eq!(c.families.all(), before.catalog.families.all(), "{step}: con sus identificadores");
     }
 }
+
+/// Si otra sesión cambió las columnas o las familias, guardar encima se rechaza y lo dice.
+#[test]
+fn another_sessions_columns_and_families_are_not_overwritten() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("dos.neodapus");
+    let mut s = Session::from_document(neodapus_app::demo::demo_document(), None);
+    s.save_as(&SqliteStore, &path).unwrap();
+    let original = std::fs::read(&path).unwrap();
+    let columns = || Command::SetResourceColumns { list: MATERIALS, columns: arranged(MATERIALS) };
+    let family = || Command::AddFamily { parent: None, name: "Nueva".into() };
+    for (theirs, mine, named) in [(columns(), family(), "columnas de los catálogos"), (family(), columns(), "famili")]
+    {
+        std::fs::write(&path, &original).unwrap();
+        let mut a = Session::open(&SqliteStore, &path).unwrap();
+        let mut b = Session::open(&SqliteStore, &path).unwrap();
+        b.execute(theirs).unwrap();
+        b.save(&SqliteStore).unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        a.execute(mine).unwrap();
+        let kept = a.doc().clone();
+        let e = a.save(&SqliteStore).unwrap_err().to_string();
+        assert!(e.contains("otra sesión modificó este archivo") && e.contains(named), "{e}");
+        assert_eq!(std::fs::read(&path).unwrap(), bytes, "el archivo no cambia");
+        assert_eq!((a.doc(), a.is_dirty()), (&kept, true), "lo propio sigue en la sesión");
+    }
+}

@@ -803,7 +803,7 @@ Con los hallazgos de las auditorías (24/12/2026, bitácora D-102 a D-112):
 - Ctrl+S acepta primero la celda abierta. Si su valor no es válido, no guarda.
 - La cinta mide lo mismo en todas las vistas, para que el Explorador no se mueva al
   abrir una: el doble clic abre la misma vista que un clic.
-- Vista › Columnas está apagado en los catálogos hasta M1.2.4.
+- Vista › Columnas estuvo apagado en los catálogos hasta M1.2.4 (§19).
 - Cerrar con una nota, una fórmula general o los Parámetros sin aplicar pregunta si se
   aplican, se descartan o se cancela el cierre. Mientras tanto la barra de estado dice
   «Cambios sin aplicar».
@@ -813,3 +813,38 @@ Con los hallazgos de las auditorías (24/12/2026, bitácora D-102 a D-112):
   doble clic no conteste dos. Esc funciona desde el principio.
 
 Capturas 46 a 59 en `docs/capturas`.
+
+## 19. Lo que agregó M1.2.4 (24/12/2026, en revisión)
+
+Los ocho catálogos, «Todos los recursos» y la parte derecha de «Familias y subfamilias» son la
+misma lista, con las mismas acciones.
+
+- **Barra de la lista:** buscar en todas las columnas o en una, en cualquier lugar o al inicio;
+  naturaleza (en «Todos»), familia, subfamilia y estado; «Por columna…» para condiciones que se
+  cumplen todas o alguna; y el área «Agrupar». El contador dice cuántos se ven de cuántos.
+- **Ordenar:** clic en el encabezado; Mayús+clic agrega otra columna al orden.
+- **Agrupar:** se arrastra el título de Familia, Subfamilia o Naturaleza al área, o se elige del
+  menú. Los grupos se combinan, se reordenan arrastrando y se quitan con su botón.
+- **Columnas:** cinta › Columnas para mostrar, ocultar, ordenar, ancho, ajustar y restablecer.
+  También se arrastra un título a otro lugar o su borde para el ancho. Van con la obra.
+- **Columna C:** «+» compuesto; «H» costo horario, en equipo.
+- **Familias y subfamilias:** el árbol a la izquierda, con el número de recursos de cada rama, y sus
+  recursos a la derecha. Se arrastra un recurso a una rama para cambiarlo. Eliminar pregunta el
+  destino de los recursos.
+- **Buscar en los catálogos** (cinta › En catálogos): Alt+1 a Alt+4 cambian el campo, Intro busca,
+  las flechas mueven, Espacio marca y otro Intro lleva a los marcados. Esc cierra.
+- **Pegar:** la vista previa dice en cada renglón «Nuevo», «Cambia…» con los datos que cambian, «Sin
+  cambio» o, en rojo, por qué se rechaza. Arriba de cada columna se corrige qué dato es.
+- **Copiar un recurso:** se arrastra sobre otro renglón de la misma lista.
+- **Unidad:** en un alta, un botón sugiere la habitual. En la celda, cambiar entre una unidad normal
+  y una porcentual ofrece abrir la ficha.
+
+| Acción | Atajo |
+|---|---|
+| Copiar / copiar con encabezados | Ctrl+C / cinta |
+| Pegar recursos | Ctrl+V |
+| Cambiar la familia de los seleccionados | Ctrl+Mayús+F |
+| Editar la última columna en la que se hizo clic | F2 |
+| Ordenar por varias columnas | Mayús+clic en el encabezado |
+
+Capturas 60 a 64 en `docs/capturas`.

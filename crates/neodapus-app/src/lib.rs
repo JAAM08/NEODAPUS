@@ -63,4 +63,4 @@ pub const LIBRARY_FILE_EXTENSION: &str = "neodapuslib";
 /// Dónde se capturan las monedas de la obra, como lo dicen los menús.
 pub const CURRENCIES_PATH: &str = "Proyecto › Parámetros del proyecto › Configuración › Monedas";
 /// Etapa de desarrollo de esta compilación.
-pub const DEVELOPMENT_STAGE: &str = "M1.1";
+pub const DEVELOPMENT_STAGE: &str = "M1.2.4";

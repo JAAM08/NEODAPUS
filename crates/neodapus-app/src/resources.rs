@@ -1379,4 +1379,32 @@ mod tests {
         assert_eq!((count(&s), get(&s, id).unit.as_str()), (0, "(%)mo"));
         assert!(edit(&mut s, id, |f| f.formulas[0] = "precio * 3".into()).is_err(), "una fórmula nueva sí se revisa");
     }
+
+    /// A‑01: la celda de un índice acepta lo mismo que la ficha, recalcula y se deshace.
+    #[test]
+    fn an_index_cell_recalculates_the_final_cost() {
+        let mut doc = crate::demo::demo_document();
+        let id = doc.catalog.resources.find_code(ResourceKind::Material, "MAT-005").unwrap();
+        let (now, today) = (Utc::now(), NaiveDate::from_ymd_opt(2026, 12, 24).unwrap());
+        let f = crate::command::ResourceFormulas {
+            id,
+            national: "costo * indice2".into(),
+            foreign: String::new(),
+            indices: [None; 6],
+            updated: None,
+        };
+        Command::SetResourceFormulas(Box::new(f)).apply(&mut doc).unwrap();
+        let last = |doc: &ProjectDocument| {
+            let t = neodapus_calc::CostTable::compute(&doc.catalog, doc.info.rounding.strategy);
+            t.get(id).unwrap().final_cost.clone().ok().map(|m| m.0)
+        };
+        assert_eq!(last(&doc), None, "falta el índice");
+        let before = doc.clone();
+        let c = set_cell(&doc.catalog, id, CellField::Index(2), "1.5", now, today).unwrap().unwrap();
+        let (undo, _) = c.apply(&mut doc).unwrap();
+        assert_eq!(last(&doc), Some(rust_decimal_macros::dec!(21.30)));
+        assert!(set_cell(&doc.catalog, id, CellField::Index(2), "uno", now, today).is_err());
+        undo.apply(&mut doc).unwrap();
+        assert_eq!(doc.catalog.resources.all(), before.catalog.resources.all());
+    }
 }

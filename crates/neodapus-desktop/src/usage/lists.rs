@@ -12,7 +12,7 @@ use rust_decimal::Decimal;
 use super::*;
 use crate::state::ListPlace;
 
-pub(super) const STEPS: [(&str, Setup, Setup); 31] = [
+pub(super) const STEPS: [(&str, Setup, Setup); 40] = [
     ("u133_lista_orden_por_dos_columnas", sort_two, sort_two_check),
     ("u134_lista_filtro_por_columna", column_filter, column_filter_check),
     ("u135_lista_filtro_mal_escrito", wrong_filter, wrong_filter_check),
@@ -41,11 +41,21 @@ pub(super) const STEPS: [(&str, Setup, Setup); 31] = [
     ("u158_pegar_en_todos_sin_naturaleza", paste_all, paste_all_check),
     ("u159_pegar_sin_clave", paste_costs, paste_costs_check),
     ("u160_unidad_sugerida", suggested_unit, suggested_unit_check),
-    ("u161_lista_a_1366x768", small_list, small_list_check),
-    ("u162_cinco_mil_recursos", many, many_check),
-    ("u163_pegar_mil_renglones", paste_thousand, paste_thousand_check),
+    ("u161_pegado_guardar_y_abrir", paste_saved, paste_saved_check),
+    ("u162_unidad_de_porcentual_a_ordinaria", percent_back, percent_back_check),
+    ("u163_columnas_ajustar_y_restablecer", columns_fit, columns_fit_check),
+    ("u164_lista_a_1366x768", small_list, small_list_check),
+    ("u165_dos_grupos_a_1366x768", small_groups, small_groups_check),
+    ("u166_columnas_a_1366x768", small_columns, small_columns_check),
+    ("u167_familias_a_1366x768", small_families, small_families_check),
+    ("u168_pegar_muchos_a_1366x768", small_paste, small_paste_check),
+    ("u169_buscador_a_1366x768", small_search, small_search_check),
+    ("u170_cinco_mil_recursos", many, many_check),
+    ("u171_pegar_mil_renglones", paste_thousand, paste_thousand_check),
+    ("u172_ficha_sin_familias", no_families, no_families_check),
 ];
 
+const ALL: ListPlace = ListPlace::All;
 const MATERIALS: ListPlace = ListPlace::Catalog(ResourceKind::Material);
 const LIST: ResourceList = ResourceList::Kind(ResourceKind::Material);
 
@@ -785,7 +795,83 @@ fn suggested_unit_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
     click(app, "ficha.descartar");
 }
 
-// ------------------------------ 161 a 163. pantalla chica y 5 000 recursos
+// ------------------------------ 161 a 163. guardar, unidad al revés y ajustar columnas
+
+fn paste_saved(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    app.dispatch(ctx, Action::OpenView(MATERIALS.view()));
+    idle(app, 5);
+    paste(app, PASTED);
+    click(app, "pegar.familias");
+    click(app, "pegar.aceptar");
+    push(app, key(Key::S, ctrl()));
+    idle(app, 5);
+}
+
+fn paste_saved_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    let saved = !app.is_dirty();
+    remember(app);
+    app.dispatch(ctx, Action::CloseProject);
+    app.dispatch(ctx, Action::OpenPath(lists_path()));
+    check(
+        c,
+        "Pegar, guardar, cerrar y abrir: recursos, familias e historial vuelven iguales",
+        saved && same_catalog(app) && family_of(app, "MAT-200") == "Tornillería",
+    );
+}
+
+fn percent_back(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    app.dispatch(ctx, Action::OpenView(ViewId::Catalog(ResourceKind::Tool)));
+    idle(app, 5);
+    click(app, "celda.HER-001.Unit");
+    push(app, key(Key::F2, Modifiers::NONE));
+    type_cell(app, "pza");
+    push(app, key(Key::Enter, Modifiers::NONE));
+    idle(app, 5);
+    click(app, "unidad.aceptar");
+    idle(app, 5);
+    tab(app, "Precio");
+    type_field(app, "ficha.nacional", "85");
+    click(app, "ficha.aceptar");
+    idle(app, 5);
+    note_midway(app, |app| {
+        find(app, ResourceKind::Tool, "HER-001").is_some_and(|r| r.unit == "pza")
+            && national(app, ResourceKind::Tool, "HER-001") == Some(dec!(85))
+    });
+    undo_once(app);
+}
+
+fn percent_back_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "H-12: de (%)mo a pza, la ficha pide el costo y guarda los dos datos juntos", midway());
+    let r = find(app, ResourceKind::Tool, "HER-001");
+    check(
+        c,
+        "H-12: Ctrl+Z regresa la unidad y la deja sin costo",
+        r.is_some_and(|r| r.unit == "(%)mo" && r.price.is_none()),
+    );
+    check(c, "H-12: el costo directo no cambia", same_cost(app));
+}
+
+fn columns_fit(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    app.dispatch(ctx, Action::OpenView(MATERIALS.view()));
+    idle(app, 5);
+    click(app, "cinta.Columnas");
+    click(app, "columnas.ajustar");
+    click(app, "columnas.aceptar");
+    app.injected.push_back(Injected::Call(|app, _| {
+        note(width(app, Col::Unit).is_some_and(|w| w < Col::NationalCost.default_width()));
+    }));
+    click(app, "cinta.Columnas");
+    click(app, "columnas.restablecer");
+    click(app, "columnas.aceptar");
+}
+
+fn columns_fit_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "Columnas: «Ajustar al contenido» les pone un ancho a la medida", noted());
+    let same = columns_of(app) == neodapus_domain::ResourceColumns::initial(LIST);
+    check(c, "Columnas: «Restablecer» las deja como al principio", same);
+}
+
+// ------------------------------ 164 a 171. pantalla chica y 5 000 recursos
 
 fn small_list(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
     low_screen(ctx);
@@ -794,14 +880,117 @@ fn small_list(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
 }
 
 fn small_list_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
-    let ok = ["lista.buscar", "lista.por_columna", "agrupar.elegir", "lista.naturaleza", "encabezado.clave"]
-        .iter()
-        .all(|k| crate::script::last_rect(ctx, k).is_some_and(|r| ctx.content_rect().contains_rect(r)));
+    let ok =
+        fits(ctx, &["lista.buscar", "lista.por_columna", "agrupar.elegir", "lista.naturaleza", "encabezado.clave"]);
     check(c, "A 1366 × 768 la lista enseña su buscador, sus filtros y sus grupos", ok);
     check(c, "Nada de esto movió el costo directo", same_cost(app));
 }
 
+/// Los controles se ven completos en la ventana.
+fn fits(ctx: &egui::Context, keys: &[&str]) -> bool {
+    let screen = ctx.content_rect();
+    screen.width() <= 1366.0
+        && screen.height() <= 768.0
+        && keys.iter().all(|k| crate::script::last_rect(ctx, k).is_some_and(|r| screen.contains_rect(r)))
+}
+
+fn small_groups(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    use neodapus_app::resource_list::GroupBy;
+    fn group(app: &mut NeoApp) -> Vec<GroupBy> {
+        app.views.list(ALL).query.group.clone()
+    }
+    low_screen(ctx);
+    idle(app, 20);
+    app.injected.push_back(Injected::Call(|app, _| app.views.list(ALL).query.group.clear()));
+    drag(app, "encabezado.naturaleza", "agrupar.area");
+    drag(app, "encabezado.familia", "agrupar.area");
+    idle(app, 5);
+    app.injected.push_back(Injected::Call(|app, _| note(group(app) == [GroupBy::Kind, GroupBy::Family])));
+    drag(app, "grupo.familia", "grupo.naturaleza");
+    idle(app, 5);
+}
+
+fn small_groups_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    use neodapus_app::resource_list::GroupBy;
+    check(c, "Agrupar: dos títulos arrastrados arman grupos dentro de grupos", noted());
+    let turned = app.views.list(ALL).query.group == [GroupBy::Family, GroupBy::Kind];
+    check(c, "Agrupar: arrastrar uno sobre el otro cambia su orden", turned);
+    let ok = fits(ctx, &["grupo.familia", "grupo.familia.quitar", "grupo.naturaleza", "grupo.naturaleza.quitar"]);
+    check(c, "A 1366 × 768 los dos grupos y sus botones se ven completos", ok);
+}
+
+fn small_columns(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    click(app, "grupo.familia.quitar");
+    click(app, "grupo.naturaleza.quitar");
+    low_screen(ctx);
+    app.injected.push_back(Injected::Call(|app, _| note(app.views.list(ALL).query.group.is_empty())));
+    idle(app, 20);
+    click(app, "cinta.Columnas");
+    idle(app, 5);
+}
+
+fn small_columns_check(_app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    check(c, "Agrupar: los dos grupos se quitan con su botón", noted());
+    let ok = fits(ctx, &["columnas.restablecer", "columnas.ajustar", "columnas.aceptar", "columnas.cancelar"]);
+    check(c, "A 1366 × 768 la ventana de columnas enseña todos sus botones", ok);
+}
+
+fn small_families(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    click(app, "columnas.cancelar");
+    low_screen(ctx);
+    idle(app, 20);
+    click(app, "cinta.Familias");
+    idle(app, 5);
+}
+
+fn small_families_check(_app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    let ok = fits(
+        ctx,
+        &[
+            "familias.agregar",
+            "familias.agregar_sub",
+            "familias.renombrar",
+            "familias.fusionar",
+            "familias.eliminar",
+            "encabezado.clave",
+        ],
+    );
+    check(c, "A 1366 × 768 las familias y sus recursos caben juntos, con sus botones", ok);
+}
+
+fn small_paste(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    low_screen(ctx);
+    idle(app, 20);
+    app.dispatch(ctx, Action::OpenView(MATERIALS.view()));
+    idle(app, 5);
+    let mut text = String::from("Clave\tDescripción\tUnidad\tCosto nacional\tFamilia\r\n");
+    for i in 0..300 {
+        text += &format!("P-{i:03}\tMaterial {i}\tpza\t{}\tFamilia {}\r\n", i + 1, i % 40);
+    }
+    paste(app, &text);
+}
+
+fn small_paste_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    let counted = app.dialogs.paste.as_ref().is_some_and(|d| d.plan.created() == 300 && d.plan.missing.len() == 40);
+    let ok = fits(ctx, &["pegar.cuenta", "pegar.encabezado", "pegar.familias", "pegar.aceptar", "pegar.cancelar"]);
+    check(c, "A 1366 × 768 la vista previa de 300 renglones y 40 familias nuevas enseña sus botones", counted && ok);
+}
+
+fn small_search(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    click(app, "pegar.cancelar");
+    low_screen(ctx);
+    idle(app, 20);
+    click(app, "cinta.En catálogos");
+    idle(app, 5);
+}
+
+fn small_search_check(_app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    let ok = fits(ctx, &["buscador.texto", "buscador.buscar", "buscador.naturaleza", "buscador.ir", "buscador.cerrar"]);
+    check(c, "A 1366 × 768 el buscador enseña sus opciones y sus botones", ok);
+}
+
 fn many(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    click(app, "buscador.cerrar");
     let mut doc = neodapus_app::demo::demo_document();
     let costing = neodapus_calc::costing(doc.info.rounding.strategy);
     for i in 0..5000 {
@@ -873,4 +1062,22 @@ fn paste_thousand(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
 fn paste_thousand_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
     check(c, "Pegar 1 000 renglones: 500 nuevos y 500 con cambios, contados", noted());
     check(c, "Pegar 1 000 renglones es un solo cambio: un Ctrl+Z los regresa", same_catalog(app));
+}
+
+fn no_families(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    app.dispatch(ctx, Action::Save);
+    app.dispatch(ctx, Action::CloseProject);
+    let path = paths().0.join(ext("Sin familias"));
+    app.store.save(&path, &neodapus_app::ProjectDocument::default()).expect("obra de la prueba");
+    app.dispatch(ctx, Action::OpenPath(path));
+    app.dispatch(ctx, Action::OpenView(MATERIALS.view()));
+    idle(app, 10);
+    push(app, key(Key::Insert, Modifiers::NONE));
+    idle(app, 5);
+}
+
+fn no_families_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    let ok = app.dialogs.resource.form.is_some() && crate::script::was_drawn(ctx, "ficha.sin_familias");
+    check(c, "H-16: sin familias en la obra, la ficha dice cómo agregar la primera", ok);
+    push(app, key(Key::Escape, Modifiers::NONE));
 }

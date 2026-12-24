@@ -82,32 +82,33 @@ orden, cada una con la revisión de Antonio antes de la siguiente:
 | M1.2.1 Modelo de datos, migraciones y tipos de archivo | **APROBADA Y CERRADA** (23/12/2026), `c494625` (`ENTREGA_M1.2.1.md`) |
 | M1.2.2 Tres monedas y fórmulas de costo | **APROBADA Y CERRADA** (23/12/2026), `89bf675` (`ENTREGA_M1.2.2.md`) |
 | M1.2.3 Ficha, alta, edición, estados y eliminación segura | **APROBADA Y CERRADA** (24/12/2026), `1f034e7` (`ENTREGA_M1.2.3.md`, `CIERRE_M1.2.3.md`) |
-| M1.2.4 Familias, vista Todos, buscador, filtros y pegado | En construcción desde el 24/12/2026, en la rama `m1.2.4`. Atiende H-10, H-12, H-19 y las familias de H-16 |
-| M1.2.5 Historial de precios, proveedores y cotizaciones | Sin iniciar. Atiende los proveedores de H-16 |
+| M1.2.4 Familias, vista Todos, buscador, filtros y pegado | **EN REVISIÓN.** Construida y en `main`, abierta para las correcciones de Antonio (`ENTREGA_M1.2.4.md`) |
+| M1.2.5 Historial de precios, proveedores y cotizaciones | Sin iniciar: espera el cierre de M1.2.4. Atiende los proveedores de H-16 |
 | M1.2.6 a M1.2.9 | Sin iniciar |
 
-Los catálogos de **familias y proveedores están incompletos** hasta esas dos entregas: hoy la
-ficha solo permite elegir los que la obra ya traiga.
+El catálogo de **proveedores está incompleto** hasta M1.2.5: hoy la ficha solo permite elegir los
+que la obra ya traiga.
 
 ### Pendientes registrados en M1.2.3
 
-Hallazgos de la auditoría que se atienden en otra etapa (D‑099). Ninguno está resuelto. La
+Hallazgos de la auditoría que se atienden en otra etapa (D‑099). Los de M1.2.4 ya están construidos, en
+revisión; lo que dice «Hoy» en cada uno describe cómo estaba al registrarlo. La
 etapa de H-15, H-16 y H-17 ya estaba en el plan; la de H-10, H-12, H-13 y H-19 la confirmó
 Antonio el 24/12/2026. Los criterios los propuso esta entrega y se revisan al iniciar cada etapa.
 Cada uno dice por qué no es de M1.2.3, cuyo alcance es el del diseño, §10.
 
 | Id | Pendiente | Etapa | Depende de |
 |---|---|---|---|
-| H-10 | Las listas no dicen qué recurso es compuesto | M1.2.4 | Columnas configurables |
-| H-12 | Pasar de unidad ordinaria a porcentual, o al revés, desde la celda | M1.2.4 | Pegado desde Excel: la misma regla |
+| H-10 | Las listas no dicen qué recurso es compuesto | Construido en M1.2.4 (D‑118) | — |
+| H-12 | Pasar de unidad ordinaria a porcentual, o al revés, desde la celda | Construido en M1.2.4 (D‑123) | — |
 | H-13 | Peso en mano de obra y en fletes | M1.3 | Explosión de insumos con peso total |
 | H-15 | Mano de obra calculada con el salario base | M1.4 | Motor de FASAR |
-| H-16 | Catálogos de familias y de proveedores | M1.2.4 y M1.2.5 | Vistas propias de cada uno |
+| H-16 | Catálogos de familias y de proveedores | Familias, construido en M1.2.4 (D‑119); proveedores, M1.2.5 | Vista propia |
 | H-17 | Cantidad por expresión | M1.3 (D‑096) | Desglose de matrices y generadores |
-| H-19 | Sugerir la unidad habitual | M1.2.4 | H-12, por la unidad porcentual |
+| H-19 | Sugerir la unidad habitual | Construido en M1.2.4 (D‑123) | — |
 | D-095 | Ficha de matriz: contradicción de la pág. 82 | M1.3 | Captura de OPUS que falta |
-| N-06 | Nota o fórmula que se pierde al pasar a otra sin aplicarla | Resuelto en M1.2.4 (D‑115) | — |
-| A-01 | Índices 1 a 6 en las listas | M1.2.4 (D‑110) | Columnas configurables |
+| N-06 | Nota o fórmula que se pierde al pasar a otra sin aplicarla | Construido en M1.2.4 (D‑115) | — |
+| A-01 | Índices 1 a 6 en las listas | Construido en M1.2.4 (D‑118) | — |
 | A-02 | Editar la nota del historial y ver sus parámetros | M1.2.5 (D‑110) | Historial visible en ficha y panel |
 
 Las páginas son las impresas del manual. [D] está en el manual, [R] se deduce y [P] es

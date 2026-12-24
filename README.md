@@ -13,7 +13,9 @@ y programación para México. Rust + egui. Licencia GPL-3.0-or-later.
 > obra con divisiones y logotipos, obras en carpeta y respaldo de varias obras,
 > guardado incremental en SQLite, deshacer/rehacer, costos de recursos en tres
 > monedas con sus fórmulas y los ocho catálogos de recursos con su ficha, su historial de
-> precios, estados y eliminación segura (M1.2.3, cerrada el 24/12/2026). Las matrices, el salario real, el costo horario, los
+> precios, estados y eliminación segura (M1.2.3, cerrada el 24/12/2026). En revisión, M1.2.4:
+> familias, filtros, grupos y columnas en los catálogos, buscador de recursos y pegado desde Excel.
+> Las matrices, el salario real, el costo horario, los
 > sobrecostos, el programa de obra y los informes llegan en etapas
 > posteriores (ver `docs/ROADMAP_M1.md`); sus vistas existen y lo indican.
 
@@ -61,7 +63,7 @@ cargo clippy --workspace --all-targets
 Cada cambio que llega a GitHub pasa por el flujo `.github/workflows/ci.yml`:
 formato, compilación, Clippy sin advertencias y pruebas en Linux; el
 recorrido automático de la interfaz y la prueba de uso en una pantalla virtual (las
-cifras vigentes están en `docs/ENTREGA_M1.2.3.md`, §5); y en Windows pruebas, compilación y las mismas
+cifras vigentes están en `docs/ENTREGA_M1.2.4.md`, §5); y en Windows pruebas, compilación y las mismas
 dos pruebas con el `.exe`. El ejecutable de Windows y las
 capturas del recorrido se descargan desde la pestaña Actions del repositorio
 (artefactos `neodapus-windows`, `capturas-del-recorrido` y `pruebas-windows`).
@@ -78,6 +80,10 @@ contenido. También se pegan hojas de cinco columnas (`Clave, Descripción,
 Unidad, Cantidad, P. unitario`); ahí cada agrupador recibe los conceptos que
 le siguen. Los números se leen con validación estricta: `1,234.50` sí;
 `1,2,3`, `12,34` o `50%` en un precio se rechazan con el motivo.
+
+Los catálogos copian las columnas que se ven, y pegar agrega o actualiza recursos por naturaleza y
+clave. Antes de aplicar, una vista previa dice qué pasa con cada renglón. Una celda vacía no borra
+el dato que ya había.
 
 ## Estructura
 

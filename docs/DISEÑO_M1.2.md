@@ -2,16 +2,16 @@
 
 > Documento de análisis funcional y especificación técnica. **No es una entrega
 > de código.** Aprobado el 22/12/2026 (revisión 2.4), antes de programar M1.2.1. M1.2 está en
-> curso: M1.2.1 y M1.2.2 cerradas y M1.2.3 terminada, por cerrar (`ROADMAP_M1.md`). Esquema vigente: obra 7 y
+> curso: M1.2.1 a M1.2.3 cerradas y M1.2.4 construida, en revisión (`ROADMAP_M1.md`). Esquema vigente: obra 8 y
 > biblioteca 3 (§8.5).
 >
-> Revisión 2.12 (dos detalles con su entrega) · 24/12/2026. La 2.11 corrigió la cita de la clave única. La 2.10 fue de coherencia del documento. Ninguna
-> de las tres cambia una regla. La 2.9 es la
+> Revisión 2.13 (lo que se precisó al construir M1.2.4) · 24/12/2026. La 2.12 asignó dos detalles a su entrega. La 2.11 corrigió la cita de la clave única. La 2.10 fue de coherencia del documento. Ninguna
+> de esas tres cambia una regla. La 2.9 es la
 > de la protección del historial con todos los decimales y los pendientes con su etapa. La 2.8 definió los costos en 0.00 heredados de M1.1, Año y Ubicación actual, y
 > la ficha de matriz hasta M1.3. La 2.7 precisó que el mismo importe con otra fecha es
 > otro precio. La 2.6 comprobó las citas en el PDF original y precisó el costo
 > cero y las unidades porcentuales. La 2.5 es la de las correcciones de la
-> auditoría de M1.2.3. Las ocho son del 24/12/2026.
+> auditoría de M1.2.3. Las nueve son del 24/12/2026.
 > El análisis partió de `main` en `89ad60d`, sobre el cierre de M1.1 (`e7ff9b7`, bitácora D-050),
 > con la obra en esquema 4. Donde el texto dice «hoy» sin otra fecha, habla de ese momento.
 
@@ -33,6 +33,7 @@
 | 2.10 | 24/12/2026 | Coherencia, sin cambiar reglas: el encabezado dice el estado y el esquema vigentes; §1 y DP‑15 dicen que protege haber tenido más de un precio, como RN‑44; los avisos de §7.7 hablan de usted, como el programa; y las notas de la revisión 2.6 en el Anexo C pasan de C30 a C33 a C34 a C37, porque la bitácora ya usaba C30 a C32 para tres correcciones de M1.2.1 |
 | 2.11 | 24/12/2026 | La clave única sí está en el manual: la pág. 253 dice que «las claves de los recursos son únicas dentro de los catálogos». T10 decía lo contrario (hallazgo F-26, Anexo C, C38). La regla no cambia: hay un catálogo por naturaleza y la clave es única en cada uno (RN‑03, DP‑4). El aviso de §7.7 al abrir una biblioteca como obra dice lo que se puede hacer hoy |
 | 2.12 | 24/12/2026 | Los índices en las listas se asignan a M1.2.4 y editar la nota del historial y ver sus parámetros, a M1.2.5 (§10, bitácora D‑110, `ROADMAP_M1.md`). Ninguna regla cambia |
+| 2.13 | 24/12/2026 | Decisiones del plan de M1.2.4 (bitácora D‑114) y lo que se precisó al construirla (D‑117 a D‑124). Las columnas de cada lista se guardan con la obra: 7 → 8, y la biblioteca se queda en 3 (§8.5). Todo compuesto sin precio dice «por analizar» (RN‑08a). Copiar un recurso arrastrándolo y pegar sin clave entran en M1.2.4 (§10). F5 abre el buscador hasta M1.2.6 (§6.4). «Precio reciente» pasa a M1.2.5 (§7.2) |
 
 ## Índice
 
@@ -925,7 +926,8 @@ Todas [P] salvo marca distinta. Las que vienen de un dictamen llevan [A].
   (D‑079).
 - **RN‑08a** **Costo cero y costo sin capturar [P, D‑087].** Son dos estados distintos
   en la ficha, en la lista, en el archivo y en el historial. Sin capturar: el costo
-  queda vacío y la lista pone «—», o «por analizar» en equipo, auxiliares y matrices. Capturado en cero: se guarda y se muestra como cero en
+  queda vacío y la lista pone «—», o «por analizar» en todo recurso compuesto, sea de la
+  naturaleza que sea, y en el equipo de costo horario (D‑114). Capturado en cero: se guarda y se muestra como cero en
   cualquier naturaleza. El manual no hace esta distinción: sus fichas muestran «0.00» por
   omisión y una moneda no se usa «si una de las dos es cero» (pág. 46). En el cálculo los
   dos dan la parte en 0; la diferencia es que un costo vacío no evalúa su fórmula
@@ -1390,6 +1392,11 @@ menús.
 | Hoja de presupuesto | F5 (a definir en M1.3) | Matrices de la obra y de la biblioteca | Agregar o reemplazar [D p. 65] | M1.3 |
 | Cualquier otra vista | F5 | — | Búsqueda global actual, sin cambio | Sin cambio |
 
+**En M1.2.4** el buscador ya existe con la obra como única fuente. Se abre desde la cinta («En
+catálogos») y el menú contextual, y al aceptar lleva a los recursos marcados en su catálogo.
+F5 sigue siendo la búsqueda global hasta M1.2.6, cuando el buscador traiga recursos de otras
+fuentes (D‑120).
+
 Reglas de la tecla F5:
 
 - **No intercepta la escritura**: si el foco está en un campo de texto, una
@@ -1412,7 +1419,8 @@ flowchart LR
 
 Parámetros [D p. 63–65 más P]: texto; campo (descripción, clave, clave y
 descripción, clave de usuario); posición (cualquier lugar, al inicio); palabras
-(todas, al menos una); fuentes; filtros por naturaleza, subtipo, familia y
+(todas, al menos una; con «al inicio» y «al menos una», el campo empieza con cualquiera de
+ellas [R]); fuentes; filtros por naturaleza, subtipo, familia y
 subfamilia; «incluir inactivos» (apagado por omisión [A DP‑14]; se ven, pero no se
 transfieren, RN‑49); «precio de
 hace más de N días». Los homologados no aparecen. Los resultados muestran la
@@ -1564,6 +1572,9 @@ flowchart LR
 - Ordenar, filtros por columna (D‑035), agrupar por familia, subfamilia,
   naturaleza o proveedor [D p. 66–70]; columnas configurables por catálogo;
   selección múltiple; edición en celda.
+- Las columnas, su orden y su ancho se guardan con la obra; el orden de los renglones, los
+  filtros y los grupos, no (D‑117 y D‑118). «Sin precio reciente», dibujado arriba, llega con
+  los precios en M1.2.5.
 
 ### 7.3 Ficha (alta y modificación)
 
@@ -2539,6 +2550,11 @@ escribe, el archivo recibe la protección la primera vez que se guarda, y hasta 
 la anterior. Es la segunda migración de M1.2.3: el permiso inicial era para una, y Antonio decidió
 conservar las dos (D‑100).
 
+**Obra 7 → 8 (rev. 2.13, D‑118).** Agrega la tabla `resource_column`: lista, orden, columna, visible
+y ancho. No cambia ninguna otra tabla ni dato, y la biblioteca se queda en 3. Solo guarda las
+listas que el usuario cambió; una tabla vacía significa las columnas iniciales. Valen las mismas
+reglas: abrir no escribe, y una versión anterior del programa no abre el archivo ya guardado.
+
 ### 8.6 Restricciones de integridad
 
 | Restricción | Dónde |
@@ -2919,6 +2935,7 @@ siguiente.
 
 ### M1.2.4 · Familias, vista Todos, buscador sobre la obra, filtros y pegado
 
+- **Estado:** construida y en `main`; en revisión de Antonio (`ENTREGA_M1.2.4.md`).
 - **Objetivo:** clasificar y encontrar dentro de la obra.
 - **Incluye:** vista Familias y subfamilias (RN‑29 a RN‑33); cambiar familia en
   lote; vista Todos completa; filtros por familia, subfamilia y naturaleza;
@@ -2930,6 +2947,9 @@ siguiente.
   indicador de compuesto (H‑10), unidad porcentual desde la celda (H‑12), familias de H‑16 y
   unidad sugerida (H‑19). También los índices 1 a 6 como columnas de las listas (A‑01, D‑110) y,
   al inicio, lo escrito que se pierde al pasar a otra nota o fórmula (N‑06, D‑111).
+- **Se agregó con el plan** (D‑114): copiar un recurso arrastrándolo (pág. 253), pegar sin clave
+  (pág. 60), condiciones «comienza con», «acaba con» y «está entre», ordenar por varias columnas
+  y las correcciones F‑07, F‑08, F‑10 a F‑12, F‑18, F‑20, F‑21, F‑23, N‑05 y O‑2.
 - **Afecta:** `desktop/views/catalog.rs`, nuevos `desktop/views/families.rs` y
   `desktop/dialogs/resource_search.rs`, `app/clipboard.rs`, `app/filters.rs`.
 - **Aceptación:** eliminar una familia con recursos los mueve a la elegida y se
