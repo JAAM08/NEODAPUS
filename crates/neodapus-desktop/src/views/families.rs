@@ -85,6 +85,8 @@ fn tree(app: &mut NeoApp, ui: &mut egui::Ui) {
         {
             name = Some((FamilyTarget::New(top), String::new()));
         }
+        // Lo que cambia la familia elegida va junto, en su propio renglón.
+        ui.end_row();
         if button(
             ui,
             Icon::Pencil,

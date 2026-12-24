@@ -143,13 +143,18 @@ const ISO_4217: &str = "AED AFN ALL AMD ANG AOA ARS AUD AWG AZN BAM BBD BDT BGN 
     PGK PHP PKR PLN PYG QAR RON RSD RUB RWF SAR SBD SCR SDG SEK SGD SHP SLE SOS SRD SSP STN SVC SYP SZL THB TJS TMT \
     TND TOP TRY TTD TWD TZS UAH UGX USD UYU UZS VED VES VND VUV WST XAF XCD XCG XOF XPF YER ZAR ZMW ZWG";
 
+/// `true` si es el código de una moneda de ISO 4217, en mayúsculas o minúsculas.
+pub fn is_currency_code(code: &str) -> bool {
+    ISO_4217.split_whitespace().any(|c| c.eq_ignore_ascii_case(code))
+}
+
 /// Primera moneda de una obra que no la dice, ya en mayúsculas y sin espacios. Es
 /// más estricta que [`CurrencySet::check_form`]: después puede no haber forma de
 /// corregirla (D-070), así que «MXM» no se acepta.
 pub fn initial_currency_code(text: &str) -> Result<String, DomainError> {
     let code = text.trim().to_uppercase();
     check_code(&code)?;
-    if ISO_4217.split_whitespace().any(|c| c == code) {
+    if is_currency_code(&code) {
         return Ok(code);
     }
     Err(DomainError::InvalidValue {

@@ -636,9 +636,9 @@ fn filter(app: &mut NeoApp, ctx: &egui::Context) {
             );
             ui.end_row();
             ui.label("Condición");
-            egui::ComboBox::from_id_salt("filter_op").selected_text(d.op.label()).show_ui(ui, |ui| {
+            egui::ComboBox::from_id_salt("filter_op").selected_text(d.op.sheet_label()).show_ui(ui, |ui| {
                 for op in FilterOp::ALL {
-                    ui.selectable_value(&mut d.op, op, op.label());
+                    ui.selectable_value(&mut d.op, op, op.sheet_label());
                 }
             });
             ui.end_row();

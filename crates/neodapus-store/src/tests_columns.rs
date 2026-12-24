@@ -1,7 +1,7 @@
 //! Columnas de las listas de recursos (esquema 8, M1.2.4): se guardan con la obra, y
 //! llegar a ese esquema no cambia nada más.
 
-use neodapus_app::{Command, ProjectStore, Session};
+use neodapus_app::{Command, ProjectDocument, ProjectStore, Session};
 use neodapus_domain::*;
 
 use crate::SqliteStore;
@@ -113,6 +113,36 @@ fn altered_columns_are_refused_with_the_reason() {
         let e = SqliteStore.load(&copy).unwrap_err().0;
         assert!(e.contains(reason), "{sql}: {e}");
     }
+}
+
+/// P‑22: el acomodo dañado no deja fuera la obra. Se abre con el inicial y un aviso, el
+/// archivo queda byte por byte igual y los precios son los mismos; con un precio dañado
+/// sigue sin abrir.
+#[test]
+fn damaged_columns_open_with_the_initial_ones_and_a_notice() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("alterada.neodapus");
+    let mut doc = neodapus_app::demo::demo_document();
+    doc.resource_columns.set(MATERIALS, arranged(MATERIALS)).unwrap();
+    SqliteStore.save(&path, &doc).unwrap();
+    external(&path).execute_batch("UPDATE resource_column SET key = 'inventada' WHERE key = 'unidad'").unwrap();
+    let bytes = std::fs::read(&path).unwrap();
+    let mut s = Session::open(&SqliteStore, &path).unwrap();
+    assert_eq!(s.doc().resource_columns, ResourceColumns::default());
+    assert!(!s.is_dirty() && s.notices().iter().any(|n| n.contains("inventada")), "{:?}", s.notices());
+    let same = ProjectDocument { resource_columns: ResourceColumns::default(), ..doc.clone() };
+    assert_eq!(s.doc(), &same);
+    assert_eq!(std::fs::read(&path).unwrap(), bytes, "abrir no escribe");
+    // Acomodar las columnas y guardar lo corrige.
+    let columns = arranged(MATERIALS);
+    s.execute(Command::SetResourceColumns { list: MATERIALS, columns }).unwrap();
+    s.save(&SqliteStore).unwrap();
+    assert_eq!(SqliteStore.load(&path).unwrap(), doc);
+    // Con las columnas y además un precio dañados, sigue sin abrir.
+    let sql =
+        "UPDATE resource_column SET list = 'otra'; UPDATE resource SET cost_national = 'x' WHERE code = 'MAT-001'";
+    tamper(&path, sql);
+    assert!(Session::open(&SqliteStore, &path).is_err(), "lo demás se comprueba igual");
 }
 
 /// Eliminar una familia con recursos los mueve, y se deshace igual después de guardar.

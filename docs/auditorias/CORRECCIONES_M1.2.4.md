@@ -1,0 +1,434 @@
+# Correcciones de la auditoría de M1.2.4
+
+> **M1.2.4 sigue abierta.** Este documento es la evidencia para revisarla; no la cierra ni la aprueba.
+> Encargo de Antonio del 24/12/2026, 20:21 UTC. La auditoría se hizo sobre `efec393`; las correcciones parten de
+> `aaa1398`. Las páginas son las impresas del manual de OPUS. «aud.» son las pruebas que escribió la auditoría.
+
+## Resumen
+
+- **22 defectos de la auditoría:** 4 críticos, 5 altos, 8 medios y 5 bajos. Los diez del encargo, A a J, están
+  entre ellos. 21 están corregidos; el otro, P‑23, era una prueba que faltaba y ya está. Ninguno se quitó ni se
+  reclasificó.
+- **5 más que salieron al corregir** (C‑01 a C‑05) **y 6 detalles de pantalla** (V‑01 a V‑06): corregidos.
+- Los defectos se reprodujeron antes de corregir: 11 de las 12 primeras pruebas nuevas fallaban y otra cerraba
+  el programa. De las 34 de la auditoría, `hallazgos.md` dice cuáles fallaban.
+- **Queda por comprobar** lo que no se puede automatizar, sobre todo Excel abierto en Windows (§5).
+- **Tres preguntas para Antonio** en §6.
+
+## 1. Inventario
+
+La gravedad es la que puso la auditoría.
+
+### De la auditoría
+
+#### P-01 · Una celda o un renglón vacío recorre los costos a otro recurso
+
+- **Severidad:** crítico · punto A del encargo
+- **Dónde:** `crates/neodapus-app/src/clipboard.rs (split_table, 309) y crates/neodapus-app/src/resource_paste.rs (plan, 382; read_row, 514)`
+- **Cómo se reproduce:** Elegir la celda Costo nacional de MAT-003 y pegar «10.00», renglón vacío, «30.00». También con encabezado, con el vacío al principio, con dos columnas y con LF o CRLF. Se repitió con una copia real desde una hoja de cálculo.
+- **Qué pasaba:** MAT-003 queda en 10 y MAT-004 en 30. El 30 era de MAT-005. La vista previa numera los renglones 1 y 3, pero no dice el recurso.
+- **Qué debe pasar:** MAT-003 = 10, MAT-004 sin cambio, MAT-005 = 30. Los vacíos del final no cuentan.
+- **Causa:** split_table quita los renglones sin datos y el pegado sin clave reparte por la posición que queda en la lista ya filtrada, no por el número de renglón original.
+- **Corrección:** `split_rows` conserva los renglones vacíos con su número y solo quita los del final. El plan reparte por ese número. Un renglón vacío se cuenta aparte y no toca a nadie.
+- **Pruebas:** aud. `p01_*` (5) · `a_empty_cells_keep_their_place` · `a_block_without_code_lands_cell_by_cell` · u173
+
+#### P-02 · La moneda y otras palabras del encabezado se ignoran
+
+- **Severidad:** crítico · punto B del encargo
+- **Dónde:** `crates/neodapus-app/src/resource_paste.rs (Target::from_header, 91)`
+- **Cómo se reproduce:** Pegar «Clave / Costo USD» con MAT-003 y 10. Igual con Costo EUR, Costo CAD, Costo nacional USD, Costo extranjero EUR o MXN. También «CLAVE / PRECIO IVA / PRECIO» con 116 y 100, y «CLAVE SAT / CLAVE».
+- **Qué pasaba:** 10 dólares entran como 10 pesos. Costo extranjero EUR entra como dólares. Con PRECIO IVA antes de PRECIO se guarda 116 en vez de 100; PRECIO ANT guarda el precio anterior. CLAVE SAT se toma como la clave y da de alta recursos repetidos.
+- **Qué debe pasar:** Se acepta solo la moneda configurada en la obra para esa columna. Con cualquier otra, el importe no entra hasta que se diga qué hacer. «PRECIO IVA», «PRECIO ANT» y «CLAVE SAT» no son PRECIO ni CLAVE.
+- **Causa:** Se quita cualquier palabra final de tres mayúsculas antes de buscar el nombre, sin comparar contra las monedas de la obra.
+- **Corrección:** `read_heading` separa la moneda y la compara con las de la obra. Con otra moneda el pegado se detiene y dice cuál es, aunque la columna se elija a mano. «PRECIO IVA», «PRECIO ANT» y «CLAVE SAT» ya no se confunden. No se ofrece conversión.
+- **Pruebas:** aud. `p02_*` (5) · `b_a_foreign_header_never_lands_on_the_national_cost` · `a_currency_cannot_be_forced_by_hand` · u177
+
+#### P-03 · Al copiar con encabezados se pierde la moneda
+
+- **Severidad:** crítico · punto C del encargo
+- **Dónde:** `crates/neodapus-app/src/resource_paste.rs (to_tsv, 27)`
+- **Cómo se reproduce:** Copiar con encabezados MAT-009 (US$42.00) y pegarlo en una obra cuya moneda extranjera es EUR.
+- **Qué pasaba:** El encabezado sale «Costo extranjero», sin moneda, y los 42 dólares quedan como 42 euros.
+- **Qué debe pasar:** El encabezado dice la moneda (Costo extranjero USD, Costo nacional MXN) y la otra obra no acepta el importe si su moneda no coincide.
+- **Causa:** Los encabezados se escriben con el nombre genérico de la columna y no con el título que lleva la moneda.
+- **Corrección:** La copia escribe el título con su moneda. NEODAPUS recuerda además columnas y monedas de lo último que copió, para la copia sin encabezados.
+- **Pruebas:** aud. `p03_*` (2) · `c_what_is_copied_says_its_currency` · `a_copy_without_headers_remembers_its_currencies` · u155 y u180
+
+#### P-05 · Claves numéricas pegadas sin encabezado entran como precios
+
+- **Severidad:** crítico
+- **Dónde:** `crates/neodapus-app/src/resource_paste.rs (by_order, 251)`
+- **Cómo se reproduce:** Pulsar un costo de MAT-003 y pegar «1001 / Cemento gris / saco / 250» y «1002 / Arena / m3 / 380».
+- **Qué pasaba:** MAT-003 queda con costo nacional 1001 y costo extranjero 250; MAT-004 con 1002 y 380. Descripción y unidad quedan en «(no usar)».
+- **Qué debe pasar:** Ningún importe entra a una columna que no le corresponde. Si el bloque no cabe desde la celda pulsada, no se propone nada hasta que se diga qué es cada columna.
+- **Causa:** La misma de P-04: los números se acomodan en la siguiente columna que acepta números.
+- **Corrección:** Si el bloque no cabe desde la celda elegida o parece traer clave, se pregunta y no se aplica nada hasta contestar.
+- **Pruebas:** aud. `p05_*` · `d_codes_that_are_numbers_are_never_a_cost` · `what_cannot_be_known_is_asked` · u176
+
+#### P-04 · Pegar varias columnas no empieza en la celda pulsada
+
+- **Severidad:** alto · punto D del encargo
+- **Dónde:** `crates/neodapus-app/src/resource_paste.rs (by_order, 251)`
+- **Cómo se reproduce:** Pulsar Descripción de MAT-003 y pegar «Grava nueva / ton» y «Varilla nueva / kg». Igual desde Unidad, desde Familia y con una descripción que es número (3/4).
+- **Qué pasaba:** El primer dato cae en Clave: se rechaza o se intenta un alta. Desde Costos, Fecha e Índices sí empieza bien. Las columnas que sobran quedan en «(no usar)» sin aviso.
+- **Qué debe pasar:** El primer dato va a la celda pulsada y los demás siguen el orden de la vista, sin saltar columnas para buscar otro destino. Si sobran columnas, se dice.
+- **Causa:** La celda pulsada solo se respeta si se pega una columna o si los datos son números o fechas; además el reparto salta las columnas que «no admiten» el dato.
+- **Corrección:** Sin clave, el bloque empieza en la celda elegida y sigue el orden de la vista sin saltar columnas. Lo que no cabe se dice.
+- **Pruebas:** aud. `p04_*` (4) · `d_a_block_without_code_starts_in_the_clicked_column` · `a_block_without_code_lands_cell_by_cell` · u174
+
+#### P-06 · Un renglón de datos se toma por encabezado
+
+- **Severidad:** alto · punto E del encargo
+- **Dónde:** `crates/neodapus-app/src/resource_paste.rs (Setup::new, 192)`
+- **Cómo se reproduce:** Pegar «MAT-001 / Unidad» y «MAT-002 / pza».
+- **Qué pasaba:** El primer renglón se descarta como encabezado.
+- **Qué debe pasar:** Un renglón dudoso se conserva como dato y la vista previa pide confirmar.
+- **Causa:** Basta con reconocer la mitad de las celdas del primer renglón.
+- **Corrección:** Un primer renglón dudoso se conserva como dato y se pregunta «son encabezados» o «son datos». «Pegar» queda apagado mientras tanto.
+- **Pruebas:** aud. `p06_*` · `e_a_row_of_data_is_not_a_header` · u175
+
+#### P-07 · Un solo dato inválido cambia el destino de toda la columna
+
+- **Severidad:** alto · punto F del encargo
+- **Dónde:** `crates/neodapus-app/src/resource_paste.rs (shape_of, 150; by_order, 251)`
+- **Cómo se reproduce:** Pulsar Costo nacional y pegar «10.00», «N/A», «12.00». También «MAT-003 / Grava / m3 / 10.00» con un N/A en otro renglón.
+- **Qué pasaba:** Una columna: todo queda en «(no usar)» y no entra nada. Cuatro columnas: los costos pasan a Familia y, con «crear las familias que faltan», se crean familias llamadas «10.00» y «12.00».
+- **Qué debe pasar:** Entran 10 y 12 en su recurso y N/A se rechaza como costo inválido.
+- **Causa:** La columna se clasifica con todos sus valores; uno que no sea número la convierte en texto.
+- **Corrección:** Cada columna se reconoce por la mayoría de sus datos. El dato malo se rechaza en su renglón.
+- **Pruebas:** aud. `p07_*` (3) · `f_one_bad_cell_does_not_move_its_column` · `amounts_are_read_exactly_or_not_at_all`
+
+#### P-15 · Ordenar una lista puede cerrar el programa
+
+- **Severidad:** alto
+- **Dónde:** `crates/neodapus-app/src/resource_list.rs (compare, 261 a 278)`
+- **Cómo se reproduce:** Ordenar por Descripción con textos que solo cambian en mayúsculas y en ceros a la izquierda: Tubo 1, tubo 1, Tubo 01, tubo 01.
+- **Qué pasaba:** El programa se cierra en 28 de 60 listas de prueba. Con 200 recursos y 4 parecidos, 4 de cada 200; en 500 con 20 parecidos, 112 de 200. Se vio en la ventana.
+- **Qué debe pasar:** Nunca se cierra y el orden siempre es el mismo.
+- **Causa:** La comparación no es un orden total: da iguales a dos textos que frente a un tercero quedan en lados distintos.
+- **Corrección:** Los textos se comparan con un orden total (`natural_reading`); los empates se resuelven por la clave.
+- **Pruebas:** aud. `p15_*` · u181, con 200 textos casi iguales
+
+#### P-19 · La vista previa sin clave no dice a qué recurso va cada renglón
+
+- **Severidad:** alto
+- **Dónde:** `crates/neodapus-desktop/src/dialogs/resource_paste.rs (table, 166)`
+- **Cómo se reproduce:** Cualquier pegado sin clave.
+- **Qué pasaba:** Se ven el número de renglón, «Cambia costo nacional» y el dato. No se ven la clave ni la descripción del recurso.
+- **Qué debe pasar:** Cada renglón dice clave y descripción del recurso destino, como lo pedía el plan aprobado.
+- **Causa:** El dato existe en el plan (PlanRow.label) y la ventana no lo dibuja.
+- **Corrección:** La vista previa dice en cada renglón a qué recurso va, qué dato cambia y cómo queda.
+- **Pruebas:** aud. `p19_*` · u173, u174 y u179
+
+#### P-08 · No se puede pegar solo Compuesto o solo Subtipo
+
+- **Severidad:** medio · punto G del encargo
+- **Dónde:** `crates/neodapus-app/src/resource_paste.rs (Setup::check, 230)`
+- **Cómo se reproduce:** Pegar «Compuesto / +» sobre MAT-003, o «Subtipo / Renta» sobre EQ-001.
+- **Qué pasaba:** «Diga qué dato es al menos una columna.» Junto con otros datos sí funciona, en altas y en existentes.
+- **Qué debe pasar:** Se aplica, porque la vista previa ofrece esos destinos.
+- **Causa:** check exige al menos una columna de tipo Cell.
+- **Corrección:** `check` acepta Compuesto y Subtipo como datos.
+- **Pruebas:** aud. `p08_*` (2) · `g_compound_or_subkind_alone_can_be_pasted` · `compuesto_y_subtipo_con_otros`
+
+#### P-09 · Pasar de unidad ordinaria a porcentual por pegado no se puede
+
+- **Severidad:** medio · punto H del encargo
+- **Dónde:** `crates/neodapus-app/src/resource_paste.rs (read_row, 514); crates/neodapus-domain/src/resource.rs (640)`
+- **Cómo se reproduce:** Pegar «Clave / Unidad» con «MAT-003 / (%)mo».
+- **Qué pasaba:** Se rechaza porque el recurso conserva su costo, y no hay forma de resolverlo desde el pegado. El sentido contrario sí funciona: pide costo y lo acepta. Un importe con unidad porcentual se rechaza bien.
+- **Qué debe pasar:** El cambio quita el costo, lo registra en el historial, la vista previa lo dice y deshacer regresa todo.
+- **Causa:** Una celda vacía nunca quita un costo y falta la excepción para este cambio de unidad (H-12).
+- **Corrección:** El cambio quita el costo, lo anota en el historial, lo avisa antes y se deshace. Una celda vacía sigue sin borrar nada en los demás casos.
+- **Pruebas:** aud. `p09_*` (2) · `h_from_ordinary_to_percentage_the_cost_leaves_on_the_record` · `de_porcentual_a_ordinaria` · u178
+
+#### P-11 · «Distinto de» y «no contiene» tratan distinto a los que no tienen el dato
+
+- **Severidad:** medio
+- **Dónde:** `crates/neodapus-app/src/filters.rs (FilterOp::NotEquals, 186 y 245)`
+- **Cómo se reproduce:** En la obra de demostración (22 recursos): Costo nacional distinto de 999999, y Subfamilia distinta de «zz».
+- **Qué pasaba:** Con el costo salen 15: faltan los 7 sin costo. Con la subfamilia salen los 22, aunque ninguno tiene. En números y fechas, «no contiene» no da ninguno.
+- **Qué debe pasar:** «Distinto de» y «no contiene» enseñan también los que no tienen el dato, en todas las columnas.
+- **Causa:** Un texto que falta se compara como cadena vacía; un número o una fecha que falta se excluye.
+- **Corrección:** Los que no tienen el dato también salen con «distinto de» y «no contiene», en todas las columnas (decisión de Antonio, D‑128).
+- **Pruebas:** aud. `p11_*` · `negaciones_y_vacios` · `filtros_y_o`
+
+#### P-12 · Un renglón rechazado aparta la clave del renglón bueno
+
+- **Severidad:** medio
+- **Dónde:** `crates/neodapus-app/src/resource_paste.rs (read_row, 546)`
+- **Cómo se reproduce:** Pegar N-1 con costo «mal» y abajo N-1 con costo 10.
+- **Qué pasaba:** Se rechazan los dos: el segundo por «clave repetida».
+- **Qué debe pasar:** El primero se rechaza y el segundo entra.
+- **Causa:** La clave se anota como usada antes de validar el renglón.
+- **Corrección:** La clave se aparta solo si el renglón entra.
+- **Pruebas:** aud. `p12_*` · `a_rejected_row_does_not_reserve_the_code`
+
+#### P-14 · Deshacer se atora después de pegar con familia nueva
+
+- **Severidad:** medio
+- **Dónde:** `crates/neodapus-app/src/command.rs (AddFamily y su inverso RemoveFamily, 534 a 548)`
+- **Cómo se reproduce:** Pegar un alta con familia nueva, guardar, cambiarle el precio, guardar y deshacer tres veces.
+- **Qué pasaba:** El segundo deshacer falla: la familia «tiene 1 recurso(s)». Tampoco se puede deshacer nada anterior.
+- **Qué debe pasar:** Se deshace todo lo posible y lo anterior sigue disponible.
+- **Causa:** El recurso con dos precios guardados se desactiva en vez de eliminarse (regla aprobada) y sigue ocupando la familia que el deshacer intenta quitar.
+- **Corrección:** Al deshacer, la familia que usa un recurso desactivado se queda y se avisa; lo anterior se sigue pudiendo deshacer. La regla de desactivar no cambió.
+- **Pruebas:** aud. `p14_*` · `undo_goes_all_the_way_back_after_saving` · `undo_never_gets_stuck` (150 secuencias al azar)
+
+#### P-16 · Copiar arrastrando recursos con claves de 30 caracteres puede cerrar el programa
+
+- **Severidad:** medio
+- **Dónde:** `crates/neodapus-app/src/resources.rs (consecutive_code, 588)`
+- **Cómo se reproduce:** Arrastrar para copiar 12 recursos con claves TUBO-CONDUIT-PG-GALVANIZADO-88 a -99.
+- **Qué pasaba:** El programa se cierra. Es raro: exige claves del largo máximo y muy parecidas.
+- **Qué debe pasar:** Encuentra una clave libre o dice que no pudo.
+- **Causa:** La función se llama a sí misma sin fin cuando la clave siguiente se recorta a una ya ocupada.
+- **Corrección:** La clave consecutiva se busca con un ciclo que siempre termina.
+- **Pruebas:** aud. `p16_*` · `copying_long_codes_always_ends` · u184
+
+#### P-20 · El equipo de renta sin costo dice «por analizar»
+
+- **Severidad:** medio · punto I del encargo
+- **Dónde:** `crates/neodapus-desktop/src/views/catalog.rs (cost_cell, 36)`
+- **Cómo se reproduce:** Ver la celda de costo por subtipo, compuesto y precio (sin capturar, cero y 12.50).
+- **Qué pasaba:** Renta simple sin precio: «por analizar». Auxiliar simple sin precio: «por analizar». Todo lo demás es correcto; el cero y el importe se ven bien en los diez casos.
+- **Qué debe pasar:** Costo horario y todo compuesto: «por analizar». Lo demás sin costo: «—».
+- **Causa:** La condición usaba la naturaleza Equipo o Auxiliar y no el subtipo ni si es compuesto.
+- **Corrección:** La celda usa el subtipo: «por analizar» en compuestos y costo horario; «—» en los demás. Es lo que ya decía RN‑08a.
+- **Pruebas:** `punto_i_por_analizar_segun_subtipo` (subtipo, compuesto y simple; sin capturar, cero y con costo)
+
+#### P-21 · Copiar sin encabezados y pegar en una vista muy reacomodada mueve columnas
+
+- **Severidad:** medio · punto D del encargo
+- **Dónde:** `crates/neodapus-app/src/resource_paste.rs (by_order, 251)`
+- **Cómo se reproduce:** Ocultar y cambiar de lugar varias columnas, copiar con Ctrl+C y pegar en la misma vista.
+- **Qué pasaba:** En 61 de 600 vistas al azar el pegado propone cambios (por ejemplo, Costo final en Costo extranjero). Con las columnas de fábrica, o con una sola movida u oculta, no cambia nada. Con encabezados, 600 de 600 bien.
+- **Qué debe pasar:** Pegar la propia copia en la misma vista no cambia nada.
+- **Causa:** La misma de P-04.
+- **Corrección:** La copia recordada se reconoce entera, con las columnas que tenía.
+- **Pruebas:** `copia_en_la_misma_vista` (600 vistas al azar) · `copia_sin_encabezados_con_una_columna_movida`
+
+#### P-10 · El filtro dice «está vacío (o es cero)» y un cero no sale
+
+- **Severidad:** bajo · punto J del encargo
+- **Dónde:** `crates/neodapus-app/src/filters.rs (FilterOp::label)`
+- **Cómo se reproduce:** Filtrar Costo nacional con esa condición y un recurso con costo 0.
+- **Qué pasaba:** El recurso con costo cero no aparece. El filtro trabaja bien; el texto no.
+- **Qué debe pasar:** «está vacío» en las listas de recursos.
+- **Causa:** Texto compartido con el filtro del presupuesto.
+- **Corrección:** En las listas dice «está vacío». La hoja conserva su texto, porque ahí el cero sí cuenta como vacío.
+- **Pruebas:** aud. `p10_*` · app `a_resource_being_edited_stays_and_a_zero_cost_is_not_empty`
+
+#### P-13 · Se crea la familia de un renglón rechazado
+
+- **Severidad:** bajo
+- **Dónde:** `crates/neodapus-app/src/resource_paste.rs (drop_unused_families, 470)`
+- **Cómo se reproduce:** Con «crear las familias que faltan»: A-1 con costo «mal» y familia Fantasma, A-2 bueno y familia Real.
+- **Qué pasaba:** Se crean Fantasma y Real.
+- **Qué debe pasar:** Solo Real.
+- **Causa:** Solo se quitan las familias sin uso que quedaron al final de la lista de cambios.
+- **Corrección:** Solo se crean las familias de los renglones que entran.
+- **Pruebas:** aud. `p13_*` · u156 y u157
+
+#### P-18 · Una descripción de varios renglones cambia al copiarla y pegarla
+
+- **Severidad:** bajo
+- **Dónde:** `crates/neodapus-app/src/resource_paste.rs (to_tsv, 27)`
+- **Cómo se reproduce:** Copiar y pegar en la misma obra un recurso con salto de línea en la descripción.
+- **Qué pasaba:** Los renglones se unen con un espacio. La vista previa lo marca como cambio.
+- **Qué debe pasar:** Copiar y pegar lo mismo no cambia nada, o el diseño dice que las descripciones van en un renglón.
+- **Causa:** La copia cambia los saltos de línea por espacios.
+- **Corrección:** La copia guarda los saltos de renglón entre comillas, como Excel.
+- **Pruebas:** aud. `p18_*` · `celdas_con_saltos_y_comillas`
+
+#### P-22 · Una falla en la tabla de columnas impide abrir toda la obra
+
+- **Severidad:** bajo
+- **Dónde:** `crates/neodapus-store (lectura del esquema 8)`
+- **Cómo se reproduce:** Alterar a mano solo la tabla que guarda el acomodo de columnas.
+- **Qué pasaba:** La obra no abre y se dice el motivo. El archivo no cambia.
+- **Qué debe pasar:** Es seguro, pero esa tabla solo guarda la apariencia. Conviene abrir con las columnas de fábrica y avisar.
+- **Causa:** Se trata igual que a las tablas con precios.
+- **Corrección:** Si solo está dañada esa tabla, la obra abre con las columnas iniciales y avisa. El archivo no cambia al abrir. Las tablas con precios se revisan igual.
+- **Pruebas:** store `damaged_columns_open_with_the_initial_ones_and_a_notice`
+
+#### P-23 · Faltaba una prueba sobre la copia de un recurso inactivo
+
+- **Severidad:** bajo
+- **Dónde:** `crates/neodapus-app/src/resources.rs (duplicate)`
+- **Cómo se reproduce:** Cambiar esa línea a propósito y correr las pruebas del repositorio.
+- **Qué pasaba:** Ninguna prueba lo detecta. Los otros 19 errores puestos a propósito sí se detectan.
+- **Qué debe pasar:** Una prueba que falle si cambia el estado de la copia.
+- **Causa:** Cobertura.
+- **Corrección:** Se agregó la prueba. El título de la auditoría dice lo contrario de lo que hace el programa: la copia queda **activa**, porque es un recurso nuevo (D‑122). No se cambió; ver «Preguntas para Antonio».
+- **Pruebas:** `the_copy_of_an_inactive_resource_is_active`
+
+
+### Encontrados al corregir
+
+#### C-01 · Con varios recursos elegidos, los datos pasaban a otros
+
+- **Severidad:** alto
+- **Dónde:** `neodapus-desktop/src/app.rs (paste_resources)`
+- **Cómo se reproduce:** elegir MAT‑002 y MAT‑005, y pegar dos costos sin clave.
+- **Qué pasaba:** iban del último pulsado hacia abajo, a recursos que no estaban elegidos.
+- **Qué debe pasar:** van solo a los elegidos que se ven, en su orden; lo que sobra se rechaza.
+- **Causa:** solo se tomaba en cuenta el recurso activo, no la selección.
+- **Corrección:** `resource_paste::targets`.
+- **Pruebas:** `the_selection_decides_the_resources` · u179
+
+#### C-02 · Una clave repetida desde M1.1 se pegaba en el primer recurso que la tuviera
+
+- **Severidad:** medio
+- **Dónde:** `neodapus-app/src/resource_paste.rs (find)`
+- **Cómo se reproduce:** en una obra de M1.1 con dos materiales de la misma clave, pegar un costo con esa clave.
+- **Qué pasaba:** cambiaba uno de los dos sin decirlo.
+- **Qué debe pasar:** se rechaza y se dice que la clave está repetida.
+- **Causa:** la búsqueda devolvía el primero.
+- **Corrección:** `with_code` devuelve todos; con más de uno el renglón se rechaza.
+- **Pruebas:** `a_code_repeated_since_m11_is_not_guessed`
+
+#### C-03 a C-05 · Tres de pantalla, vistos en las capturas
+
+- **Severidad:** bajo
+- **C-03:** la flecha de «465 → 10» no existe en la letra del programa y salía un cuadro. Ahora dice «de 465 MXN a 10 MXN».
+- **C-04:** la lista para elegir qué es cada columna no enseñaba todas las opciones. Ahora caben. u177
+- **C-05:** al sobrar datos con varios elegidos, el motivo hablaba de un solo elegido. Se corrigió el texto.
+
+### Detalles de pantalla
+
+| Id | Corrección | Prueba |
+|---|---|---|
+| V-01 | Es P‑19: la vista previa dice a qué recurso va cada renglón | u173 |
+| V-02 | Los dos cuadros de «está entre» tienen el mismo ancho | u182 |
+| V-03 | «Quitar todas» va junto a «Agregar condición» | u182 |
+| V-04 | «1 nuevo y 1 con cambios» | u157 |
+| V-05 | Renombrar, Fusionar y Eliminar van en el mismo renglón | u183 |
+| V-06 | «Acerca de» explica que el número interno de versión cambia al cerrar la etapa. El número no cambió | Sin prueba propia: solo es texto |
+
+## 2. Pruebas que se corrieron
+
+En el equipo de desarrollo, Linux, con el código que se sube:
+
+| Qué | Resultado |
+|---|---|
+| Formato y Clippy con `-D warnings` | Sin avisos |
+| Suite completa | **497 pasan, 0 fallan** (antes 420) |
+| Prueba de uso, con ratón, teclado y portapapeles | **361 de 361** (antes 341) |
+| Recorrido de pantallas | 87 de 87 |
+| Mini Súper | Cuadra al centavo |
+
+La corrida de GitHub en Linux y Windows sobre el commit que se sube se anota en el informe que se entrega a
+Antonio: su número no existe hasta que se sube.
+
+**Pruebas nuevas,** en `crates/neodapus-store/tests/`. Trabajan sobre un archivo real y comparan contra
+resultados escritos a mano o llevados aparte, no contra el código que prueban:
+
+| Archivo | Pruebas | Qué comprueba |
+|---|---|---|
+| `auditoria_hallazgos.rs` | 34 | Las de la auditoría, una o más por hallazgo |
+| `auditoria_copias.rs` | 8 | Copiar y pegar en 600 vistas reacomodadas, comillas, inactivos y homologados |
+| `auditoria_listas.rs` | 6 | Filtros y buscador contra una consulta de referencia, choques entre dos sesiones, fórmulas |
+| `auditoria_matriz.rs` | 1 | 4 000 tablas al azar con encabezado, contra una hoja calculada aparte |
+| `pegado_matriz.rs` | 1 | La matriz de casos de abajo |
+| `pegado_recursos.rs` | 22 | A a H uno por uno; 3 000 bloques sin clave al azar, revisados celda por celda |
+| `todo_junto.rs` | 3 | 120 obras con 40 cambios al azar cada una: solo cambia lo que se pidió; deshacer, rehacer, guardar y abrir |
+
+**La matriz del pegado,** 1 296 combinaciones, todas:
+
+| Qué se combina | Variantes |
+|---|---|
+| Encabezado y moneda | Sin encabezado; «Costo nacional MXN»; «Costo MXN»; «Costo» sin moneda; costo nacional en euros; costo extranjero en euros |
+| Clave | Con ella, mezclando recursos nuevos y existentes; sin ella, desde la celda elegida |
+| Renglones vacíos en medio | 0, 1 y 2, y siempre uno al final |
+| Columnas | De fábrica, movidas y con la descripción oculta; familia y subfamilia van vacías |
+| Unidad | Igual, otra, porcentual sin importe, porcentual con importe |
+| Errores | Ninguno, uno y dos |
+
+852 se aplicaron, 432 se detuvieron por los euros y en 12 no había ningún renglón bueno. En cada una se revisa qué
+recurso recibió cada dato, qué campo cambió, el importe y su moneda, los renglones rechazados, el historial, y que
+deshacer y rehacer regresan lo mismo. Una de cada siete, además, se guarda y se vuelve a abrir.
+
+La prueba al azar es otra: 3 000 bloques sin clave sobre vistas cualesquiera. 2 028 se aplicaron, 239 no cambiaban
+nada, 151 terminaron en pregunta y los demás traían la clave dentro, que es otro caso.
+
+**Cambios a pruebas que ya existían.** Ninguna se quitó.
+
+- Dos de la auditoría se ajustaron: una buscaba un renglón por su posición, y ahora los vacíos cuentan; otra
+  esperaba lo contrario de lo que Antonio decidió después para «distinto de».
+- Una comparaba el texto del motivo de C‑05, y el paso u155 de la prueba de uso esperaba los encabezados sin
+  moneda. El paso u158 contesta ahora la pregunta de dónde empieza el bloque. A las demás solo se les cambió la
+  forma de llamar al pegado, no lo que esperan.
+- `columns_are_recognized_by_header_or_by_order` **no se cambió,** aunque la auditoría lo proponía. Prueba una
+  tabla que empieza por la clave y sin celda elegida. El punto D trata de pegar **sin clave desde una celda**, y
+  eso ya se respeta. Además, P‑07 espera lo mismo que ella.
+
+## 3. Qué se revisó y qué no
+
+«Comprobado» quiere decir que se corrió y se comparó el resultado, no que se leyó el código.
+
+| Área | Comprobado | No se comprobó |
+|---|---|---|
+| Portapapeles y pegado | Vacíos, LF y CRLF, comillas, encabezados repetidos y desconocidos, columnas ocultas y movidas, selección múltiple, inactivos, homologados, claves repetidas, familias, subtipos, porcentuales, fechas, signo, miles y precisión máxima | Excel abierto en Windows, con otro idioma o separador decimal |
+| Costos | Que editar, pegar, copiar, mover de familia, guardar o abrir no cambie otro costo ni moneda; cero y sin capturar; historial y origen; fórmulas al pegar | Una obra real grande con precios en dos monedas |
+| Listas y filtros | Todas las condiciones contra una consulta de referencia, Y / O, orden de textos casi iguales, grupos, y que mirar no cambia nada | — |
+| Acciones sobre varios | Eliminar, desactivar, copiar, cambiar de familia y arrastrar solo toman lo que se ve (u87, u88 y u185) | — |
+| Familias | Agregar, renombrar, fusionar con subfamilias del mismo nombre, eliminar, deshacer, guardar y abrir, dos sesiones | — |
+| Columnas | Mover, ocultar, restablecer, guardar, obras de esquemas 1 a 7, tabla dañada, dos sesiones | — |
+| Buscador | Contra una consulta de referencia: palabras, inicio, acentos, ñ, naturaleza, subtipo, familia, estado | — |
+
+## 4. Paridad con OPUS
+
+**El pegado no es la importación de Excel del manual.** Son dos herramientas distintas:
+
+| | Pegar, pág. 60 | Importar de Excel, págs. 127 y 128 |
+|---|---|---|
+| Qué toma | Lo que se copió | Una hoja: renglón de inicio y de fin, y una celda por cada campo |
+| Actualizar los que existen | Sí, con vista previa | Solo con «confirmar actualización», y si coinciden unidad y tipo |
+| Campos | Los de la vista | Además peso, origen y proveedor; también matrices |
+| En NEODAPUS | Implementado | **No está.** Es de M1.9 (Liga Office) |
+
+| Función | Manual | Estado | Etapa |
+|---|---|---|---|
+| Copiar y pegar en los catálogos | Pág. 60 | Implementado; se agregan la vista previa y la revisión de moneda [P] | M1.2.4 |
+| Familias: agregar, eliminar, cambiar a varios | Págs. 116, 117 y 119 | Implementado; renombrar y fusionar son propios [P] | M1.2.4 |
+| Ordenar, agrupar y buscar en la vista | Págs. 66 y 67 | Implementado | M1.2.4 |
+| Copiar un recurso arrastrándolo | Pág. 253 | Implementado | M1.2.4 |
+| Editor de filtros | Págs. 68 a 70 | **Parcial:** sin grupos de condiciones dentro de otros | Revisión de la interfaz (D‑114) |
+| Formato de columnas | Págs. 32, 33 y 35 | **Parcial:** no se carga de otra obra | Revisión de la interfaz (D‑114) |
+| Buscador de recursos | Págs. 62 a 65 | **Parcial:** solo la obra; F5 no lo abre | M1.2.6 (D‑120) |
+| Proveedor en las listas; «precio reciente» | Págs. 66 a 70 | **Diferido** | M1.2.5 |
+| Importar de Excel | Págs. 127 y 128 | **Fuera de M1.2.4** | M1.9 |
+| Vínculo vivo con Excel (S‑06) | Págs. 122 a 125 | **Fuera de M1.2.4** | Decide Antonio |
+| Factor de demanda y salario tabulado (S‑02); costo horario en la lista (S‑03) | Pág. 10 | **Fuera de M1.2.4** | Propuesta: M1.4 y M1.5 |
+
+Contra el manual, lo que era defecto de M1.2.4 es lo de §1; ninguna diferencia de esta tabla se corrigió
+adelantando otra etapa.
+
+## 5. Cierre técnico
+
+**Qué fallaba de fondo.** El pegado adivinaba: quitaba renglones vacíos, ignoraba la moneda, y buscaba otra columna
+cuando un dato no cabía. Ahora conserva la posición, compara la moneda y, si no puede saber, pregunta y no aplica.
+
+**Riesgos que quedan**
+
+1. **Sin encabezados, desde Excel, no se sabe la moneda ni el orden de las columnas.** El manual también pide que
+   las columnas coincidan con la vista. La vista previa lo avisa; con encabezados no pasa.
+2. **«Costo» sin moneda va al costo nacional,** con aviso.
+3. **12/01/2026 se lee 12 de enero.** Una hoja con fechas de Estados Unidos entraría cambiada. La vista previa
+   escribe el mes en letra.
+4. Una versión anterior del programa no abre una obra guardada con esta. No es nuevo: viene de las columnas.
+
+**Lo que le toca comprobar a Antonio**
+
+1. En Windows, con Excel abierto: copiar con encabezados un catálogo, cambiar precios y pegar de regreso.
+2. Lo mismo dejando un renglón vacío en medio.
+3. Pegar una hoja suya de precios, sobre **una copia** de una obra, y revisar la vista previa.
+
+## 6. Preguntas para Antonio
+
+1. **Auxiliar simple sin precio.** Dice «—», porque RN‑08a pide «por analizar» solo en compuestos y costo
+   horario. Si debe decir «por analizar», cambia la regla y lo decide Antonio.
+2. **Copiar un recurso inactivo.** La copia queda activa, porque es un recurso nuevo. La auditoría supuso lo
+   contrario. No se cambió.
+3. **Número interno de versión.** Sigue en `0.1.0-m1.1` y es el que se anota en los archivos (F‑13).

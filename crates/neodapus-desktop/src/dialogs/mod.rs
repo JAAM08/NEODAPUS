@@ -560,7 +560,9 @@ fn about(app: &mut NeoApp, ctx: &egui::Context) {
     let mut open = true;
     egui::Window::new(format!("Acerca de {APP_DISPLAY_NAME}")).open(&mut open).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
         ui.set_width(460.0);
-        ui.label(RichText::new(format!("{APP_DISPLAY_NAME} · etapa {DEVELOPMENT_STAGE} · versión {}", env!("CARGO_PKG_VERSION"))).strong());
+        ui.label(RichText::new(format!("{APP_DISPLAY_NAME} · etapa {DEVELOPMENT_STAGE}, en desarrollo")).strong());
+        let version = format!("Número interno de versión: {}. Se cambia cuando se cierra la etapa.", env!("CARGO_PKG_VERSION"));
+        ui.label(RichText::new(version).small().color(pal.text_muted));
         ui.label(format!(
             "Nombre técnico: «{APP_TECHNICAL_NAME}». Archivo de obra: SQLite con extensión .{PROJECT_FILE_EXTENSION}. El logo y la paleta siguen en revisión."
         ));

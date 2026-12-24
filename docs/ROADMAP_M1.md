@@ -9,7 +9,7 @@ cuando M1 se cierre.
 |-------|--------|--------|
 | M1.0 | Aplicación base | Aprobada (19/12/2026) |
 | M1.1 | Obra y hoja de presupuesto | **APROBADA Y CERRADA** (21/12/2026) |
-| M1.2 | Catálogos de recursos | En curso: M1.2.1 y M1.2.2 cerradas (23/12/2026); M1.2.3 cerrada (24/12/2026); M1.2.4 construida y en `main`, **abierta, en revisión** |
+| M1.2 | Catálogos de recursos | En curso: M1.2.1 y M1.2.2 cerradas (23/12/2026); M1.2.3 cerrada (24/12/2026); M1.2.4 en `main`, con las correcciones de la auditoría, **abierta, en revisión** |
 | M1.3 | Matrices y análisis de precios unitarios | — |
 | M1.4 | Mano de obra: salario real y cuadrillas | — |
 | M1.5 | Maquinaria: costo horario | — |
@@ -82,7 +82,7 @@ orden, cada una con la revisión de Antonio antes de la siguiente:
 | M1.2.1 Modelo de datos, migraciones y tipos de archivo | **APROBADA Y CERRADA** (23/12/2026), `c494625` (`ENTREGA_M1.2.1.md`) |
 | M1.2.2 Tres monedas y fórmulas de costo | **APROBADA Y CERRADA** (23/12/2026), `89bf675` (`ENTREGA_M1.2.2.md`) |
 | M1.2.3 Ficha, alta, edición, estados y eliminación segura | **APROBADA Y CERRADA** (24/12/2026), `1f034e7` (`ENTREGA_M1.2.3.md`, `CIERRE_M1.2.3.md`) |
-| M1.2.4 Familias, vista Todos, buscador, filtros y pegado | **ABIERTA, EN REVISIÓN.** Construida y en `main`. Falta la auditoría final sobre `efec393` y el dictamen de Antonio (`ENTREGA_M1.2.4.md`) |
+| M1.2.4 Familias, vista Todos, buscador, filtros y pegado | **ABIERTA, EN REVISIÓN.** La auditoría encontró 22 defectos, 4 críticos; están corregidos en `main` (`auditorias/CORRECCIONES_M1.2.4.md`). Faltan la verificación aparte y el dictamen de Antonio |
 | M1.2.5 Historial de precios, proveedores y cotizaciones | Sin iniciar: espera el cierre de M1.2.4. Atiende los proveedores de H-16 |
 | M1.2.6 a M1.2.9 | Sin iniciar |
 
@@ -91,12 +91,12 @@ que la obra ya traiga.
 
 ### Qué falta para cerrar M1.2.4
 
-| Id | Qué es | Etapa |
-|---|---|---|
-| Auditoría | Final, sobre `efec393`, por una sesión que no construyó el programa | Antes del dictamen |
-| Excel | Que Antonio copie y pegue con Excel abierto en Windows | Antes del dictamen |
-| V-01 | Pegar sin clave no dice a qué recurso va cada dato (`ENTREGA_M1.2.4.md`, §8) | M1.2.4, propuesta: corregirlo antes de cerrar |
-| V-02 a V-06 | Detalles de pantalla y de texto (§8 de la entrega) | M1.2.4 o la revisión de la interfaz: decide Antonio |
+| Qué | Quién |
+|---|---|
+| Verificar aparte las correcciones P-01 a P-23, C-01 a C-05 y V-01 a V-06 | Una sesión que no construyó el programa |
+| Copiar y pegar con Excel abierto en Windows | Antonio |
+| Tres preguntas: auxiliar simple sin precio, copia de un inactivo, y la versión que se anota en los archivos | Antonio |
+| Dictamen y cierre | Antonio |
 
 ### Lo que se dejó para otra etapa
 
@@ -112,6 +112,7 @@ Ninguno es de M1.2.4. Los de la segunda tabla solo tienen etapa propuesta.
 | H-13, H-17 y D-095 | Peso donde no aplica, cantidad por expresión y ficha de matriz | M1.3 |
 | H-15 | Salario real con FASAR | M1.4 |
 | F-19 | El costo horario se puede capturar, y en el manual aparece en gris | M1.5 |
+| Liga Office | Importar un archivo de Excel: renglón de inicio y de fin, una celda por columna y «confirmar actualización» (págs. 127 y 128). El pegado no la sustituye | M1.9 (`DISEÑO_M1.2.md`, §2) |
 
 | Id | Qué es | Etapa propuesta; decide Antonio |
 |---|---|---|

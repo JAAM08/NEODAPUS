@@ -115,7 +115,7 @@ fn filter_chips(app: &mut NeoApp, ui: &mut egui::Ui) {
         .budget
         .column_filters
         .iter()
-        .map(|f| format!("{} {} {}", column_label(sheet, f.column), f.op.label(), f.value.trim()))
+        .map(|f| format!("{} {} {}", column_label(sheet, f.column), f.op.sheet_label(), f.value.trim()))
         .collect();
     let cut = app.views.budget.cut.as_ref().map(|(ids, _)| ids.len());
     if labels.is_empty() && cut.is_none() {

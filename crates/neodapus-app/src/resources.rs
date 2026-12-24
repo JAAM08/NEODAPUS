@@ -602,11 +602,7 @@ pub fn consecutive_code(
             return c;
         }
     }
-    let mut code = catalog.resources.free_code(kind, code);
-    while !free(&code) {
-        code = consecutive_code(catalog, kind, &code, taken);
-    }
-    code
+    catalog.resources.free_code_where(kind, code, free)
 }
 
 /// Copia recursos dentro de su catálogo, con clave consecutiva (manual, pág. 253). Cada

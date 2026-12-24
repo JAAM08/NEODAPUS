@@ -127,6 +127,11 @@ pub enum Command {
     RemoveFamily { id: u64 },
     /// Inverso de los tres anteriores: deja la familia como estaba, con su identificador.
     ReturnFamily(Box<Family>),
+    /// Inverso de `AddFamily`: la quita si nadie la usa. Si un recurso protegido se quedó
+    /// con ella (RN‑20), la familia también se queda y deshacer sigue adelante.
+    UndoFamily { id: u64 },
+    /// Inverso de `UndoFamily`: la familia existe otra vez, con su identificador.
+    RedoFamily(Box<Family>),
     /// Cambia la familia de varios recursos. Su inverso es él mismo.
     SetFamilies { items: Vec<ResourceFamily> },
     /// Inverso de los anteriores: regresa un recurso a como estaba. Si el archivo ya
@@ -224,7 +229,8 @@ impl Command {
             }
             Command::SetFamily(f) => format!("Cambiar familia «{}»", f.name),
             Command::RemoveFamily { .. } => "Eliminar familia".into(),
-            Command::ReturnFamily(_) => "Restaurar familia".into(),
+            Command::ReturnFamily(_) | Command::RedoFamily(_) => "Restaurar familia".into(),
+            Command::UndoFamily { .. } => "Quitar familia".into(),
             Command::SetFamilies { items } => format!("Cambiar la familia de {} recurso(s)", items.len()),
         }
     }
@@ -531,7 +537,7 @@ impl Command {
             }
             Command::AddFamily { parent, name } => {
                 let id = doc.catalog.families.add(parent, &name)?;
-                (Command::RemoveFamily { id }, Effect::default())
+                (Command::UndoFamily { id }, Effect::default())
             }
             Command::SetFamily(f) => {
                 let old = doc.catalog.families.update(*f)?;
@@ -548,6 +554,24 @@ impl Command {
                     None => Command::RemoveFamily { id },
                 };
                 (inverse, Effect::default())
+            }
+            Command::UndoFamily { id } => {
+                let f = doc.catalog.families.get(id).cloned();
+                let f = f.ok_or(DomainError::NotFound { what: "familias", id })?;
+                let mut effect = Effect::default();
+                let used = doc.catalog.resources.all().iter().filter(|r| r.family == Some(id)).count();
+                if used > 0 || doc.catalog.families.all().iter().any(|x| x.parent == Some(id)) {
+                    let name = doc.catalog.families.label(Some(id));
+                    effect.notices.push(format!("La familia «{name}» se queda: todavía la usa un recurso guardado."));
+                } else {
+                    doc.catalog.remove_family(id)?;
+                }
+                (Command::RedoFamily(Box::new(f)), effect)
+            }
+            Command::RedoFamily(f) => {
+                let id = f.id;
+                doc.catalog.families.put_back(*f)?;
+                (Command::UndoFamily { id }, Effect::default())
             }
             Command::SetFamilies { items } => {
                 // La selección se queda como estaba: clasificar no lleva a otro lado.

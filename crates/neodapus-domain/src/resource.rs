@@ -763,6 +763,12 @@ impl ResourceCatalog {
         self.keys.get(&(kind, norm_v1(code))).and_then(|ids| ids.iter().find(|id| !self.legacy.contains(id)).copied())
     }
 
+    /// Todos los que tienen esa clave en su naturaleza. Más de uno solo en una obra de
+    /// M1.1 que ya traía la repetición.
+    pub fn with_code(&self, kind: ResourceKind, code: &str) -> Vec<ResourceId> {
+        self.keys.get(&(kind, norm_v1(code))).map(|ids| ids.iter().copied().collect()).unwrap_or_default()
+    }
+
     /// Otro recurso que impide que `r` tenga su clave. Una repetición heredada
     /// que no cambia de clave ni de naturaleza la conserva (RN‑05).
     pub fn occupant(&self, r: &Resource) -> Option<ResourceId> {
@@ -792,6 +798,12 @@ impl ResourceCatalog {
 
     /// Clave libre parecida a `code`: «001-2», «001-3»…
     pub fn free_code(&self, kind: ResourceKind, code: &str) -> String {
+        self.free_code_where(kind, code, |_| true)
+    }
+
+    /// Como [`Self::free_code`], y que además cumpla `ok`: claves que otra parte de la
+    /// misma operación ya va a usar.
+    pub fn free_code_where(&self, kind: ResourceKind, code: &str, ok: impl Fn(&str) -> bool) -> String {
         let clean: String = code.trim().chars().filter(|c| check_code(&c.to_string()).is_ok() || *c == ' ').collect();
         let base = if clean.trim().is_empty() { kind.short().to_string() } else { clean };
         (2u64..)
@@ -800,7 +812,7 @@ impl ResourceCatalog {
                 let head: String = base.chars().take(30 - end.len()).collect();
                 format!("{}{end}", head.trim())
             })
-            .find(|c| self.find_code(kind, c).is_none())
+            .find(|c| self.find_code(kind, c).is_none() && ok(c))
             .expect("siempre queda una libre")
     }
 

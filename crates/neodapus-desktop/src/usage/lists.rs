@@ -12,7 +12,7 @@ use rust_decimal::Decimal;
 use super::*;
 use crate::state::ListPlace;
 
-pub(super) const STEPS: [(&str, Setup, Setup); 40] = [
+pub(super) const STEPS: [(&str, Setup, Setup); 53] = [
     ("u133_lista_orden_por_dos_columnas", sort_two, sort_two_check),
     ("u134_lista_filtro_por_columna", column_filter, column_filter_check),
     ("u135_lista_filtro_mal_escrito", wrong_filter, wrong_filter_check),
@@ -53,6 +53,19 @@ pub(super) const STEPS: [(&str, Setup, Setup); 40] = [
     ("u170_cinco_mil_recursos", many, many_check),
     ("u171_pegar_mil_renglones", paste_thousand, paste_thousand_check),
     ("u172_ficha_sin_familias", no_families, no_families_check),
+    ("u173_pegar_con_un_renglon_vacio", paste_gap, paste_gap_check),
+    ("u174_pegar_desde_la_celda_elegida", paste_anchor, paste_anchor_check),
+    ("u175_pegar_encabezado_dudoso", paste_doubt, paste_doubt_check),
+    ("u176_pegar_claves_que_son_numeros", paste_numbers, paste_numbers_check),
+    ("u177_pegar_otra_moneda", paste_currency, paste_currency_check),
+    ("u178_pegar_unidad_porcentual", paste_percent, paste_percent_check),
+    ("u179_pegar_en_varios_elegidos", paste_chosen, paste_chosen_check),
+    ("u180_copiar_y_pegar_en_otra_obra", paste_other, paste_other_check),
+    ("u181_ordenar_textos_casi_iguales", sort_alike, sort_alike_check),
+    ("u182_filtro_esta_entre", between, between_check),
+    ("u183_familias_botones", family_buttons, family_buttons_check),
+    ("u184_copiar_claves_de_treinta", copy_long, copy_long_check),
+    ("u185_lo_que_oculta_el_filtro_no_se_toca", hidden_ones, hidden_ones_check),
 ];
 
 const ALL: ListPlace = ListPlace::All;
@@ -83,6 +96,12 @@ fn codes(list: &[&str]) -> Vec<String> {
 
 fn shift_click(app: &mut NeoApp, key: &str) {
     let modifiers = Modifiers::SHIFT;
+    app.injected.push_back(Injected::Click { key: key.into(), tries: 120, seen: None, times: 1, modifiers });
+    idle(app, 3);
+}
+
+fn ctrl_click(app: &mut NeoApp, key: &str) {
+    let modifiers = ctrl();
     app.injected.push_back(Injected::Click { key: key.into(), tries: 120, seen: None, times: 1, modifiers });
     idle(app, 3);
 }
@@ -671,11 +690,15 @@ fn copy_out_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
     let text = copied(ctx).unwrap_or_default();
     let lines: Vec<&str> = text.lines().collect();
     let head: Vec<&str> = lines.first().map(|l| l.split('\t').collect()).unwrap_or_default();
-    let names: Vec<&str> = visible(app).iter().map(|c| c.label()).collect();
+    let set = app.session.as_ref().map(|s| s.doc().catalog.currencies.clone()).unwrap_or_default();
+    let names: Vec<String> = visible(app).iter().map(|c| neodapus_app::resource_paste::heading(*c, &set)).collect();
     check(
         c,
-        "Copiar con encabezados: van las columnas de la vista en su orden y los nueve renglones",
-        head == names && lines.len() == 10 && text.contains("\t21800\t"),
+        "Copiar con encabezados: van las columnas de la vista en su orden, con su moneda, y los nueve renglones",
+        head == names
+            && text.contains("Costo nacional MXN\tCosto extranjero USD")
+            && lines.len() == 10
+            && text.contains("\t21800\t"),
     );
     app.paste_resources(&text);
 }
@@ -730,6 +753,9 @@ fn paste_all(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
     app.dispatch(ctx, Action::OpenView(ViewId::AllResources));
     idle(app, 5);
     paste(app, "MO-050\tAyudante general\tjor\t450\nMO-051\tSoldador\tjor\t800");
+    // Hay una celda elegida de antes y el bloque no cabe desde ella: se pregunta (D-127).
+    note_midway(app, blocked);
+    click(app, "pegar.desde_clave");
     note_midway(app, |app| {
         app.dialogs.paste.as_ref().is_some_and(|d| d.plan.rejected() == 2 && d.plan.command.is_none())
     });
@@ -1080,4 +1106,325 @@ fn no_families_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
     let ok = app.dialogs.resource.form.is_some() && crate::script::was_drawn(ctx, "ficha.sin_familias");
     check(c, "H-16: sin familias en la obra, la ficha dice cómo agregar la primera", ok);
     push(app, key(Key::Escape, Modifiers::NONE));
+}
+
+// ------------------------------ 173 a 184. auditoría de M1.2.4 (D-127)
+
+/// La obra de demostración, recién abierta en Materiales.
+fn fresh(app: &mut NeoApp, ctx: &egui::Context, name: &str) {
+    app.dispatch(ctx, Action::Save);
+    app.dispatch(ctx, Action::CloseProject);
+    let path = paths().0.join(ext(name));
+    app.store.save(&path, &neodapus_app::demo::demo_document()).expect("obra de la prueba");
+    app.dispatch(ctx, Action::OpenPath(path));
+    app.dispatch(ctx, Action::OpenView(MATERIALS.view()));
+    idle(app, 10);
+}
+
+/// A qué recurso va cada renglón, según la vista previa.
+fn going(app: &NeoApp) -> Vec<String> {
+    let rows = app.dialogs.paste.as_ref().map(|d| d.plan.rows.clone()).unwrap_or_default();
+    rows.iter().map(|r| r.target.split(" · ").next().unwrap_or("").to_string()).collect()
+}
+
+fn blocked(app: &NeoApp) -> bool {
+    app.dialogs.paste.as_ref().is_some_and(|d| d.setup.check().is_err() && d.plan.command.is_none())
+}
+
+fn paste_gap(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    click(app, "ficha.descartar");
+    fresh(app, ctx, "Auditoría");
+    app.injected.push_back(Injected::Call(|app, _| remember(app)));
+    click(app, "celda.MAT-003.National");
+    paste(app, "10.00\r\n\r\n30.00\r\n");
+}
+
+fn paste_gap_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    let drawn = [1, 2, 3].iter().all(|i| crate::script::was_drawn(ctx, &format!("pegar.recurso.{i}")));
+    check(
+        c,
+        "P-01 y V-01: la vista previa dice a qué recurso va cada renglón, y el vacío guarda su lugar",
+        drawn && going(app) == codes(&["MAT-003", "MAT-004", "MAT-005"]),
+    );
+    click(app, "pegar.aceptar");
+    idle(app, 5);
+}
+
+fn costs_of(app: &NeoApp, list: &[&str]) -> Vec<Option<Decimal>> {
+    list.iter().map(|x| national(app, ResourceKind::Material, x)).collect()
+}
+
+fn paste_anchor(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let got = costs_of(app, &["MAT-003", "MAT-004", "MAT-005"]);
+    check(
+        c,
+        "P-01: 30.00 llega a MAT-005 y MAT-004 no cambia",
+        got == [Some(dec!(10)), Some(dec!(21800)), Some(dec!(30))],
+    );
+    undo_once(app);
+    app.injected.push_back(Injected::Call(|app, _| note(same_catalog(app))));
+    click(app, "celda.MAT-003.Description");
+    paste(app, "Grava nueva\tton\nVarilla nueva\tkg");
+    click(app, "pegar.aceptar");
+    idle(app, 5);
+}
+
+fn paste_anchor_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "P-01: Ctrl+Z regresa recursos e historial iguales", noted());
+    let unit = |x: &str| material(app, x).map(|r| r.unit).unwrap_or_default();
+    check(
+        c,
+        "P-04: dos columnas sobre Descripción van a Descripción y Unidad",
+        described(app, "MAT-003") == "Grava nueva" && unit("MAT-003") == "ton" && unit("MAT-004") == "kg",
+    );
+    undo_once(app);
+}
+
+fn paste_doubt(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    click(app, "celda.MAT-003.Description");
+    paste(app, "Unidad\nTubo");
+    note_midway(app, |app| app.dialogs.paste.is_some() && blocked(app));
+    click(app, "pegar.aceptar");
+    note_midway(app, |app| app.dialogs.paste.is_some() && same_catalog(app));
+    click(app, "pegar.son_datos");
+}
+
+fn paste_doubt_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "P-06: un encabezado dudoso se pregunta y no deja pegar hasta contestar", midway());
+    let updated = app.dialogs.paste.as_ref().map(|d| (d.plan.updated(), d.setup.header()));
+    check(c, "P-06: «son datos» conserva el primer renglón", updated == Some((2, false)));
+    click(app, "pegar.cancelar");
+}
+
+fn paste_numbers(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    click(app, "celda.MAT-003.National");
+    paste(app, "1001\tCemento gris\tsaco\t250\n1002\tArena\tm3\t380");
+}
+
+fn paste_numbers_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    let asked =
+        crate::script::was_drawn(ctx, "pegar.desde_clave") && crate::script::was_drawn(ctx, "pegar.desde_celda");
+    check(c, "P-05: claves que son números sobre un costo: se pregunta y no se puede pegar", asked && blocked(app));
+    click(app, "pegar.cancelar");
+}
+
+fn paste_currency(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    paste(app, "Clave\tCosto EUR\nMAT-003\t7");
+    note_midway(app, blocked);
+    // Aunque se elija a mano, un importe en euros no entra como pesos.
+    click(app, "pegar.columna.1");
+    click(app, "pegar.columna.1.Costo nacional");
+}
+
+fn paste_currency_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    check(c, "P-02: «Costo EUR» no es de la obra y no deja pegar", midway());
+    let why = app.dialogs.paste.as_ref().and_then(|d| d.setup.check().err()).unwrap_or_default();
+    let chosen = app.dialogs.paste.as_ref().and_then(|d| d.setup.columns.get(1).copied());
+    let national = Some(neodapus_app::resource_paste::Target::Cell(neodapus_app::resources::CellField::National));
+    let said = crate::script::was_drawn(ctx, "pegar.motivo") && why.contains("EUR") && chosen == national;
+    check(c, "P-02: elegir «Costo nacional» a mano tampoco lo cambia de moneda, y dice por qué", said && blocked(app));
+    click(app, "pegar.cancelar");
+}
+
+fn paste_percent(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    paste(app, "Clave\tUnidad\nMAT-003\t(%)mo");
+    note_midway(app, |app| app.dialogs.paste.as_ref().is_some_and(|d| d.plan.losing_cost() == 1));
+    click(app, "pegar.cancelar");
+    note_midway(app, |app| app.dialogs.paste.is_none() && same_catalog(app));
+    paste(app, "Clave\tUnidad\nMAT-003\t(%)mo");
+}
+
+fn paste_percent_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    let warned = crate::script::was_drawn(ctx, "pegar.pierden_costo");
+    check(
+        c,
+        "H-12 al pegar: la vista previa avisa que se quita el costo, y cancelar no cambia nada",
+        midway() && warned,
+    );
+    click(app, "pegar.aceptar");
+    idle(app, 5);
+}
+
+fn paste_chosen(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let r = material(app, "MAT-003");
+    let last = r.as_ref().and_then(|r| {
+        let h = app.session.as_ref()?.doc().catalog.prices.of(r.id)?;
+        Some((h.last()?.price.is_none(), h.last()?.previous?.national.map(|m| m.0)))
+    });
+    check(
+        c,
+        "H-12 al pegar: queda sin costo y el historial guarda el que tenía",
+        r.is_some_and(|r| r.price.is_none() && r.unit == "(%)mo") && last == Some((true, Some(dec!(465)))),
+    );
+    undo_once(app);
+    app.injected.push_back(Injected::Call(|app, _| note(same_catalog(app))));
+    click(app, "celda.MAT-002.National");
+    ctrl_click(app, "celda.MAT-005.National");
+    paste(app, "20\n50\n60");
+}
+
+fn paste_chosen_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "H-12 al pegar: Ctrl+Z regresa el costo y su historial", noted());
+    let rejected = app.dialogs.paste.as_ref().map(|d| d.plan.rejected());
+    check(
+        c,
+        "Con dos recursos elegidos van a esos dos y lo que sobra se rechaza",
+        going(app) == codes(&["MAT-002", "MAT-005", ""]) && rejected == Some(1),
+    );
+    click(app, "pegar.cancelar");
+}
+
+fn paste_other(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    click(app, "celda.MAT-009.Code");
+    app.injected.push_back(Injected::Call(|app, ctx| app.dispatch(ctx, Action::Copy)));
+    idle(app, 5);
+    let _ = ctx;
+}
+
+fn paste_other_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    let text = app.copied.as_ref().map(|c| c.text.clone()).unwrap_or_default();
+    app.dispatch(ctx, Action::CloseProject);
+    let mut doc = neodapus_app::demo::demo_document();
+    let id = doc.catalog.resources.find_code(ResourceKind::Material, "MAT-009").expect("MAT-009");
+    doc.catalog.remove_resource(id).expect("sin usos");
+    doc.catalog.currencies.foreign = Some(neodapus_domain::Currency::described("EUR", dec!(0.045)));
+    let path = paths().0.join(ext("Con euros"));
+    app.store.save(&path, &doc).expect("obra de la prueba");
+    app.dispatch(ctx, Action::OpenPath(path));
+    app.dispatch(ctx, Action::OpenView(MATERIALS.view()));
+    app.paste_resources(&text);
+    let why = app.dialogs.paste.as_ref().and_then(|d| d.setup.check().err()).unwrap_or_default();
+    check(
+        c,
+        "P-03: 42 dólares copiados sin encabezados no entran como euros en otra obra",
+        text.contains("42") && why.contains("USD") && why.contains("EUR"),
+    );
+    app.dialogs.paste = None;
+}
+
+fn sort_alike(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    fresh(app, ctx, "Textos parecidos");
+    let names = ["Tubo 1", "tubo 1", "Tubo 01", "tubo 01"];
+    let mut text = String::from("Clave\tDescripción\tUnidad\tCosto\n");
+    for i in 0..200usize {
+        text += &format!("T-{i:03}\t{}\tpza\t{i}\n", names[(i * 7919 + i / 3) % 4]);
+    }
+    paste(app, &text);
+    click(app, "pegar.aceptar");
+    idle(app, 5);
+    click(app, "encabezado.descripcion");
+    idle(app, 5);
+    app.injected.push_back(Injected::Call(|app, _| note(shown(app, MATERIALS).len() == 209)));
+    click(app, "encabezado.descripcion");
+    idle(app, 5);
+}
+
+fn sort_alike_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let all = shown(app, MATERIALS).len() == 209;
+    check(c, "P-15: ordenar 200 textos casi iguales no cierra el programa y enseña todos", noted() && all);
+}
+
+fn between(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    let mut f = crate::dialogs::lists::new_filter(Col::NationalCost);
+    f.op = neodapus_app::filters::FilterOp::Between;
+    app.dialogs.lists.filter =
+        Some(crate::dialogs::lists::FilterDraft { place: MATERIALS, rows: vec![f], any: false, error: None });
+    idle(app, 5);
+    let _ = ctx;
+}
+
+fn between_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    let right = |k: &str| crate::script::last_rect(ctx, k).map(|r| r.right());
+    let bottom = |k: &str| crate::script::last_rect(ctx, k).map(|r| r.bottom());
+    let wide = crate::script::last_rect(ctx, "filtro.0.segundo").is_some_and(|r| r.width() >= 90.0);
+    let whole = wide && right("filtro.0.segundo").zip(right("filtro.aceptar")).is_some_and(|(a, b)| a < b);
+    check(c, "V-02: el segundo valor de «está entre» se ve completo", whole);
+    let above = bottom("filtro.quitar").zip(bottom("filtro.aceptar")).is_some_and(|(a, b)| a < b);
+    check(c, "V-03: «Quitar todas» va junto a «Agregar condición»", above);
+    click(app, "filtro.cancelar");
+}
+
+fn family_buttons(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    app.dispatch(ctx, Action::OpenView(ViewId::Families));
+    idle(app, 10);
+}
+
+fn family_buttons_check(_app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    let y: Vec<Option<i32>> = ["renombrar", "fusionar", "eliminar"]
+        .iter()
+        .map(|k| crate::script::last_rect(ctx, &format!("familias.{k}")).map(|r| r.top() as i32))
+        .collect();
+    check(
+        c,
+        "V-05: Renombrar, Fusionar y Eliminar van en el mismo renglón",
+        y[0].is_some() && y[0] == y[1] && y[1] == y[2],
+    );
+}
+
+fn copy_long(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    app.dispatch(ctx, Action::OpenView(MATERIALS.view()));
+    idle(app, 5);
+    let mut text = String::from("Clave\tDescripción\tUnidad\tCosto\n");
+    for i in 88..100 {
+        text += &format!("TUBO-CONDUIT-PG-GALVANIZADO-{i}\tTubo {i}\tm\t1\n");
+    }
+    paste(app, &text);
+    click(app, "pegar.aceptar");
+    idle(app, 5);
+    app.injected.push_back(Injected::Call(|app, _| {
+        let c = &app.session.as_ref().expect("obra").doc().catalog;
+        let long = |r: &&neodapus_domain::Resource| r.code.starts_with("TUBO-CONDUIT");
+        let ids: Vec<_> = c.resources.all().iter().filter(long).map(|r| r.id).collect();
+        let total = c.resources.len();
+        app.copy_resources_here(&ids);
+        note(app.session.as_ref().is_some_and(|s| s.doc().catalog.resources.len() == total + 12));
+    }));
+    idle(app, 5);
+}
+
+fn copy_long_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    check(c, "P-16: copiar doce claves de treinta letras termina y no cierra el programa", noted());
+    app.dispatch(ctx, Action::Save);
+}
+
+/// Cinco elegidos y un filtro que solo deja ver uno de ellos y otro que no lo está.
+fn hidden_ones(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    fresh(app, ctx, "Ocultos");
+    click(app, "celda.MAT-001.Code");
+    shift_click(app, "celda.MAT-005.Code");
+    app.injected.push_back(Injected::Call(|app, _| {
+        let of = |code: &str| {
+            let mut f = crate::dialogs::lists::new_filter(Col::Code);
+            (f.op, f.value) = (neodapus_app::filters::FilterOp::Equals, code.into());
+            f
+        };
+        let st = app.views.lists.get_mut(&MATERIALS).expect("lista abierta");
+        (st.query.filters, st.query.any) = (vec![of("MAT-004"), of("MAT-006")], true);
+        note(st.selection.len() == 5);
+    }));
+    idle(app, 5);
+    app.injected.push_back(Injected::Call(|app, ctx| {
+        let five = noted();
+        app.dispatch(ctx, Action::Copy);
+        let text = app.copied.as_ref().map(|c| c.text.clone()).unwrap_or_default();
+        let copied = text.lines().count() == 1 && text.contains("MAT-004");
+        app.dispatch(ctx, Action::ChangeFamily);
+        let family = app.dialogs.lists.family.take().is_some_and(|d| d.ids.len() == 1);
+        app.dispatch(ctx, Action::RemoveResources);
+        let removal = app.dialogs.resource.removal.take().is_some_and(|d| d.ids.len() == 1);
+        note(five && copied && family && removal);
+    }));
+    drag(app, "renglon.material.MAT-004", "renglon.material.MAT-006");
+    idle(app, 5);
+}
+
+fn hidden_ones_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    let catalog = app.session.as_ref().map(|s| s.doc().catalog.clone());
+    let one = catalog.is_some_and(|c| c.resources.of_kind(ResourceKind::Material).count() == 10);
+    check(
+        c,
+        "Copiar, cambiar de familia, eliminar y arrastrar solo toman lo que se ve, no lo que oculta el filtro",
+        noted() && one,
+    );
+    app.dispatch(ctx, Action::Save);
 }

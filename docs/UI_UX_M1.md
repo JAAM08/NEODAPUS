@@ -861,6 +861,9 @@ contraen y se quitan con su botón.
 Varias condiciones, que se cumplen todas (Y) o al menos una (O). Un valor mal escrito no se aplica y dice
 por qué. «Quitar filtros» aparece en la barra mientras haya uno.
 
+«Distinto de» y «no contiene» enseñan también los recursos que no tienen el dato. «Está vacío» es sin
+capturar: un costo en cero no lo es.
+
 ![Filtro por columna](capturas/65_filtro_por_columna.png)
 ![Un valor mal escrito](capturas/66_filtro_mal_escrito.png)
 
@@ -900,10 +903,12 @@ búsqueda global.
 
 ### 19.7 Copiar y pegar con Excel
 
-Copiar toma los seleccionados con las columnas que se ven. Pegar enseña primero qué va a pasar con cada
-renglón: «Nuevo», «Cambia…» con los datos que cambian, «Sin cambio» o, en rojo, por qué se rechaza.
-Arriba de cada columna se corrige qué dato es. Una familia que no existe solo se agrega si se marca la
-casilla.
+Copiar toma los seleccionados con las columnas que se ven. «Copiar con encabezados» escribe la moneda de
+cada costo: «Costo nacional MXN».
+
+Pegar enseña primero qué va a pasar con cada renglón: **a qué recurso va**, qué dato cambia y cómo queda
+(antes → después), o en rojo por qué se rechaza. Arriba de cada columna se corrige qué dato es. Una familia
+que no existe solo se agrega si se marca la casilla.
 
 ![Vista previa](capturas/64_pegar_desde_excel.png)
 
@@ -911,11 +916,26 @@ En «Todos», un renglón sin naturaleza no entra hasta elegirla:
 
 ![Falta la naturaleza](capturas/74_pegar_en_todos_sin_naturaleza.png)
 
-Sin columna de clave, los datos van desde el recurso elegido hacia abajo:
+**Sin columna de clave,** el bloque empieza en la celda elegida y sigue el orden de las columnas. Con un
+recurso elegido va hacia abajo; con varios, solo a esos. Un renglón vacío conserva su lugar:
 
 ![Pegar sin clave](capturas/75_pegar_sin_clave.png)
 
-Al terminar, Mensajes dice cuántos entraron y qué renglones no, con el motivo. Un Ctrl+Z regresa todo.
+**Cuando hay duda, pregunta** y «Pegar» queda apagado hasta contestar: si el primer renglón es encabezado, o
+si el bloque empieza en la clave o en la celda elegida.
+
+![Se pregunta](capturas/81_pegar_se_pregunta.png)
+
+**Una moneda que no es de la obra no entra,** ni eligiendo la columna a mano. Se dice el motivo:
+
+![Otra moneda](capturas/82_pegar_otra_moneda.png)
+
+Si un renglón pasa de una unidad normal a una porcentual, se avisa que se le quita el costo:
+
+![Se quita el costo](capturas/83_pegar_unidad_porcentual.png)
+
+Las fechas se enseñan con el mes en letra, porque 12/01/2026 se lee como día/mes/año. Al terminar, Mensajes
+dice cuántos entraron y qué renglones no, con el motivo. Un Ctrl+Z regresa todo.
 
 ![Mensajes del pegado](capturas/78_mensajes_del_pegado.png)
 

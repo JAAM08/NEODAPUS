@@ -1,10 +1,10 @@
 # Entrega M1.2.4 · Familias, vista Todos, buscador, filtros y pegado
 
-> **Estado: EN REVISIÓN. No está cerrada.** Construida y en `main` desde `efec393` (24/12/2026), por
-> decisión de Antonio de trabajar directo ahí (bitácora D-125). Queda abierta para sus correcciones, y
-> M1.2.5 no empieza hasta que él la cierre. Diseño: `DISEÑO_M1.2.md`, revisión 2.13, §10. Plan aprobado
-> el 24/12/2026, 18:01 UTC (D-114). Fechas y horas en UTC. Antonio pidió una auditoría final sobre
-> `efec393` antes de su dictamen (24/12/2026, 19:58); lo que hay en `main` después de ese commit está en §7.
+> **Estado: EN REVISIÓN. No está cerrada.** Está en `main` por decisión de Antonio (bitácora D-125).
+> La auditoría final encontró 22 defectos, 4 de ellos críticos, que la primera entrega y sus pruebas no
+> detectaron. Están corregidos y falta que se verifiquen aparte: **el inventario, las pruebas, la paridad con
+> OPUS y lo que queda por comprobar están en `auditorias/CORRECCIONES_M1.2.4.md`.** M1.2.5 no empieza hasta que
+> Antonio cierre esta etapa. Diseño: `DISEÑO_M1.2.md`, revisión 2.14, §10.
 >
 > Las páginas son las impresas del manual de OPUS. [D] lo dice el manual, [R] se deduce de él y [P] es
 > regla propia de NEODAPUS.
@@ -19,7 +19,7 @@
 - **Columnas:** cuáles se ven, en qué orden y con qué ancho. Se guardan con la obra.
 - **Buscador de recursos** en la obra, por descripción, clave o clave de usuario.
 - **Copiar y pegar con Excel:** pegar agrega o actualiza por naturaleza y clave, con una vista previa
-  que dice qué va a pasar con cada renglón.
+  que dice a qué recurso va cada renglón y qué cambia.
 - **Una nota o una fórmula sin aplicar no se pierde** al pasar a otra.
 - **Todo se deshace,** también después de guardar. Un pegado completo es un solo Ctrl+Z.
 
@@ -43,7 +43,7 @@ teclado y portapapeles. Los de arriba son los del diseño, §10; los demás los 
 | Dos familias distintas pueden tener una subfamilia con el mismo nombre, y fusionarlas las junta | app `merging_joins_subfamilies_with_the_same_name`; u143 y u147 | Pasa |
 | Orden, filtros y grupos dan lo mismo que un cálculo de referencia | app `the_list_matches_a_reference_query`; u133 a u136, u141, u142 y u165 | Pasa |
 | Nada de lo anterior mueve el costo directo | u136, u148, u159, u162 y u164 | Pasa |
-| Lo que el filtro oculta no entra en eliminar, desactivar, copiar ni cambiar familia | u87 y u88 (D-104); la copia y las familias usan la misma selección | Pasa |
+| Lo que el filtro oculta no entra en eliminar, desactivar, copiar ni cambiar familia | u87, u88 (D-104) y u185 | Pasa |
 | Con 5 000 recursos la lista se calcula una vez por cambio | u170 | Pasa |
 | Si otra sesión cambió familias o columnas, el guardado se rechaza | store `another_sessions_columns_and_families_are_not_overwritten` | Pasa |
 | Las obras de esquemas 1 a 7 abren y conservan todo | store `a_project_of_schema_7_only_gains_the_table_of_columns`, con un guardado interrumpido, y las de los esquemas anteriores | Pasa |
@@ -67,7 +67,7 @@ criterio en `ROADMAP_M1.md`:
 
 | Función | Qué dice el manual | Qué hace NEODAPUS |
 |---|---|---|
-| Portapapeles, pág. 60 | Pegar da de alta en el orden de la vista; sin clave actualiza las columnas adyacentes; en Todos pide el tipo; Cortar sale en gris | Igual [D]. Se agrega la vista previa y el reconocimiento por encabezado [P]. Sin clave, los datos van del recurso elegido hacia abajo [R] |
+| Portapapeles, pág. 60 | Pegar da de alta en el orden de la vista; sin clave actualiza las columnas adyacentes; en Todos pide el tipo; Cortar sale en gris | Igual [D]. Se agrega la vista previa, el reconocimiento por encabezado y la revisión de la moneda [P]. Sin clave, los datos van del recurso elegido hacia abajo [R]. **No es la importación de Excel de las págs. 127 y 128,** que es de M1.9 |
 | Buscador, págs. 62 a 65 | Descripción por omisión, clave o ambas; al inicio o en cualquier lugar; todas las palabras o al menos una | Igual [D], más clave de usuario, inactivos y filtros [P]. Con «al inicio» y «al menos una», el campo empieza con cualquiera [R] |
 | Búsqueda en la vista y grupos, págs. 66 y 67 | Elegir columna; arrastrar títulos a un área, combinarlos, cambiar su orden y quitarlos | Igual [D], y también desde un menú [P] |
 | Filtros, págs. 68 a 70 | Un texto por columna, y un editor con condiciones unidas por Y / O | Condiciones que se cumplen todas o alguna. Los grupos de condiciones dentro de otros quedan para la revisión de la interfaz (D-114) |
@@ -78,7 +78,6 @@ criterio en `ROADMAP_M1.md`:
 
 ## 4. Diferencias con el diseño
 
-- **Pegar sin clave no dice a qué recurso va cada dato** (V-01, §8). Está en el plan y falta.
 - **F5 no abre el buscador todavía.** Se abre desde la cinta («En catálogos») y el menú contextual. F5
   sigue siendo la búsqueda global hasta M1.2.6 (D-120).
 - **El filtro «precio reciente»** venía dibujado en la barra, pero no en el alcance. Llega con los
@@ -90,9 +89,10 @@ criterio en `ROADMAP_M1.md`:
 
 ## 5. Verificación
 
-Este es el único lugar del documento con las cifras de las pruebas.
+Las cifras de antes de corregir. **Esas pruebas pasaban con los 22 defectos dentro;** las de ahora están en
+`auditorias/CORRECCIONES_M1.2.4.md`, §2.
 
-| Grupo | `efec393`, el que se audita: Linux y Windows | `aaa1398`, lo que hay en `main`: Linux y Windows |
+| Grupo | `efec393`, el que se auditó: Linux y Windows | `aaa1398`, antes de corregir: Linux y Windows |
 |---|---|---|
 | Formato y Clippy con `-D warnings` | Sin avisos | Sin avisos |
 | Suite automática (`cargo test --workspace --locked`) | **418 pasan, 0 fallan** en cada sistema | **420 pasan, 0 fallan** en cada sistema |
@@ -120,17 +120,18 @@ nuevas (D-116).
 
 | Quién | Qué |
 |---|---|
+| Otra sesión | Verificar las correcciones por separado |
 | Antonio | Probar en Windows, con Excel abierto, copiar un catálogo y pegar cambios. No se puede automatizar |
-| Otra sesión | La auditoría final sobre `efec393`, que pidió Antonio |
-| Antonio | Decidir qué se corrige de §8, y dar su dictamen |
+| Antonio | Contestar las tres preguntas de `CORRECCIONES_M1.2.4.md`, §6 |
 | Antonio | Definir la etapa de S-02 (propuesta: M1.4), S-03 (M1.5) y S-06 (M1.9 o fuera de alcance) |
+| Antonio | Su dictamen. Solo él cierra M1.2.4 |
 
 Queda fuera, como dice el plan: proveedores y cotizaciones (M1.2.5), biblioteca y F5 (M1.2.6),
 homologar y depurar (M1.2.7), campos y adjuntos (M1.2.8), y usos reales y composición (M1.3).
 
-## 7. Lo que cambió entre `efec393` y `main`
+## 7. Lo que cambió entre `efec393` y `aaa1398`
 
-`main` está en `aaa1398`, un commit después de `efec393`. Además de los documentos y cinco capturas, cambió
+`aaa1398` va un commit después de `efec393`. Además de los documentos y cinco capturas, cambió
 seis archivos de código. No cambia ningún cálculo, ninguna regla, ni el formato del archivo.
 
 | Archivo (`crates/`) | Qué cambió | Por qué |
@@ -144,13 +145,4 @@ seis archivos de código. No cambia ningún cálculo, ninguna regla, ni el forma
 
 ## 8. Lo que se vio al documentar las pantallas
 
-Son defectos o detalles de `aaa1398`, y también de `efec393`. **Ninguno está corregido:** esperan el dictamen de Antonio.
-
-| Id | Qué pasa | Importancia | Dónde se ve |
-|---|---|---|---|
-| V-01 | Al pegar **sin clave**, la vista previa dice cuántos recursos cambia y desde dónde, pero no enseña en cada renglón a qué recurso va el dato. El plan aprobado pide que lo diga. Con el lugar equivocado, un precio puede quedar en otro recurso; un Ctrl+Z lo regresa | **Media.** Es un criterio del plan sin cumplir y toca precios | Captura 75 |
-| V-02 | En el filtro «está entre», el segundo cuadro sale tan angosto que corta el número: 500 se lee «50». Se filtra con lo escrito, no con lo que se ve | Baja | Captura 66 |
-| V-03 | En la misma ventana, «Quitar todas» queda debajo de Cancelar y Aplicar | Baja | Capturas 65 y 66 |
-| V-04 | El aviso del pegado dice «1 nuevos y 1 con cambios» | Baja, texto | Captura 78 |
-| V-05 | En Familias, «Eliminar…» pasa a un segundo renglón, separado de los demás botones | Baja | Captura 68 |
-| V-06 | «Acerca de» dice «etapa M1.2.4 · versión 0.1.0-m1.1», porque F-13 quedó a la mitad (§7) | Baja | Proyecto › Acerca de |
+Seis detalles, V-01 a V-06. Los seis están corregidos (`CORRECCIONES_M1.2.4.md`, §1).

@@ -34,6 +34,7 @@
 | 2.11 | 24/12/2026 | La clave única sí está en el manual: la pág. 253 dice que «las claves de los recursos son únicas dentro de los catálogos». T10 decía lo contrario (hallazgo F-26, Anexo C, C38). La regla no cambia: hay un catálogo por naturaleza y la clave es única en cada uno (RN‑03, DP‑4). El aviso de §7.7 al abrir una biblioteca como obra dice lo que se puede hacer hoy |
 | 2.12 | 24/12/2026 | Los índices en las listas se asignan a M1.2.4 y editar la nota del historial y ver sus parámetros, a M1.2.5 (§10, bitácora D‑110, `ROADMAP_M1.md`). Ninguna regla cambia |
 | 2.13 | 24/12/2026 | Decisiones del plan de M1.2.4 (bitácora D‑114) y lo que se precisó al construirla (D‑117 a D‑124). Las columnas de cada lista se guardan con la obra: 7 → 8, y la biblioteca se queda en 3 (§8.5). Todo compuesto sin precio dice «por analizar» (RN‑08a). Copiar un recurso arrastrándolo y pegar sin clave entran en M1.2.4 (§10). F5 abre el buscador hasta M1.2.6 (§6.4). «Precio reciente» pasa a M1.2.5 (§7.2) |
+| 2.14 | 24/12/2026 | Correcciones de la auditoría de M1.2.4 (bitácora D‑127 a D‑130): reglas del pegado de recursos (RN‑07a a RN‑07e), qué enseñan «distinto de» y «no contiene» (§7.2), y qué pasa al abrir una obra con las columnas dañadas (§8.5). Ninguna regla de costos cambia |
 
 ## Índice
 
@@ -909,6 +910,23 @@ Todas [P] salvo marca distinta. Las que vienen de un dictamen llevan [A].
   sin pedir el tipo [D p. 118–119]; en el desglose, el texto dice las dos cosas:
   que busca la clave y que en «Todos» pide antes el tipo [D p. 55]. [R] Con la
   unicidad por naturaleza, una búsqueda sin tipo puede dar varios resultados.
+- **RN‑07a** **Cada dato pegado conserva su lugar [P, D‑127].** Los renglones se numeran como vienen
+  del portapapeles. Un renglón vacío en medio no recorre a los demás: su recurso se queda como
+  estaba. Una celda vacía no borra. Solo se quitan los renglones vacíos del final.
+- **RN‑07b** **Moneda [P, D‑127].** El encabezado de un costo dice su moneda y se compara con las de
+  la obra. Si es otra, el importe no entra, aunque la columna se elija a mano: al pegar no se
+  convierte. Sin moneda en el encabezado («Costo», «Precio») va al costo nacional, con aviso. Lo que
+  se copia de NEODAPUS lleva su moneda. «PRECIO IVA» o «CLAVE SAT» no son precio ni clave.
+- **RN‑07c** **Sin clave [D p. 60; P el detalle].** El bloque empieza en la celda elegida y sigue el
+  orden de las columnas a la vista, sin saltarse ninguna. Con un recurso elegido va de él hacia abajo;
+  con varios, solo a los elegidos que se ven. Lo que no cabe se dice y no se acomoda en otro lado.
+- **RN‑07d** **Ante la duda se pregunta [P, D‑127].** Si no se sabe si el primer renglón es encabezado,
+  o si el bloque empieza en la clave o en la celda elegida, no se aplica nada hasta contestar. Un dato
+  malo se rechaza en su renglón y no cambia el destino de su columna.
+- **RN‑07e** **Claves al pegar [P, D‑127].** Entra el primer renglón válido de cada clave y los
+  siguientes se rechazan; uno rechazado no la aparta. Una clave que en la obra tienen dos recursos
+  de la misma naturaleza, heredada de M1.1, se rechaza. De unidad normal a porcentual el costo se
+  quita, se avisa antes y queda en el historial; al revés, el renglón debe traer el costo.
 
 ### 5.2 Ficha
 
@@ -1575,6 +1593,8 @@ flowchart LR
 - Las columnas, su orden y su ancho se guardan con la obra; el orden de los renglones, los
   filtros y los grupos, no (D‑117 y D‑118). «Sin precio reciente», dibujado arriba, llega con
   los precios en M1.2.5.
+- «Distinto de» y «no contiene» enseñan también los recursos que no tienen el dato, en todas las
+  columnas (decisión de Antonio, D‑128). «Está vacío» es sin capturar: un costo en cero no lo es.
 
 ### 7.3 Ficha (alta y modificación)
 
@@ -2553,7 +2573,9 @@ conservar las dos (D‑100).
 **Obra 7 → 8 (rev. 2.13, D‑118).** Agrega la tabla `resource_column`: lista, orden, columna, visible
 y ancho. No cambia ninguna otra tabla ni dato, y la biblioteca se queda en 3. Solo guarda las
 listas que el usuario cambió; una tabla vacía significa las columnas iniciales. Valen las mismas
-reglas: abrir no escribe, y una versión anterior del programa no abre el archivo ya guardado.
+reglas: abrir no escribe, y una versión anterior del programa no abre el archivo ya guardado. Si esa tabla está
+dañada, y solo esa, la obra abre con las columnas iniciales y un aviso; el archivo no cambia hasta
+que se guarda. Las tablas con precios se siguen revisando igual (D‑129).
 
 ### 8.6 Restricciones de integridad
 

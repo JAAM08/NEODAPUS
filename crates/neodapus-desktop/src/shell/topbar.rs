@@ -20,7 +20,7 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
                 brand_mark(ui, &pal);
                 ui.label(RichText::new(APP_DISPLAY_NAME).strong().size(14.0).color(pal.titlebar_fg));
                 ui.label(RichText::new(DEVELOPMENT_STAGE).size(10.0).color(pal.titlebar_muted)).on_hover_text(format!(
-                    "Etapa de desarrollo {DEVELOPMENT_STAGE}, versión {}.",
+                    "Etapa de desarrollo {DEVELOPMENT_STAGE}. Número interno de versión: {}.",
                     env!("CARGO_PKG_VERSION")
                 ));
                 ui.separator();

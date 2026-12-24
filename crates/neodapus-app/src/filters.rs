@@ -74,12 +74,17 @@ impl FilterOp {
             Self::GreaterOrEqual => "mayor o igual que",
             Self::Less => "menor que",
             Self::LessOrEqual => "menor o igual que",
-            Self::Empty => "está vacío (o es cero)",
+            Self::Empty => "está vacío",
             Self::NotEmpty => "no está vacío",
             Self::StartsWith => "comienza con",
             Self::EndsWith => "acaba con",
             Self::Between => "está entre",
         }
+    }
+    /// En la hoja de presupuesto un cero cuenta como vacío; en los costos de un recurso es
+    /// un valor (RN‑08a).
+    pub fn sheet_label(self) -> &'static str {
+        if self == Self::Empty { "está vacío (o es cero)" } else { self.label() }
     }
     pub fn needs_value(self) -> bool {
         !matches!(self, Self::Empty | Self::NotEmpty)
@@ -153,6 +158,9 @@ impl ListFilter {
         match (self.op, cell) {
             (FilterOp::Empty, _) => empty,
             (FilterOp::NotEmpty, _) => !empty,
+            // El que no tiene el dato sí es distinto y sí es de los que no lo contienen, en
+            // cualquier columna (decisión de Antonio, D‑128).
+            (FilterOp::NotEquals | FilterOp::NotContains, CellValue::None) => true,
             (FilterOp::Between, CellValue::Number(n)) => {
                 in_range(n, read_number(&self.value), read_number(&self.second))
             }

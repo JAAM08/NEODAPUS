@@ -84,7 +84,7 @@ fn filter(app: &mut NeoApp, ctx: &egui::Context) {
     let pal = app.palette;
     let list = d.place.list();
     let (mut answer, mut clear) = (None, false);
-    let esc = modal(ctx, "filtro_columnas", "Filtrar por columna", 620.0, |ui| {
+    let esc = modal(ctx, "filtro_columnas", "Filtrar por columna", 680.0, |ui| {
         let mut remove = None;
         egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
             egui::Grid::new("condiciones").num_columns(4).spacing([8.0, 6.0]).show(ui, |ui| {
@@ -116,13 +116,14 @@ fn filter(app: &mut NeoApp, ctx: &egui::Context) {
                     ui.horizontal(|ui| {
                         let between = f.op == FilterOp::Between;
                         if f.op.needs_value() {
-                            let width = if between { 88.0 } else { 200.0 };
-                            let r = ui.add(egui::TextEdit::singleline(&mut f.value).desired_width(width));
+                            let width = if between { 100.0 } else { 224.0 };
+                            // La cuadrícula solo da el ancho de antes: el cuadro lo pide exacto (V-02).
+                            let r = ui.add_sized([width, 20.0], egui::TextEdit::singleline(&mut f.value));
                             mark(ui.ctx(), format!("filtro.{i}.valor"), r.rect);
                         }
                         if between {
                             ui.label("y");
-                            let r = ui.add(egui::TextEdit::singleline(&mut f.second).desired_width(88.0));
+                            let r = ui.add_sized([100.0, 20.0], egui::TextEdit::singleline(&mut f.second));
                             mark(ui.ctx(), format!("filtro.{i}.segundo"), r.rect);
                         }
                     });
@@ -136,11 +137,16 @@ fn filter(app: &mut NeoApp, ctx: &egui::Context) {
         if let Some(i) = remove {
             d.rows.remove(i);
         }
-        let r = ui.small_button("Agregar condición");
-        mark(ui.ctx(), "filtro.agregar", r.rect);
-        if r.clicked() {
-            d.rows.push(new_filter(ResourceColumn::Description));
-        }
+        ui.horizontal(|ui| {
+            let r = ui.small_button("Agregar condición");
+            mark(ui.ctx(), "filtro.agregar", r.rect);
+            if r.clicked() {
+                d.rows.push(new_filter(ResourceColumn::Description));
+            }
+            let r = ui.small_button("Quitar todas");
+            mark(ui.ctx(), "filtro.quitar", r.rect);
+            clear = r.clicked();
+        });
         ui.add_space(4.0);
         ui.horizontal(|ui| {
             ui.label("Se ven los recursos que cumplen");
@@ -159,7 +165,6 @@ fn filter(app: &mut NeoApp, ctx: &egui::Context) {
         if enter {
             answer = Some(true);
         }
-        clear = ui.small_button("Quitar todas").clicked();
     });
     if clear {
         d.rows.clear();

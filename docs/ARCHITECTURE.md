@@ -130,7 +130,8 @@ depende de `egui`; sólo `store` depende de `rusqlite`.
 - **Listas de recursos** (M1.2.4): `resource_list` da los renglones de una vista (orden,
   filtros, búsqueda, grupos) y sirve a los catálogos, a «Todos» y a las familias;
   `resource_search` es el buscador; `families` arma los comandos de familias; `resource_paste`
-  convierte un texto de Excel en un plan con lo que pasa con cada renglón y un solo comando.
+  convierte un texto de Excel en un plan con lo que pasa con cada renglón y un solo comando,
+  y `paste_columns` decide qué es cada columna: encabezado, moneda, orden y cuándo preguntar (D‑127).
   Ninguno sabe de la pantalla.
 - **Usos** (`app::usage`): `UsageSource` responde dónde se usa un recurso. Hasta M1.3
   es `NoUsage`; las pruebas usan `SimulatedUsage`. `Session` no ejecuta un comando que

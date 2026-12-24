@@ -10,7 +10,8 @@ use neodapus_app::resources::{
 use neodapus_app::{ProjectDocument, Stage};
 use neodapus_calc::CostTable;
 use neodapus_domain::{
-    Currency, CurrencySet, Money, Resource, ResourceColumn, ResourceId, ResourceKind, ResourceStatus, RoundingPolicy,
+    Currency, CurrencySet, Money, Resource, ResourceColumn, ResourceId, ResourceKind, ResourceStatus, ResourceSubkind,
+    RoundingPolicy,
 };
 
 use crate::actions::Action;
@@ -42,9 +43,9 @@ pub fn cost_cell(
 ) -> CostCell {
     let amount =
         |c: &Currency, m: Money| CostCell::Amount(c.format(m, rounding.unit_price_decimals, rounding.strategy));
-    // Lo compuesto toma su costo de su composición, en cualquier naturaleza (RN‑08a, D‑114).
-    let analyzed =
-        r.is_compound || matches!(r.kind, ResourceKind::Equipment | ResourceKind::Auxiliary | ResourceKind::Matrix);
+    // Lo compuesto toma su costo de su composición, en cualquier naturaleza, y el equipo de
+    // costo horario, de su análisis; la renta se captura (RN‑08a, D‑114, D‑127).
+    let analyzed = r.is_compound || r.subkind == Some(ResourceSubkind::EquipmentHourly);
     let Some(price) = r.price else {
         return match column {
             ResourceColumn::ForeignCost => CostCell::Empty,
@@ -391,6 +392,52 @@ mod tests {
     use neodapus_domain::ResourceList;
 
     use super::*;
+
+    /// Auditoría de M1.2.4, punto I (P‑20): qué muestra la celda de costo por subtipo, compuesto y precio.
+    #[test]
+    fn punto_i_por_analizar_segun_subtipo() {
+        use neodapus_domain::{Money, Resource, ResourceSubkind::*};
+        let analizar = |k, s, comp: bool, precio: Option<&str>| {
+            let doc = neodapus_app::demo::demo_document();
+            let mut r = Resource::new("auditoria-i", k, "AUD-I", "Prueba", "hr");
+            r.subkind = s;
+            r.is_compound = comp || k == ResourceKind::Matrix;
+            let demo = doc.catalog.resources.of_kind(ResourceKind::Material).find_map(|r| r.price).unwrap();
+            r.price = precio.map(|p| neodapus_domain::CapturedPrice {
+                national: Some(p.parse::<Money>().unwrap()),
+                foreign: None,
+                ..demo
+            });
+            let costs = CostTable::compute(&doc.catalog, doc.info.rounding.strategy);
+            cost_cell(&r, &costs, &doc.catalog.currencies, ResourceColumn::NationalCost, &RoundingPolicy::default())
+        };
+        let mut mal = vec![];
+        for (k, s, comp, debe) in [
+            (ResourceKind::Equipment, Some(EquipmentHourly), false, CostCell::ToAnalyze),
+            (ResourceKind::Equipment, Some(EquipmentRental), false, CostCell::Empty),
+            (ResourceKind::Equipment, Some(EquipmentRental), true, CostCell::ToAnalyze),
+            (ResourceKind::Material, None, false, CostCell::Empty),
+            (ResourceKind::Material, None, true, CostCell::ToAnalyze),
+            (ResourceKind::Labor, None, true, CostCell::ToAnalyze),
+            (ResourceKind::Auxiliary, None, false, CostCell::Empty),
+            (ResourceKind::Auxiliary, None, true, CostCell::ToAnalyze),
+            (ResourceKind::Matrix, None, true, CostCell::ToAnalyze),
+            (ResourceKind::Subcontract, Some(WorkSubcontract), false, CostCell::Empty),
+        ] {
+            let c = analizar(k, s, comp, None);
+            println!("{k:?} {s:?} compuesto={comp} sin precio: {c:?} (debe {debe:?})");
+            if c != debe {
+                mal.push(format!("{k:?} {s:?} {comp}"));
+            }
+            for (p, t) in [("0", "$0.00"), ("12.5", "$12.50")] {
+                let c = analizar(k, s, comp, Some(p));
+                if c != CostCell::Amount(t.into()) {
+                    mal.push(format!("{k:?} {s:?} {comp} con {p}: {c:?}"));
+                }
+            }
+        }
+        assert!(mal.is_empty(), "{mal:?}");
+    }
 
     /// F-05: los catálogos enseñan los costos con el criterio de redondeo de la obra.
     #[test]

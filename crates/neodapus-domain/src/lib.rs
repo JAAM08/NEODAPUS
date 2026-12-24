@@ -42,7 +42,9 @@ pub use columns::{
     MIN_RESOURCE_COLUMN, ResourceColumn, ResourceColumnSpec, ResourceColumns, ResourceList, check_columns,
     compound_sign,
 };
-pub use currency::{CostFormulaSet, CostPart, Currency, CurrencyRole, CurrencySet, initial_currency_code};
+pub use currency::{
+    CostFormulaSet, CostPart, Currency, CurrencyRole, CurrencySet, initial_currency_code, is_currency_code,
+};
 pub use error::DomainError;
 pub use family::{Family, FamilyTree, MAX_FAMILY_CHARS};
 pub use form::{FormField, FormProblem, takes_supplier};

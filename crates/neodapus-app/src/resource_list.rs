@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::NaiveDate;
 use neodapus_calc::CostTable;
-use neodapus_domain::text::{fold, natural_cmp};
+use neodapus_domain::text::{fold, natural_cmp, natural_reading};
 use neodapus_domain::{
     Catalog, Resource, ResourceColumn, ResourceId, ResourceKind, ResourceList, ResourceStatus, compound_sign,
 };
@@ -273,10 +273,8 @@ fn compare(catalog: &Catalog, costs: &CostTable, a: &Resource, b: &Resource, col
             value(a).cmp(&value(b))
         }
         _ => match (cell_value(catalog, costs, a, column), cell_value(catalog, costs, b, column)) {
-            (CellValue::Text(x), CellValue::Text(y)) => {
-                // Dos escrituras de lo mismo empatan: deciden los demás criterios.
-                if fold(&x) == fold(&y) { Ordering::Equal } else { natural_cmp(&x, &y) }
-            }
+            // Dos escrituras de lo mismo empatan: deciden los demás criterios.
+            (CellValue::Text(x), CellValue::Text(y)) => natural_reading(&x, &y),
             (CellValue::Number(x), CellValue::Number(y)) => x.cmp(&y),
             (CellValue::Date(x), CellValue::Date(y)) => x.cmp(&y),
             (CellValue::None, CellValue::None) => Ordering::Equal,

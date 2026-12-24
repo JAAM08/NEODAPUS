@@ -6,8 +6,8 @@ use std::str::FromStr;
 use chrono::NaiveDate;
 use neodapus_app::{Opened, Opening, Peek, ProjectDocument, ProjectStore, SaveReport, SavedBase, StoreFailure};
 use neodapus_domain::{
-    ContractInfo, CustomFieldKind, FileKind, FinancialSettings, MAX_ID, Party, Percent, ProjectInfo, Responsible,
-    RoundingPolicy, RoundingStrategy, TenderInfo, TenderKind, WorkType,
+    ContractInfo, CustomFieldKind, FileKind, FinancialSettings, MAX_ID, Party, Percent, ProjectInfo, ResourceColumns,
+    Responsible, RoundingPolicy, RoundingStrategy, TenderInfo, TenderKind, WorkType,
 };
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior, params};
 use rust_decimal::Decimal;
@@ -303,6 +303,26 @@ impl SqliteStore {
     }
 
     pub(crate) fn read(conn: &Connection) -> Result<ProjectDocument, StoreFailure> {
+        Self::read_with(conn, read_resource_columns(conn)?)
+    }
+
+    /// Lee la obra para trabajar con ella. Si lo único dañado es el acomodo de las columnas
+    /// de los catálogos, que solo es apariencia, abre con el inicial y lo avisa: no hay
+    /// razón para dejar fuera los precios. El archivo no se toca; todo lo demás se
+    /// comprueba igual.
+    fn read_to_work(conn: &Connection, notices: &mut Vec<String>) -> Result<ProjectDocument, StoreFailure> {
+        let columns = read_resource_columns(conn).unwrap_or_else(|e| {
+            notices.push(format!(
+                "El acomodo de las columnas de los catálogos está dañado en el archivo ({}); se muestran las \
+                 iniciales. Los datos y los precios no se alteraron. Se corrige al acomodar las columnas y guardar.",
+                e.0
+            ));
+            ResourceColumns::default()
+        });
+        Self::read_with(conn, columns)
+    }
+
+    fn read_with(conn: &Connection, resource_columns: ResourceColumns) -> Result<ProjectDocument, StoreFailure> {
         // Columnas leídas como texto y validadas después, para dar errores claros.
         struct Raw {
             texts: Vec<Option<String>>,
@@ -471,7 +491,6 @@ impl SqliteStore {
         if problems.iter().any(|p| p.contains("logotipo") || p.contains("división")) {
             return Err(StoreFailure(format!("datos de la obra inválidos: {}", problems.join(" "))));
         }
-        let resource_columns = read_resource_columns(conn)?;
         Ok(ProjectDocument { info, budget, catalog, sheet, versions, resource_columns })
     }
 }
@@ -742,7 +761,8 @@ impl ProjectStore for SqliteStore {
 
     fn peek(&self, path: &Path) -> Result<Peek, StoreFailure> {
         let mut up = Upgrade::new(Unstated::Leave);
-        let doc = Self::read(&open_checked(path, FileKind::Project, &mut up)?)?;
+        let conn = open_checked(path, FileKind::Project, &mut up)?;
+        let doc = Self::read_to_work(&conn, &mut up.notices)?;
         Ok(Peek::new(doc, up.missing.is_none()))
     }
 
@@ -759,7 +779,7 @@ impl ProjectStore for SqliteStore {
             // Entre la pregunta y la respuesta alguien le puso moneda: la suya manda.
             return Err(StoreFailure("otra sesión ya definió la moneda de esta obra; ábrala de nuevo".into()));
         }
-        let doc = Self::read(&conn)?;
+        let doc = Self::read_to_work(&conn, &mut up.notices)?;
         // De la misma lectura que el contenido: si otra sesión guarda justo
         // ahora, la marca sigue siendo la de lo que se leyó.
         let token = full_token(&conn)?;

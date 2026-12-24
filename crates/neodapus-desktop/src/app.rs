@@ -56,6 +56,8 @@ pub struct NeoApp {
     /// Eventos de teclado que la prueba de uso entrega a egui, uno por
     /// cuadro (`None` = un cuadro sin eventos).
     pub injected: std::collections::VecDeque<crate::script::Injected>,
+    /// Lo último que se copió de una lista de recursos, con sus columnas y sus monedas.
+    pub copied: Option<neodapus_app::resource_paste::Copied>,
 }
 
 /// Carpeta propuesta para obras nuevas: «NEODAPUS» dentro de la carpeta personal.
@@ -90,6 +92,7 @@ impl NeoApp {
             store: SqliteStore,
             session: None,
             log: MessageLog::default(),
+            copied: None,
             palette: Palette::for_mode(prefs.theme),
             prefs,
             dock: Some(dock),
@@ -1123,7 +1126,13 @@ impl NeoApp {
         let Some(st) = self.views.lists.get_mut(&place) else { return };
         let view = st.view(s, place.list());
         let ids: Vec<ResourceId> = view.ids.iter().copied().filter(|id| chosen.contains(id)).collect();
-        ctx.copy_text(neodapus_app::resource_paste::to_tsv(&doc.catalog, s.costs(), &columns, &ids, with_header));
+        let text = neodapus_app::resource_paste::to_tsv(&doc.catalog, s.costs(), &columns, &ids, with_header);
+        // Al pegar exactamente esto se sabe qué era cada columna y en qué moneda, aunque no
+        // lleve encabezados y aunque sea en otra obra.
+        let currencies = doc.catalog.currencies.clone();
+        self.copied =
+            Some(neodapus_app::resource_paste::Copied { text: text.clone(), columns, currencies, with_header });
+        ctx.copy_text(text);
         let what = if ids.len() == 1 { "1 recurso copiado".into() } else { format!("{} recursos copiados", ids.len()) };
         let extra = if with_header { " con encabezados" } else { "" };
         self.log.info(format!("{what}{extra}. Se puede pegar en Excel."));
@@ -1136,10 +1145,14 @@ impl NeoApp {
         let columns = crate::views::catalog::visible_columns(s.doc(), place);
         let st = self.views.lists.entry(place).or_insert_with(|| ResourceListState::new(place.list()));
         let view = st.view(s, place.list());
-        // Sin clave se actualiza desde el elegido hacia abajo, en el orden de la lista.
-        let from = st.active.and_then(|a| view.ids.iter().position(|id| *id == a));
-        let targets = from.map(|i| view.ids[i..].to_vec()).unwrap_or_default();
-        match neodapus_app::resource_paste::Setup::new(place.list(), text, &columns, st.column, targets) {
+        let targets = neodapus_app::resource_paste::targets(&view.ids, &st.selection);
+        let to = neodapus_app::resource_paste::Place {
+            visible: &columns,
+            clicked: st.column,
+            targets,
+            copied: self.copied.as_ref(),
+        };
+        match neodapus_app::resource_paste::Setup::new(&s.doc().catalog, place.list(), text, to) {
             Some(setup) => self.dialogs.paste = Some(crate::dialogs::resource_paste::PasteDraft::new(place, setup)),
             None => self.log.info("El portapapeles no trae renglones."),
         }

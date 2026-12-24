@@ -307,6 +307,28 @@ impl PasteMapping {
 
 /// Renglones no vacíos del texto, con su número (desde 1) y sus celdas.
 pub fn split_table(text: &str) -> Vec<(usize, Vec<String>)> {
+    let flat = |r: Vec<String>| r.into_iter().map(|c| c.replace('\n', " ")).collect();
+    split_lines(text).into_iter().filter(|(_, r)| !is_blank(r)).map(|(i, r)| (i, flat(r))).collect()
+}
+
+/// Todos los renglones, también los vacíos, numerados como en la hoja de cálculo: una celda
+/// con saltos de línea cuenta por uno. Solo se quitan los vacíos del final, que son el
+/// salto con que termina lo copiado o celdas sin nada que pegar.
+pub fn split_rows(text: &str) -> Vec<(usize, Vec<String>)> {
+    let mut rows = split_lines(text);
+    while rows.last().is_some_and(|(_, r)| is_blank(r)) {
+        rows.pop();
+    }
+    rows.into_iter().enumerate().map(|(i, (_, r))| (i + 1, r)).collect()
+}
+
+/// `true` si ninguna celda trae nada.
+pub fn is_blank(cells: &[String]) -> bool {
+    cells.iter().all(String::is_empty)
+}
+
+/// Los renglones del texto con el número de su línea y sus celdas.
+fn split_lines(text: &str) -> Vec<(usize, Vec<String>)> {
     let chars: Vec<char> = text.chars().collect();
     let mut rows = Vec::new();
     let mut i = 0;
@@ -348,9 +370,7 @@ pub fn split_table(text: &str) -> Vec<(usize, Vec<String>)> {
                 _ => break,
             }
         }
-        if cells.iter().any(|c| !c.is_empty()) {
-            rows.push((start_line, cells));
-        }
+        rows.push((start_line, cells));
     }
     rows
 }
@@ -359,7 +379,7 @@ pub fn split_table(text: &str) -> Vec<(usize, Vec<String>)> {
 /// línea o tabuladores: `"línea 1↵línea 2"`, con `""` para una comilla. Solo
 /// cuenta si la comilla de cierre va seguida de tabulador, fin de renglón o
 /// fin del texto; si no (por ejemplo `"Cople" 2`), la celda se lee tal cual.
-/// Devuelve el texto (con los saltos de línea cambiados por espacios), la
+/// Devuelve el texto con sus saltos de línea, la
 /// posición siguiente y cuántos saltos de línea había dentro.
 fn quoted_cell(chars: &[char], start: usize) -> Option<(String, usize, usize)> {
     if chars.get(start) != Some(&'"') {
@@ -381,7 +401,7 @@ fn quoted_cell(chars: &[char], start: usize) -> Option<(String, usize, usize)> {
             '\r' => j += 1,
             '\n' => {
                 breaks += 1;
-                value.push(' ');
+                value.push('\n');
                 j += 1;
             }
             c => {

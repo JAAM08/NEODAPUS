@@ -32,6 +32,12 @@ pub fn fold(s: &str) -> String {
 /// Compara como leería una persona: sin mayúsculas ni acentos, y MAT-2 antes que MAT-10
 /// (F‑07). La ñ va después de la n. Dos textos distintos nunca son iguales.
 pub fn natural_cmp(a: &str, b: &str) -> Ordering {
+    natural_reading(a, b).then_with(|| a.cmp(b))
+}
+
+/// El mismo orden, pero dos escrituras de lo mismo empatan: «Tubo 1», «tubo 1» y
+/// «Tubo 01». Sirve para que decida el siguiente criterio.
+pub fn natural_reading(a: &str, b: &str) -> Ordering {
     let (x, y) = (fold(a.trim()), fold(b.trim()));
     let (mut p, mut q) = (x.chars().peekable(), y.chars().peekable());
     let digits = |it: &mut std::iter::Peekable<std::str::Chars<'_>>| {
@@ -44,7 +50,7 @@ pub fn natural_cmp(a: &str, b: &str) -> Ordering {
     let letter = |c: char| if c == 'ñ' { ('n', 1) } else { (c, 0) };
     loop {
         let o = match (p.peek().copied(), q.peek().copied()) {
-            (None, None) => return a.cmp(b),
+            (None, None) => return Ordering::Equal,
             (None, Some(_)) => Ordering::Less,
             (Some(_), None) => Ordering::Greater,
             (Some(c), Some(d)) if c.is_ascii_digit() && d.is_ascii_digit() => {
