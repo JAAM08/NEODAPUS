@@ -72,6 +72,11 @@ pub fn show(app: &mut NeoApp, ctx: &egui::Context) {
                 1 => text.push("1 vacío, que guarda su lugar".into()),
                 n => text.push(format!("{n} vacíos, que guardan su lugar")),
             }
+            match p.skipped() {
+                0 => {}
+                1 => text.push("1 que no es un recurso y se salta".into()),
+                n => text.push(format!("{n} que no son recursos y se saltan")),
+            }
             let r = ui.label(RichText::new(text.join(" · ")).strong());
             mark(ui.ctx(), "pegar.cuenta", r.rect);
             if p.rejected() > 0 {
@@ -189,6 +194,27 @@ fn options(ui: &mut egui::Ui, pal: &crate::theme::Palette, d: &mut PasteDraft) {
             });
         }
     });
+    let (odd, skip) = d.setup.odd_lines();
+    if doubt.is_none() && !odd.is_empty() && !d.setup.columns.contains(&Target::Unset) {
+        let lines: Vec<String> = odd.iter().take(6).map(|(n, _)| n.to_string()).collect();
+        let more = if odd.len() > 6 { format!(" y {} más", odd.len() - 6) } else { String::new() };
+        let short: String = odd[0].1.chars().take(40).collect();
+        let question = if odd.len() == 1 {
+            format!("El renglón {}, «{short}», parece un total, un grupo o una nota", lines[0])
+        } else {
+            format!("Los renglones {}{more} parecen totales, grupos o notas", lines.join(", "))
+        };
+        let question = RichText::new(question);
+        let question = if skip.is_none() { question.strong().color(pal.warn) } else { question };
+        let options = if odd.len() == 1 {
+            [(true, "raros_saltar", "se salta"), (false, "raros_datos", "es un dato y ocupa el lugar de un recurso")]
+        } else {
+            [(true, "raros_saltar", "se saltan"), (false, "raros_datos", "son datos y ocupan el lugar de un recurso")]
+        };
+        if let Some(skip) = choice(ui, question, skip, options) {
+            d.setup.set_skip_odd(skip);
+        }
+    }
     let notes = d.setup.notes();
     if !notes.is_empty() {
         let text = notes.iter().take(3).map(|n| format!("{n}.")).collect::<Vec<_>>().join(" ");
@@ -272,6 +298,7 @@ fn outcome_ui(ui: &mut egui::Ui, pal: &crate::theme::Palette, r: &PlanRow) {
         Outcome::Update(_) => (Icon::Pencil, pal.accent, format!("Cambia {}", changes())),
         Outcome::Same => (Icon::Equal, pal.text_muted, "Sin cambio".into()),
         Outcome::Blank => (Icon::Equal, pal.text_muted, "Vacío: no cambia nada".into()),
+        Outcome::Skip => (Icon::Equal, pal.text_muted, "No es un recurso: se salta".into()),
         Outcome::Reject(why) => (Icon::Close, pal.error, super::resource::capitalized(why)),
     };
     icons::icon(ui, icon, 11.0, color);

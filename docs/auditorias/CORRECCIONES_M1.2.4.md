@@ -263,7 +263,7 @@ La gravedad es la que puso la auditoría.
 - **Qué pasaba:** Ninguna prueba lo detecta. Los otros 19 errores puestos a propósito sí se detectan.
 - **Qué debe pasar:** Una prueba que falle si cambia el estado de la copia.
 - **Causa:** Cobertura.
-- **Corrección:** Se agregó la prueba. El título de la auditoría dice lo contrario de lo que hace el programa: la copia queda **activa**, porque es un recurso nuevo (D‑122). No se cambió.
+- **Corrección:** Se agregó la prueba. La copia queda **activa**, porque es un recurso nuevo (D‑122).
 - **Pruebas:** `the_copy_of_an_inactive_resource_is_active`
 
 
@@ -415,8 +415,8 @@ deshacer y rehacer regresan lo mismo. Una de cada siete, además, se guarda y se
 la auditoría, cinco veces sus semillas. Ninguna dejó un importe en otro recurso, otro dato u otra moneda. Antes de
 llegar ahí esas pruebas encontraron más variantes de R‑01 a R‑03, ya corregidas: títulos seguidos, un renglón vacío bajo el título, claves en otra columna o «1001 M.N.» tomado por descripción, entre otros.
 
-La de bloques sin clave es otra: 3 000 bloques sin clave sobre vistas cualesquiera. 2 028 se aplicaron, 239 no cambiaban
-nada, 151 terminaron en pregunta y los demás traían la clave dentro, que es otro caso.
+La de bloques sin clave es otra: 3 000 bloques sin clave sobre vistas cualesquiera. 1 694 se aplicaron, 221 no cambiaban
+nada, 503 terminaron en pregunta y los demás traían la clave dentro, que es otro caso.
 
 **Cambios a pruebas que ya existían.** Ninguna se quitó.
 

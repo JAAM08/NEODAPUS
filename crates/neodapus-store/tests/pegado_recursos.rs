@@ -136,6 +136,7 @@ fn short(p: &Plan) -> Vec<String> {
         Outcome::Update(c) => format!("{}: {}", r.line, c.join("+")),
         Outcome::Same => format!("{}: igual", r.line),
         Outcome::Blank => format!("{}: vacío", r.line),
+        Outcome::Skip => "se salta".into(),
         Outcome::Reject(why) => format!("{}: no: {why}", r.line),
     };
     p.rows.iter().map(one).collect()

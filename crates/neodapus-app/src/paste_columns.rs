@@ -8,8 +8,8 @@
 use neodapus_domain::check::check_code;
 use neodapus_domain::text::fold;
 use neodapus_domain::{
-    CostPart, Currency, CurrencySet, ResourceColumn as C, ResourceKind, ResourceList, ResourceStatus, ResourceSubkind,
-    is_currency_code,
+    CostPart, Currency, CurrencySet, PercentBase, ResourceColumn as C, ResourceKind, ResourceList, ResourceStatus,
+    ResourceSubkind, is_currency_code,
 };
 
 use crate::resource_paste::{kind_from_text, read_date, subkind_from_text};
@@ -246,6 +246,10 @@ fn currency_word(word: &str, set: &CurrencySet) -> Option<String> {
     if let Some(c) = own.into_iter().flatten().find(|c| fold(c.code.trim()) == word) {
         return Some(c.code.clone());
     }
+    if ["mext", "divisas"].contains(&word) {
+        // «Moneda extranjera» es la de la obra; si no tiene, es una que la obra no captura.
+        return Some(set.foreign.as_ref().map_or("moneda extranjera".into(), |c| c.code.clone()));
+    }
     named_currency(word).or_else(|| is_currency_code(word).then(|| word.to_uppercase()))
 }
 
@@ -253,10 +257,14 @@ fn currency_word(word: &str, set: &CurrencySet) -> Option<String> {
 fn named_currency(word: &str) -> Option<String> {
     match word {
         "mn" | "mxp" => Some("MXN".into()),
-        "us$" | "u$s" | "usd$" | "us" | "dls" | "dll" | "dlls" | "dlrs" | "dolar" | "dolares" => Some("USD".into()),
+        "us$" | "$us" | "u$s" | "usd$" | "us" | "dls" | "dll" | "dlls" | "dlrs" | "dolar" | "dolares" | "dollar"
+        | "dollars" | "dlr" | "dol" | "dols" => Some("USD".into()),
         "€" | "euro" | "euros" => Some("EUR".into()),
         "£" => Some("GBP".into()),
-        "¥" => Some("JPY".into()),
+        "¥" | "yen" | "yenes" => Some("JPY".into()),
+        "yuan" | "yuanes" | "renminbi" | "rmb" => Some("CNY".into()),
+        "quetzal" | "quetzales" => Some("GTQ".into()),
+        "udi" | "udis" => Some("MXV".into()),
         _ => None,
     }
 }
@@ -266,15 +274,27 @@ fn named_currency(word: &str) -> Option<String> {
 pub(crate) fn words_of(text: &str) -> Vec<String> {
     let flat: String = fold(text)
         .replace("m. n.", "mn")
+        .replace("m. e.", "mext")
         .replace("moneda nacional", "mn")
         .chars()
         .filter(|c| *c != '.')
         .map(|c| if c.is_whitespace() || "()[]{}:;,-_/|«»\"'*=+".contains(c) { ' ' } else { c })
         .collect();
+    // «M.E.» y «ME» son moneda extranjera; «me», en minúsculas, es una palabra.
+    let foreign = text
+        .split(|c: char| c.is_whitespace() || "()[]:;,/|".contains(c))
+        .any(|t| t == "ME" || ["m.e.", "m.e"].contains(&t.to_lowercase().as_str()));
     let mut out: Vec<String> = Vec::new();
     for w in flat.split(' ').filter(|w| !w.is_empty()) {
         let of = |starts: &[(&str, &str)]| starts.iter().find(|(s, _)| w.starts_with(s)).map(|(_, c)| c.to_string());
         let other = match out.last().map(String::as_str) {
+            Some("canadian") if w.starts_with("dollar") => Some("cad".into()),
+            Some("australian") if w.starts_with("dollar") => Some("aud".into()),
+            Some("libra" | "libras") => of(&[("esterlin", "gbp")]),
+            Some("franco" | "francos") => of(&[("suizo", "chf")]),
+            Some("moneda" | "divisa" | "divisas") => {
+                of(&[("extranjer", "mext"), ("american", "usd"), ("estadounid", "usd"), ("canadiens", "cad")])
+            }
             Some("dolar" | "dolares") => {
                 of(&[("canadiens", "cad"), ("australian", "aud"), ("american", "usd"), ("estadounid", "usd")])
             }
@@ -293,6 +313,7 @@ pub(crate) fn words_of(text: &str) -> Vec<String> {
         };
         match other {
             Some(code) => *out.last_mut().expect("hay una") = code,
+            None if w == "me" && foreign => out.push("mext".into()),
             None => out.push(w.to_string()),
         }
     }
@@ -338,12 +359,32 @@ pub(crate) fn mentioned(text: &str, set: &CurrencySet) -> Vec<String> {
             }
         }
     }
+    // «Libras» también es un peso: cuenta si el texto habla de dinero.
+    let priced = speaks_of_money(text);
+    for (name, code) in [("libras", "GBP"), ("francos", "CHF"), ("soles", "PEN")] {
+        if priced && words_of(text).iter().any(|w| w == name) && !out.iter().any(|c| c == code) {
+            out.push(code.into());
+        }
+    }
     out
+}
+
+fn speaks_of_money(text: &str) -> bool {
+    let money = ["precio", "costo", "importe", "cotiza", "moneda", "tarifa", "cambio", "t.c"];
+    money.iter().any(|w| fold(text).contains(w))
 }
 
 /// La moneda de una celda que no dice otra cosa: «USD», «M.N.», «Dólares», «MXN (pesos)».
 pub(crate) fn only_currency(text: &str, set: &CurrencySet) -> Option<String> {
     let words = words_of(text);
+    // «USD/m3», «USD x pza», «usd por pieza»: la moneda y por qué unidad.
+    let bar = words_of(text.split('/').next().unwrap_or_default()).len();
+    let per = words.iter().position(|w| ["x", "por", "per", "cada", "c"].contains(&w.as_str()));
+    let end = per.unwrap_or(words.len()).min(bar);
+    let (words, unit) = words.split_at(end);
+    if unit.iter().any(|w| currency_word(w, set).is_some()) {
+        return None; // «USD/MXN» es un tipo de cambio
+    }
     let rest = |w: &&String| !["$", "en", "peso", "pesos"].contains(&w.as_str()) && currency_word(w, set).is_none();
     if words.is_empty() || words.iter().any(|w| rest(&w)) {
         return None;
@@ -357,10 +398,20 @@ pub(crate) fn only_currency(text: &str, set: &CurrencySet) -> Option<String> {
 }
 
 /// Encabezado de una columna que dice en qué moneda está cada renglón.
-fn is_currency_heading(text: &str) -> bool {
+pub(crate) fn is_currency_heading(text: &str) -> bool {
     let name = words_of(text).join(" ");
-    ["moneda", "monedas", "divisa", "mon", "tipo de moneda", "moneda del costo", "moneda del precio", "moneda de costo"]
-        .contains(&name.as_str())
+    [
+        "moneda",
+        "monedas",
+        "divisa",
+        "mon",
+        "divisas",
+        "tipo de moneda",
+        "moneda del costo",
+        "moneda del precio",
+        "moneda de costo",
+    ]
+    .contains(&name.as_str())
         || ["moneda de precio", "currency", "moneda costo", "moneda precio"].contains(&name.as_str())
 }
 
@@ -607,6 +658,8 @@ pub(crate) struct Order<'a> {
     pub known: &'a [bool],
     /// Columnas en las que la mayoría son claves de la obra.
     pub codes: &'a [bool],
+    /// Columnas en las que al menos una celda es una clave de la obra.
+    pub traces: &'a [bool],
     /// Columnas que dicen la moneda de cada renglón.
     pub currency: &'a [usize],
 }
@@ -625,6 +678,17 @@ impl Order<'_> {
         values(self.rows, column).next().is_some()
     }
 
+    /// Claves de la obra en una columna que no es la primera, y la primera no las explica.
+    fn elsewhere(&self, i: usize) -> bool {
+        let at = |v: &[bool], i: usize| v.get(i) == Some(&true);
+        at(self.codes, i) || (at(self.traces, i) && !at(self.traces, 0))
+    }
+
+    fn only_keys(&self) -> bool {
+        let n = values(self.rows, 0).count();
+        n > 1 && self.rows.iter().zip(self.known).filter(|(_, k)| **k).count() == n
+    }
+
     fn all_status(&self, column: usize) -> bool {
         let status = |s: &str| ResourceStatus::ALL.iter().any(|x| fold(x.label()) == fold(s));
         values(self.rows, column).all(status)
@@ -636,7 +700,9 @@ impl Order<'_> {
         let is = shape_of(self.rows, i);
         match c {
             // Las claves de la obra en otro lugar: los renglones son de esos recursos.
-            c if i > 0 && c != C::Code && self.codes.get(i) == Some(&true) => false,
+            c if i > 0 && c != C::Code && self.elsewhere(i) => false,
+            // Puras claves, y varias, pegadas en un dato que no es la clave.
+            c if self.width == 1 && c != C::Code && self.only_keys() => false,
             _ if is == Shape::Any => true,
             C::Status => self.all_status(i),
             C::Compound => values(self.rows, i).all(|v| read_compound(v).is_some()),
@@ -665,7 +731,8 @@ impl Order<'_> {
             let lost = p.columns.contains(&Target::Unset);
             p.columns.push(match view.get(at + i) {
                 _ if !self.data(i) => view.get(at + i).map_or(Target::Ignore, |c| Target::of_column(self.list, *c)),
-                None if !lost => {
+                // Lo que no cabe también se revisa: si son las claves, los renglones son de ellas.
+                None if !lost && !self.elsewhere(i) => {
                     p.exact = false;
                     Target::Ignore
                 }
@@ -731,9 +798,12 @@ impl Order<'_> {
         let view: Vec<C> = self.visible.iter().copied().filter(|c| *c != C::Kind).collect();
         let currency: Vec<usize> =
             self.currency.iter().filter(|i| **i != kinds).map(|i| i - usize::from(*i > kinds)).collect();
-        let codes: Vec<bool> = self.codes.iter().enumerate().filter(|(i, _)| *i != kinds).map(|(_, c)| *c).collect();
+        let without =
+            |v: &[bool]| -> Vec<bool> { v.iter().enumerate().filter(|(i, _)| *i != kinds).map(|(_, c)| *c).collect() };
+        let (codes, traces) = (without(self.codes), without(self.traces));
         let width = self.width - 1;
-        let rest = Order { rows: &rows, width, visible: &view, currency: &currency, codes: &codes, ..*self };
+        let rest =
+            Order { rows: &rows, width, visible: &view, currency: &currency, codes: &codes, traces: &traces, ..*self };
         let at = view.iter().position(|c| *c == C::Code);
         let mut p = at.map_or_else(|| unknown(width), |at| rest.from(&view, at, None));
         p.columns.insert(kinds, Target::Kind);
@@ -743,10 +813,12 @@ impl Order<'_> {
 
     /// Las columnas propuestas, y las que traen números y nadie ha dicho qué son. Un importe
     /// solo queda propuesto si se eligió la celda donde empieza y lo pegado cabe exacto ahí
-    /// (D‑132); en cualquier otro caso se pregunta.
+    /// (D‑132); en cualquier otro caso se pregunta. Si se eligió un
+    /// costo y esa columna viene vacía, los importes de la siguiente también se preguntan.
     pub fn propose(&self, start: Start) -> (Vec<Target>, Vec<usize>) {
         let p = if start == Start::Code { self.at_code() } else { self.at_clicked() };
-        let declared = p.exact && (start == Start::Clicked || self.clicked == Some(C::Code));
+        let empty = !self.data(0) && matches!(self.clicked, Some(C::NationalCost | C::ForeignCost));
+        let declared = p.exact && !empty && (start == Start::Clicked || self.clicked == Some(C::Code));
         let mut columns = p.columns;
         let mut asked = Vec::new();
         for (i, t) in columns.iter_mut().enumerate() {
@@ -768,45 +840,56 @@ impl Order<'_> {
         (left..self.width).filter(|i| self.data(*i)).collect()
     }
 
-    /// Dónde empieza, y si es seguro.
+    /// Dónde empieza, y si es seguro. Con varias columnas, solo es seguro lo que se demuestra
+    /// (D‑133): que la primera es la clave, porque todas existen y no caben en otra parte, o
+    /// que no puede serlo, porque ninguna de sus celdas existe ni se escribe como una clave.
+    /// Un total, un grupo, una nota, un vacío o una clave repetida no demuestran nada.
     pub fn guess(&self) -> (Start, bool) {
         if self.clicked.is_none_or(|c| c == C::Code) || self.whole_row().is_some() {
             return (Start::Code, true);
         }
-        if self.width == 1 {
-            return (Start::Clicked, true);
-        }
-        let first: Vec<&str> = values(self.rows, 0).collect();
-        let filled = |r: &[String]| r.iter().any(|c| !c.is_empty());
-        let gaps = self.rows.iter().any(|(_, r)| filled(r) && r[0].is_empty());
-        let mut seen = std::collections::BTreeSet::new();
-        let code = |v: &str| check_code(v).is_ok() && !v.contains(' ') && read_date(v).is_err();
-        if first.is_empty() || gaps || !first.iter().all(|v| code(v) && seen.insert(fold(v))) {
-            return (Start::Clicked, true);
-        }
-        let known = self.rows.iter().zip(self.known).filter(|((_, r), _)| filled(r)).all(|(_, k)| *k);
-        let numeric = first.iter().all(|v| is_number(v));
-        // Un importe con centavos, signo o comas no es una clave.
-        if numeric && !known && first.iter().any(|v| v.contains(['.', '$', ','])) {
+        let first: Vec<&str> = values(self.rows, 0).filter(|v| !is_gap(v)).collect();
+        if first.is_empty() || !(1..self.width).any(|i| self.data(i)) {
             return (Start::Clicked, true);
         }
         let here = self.at_clicked();
-        if known {
-            return (Start::Code, !here.exact);
+        if self.traces.first() == Some(&true) {
+            let filled = |r: &[String]| r.iter().any(|c| !c.is_empty());
+            let known = self.rows.iter().zip(self.known).filter(|((_, r), _)| filled(r)).all(|(_, k)| *k);
+            return (Start::Code, known && !here.exact);
         }
-        if self.codes.first() == Some(&true) {
-            return (Start::Code, false);
+        let numeric = first.iter().filter(|v| is_number(v)).count() * 2 > first.len();
+        // Importes donde se eligió un importe: solo se duda si van numerados, 1001, 1002 o 1.01, 1.02.
+        let amounts = numeric && here.columns[0].takes() == Shape::Number && here.exact;
+        let doubt = if amounts { numbered(&first) } else { first.iter().any(|v| may_be_code(v, self.clicked)) };
+        match doubt {
+            true => (if numeric || here.exact { Start::Clicked } else { Start::Code }, false),
+            false => (Start::Clicked, true),
         }
-        if numeric {
-            let cost = here.columns[0].takes() == Shape::Number;
-            return (Start::Clicked, here.exact && cost);
-        }
-        // Cabe donde se pulsó, o no parece una clave: manda la celda elegida.
-        if here.exact || !first.iter().any(|v| v.chars().any(|c| c.is_ascii_digit())) {
-            return (Start::Clicked, true);
-        }
-        (Start::Code, false)
     }
+}
+
+/// Si los números van uno tras otro, o empiezan con cero, como una partida o una clave.
+fn numbered(first: &[&str]) -> bool {
+    let read: Vec<rust_decimal::Decimal> = first.iter().filter_map(|v| v.replace(',', "").parse().ok()).collect();
+    let next = |w: &&[rust_decimal::Decimal]| {
+        w[0].scale() == w[1].scale() && w[1] - w[0] == rust_decimal::Decimal::new(1, w[0].scale())
+    };
+    let steps = read.windows(2).filter(next).count();
+    let zero = |v: &&str| v.len() > 1 && v.starts_with('0') && !v.starts_with("0.");
+    (steps > 0 && steps * 2 + 1 >= read.len()) || first.iter().any(zero)
+}
+
+/// Si algo se puede leer como una clave, aunque también pueda ser un importe: «1001»,
+/// «1.01», «MAT-001». Solo no lo es lo que lleva signo de moneda, o comas y centavos.
+fn may_be_code(text: &str, clicked: Option<C>) -> bool {
+    let money = text.contains('$') || amount_with_currency(text) || (text.contains(',') && text.contains('.'));
+    let unit = clicked == Some(C::Unit)
+        && text.chars().count() <= 3
+        && text.trim_end_matches(['2', '3']).chars().all(char::is_alphabetic);
+    let digit = text.chars().any(|c| c.is_ascii_digit());
+    let fraction = text.contains('/') && text.chars().all(|c| c.is_ascii_digit() || c == '/');
+    digit && !money && !unit && !fraction && check_code(text).is_ok() && !text.contains(' ') && read_date(text).is_err()
 }
 
 struct Placed {
@@ -943,6 +1026,38 @@ pub(crate) fn stray_title(rows: &Rows, at: usize, keyed: bool) -> bool {
     over_numbers || (cells.len() == 1 && plain(text) && !(like_code(text) && codes) && wide)
 }
 
+/// Renglones que no parecen un recurso: un total, un grupo o una nota entre los datos. Sin
+/// clave cada renglón ocupa el lugar de un recurso, y uno de estos recorrería a los demás.
+/// `used`: las columnas que se pegan; `unit`: la de la unidad, que sí puede venir sola.
+pub(crate) fn odd_rows(rows: &Rows, used: &[usize], unit: Option<usize>) -> Vec<usize> {
+    const TOTALS: [&str; 8] = ["total", "totales", "subtotal", "subtotales", "suma", "sumas", "gran", "iva"];
+    let full: Vec<(usize, Vec<(usize, &str)>)> =
+        rows.iter().enumerate().map(|(i, (_, r))| (i, filled(r))).filter(|(_, c)| !c.is_empty()).collect();
+    let wide = full.iter().filter(|(_, c)| c.len() > 1).count() * 2 >= full.len();
+    // Un importe solo es un total si todos los demás dicen qué son; si no, es un recurso del que
+    // nada más se pega el costo.
+    let multi = || full.iter().filter(|(_, c)| c.len() > 1);
+    let texts = multi().count() > 1
+        && used
+            .iter()
+            .any(|i| shape_of(rows, *i) == Shape::Text && multi().all(|(_, c)| c.iter().any(|(k, _)| k == i)));
+    let total = |c: &str| {
+        let w = words_of(c);
+        let first = w.first().map_or("", String::as_str);
+        w.len() <= 5
+            && (TOTALS.contains(&first) && (first != "gran" || w.len() > 1 && w[1] == "total")
+                || (first == "sub" && w.len() > 1 && w[1] == "total"))
+    };
+    let odd = |cells: &[(usize, &str)]| {
+        let text = |c: &str| !is_amount(c) && read_date(c).is_err() && !is_gap(c);
+        let unit =
+            |(k, c): (usize, &str)| Some(k) == unit && (c.chars().count() <= 4 || PercentBase::from_unit(c).is_some());
+        cells.iter().any(|(_, c)| total(c))
+            || (wide && used.len() > 1 && cells.len() == 1 && !unit(cells[0]) && (texts || text(cells[0].1)))
+    };
+    full.iter().filter(|(_, c)| odd(c)).map(|(i, _)| *i).collect()
+}
+
 /// Si el renglón que sigue al encabezado es su segunda parte: la moneda, «nacional».
 fn second_row(rows: &Rows, head: usize, set: &CurrencySet, keyed: &[bool]) -> bool {
     let Some(at) = (head + 1..rows.len()).find(|i| !filled(&rows[*i].1).is_empty()) else { return false };
@@ -1023,7 +1138,15 @@ pub(crate) fn currency_columns(body: &Rows, titles: &[String], width: usize, set
 }
 
 /// Busca monedas en los títulos de arriba y en los datos.
-pub(crate) fn signals(rows: &Rows, head: usize, body: usize, currency: &[usize], set: &CurrencySet) -> Vec<Signal> {
+/// `text`: columnas que ya se sabe que son un texto del recurso.
+pub(crate) fn signals(
+    rows: &Rows,
+    head: usize,
+    body: usize,
+    currency: &[usize],
+    text: &[bool],
+    set: &CurrencySet,
+) -> Vec<Signal> {
     let mut out: Vec<Signal> = Vec::new();
     let mut add = |code: String, place: String, column: Option<usize>| {
         if !out.iter().any(|s| s.currency == code && s.column == column) {
@@ -1048,11 +1171,9 @@ pub(crate) fn signals(rows: &Rows, head: usize, body: usize, currency: &[usize],
                 continue;
             }
             let amount = amount_with_currency(c);
-            let money = ["precio", "costo", "importe", "cotiza", "moneda", "tarifa", "cambio", "t.c"];
-            let speaks = || money.iter().any(|w| fold(c).contains(w)) || only_currency(c, set).is_some();
-            // En los datos cuenta el importe con su moneda, una nota sola o una frase que habla
-            // de precios; «perfil euro» en una descripción no.
-            if i < head || amount || cells.len() == 1 || speaks() {
+            let speaks = || speaks_of_money(c) || only_currency(c, set).is_some();
+            // En una descripción, «perfil euro» no es una moneda; en cualquier otra columna sí.
+            if i < head || amount || cells.len() == 1 || text.get(*k) != Some(&true) || speaks() {
                 for code in found {
                     add(code, format!("el renglón {line} dice «{}»", short(c)), amount.then_some(*k));
                 }
