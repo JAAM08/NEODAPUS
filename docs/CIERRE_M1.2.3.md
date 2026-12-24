@@ -4,6 +4,9 @@
 > **Dictamen: §10.** A las 15:22 y 15:24 autorizó llevarla a `main` si todo pasa y eliminar después
 > la rama de revisión. Este informe se escribió antes de hacerlo.
 >
+> **Después de este informe:** llegó a `main` en `1853eac` y Antonio la dio por cerrada a las 18:10
+> (bitácora D-113). Donde dice que falta su cierre, ya no falta.
+>
 > Dos sesiones distintas hicieron este trabajo. La **de desarrollo** escribió el programa y este
 > informe. La **de auditoría** no escribió el programa y solo leyó. Cada resultado dice de quién es.
 

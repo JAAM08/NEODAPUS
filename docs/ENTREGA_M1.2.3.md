@@ -1,8 +1,9 @@
 # Entrega M1.2.3 · Ficha, alta, edición, estados y eliminación segura
 
-> **Estado: terminada y validada.** El código final es `1f034e7`, probado completo en Linux y en
-> Windows el 24/12/2026 (§5). Ese día Antonio autorizó llevarla a `main` si todo pasaba (15:22). El dictamen
-> está en `CIERRE_M1.2.3.md`; **darla por cerrada le toca a él.** Diseño: `DISEÑO_M1.2.md`, revisión 2.12,
+> **Estado: APROBADA Y CERRADA por Antonio el 24/12/2026, 18:10** (bitácora D-113). Código de cierre:
+> `1f034e7`, probado completo en Linux y en Windows (§5). En `main` desde `1853eac`, que solo agrega
+> documentos y pasó otra vez las pruebas (corrida 51635471979, 4 de 4). El dictamen está en
+> `CIERRE_M1.2.3.md`. Diseño: `DISEÑO_M1.2.md`, revisión 2.12,
 > §10. Autorizada el 23/12/2026 con el cierre de M1.2.2 (D-073). Primera versión: `5080561`. Se corrigió
 > con las decisiones de Antonio sobre la auditoría (§9), con los pendientes P-01 a P-03 (§10), con la
 > revisión final (§11), con el cierre de correcciones (§12) y con la auditoría final (§13).

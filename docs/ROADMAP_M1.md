@@ -9,7 +9,7 @@ cuando M1 se cierre.
 |-------|--------|--------|
 | M1.0 | Aplicación base | Aprobada (19/12/2026) |
 | M1.1 | Obra y hoja de presupuesto | **APROBADA Y CERRADA** (21/12/2026) |
-| M1.2 | Catálogos de recursos | En curso: M1.2.1 y M1.2.2 cerradas (23/12/2026); M1.2.3 por revisar |
+| M1.2 | Catálogos de recursos | En curso: M1.2.1 y M1.2.2 cerradas (23/12/2026); M1.2.3 cerrada (24/12/2026) |
 | M1.3 | Matrices y análisis de precios unitarios | — |
 | M1.4 | Mano de obra: salario real y cuadrillas | — |
 | M1.5 | Maquinaria: costo horario | — |
@@ -81,8 +81,8 @@ orden, cada una con la revisión de Antonio antes de la siguiente:
 |---|---|
 | M1.2.1 Modelo de datos, migraciones y tipos de archivo | **APROBADA Y CERRADA** (23/12/2026), `c494625` (`ENTREGA_M1.2.1.md`) |
 | M1.2.2 Tres monedas y fórmulas de costo | **APROBADA Y CERRADA** (23/12/2026), `89bf675` (`ENTREGA_M1.2.2.md`) |
-| M1.2.3 Ficha, alta, edición, estados y eliminación segura | Terminada y validada en Linux y en Windows, `1f034e7`. Falta que Antonio la dé por cerrada (`ENTREGA_M1.2.3.md`, `CIERRE_M1.2.3.md`) |
-| M1.2.4 Familias, vista Todos, buscador, filtros y pegado | Sin iniciar. Atiende H-10, H-12, H-19 y las familias de H-16 |
+| M1.2.3 Ficha, alta, edición, estados y eliminación segura | **APROBADA Y CERRADA** (24/12/2026), `1f034e7` (`ENTREGA_M1.2.3.md`, `CIERRE_M1.2.3.md`) |
+| M1.2.4 Familias, vista Todos, buscador, filtros y pegado | En construcción desde el 24/12/2026, en la rama `m1.2.4`. Atiende H-10, H-12, H-19 y las familias de H-16 |
 | M1.2.5 Historial de precios, proveedores y cotizaciones | Sin iniciar. Atiende los proveedores de H-16 |
 | M1.2.6 a M1.2.9 | Sin iniciar |
 
