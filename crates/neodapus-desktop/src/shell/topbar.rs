@@ -2,7 +2,7 @@
 
 use egui::{Align, Layout, RichText};
 use neodapus_app::search::{HitTarget, search};
-use neodapus_app::{APP_DISPLAY_NAME, DEVELOPMENT_STAGE, ViewId};
+use neodapus_app::{APP_DISPLAY_NAME, DEVELOPMENT_STAGE};
 
 use crate::actions::Action;
 use crate::app::NeoApp;
@@ -123,12 +123,18 @@ fn search_box(app: &mut NeoApp, ui: &mut egui::Ui) {
         resp.surrender_focus();
     }
     let Some(session) = app.session.as_ref() else { return };
-    if app.search_query.trim().is_empty() || !(resp.has_focus() || resp.lost_focus()) {
+    // Al marcar «Incluir inactivos» el cursor sale del cuadro; los resultados siguen.
+    let results = egui::Id::unique("global_search_results");
+    let over = ui
+        .ctx()
+        .memory(|m| m.area_rect(results))
+        .is_some_and(|r| ui.input(|i| i.pointer.interact_pos().is_some_and(|p| r.contains(p))));
+    if app.search_query.trim().is_empty() || !(resp.has_focus() || resp.lost_focus() || over) {
         return;
     }
-    let hits = search(session.doc(), &app.search_query, 40);
+    let hits = search(session.doc(), &app.search_query, 40, app.views.search_inactive);
     let rect = resp.rect;
-    egui::Area::new(egui::Id::unique("global_search_results"))
+    egui::Area::new(results)
         .order(egui::Order::Foreground)
         .fixed_pos(rect.left_bottom() + egui::vec2(-160.0, 4.0))
         .show(ui.ctx(), |ui| {
@@ -146,12 +152,14 @@ fn search_box(app: &mut NeoApp, ui: &mut egui::Ui) {
                         if r.clicked() {
                             match h.target {
                                 HitTarget::Node(id) => app.queue.push(Action::SelectNode(id)),
-                                HitTarget::Resource(kind, _) => app.queue.push(Action::OpenView(ViewId::Catalog(kind))),
+                                HitTarget::Resource(_, id) => app.queue.push(Action::SelectResource(id)),
                             }
                             app.search_query.clear();
                         }
                     }
                 });
+                let r = ui.checkbox(&mut app.views.search_inactive, "Incluir recursos inactivos");
+                crate::script::mark(ui.ctx(), "buscar.inactivos", r.rect);
                 ui.label(
                     RichText::new(format!("{} resultado(s) · Esc para cerrar", hits.len()))
                         .small()

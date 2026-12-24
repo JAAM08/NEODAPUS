@@ -760,3 +760,35 @@ Capturas 24 a 38 en `docs/capturas`.
 - **Todos los insumos y Explosión:** su columna de costo es el costo final.
 
 Capturas 40 a 44 en `docs/capturas`.
+
+## 18. Lo que agregó M1.2.3 (24/12/2026)
+
+- **Ficha del recurso:** una ventana con General, Precio, Fórmulas e índices, Datos del
+  tipo y Datos adicionales; Campos y Adjuntos salen apagados hasta M1.2.8. El motivo de
+  un rechazo va debajo de su dato y su pestaña se marca en rojo. En un alta no se reclama
+  lo que falta hasta pulsar Aceptar; una clave repetida sí se dice de inmediato, con un
+  botón para ir al recurso que la tiene. Enter acepta, Ctrl+Enter acepta y abre otra, Esc
+  cancela y, si hay algo escrito, pregunta.
+- **Precio:** costos, fecha, proveedor, el cálculo paso a paso y los últimos registros
+  del historial.
+- **Celdas del catálogo:** F2 edita la descripción; Tab y Mayús+Tab pasan a la celda
+  siguiente o anterior del renglón; Enter acepta; Esc cancela. Un valor rechazado se queda
+  en la celda, con el motivo.
+- **Selección:** clic, Ctrl+clic, Mayús+clic, flechas, Ctrl+A. Doble clic abre la ficha.
+- **Columna «Est.»:** punto lleno = activo, hueco = inactivo; un triángulo avisa de clave
+  repetida heredada, datos por corregir o fórmula con error. Filtro de estado junto al de
+  texto.
+- **Eliminar (Supr):** una sola confirmación con lo que pasa con cada recurso; el botón
+  dice cuántos elimina y cuántos desactiva.
+- **Todos los insumos:** Insert pregunta la naturaleza; mismas acciones, sin edición en
+  celda.
+
+| Acción | Atajo |
+|---|---|
+| Agregar recurso | Insert |
+| Ficha | Mayús+F2 o doble clic |
+| Editar en celda | F2 |
+| Activar o desactivar | Ctrl+Mayús+D |
+| Eliminar o desactivar | Supr |
+
+Capturas 46 a 54 en `docs/capturas`.

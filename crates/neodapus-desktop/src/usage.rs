@@ -20,7 +20,7 @@ use std::sync::Mutex;
 
 use egui::{Event, Key, Modifiers};
 use neodapus_app::{ProjectDocument, ProjectStore, ViewId};
-use neodapus_domain::{CostPart, ProjectInfo, ResourceKind, RoundingPolicy};
+use neodapus_domain::{CostPart, ProjectInfo, ResourceKind, ResourceStatus, RoundingPolicy};
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
 
@@ -82,7 +82,7 @@ fn idle(app: &mut NeoApp, frames: usize) {
 
 /// Clic real (ratón) en el control marcado con `key`, esperando a que se dibuje.
 fn click(app: &mut NeoApp, key: &str) {
-    app.injected.push_back(Injected::Click { key: key.to_string(), tries: 120 });
+    app.injected.push_back(Injected::Click { key: key.to_string(), tries: 120, seen: None });
     idle(app, 3);
 }
 
@@ -154,6 +154,23 @@ pub fn steps() -> (Vec<Step>, Vec<Option<Setup>>) {
         ("u45_moneda_cerrar_sin_guardar", unstated_discard, unstated_discard_check),
         ("u46_moneda_otra_y_guardar", unstated_other, unstated_other_check),
         ("u47_moneda_no_se_pregunta_otra_vez", unstated_reopen, unstated_reopen_check),
+        ("u48_ficha_pide_lo_que_falta", form_empty, form_empty_check),
+        ("u49_ficha_alta", form_new, form_new_check),
+        ("u50_ficha_clave_repetida", form_repeated, form_repeated_check),
+        ("u51_todos_otra_naturaleza", form_other_kind, form_other_kind_check),
+        ("u52_ficha_modificar", form_edit, form_edit_check),
+        ("u53_ficha_descartar", form_discard, form_discard_check),
+        ("u54_celdas", cells, cells_check),
+        ("u55_celda_clave_repetida", cell_repeated, cell_repeated_check),
+        ("u56_deshacer_y_rehacer_recursos", resources_undo, resources_undo_check),
+        ("u57_guardar_cerrar_abrir_recursos", resources_persist, resources_persist_check),
+        ("u58_eliminar_o_desactivar", removal, removal_check),
+        ("u59_recurso_en_uso", removal_used, removal_used_check),
+        ("u60_buscar_inactivos", search_inactive, search_inactive_check),
+        ("u61_convertir", convert, convert_check),
+        ("u62_repetido_heredado", inherited, inherited_check),
+        ("u63_deshacer_con_otra_clave", inherited_undo, inherited_undo_check),
+        ("u64_deshacer_con_otra_clave_listo", inherited_code, inherited_code_check),
     ];
     let mut steps = Vec::new();
     let mut verifies = Vec::new();
@@ -1246,4 +1263,459 @@ fn unstated_reopen_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
         .as_ref()
         .is_some_and(|s| !neodapus_app::currency_change::currency_impact(s.doc(), &set.tidy()).blocked.is_empty());
     check(c, "Obra ya guardada: la versión congelada protege su moneda (D-070)", blocked);
+}
+
+// ------------------------------ 48 a 63. ficha, estados y eliminación (M1.2.3)
+
+fn resources_path() -> PathBuf {
+    paths().0.join(ext("Recursos"))
+}
+
+/// Recurso por naturaleza y clave.
+fn find(app: &NeoApp, kind: ResourceKind, code: &str) -> Option<neodapus_domain::Resource> {
+    let c = &app.session.as_ref()?.doc().catalog;
+    c.resources.find_code(kind, code).and_then(|id| c.resources.get(id).cloned())
+}
+
+fn resource_count(app: &NeoApp) -> usize {
+    app.session.as_ref().map_or(0, |s| s.doc().catalog.resources.len())
+}
+
+fn records(app: &NeoApp, id: neodapus_domain::ResourceId) -> usize {
+    app.session.as_ref().and_then(|s| s.doc().catalog.prices.of(id)).map_or(0, |h| h.records().len())
+}
+
+fn national(app: &NeoApp, kind: ResourceKind, code: &str) -> Option<Decimal> {
+    find(app, kind, code)?.price?.national.map(|m| m.0)
+}
+
+fn tab(app: &mut NeoApp, name: &str) {
+    click(app, &format!("ficha.pestana.{name}"));
+}
+
+fn form_empty(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    app.dispatch(ctx, Action::CloseProject);
+    let info = ProjectInfo { name: "Recursos".into(), ..Default::default() };
+    app.create_project(crate::dialogs::NewProjectRequest { info, path: resources_path(), show_params: false });
+    check(c, "Recursos: obra nueva sin recursos", app.session.is_some() && resource_count(app) == 0);
+    app.dispatch(ctx, Action::OpenView(ViewId::Catalog(ResourceKind::Material)));
+    idle(app, 5);
+    push(app, key(Key::Insert, Modifiers::NONE));
+    idle(app, 5);
+    push(app, key(Key::Enter, Modifiers::NONE));
+    idle(app, 5);
+}
+
+fn form_empty_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let problems = app.dialogs.resource.form.as_ref().map(|d| {
+        let doc = app.session.as_ref().expect("obra").doc();
+        d.form.problems(&doc.catalog, crate::dialogs::resource::today()).len()
+    });
+    check(c, "Insert abre la ficha; Enter vacía no la acepta y señala 4 datos", problems == Some(4));
+    check(c, "Ficha vacía: no se agregó nada", resource_count(app) == 0);
+}
+
+fn form_new(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    type_field(app, "ficha.clave", "001");
+    type_field(app, "ficha.descripcion", "Cable THW-LS calibre 12 AWG");
+    type_field(app, "ficha.unidad", "m");
+    tab(app, "Precio");
+    type_field(app, "ficha.nacional", "$1,018.40");
+    // Aceptar y seguir con otra ficha.
+    push(app, key(Key::Enter, ctrl()));
+    idle(app, 5);
+}
+
+fn form_new_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let r = find(app, ResourceKind::Material, "001");
+    check(
+        c,
+        "Alta con la ficha: material 001 en m a $1,018.40",
+        national(app, ResourceKind::Material, "001") == Some(dec!(1018.40)),
+    );
+    check(
+        c,
+        "Alta con la ficha: fecha de hoy y un registro inicial",
+        r.is_some_and(|r| r.cost_date() == Some(crate::dialogs::resource::today()) && records(app, r.id) == 1),
+    );
+    check(
+        c,
+        "Ctrl+Enter deja lista otra ficha vacía",
+        app.dialogs.resource.form.as_ref().is_some_and(|d| d.form.is_new() && d.form.code.is_empty()),
+    );
+}
+
+fn form_repeated(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    type_field(app, "ficha.clave", " 001 ");
+    type_field(app, "ficha.descripcion", "Otro cable");
+    type_field(app, "ficha.unidad", "m");
+    tab(app, "Precio");
+    type_field(app, "ficha.nacional", "10");
+    push(app, key(Key::Enter, Modifiers::NONE));
+    idle(app, 5);
+}
+
+fn form_repeated_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let d = app.dialogs.resource.form.as_ref();
+    check(
+        c,
+        "Un segundo material « 001 » se rechaza y la ficha regresa a la clave",
+        resource_count(app) == 1 && d.is_some_and(|d| d.tab == crate::dialogs::resource::FormTab::General),
+    );
+    click(app, "ficha.ir_al_recurso");
+}
+
+fn form_other_kind(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    let active = app.views.catalogs.get(&ResourceKind::Material).and_then(|s| s.active);
+    check(
+        c,
+        "«Ir al recurso que ya la tiene»: cierra el alta y selecciona el 001",
+        !app.dialogs.resource.is_open() && active == find(app, ResourceKind::Material, "001").map(|r| r.id),
+    );
+    // Se captura otra vez, ahora con otra clave.
+    app.dispatch(ctx, Action::OpenView(ViewId::Catalog(ResourceKind::Material)));
+    push(app, key(Key::Insert, Modifiers::NONE));
+    idle(app, 5);
+    type_field(app, "ficha.descripcion", "Otro cable");
+    type_field(app, "ficha.unidad", "m");
+    tab(app, "Precio");
+    type_field(app, "ficha.nacional", "10");
+    tab(app, "General");
+    // Después, mano de obra y equipo 001 desde «Todos».
+    type_field(app, "ficha.clave", "002");
+    push(app, key(Key::Enter, Modifiers::NONE));
+    idle(app, 5);
+    click(app, "vista.todos");
+    idle(app, 5);
+    for (kind, description, unit, cost) in [
+        (ResourceKind::Labor, "Oficial electricista", "jor", "650.50"),
+        (ResourceKind::Equipment, "Rotomartillo", "h", "45"),
+    ] {
+        push(app, key(Key::Insert, Modifiers::NONE));
+        click(app, &format!("naturaleza.{}", kind.key()));
+        idle(app, 5);
+        if kind == ResourceKind::Equipment {
+            click(app, "ficha.subtipo");
+            click(app, "ficha.subtipo.0");
+        }
+        type_field(app, "ficha.clave", "001");
+        type_field(app, "ficha.descripcion", description);
+        type_field(app, "ficha.unidad", unit);
+        tab(app, "Precio");
+        type_field(app, "ficha.nacional", cost);
+        click(app, "ficha.aceptar");
+        idle(app, 5);
+    }
+}
+
+fn form_other_kind_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "Con la clave 002 la ficha se acepta", national(app, ResourceKind::Material, "002") == Some(dec!(10)));
+    let all = [ResourceKind::Material, ResourceKind::Labor, ResourceKind::Equipment].map(|k| find(app, k, "001"));
+    check(
+        c,
+        "Material, mano de obra y equipo 001 conviven; se agregan desde «Todos»",
+        resource_count(app) == 4 && all.iter().all(Option::is_some),
+    );
+}
+
+fn form_edit(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    click(app, "todos.material.001");
+    push(app, key(Key::F2, Modifiers::SHIFT));
+    idle(app, 5);
+    type_field(app, "ficha.descripcion", "Cable THW-LS calibre 12 AWG, rollo de 100 m");
+    tab(app, "Precio");
+    type_field(app, "ficha.nacional", "1,050");
+    push(app, key(Key::Enter, Modifiers::NONE));
+    idle(app, 5);
+}
+
+fn form_edit_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let r = find(app, ResourceKind::Material, "001");
+    check(
+        c,
+        "Ficha › Modificar: descripción y costo $1,050.00, con un registro nuevo en el historial",
+        !app.dialogs.resource.is_open()
+            && national(app, ResourceKind::Material, "001") == Some(dec!(1050))
+            && r.is_some_and(|r| r.description.ends_with("100 m") && records(app, r.id) == 2),
+    );
+}
+
+fn form_discard(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    push(app, key(Key::F2, Modifiers::SHIFT));
+    idle(app, 5);
+    type_field(app, "ficha.descripcion", "No debe quedar");
+    push(app, key(Key::Escape, Modifiers::NONE));
+    idle(app, 5);
+}
+
+fn form_discard_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "Esc con datos sin guardar pregunta antes de descartar", app.dialogs.resource.form.is_some());
+    let r = find(app, ResourceKind::Material, "001");
+    check(c, "Esc: el recurso no cambia", r.is_some_and(|r| r.description.ends_with("100 m")));
+}
+
+/// Obra antes de una serie de cambios, para comparar.
+static BEFORE: Mutex<Option<ProjectDocument>> = Mutex::new(None);
+
+fn remember(app: &NeoApp) {
+    *BEFORE.lock().expect("estado de la prueba") = app.session.as_ref().map(|s| s.doc().clone());
+}
+
+fn as_remembered(app: &NeoApp) -> bool {
+    let g = BEFORE.lock().expect("estado de la prueba");
+    g.is_some() && app.session.as_ref().map(|s| s.doc()) == g.as_ref()
+}
+
+fn cells(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    click(app, "ficha.descartar");
+    app.dispatch(ctx, Action::OpenView(ViewId::Catalog(ResourceKind::Material)));
+    click(app, "celda.001.Code");
+    push(app, key(Key::F2, Modifiers::NONE));
+    type_cell(app, "Cable calibre 12");
+    push(app, key(Key::Tab, Modifiers::NONE));
+    type_cell(app, "rollo");
+    push(app, key(Key::Tab, Modifiers::NONE));
+    type_cell(app, "1100.25");
+    push(app, key(Key::Enter, Modifiers::NONE));
+    idle(app, 5);
+}
+
+fn cells_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let r = find(app, ResourceKind::Material, "001");
+    check(
+        c,
+        "Celdas: F2, Tab y Enter capturan descripción, unidad y costo",
+        national(app, ResourceKind::Material, "001") == Some(dec!(1100.25))
+            && r.is_some_and(|r| r.description == "Cable calibre 12" && r.unit == "rollo" && records(app, r.id) == 3),
+    );
+    let st = app.views.catalogs.get(&ResourceKind::Material);
+    check(c, "Celdas: al terminar no queda ninguna en edición", st.is_some_and(|s| s.editing.is_none()));
+}
+
+fn cell_repeated(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    remember(app);
+    click(app, "celda.002.Unit");
+    push(app, key(Key::F2, Modifiers::NONE));
+    idle(app, 3);
+    push(app, key(Key::Tab, Modifiers::SHIFT));
+    type_cell(app, " 001 ");
+    push(app, key(Key::Enter, Modifiers::NONE));
+    idle(app, 5);
+}
+
+fn cell_repeated_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let e = app.views.catalogs.get(&ResourceKind::Material).and_then(|s| s.editing.as_ref());
+    check(
+        c,
+        "Celda: la clave « 001 » repetida se rechaza y se queda en edición con el motivo",
+        as_remembered(app) && e.is_some_and(|e| e.error.as_ref().is_some_and(|m| m.contains("001"))),
+    );
+}
+
+fn resources_undo(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    push(app, key(Key::Escape, Modifiers::NONE));
+    idle(app, 3);
+    // 4 altas, una modificación con la ficha y 3 celdas.
+    for _ in 0..8 {
+        push(app, key(Key::Z, ctrl()));
+        idle(app, 1);
+    }
+    idle(app, 5);
+}
+
+fn resources_undo_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let s = app.session.as_ref();
+    let empty = s.is_some_and(|s| s.doc().catalog.prices.all().next().is_none() && !s.history().can_undo());
+    check(c, "Ctrl+Z ocho veces: catálogo e historial vacíos otra vez", resource_count(app) == 0 && empty);
+}
+
+fn resources_persist(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    for _ in 0..8 {
+        push(app, key(Key::Y, ctrl()));
+        idle(app, 1);
+    }
+    push(app, key(Key::S, ctrl()));
+    idle(app, 5);
+}
+
+fn resources_persist_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    check(c, "Ctrl+Y ocho veces: todo vuelve igual", as_remembered(app));
+    check(c, "Ctrl+S: los recursos se guardan", !app.is_dirty());
+    app.dispatch(ctx, Action::CloseProject);
+    app.dispatch(ctx, Action::OpenPath(resources_path()));
+    check(c, "Cerrar y abrir: los recursos vuelven iguales", as_remembered(app));
+    app.dispatch(ctx, Action::OpenView(ViewId::Catalog(ResourceKind::Material)));
+}
+
+fn removal(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    click(app, "celda.001.Code");
+    push(app, key(Key::A, ctrl()));
+    push(app, key(Key::Delete, Modifiers::NONE));
+    idle(app, 5);
+    click(app, "eliminar_recursos.aceptar");
+    idle(app, 5);
+}
+
+fn removal_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(
+        c,
+        "Eliminar: el 002, solo con su registro inicial, se borra",
+        find(app, ResourceKind::Material, "002").is_none(),
+    );
+    let r = find(app, ResourceKind::Material, "001");
+    check(
+        c,
+        "Eliminar: el 001, con cambios de precio, se desactiva y conserva su historial",
+        r.is_some_and(|r| r.status == ResourceStatus::Inactive && records(app, r.id) == 3),
+    );
+}
+
+fn removal_used(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    use neodapus_app::usage::{ResourceUse, SimulatedUsage, UseSite};
+    let id = find(app, ResourceKind::Labor, "001").map(|r| r.id);
+    if let (Some(s), Some(id)) = (app.session.as_mut(), id) {
+        let site = ResourceUse::at(UseSite::MatrixComponent { matrix: id });
+        s.set_usage(std::sync::Arc::new(SimulatedUsage([(id, vec![site])].into())));
+    }
+    remember(app);
+    app.dispatch(ctx, Action::OpenView(ViewId::Catalog(ResourceKind::Labor)));
+    click(app, "celda.001.Code");
+    push(app, key(Key::Delete, Modifiers::NONE));
+    idle(app, 5);
+    // Bloqueado: el botón no hace nada mientras no se pida desactivar.
+    click(app, "eliminar_recursos.aceptar");
+    idle(app, 5);
+}
+
+fn removal_used_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let open = app.dialogs.resource.removal.is_some();
+    check(c, "Eliminar uno en uso (simulado): se bloquea y ofrece desactivarlo", open && as_remembered(app));
+    click(app, "eliminar.desactivar_usados");
+    click(app, "eliminar_recursos.aceptar");
+}
+
+fn search_inactive(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    app.dispatch(ctx, Action::OpenView(ViewId::Catalog(ResourceKind::Equipment)));
+    push(app, key(Key::F, ctrl()));
+    idle(app, 3);
+    push(app, [Some(Event::Text("calibre".into())), None]);
+    idle(app, 5);
+}
+
+fn search_inactive_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let r = find(app, ResourceKind::Labor, "001");
+    check(c, "Desactivar uno en uso: queda inactivo", r.is_some_and(|r| r.status == ResourceStatus::Inactive));
+    let hits = |app: &NeoApp| {
+        let s = app.session.as_ref().expect("obra");
+        neodapus_app::search::search(s.doc(), &app.search_query, 40, app.views.search_inactive).len()
+    };
+    check(c, "Buscar: un inactivo no sale por omisión", app.search_query == "calibre" && hits(app) == 0);
+    click(app, "buscar.inactivos");
+    idle(app, 5);
+}
+
+fn convert(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let s = app.session.as_ref().expect("obra");
+    let hits = neodapus_app::search::search(s.doc(), &app.search_query, 40, app.views.search_inactive).len();
+    check(c, "Buscar: con «Incluir recursos inactivos» sí sale", app.views.search_inactive && hits == 1);
+    app.search_query.clear();
+    app.views.search_inactive = false;
+    remember(app);
+    app.queue.push(Action::SelectResource(find(app, ResourceKind::Equipment, "001").expect("equipo").id));
+    app.queue.push(Action::ConvertResource);
+    idle(app, 5);
+    click(app, "convertir.naturaleza");
+    click(app, "convertir.material");
+    idle(app, 5);
+    // El material 001 ya existe: no se convierte.
+    click(app, "convertir.aceptar");
+    idle(app, 5);
+}
+
+fn convert_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let open = app.dialogs.resource.convert.is_some();
+    check(c, "Convertir a material con el 001 ocupado: se rechaza", open && as_remembered(app));
+    click(app, "convertir.naturaleza");
+    click(app, "convertir.herramienta");
+    click(app, "convertir.aceptar");
+    idle(app, 5);
+}
+
+fn inherited_path() -> PathBuf {
+    paths().0.join(ext("Obra con claves repetidas"))
+}
+
+fn inherited(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    let r = find(app, ResourceKind::Tool, "001");
+    check(c, "Convertir a herramienta: misma clave y conserva su precio", r.is_some_and(|r| r.price.is_some()));
+    app.dispatch(ctx, Action::Save);
+    // Obra de una versión anterior con tres materiales 001.
+    let written = std::fs::write(inherited_path(), crate::screenshot::WITH_REPEATED_CODES);
+    check(c, "Repetidos: se prepara la obra anterior", written.is_ok());
+    app.dispatch(ctx, Action::CloseProject);
+    app.dispatch(ctx, Action::OpenPath(inherited_path()));
+    app.dispatch(ctx, Action::OpenView(ViewId::Catalog(ResourceKind::Material)));
+    remember(app);
+    idle(app, 5);
+    push(app, key(Key::Insert, Modifiers::NONE));
+    idle(app, 5);
+    type_field(app, "ficha.clave", "001");
+    type_field(app, "ficha.descripcion", "Otro 001");
+    type_field(app, "ficha.unidad", "pza");
+    tab(app, "Precio");
+    type_field(app, "ficha.nacional", "1");
+    push(app, key(Key::Enter, Modifiers::NONE));
+    idle(app, 5);
+}
+
+fn repeated(app: &NeoApp) -> usize {
+    app.session.as_ref().map_or(0, |s| s.doc().catalog.resources.legacy_duplicates().len())
+}
+
+fn inherited_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let open = app.dialogs.resource.form.is_some();
+    check(
+        c,
+        "Obra con 001 repetidos: abre, los marca y no admite otro 001",
+        open && repeated(app) == 3 && as_remembered(app),
+    );
+    push(app, key(Key::Escape, Modifiers::NONE));
+    idle(app, 3);
+    click(app, "ficha.descartar");
+}
+
+fn inherited_undo(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    // Corregir la clave de uno repetido: avisa que ya no volverá a ser 001.
+    click(app, "celda.001.Description");
+    push(app, key(Key::F2, Modifiers::NONE));
+    idle(app, 3);
+    push(app, key(Key::Tab, Modifiers::SHIFT));
+    type_cell(app, "001-B");
+    push(app, key(Key::Enter, Modifiers::NONE));
+    idle(app, 5);
+    click(app, "confirmar_celda.aceptar");
+    push(app, key(Key::S, ctrl()));
+    idle(app, 5);
+    push(app, key(Key::Z, ctrl()));
+    idle(app, 5);
+}
+
+fn inherited_undo_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "Repetido corregido y guardado: queda como 001-B", find(app, ResourceKind::Material, "001-B").is_some());
+    let asks = app.dialogs.resource.undo_code.as_ref().is_some_and(|d| !d.code.is_empty() && d.code != "001");
+    check(c, "Deshacer después de guardar: pide otra clave porque 001 sigue ocupada", asks);
+}
+
+fn inherited_code(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    type_field(app, "deshacer.clave", "001-C");
+    click(app, "deshacer.aceptar");
+    push(app, key(Key::S, ctrl()));
+    idle(app, 5);
+}
+
+fn inherited_code_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let ok = find(app, ResourceKind::Material, "001-C").is_some()
+        && find(app, ResourceKind::Material, "001-B").is_none()
+        && !app.dialogs.resource.is_open();
+    check(c, "Deshacer con otra clave: regresa como 001-C y se guarda", ok && !app.is_dirty());
 }

@@ -18,6 +18,7 @@ use crate::check::check_text;
 use crate::currency::{CostFormulaSet, CostPart, CurrencyRole, CurrencySet};
 use crate::error::DomainError;
 use crate::family::FamilyTree;
+use crate::form::{FormField, FormProblem};
 use crate::money::RoundingStrategy;
 use crate::norm::norm_v1;
 use crate::price::{
@@ -25,7 +26,9 @@ use crate::price::{
     PriceSnapshot,
 };
 use crate::purchasing::{Attachment, AttachmentOwner, Quote, QuoteLine, Supplier};
-use crate::resource::{Resource, ResourceCatalog, ResourceId, ResourceKind, ResourceStatus, ResourceValue};
+use crate::resource::{
+    Resource, ResourceCatalog, ResourceId, ResourceKind, ResourceStatus, ResourceSubkind, ResourceValue,
+};
 use crate::table::{Entity, Table};
 
 /// Qué guarda un archivo de NEODAPUS (`app_meta.file_kind`).
@@ -174,15 +177,31 @@ impl Entity for ResourceField {
 }
 
 /// Historial de precios de todos los recursos, con su contador.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct PriceBook {
     by_resource: BTreeMap<ResourceId, PriceHistory>,
     next_id: u64,
+    /// Registros que tiene el archivo desde la última lectura o guardado, y los que
+    /// tuvo y se borraron con su recurso. Deciden cómo se deshace (RN‑20, §8.7); no
+    /// son contenido.
+    #[serde(skip)]
+    in_file: BTreeSet<u64>,
+    #[serde(skip)]
+    erased: BTreeSet<u64>,
 }
+
+/// Dos historiales son iguales si tienen lo mismo; lo que se sabe del archivo no cuenta.
+impl PartialEq for PriceBook {
+    fn eq(&self, o: &Self) -> bool {
+        (&self.by_resource, self.next_id) == (&o.by_resource, o.next_id)
+    }
+}
+
+impl Eq for PriceBook {}
 
 impl Default for PriceBook {
     fn default() -> Self {
-        Self { by_resource: BTreeMap::new(), next_id: 1 }
+        Self { by_resource: BTreeMap::new(), next_id: 1, in_file: BTreeSet::new(), erased: BTreeSet::new() }
     }
 }
 
@@ -197,7 +216,37 @@ impl PriceBook {
             b.next_id = r.id + 1;
             b.by_resource.entry(r.resource).or_default().push(r)?;
         }
+        b.mark_saved();
         Ok(b)
+    }
+
+    /// El archivo tiene ahora los mismos registros que este historial.
+    fn mark_saved(&mut self) {
+        let now: BTreeSet<u64> = self.all().map(|r| r.id).collect();
+        self.erased.extend(self.in_file.difference(&now));
+        self.erased.retain(|id| !now.contains(id));
+        self.in_file = now;
+    }
+
+    /// Deja los primeros `len` registros de un recurso. Los que se quitan no deben
+    /// estar en el archivo.
+    fn rewind(&mut self, id: ResourceId, len: usize) {
+        if let Some(h) = self.by_resource.get_mut(&id) {
+            h.truncate(len);
+            if h.records().is_empty() {
+                self.by_resource.remove(&id);
+            }
+        }
+    }
+
+    /// Vuelve a poner un registro que se había quitado, con su mismo identificador
+    /// si sigue siendo el último.
+    fn put_back(&mut self, r: PriceRecord) -> Result<(), DomainError> {
+        let last = self.of(r.resource).and_then(PriceHistory::last).map_or(0, |x| x.id);
+        if r.id <= last || r.id >= self.next_id {
+            return self.push(r).map(drop);
+        }
+        self.by_resource.entry(r.resource).or_default().push(r)
     }
 
     pub fn of(&self, id: ResourceId) -> Option<&PriceHistory> {
@@ -267,6 +316,31 @@ impl RelatedInfo {
             Self::Merges => "registros de homologación",
         }
     }
+}
+
+/// Cómo estaba un recurso antes de un cambio: con esto se deshace.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResourceState {
+    pub id: ResourceId,
+    /// `None` si no existía.
+    pub resource: Option<Resource>,
+    /// Su historial en ese momento.
+    pub records: Vec<PriceRecord>,
+    /// Repeticiones heredadas de todo el catálogo en ese momento.
+    pub marks: BTreeSet<ResourceId>,
+}
+
+/// Qué pasó al regresar un recurso a un estado anterior.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Returned {
+    /// Quedó exactamente como estaba.
+    Same,
+    /// Quedó con los datos de antes; el historial, que ya está en el archivo,
+    /// conserva lo que pasó y se le agregó un registro (RN‑20, §8.7).
+    Recorded,
+    /// Su alta no se pudo quitar porque ya tiene información en el archivo: quedó
+    /// inactivo (RN‑45). Trae el motivo.
+    Deactivated(String),
 }
 
 /// Catálogo de una obra o biblioteca.
@@ -381,6 +455,230 @@ impl Catalog {
         Ok(Some(rec_id))
     }
 
+    /// Alta desde la interfaz: comprueba la ficha completa y la agrega con su
+    /// registro inicial. Es la única alta que usan los comandos;
+    /// [`Self::add_resource`] solo exige lo indispensable.
+    pub fn create_resource(
+        &mut self,
+        mut r: Resource,
+        at: DateTime<Utc>,
+        costing: Costing,
+    ) -> Result<ResourceId, DomainError> {
+        r.id = ResourceId(self.resources.next_id());
+        if r.status == ResourceStatus::Merged {
+            return Err(FormProblem { field: FormField::Status, reason: "un alta no entra homologada".into() }.into());
+        }
+        if let Some(p) = self.resource_problems(&r).into_iter().next() {
+            return Err(self.refuse(&r, p));
+        }
+        self.add_resource(r, at, costing)
+    }
+
+    /// Modifica una ficha, con su precio. Es la única regla de edición: la usan la
+    /// ficha, las celdas, los estados y cualquier comando. Lo que identifica al
+    /// recurso (naturaleza, `uid`, alta, liga de origen) no cambia por aquí. Un
+    /// cambio de costo o de fecha agrega su registro, con la fotografía de las
+    /// fórmulas e índices que quedan (RN‑18). Devuelve `false` si no hay nada que
+    /// cambiar. Si falla, nada cambia.
+    pub fn update_resource(&mut self, new: Resource, meta: PriceMeta<'_>) -> Result<bool, DomainError> {
+        let old = self.resources.get(new.id).ok_or(DomainError::NotFound { what: "recursos", id: new.id.0 })?;
+        let fail = |field, reason: &str| Err(FormProblem { field, reason: reason.into() }.into());
+        if old.status == ResourceStatus::Merged {
+            return Err(DomainError::Protected(format!(
+                "«{}» está homologado; no se edita mientras no se revierta la homologación",
+                old.code
+            )));
+        }
+        if new.status == ResourceStatus::Merged || new.merged_into.is_some() {
+            return fail(FormField::Status, "homologar es una operación aparte");
+        }
+        if new.kind != old.kind {
+            return Err(DomainError::InvalidValue {
+                field: "naturaleza",
+                reason: "no se cambia en la ficha; use «Convertir a…»".into(),
+            });
+        }
+        let new = Resource {
+            uid: old.uid.clone(),
+            created: old.created,
+            updated: old.updated,
+            origin: old.origin.clone(),
+            cost_origin: old.cost_origin,
+            ..new
+        };
+        if new == *old {
+            return Ok(false);
+        }
+        self.replace_with_price(Resource { updated: Some(whole_second(meta.at)), ..new }, meta)
+    }
+
+    /// Convierte un recurso a otra naturaleza (RN‑09): sin información relacionada
+    /// y con su clave libre allá. Los datos que no existen en el destino se pierden,
+    /// ver [`Self::conversion_losses`].
+    pub fn convert_resource(
+        &mut self,
+        id: ResourceId,
+        kind: ResourceKind,
+        subkind: Option<ResourceSubkind>,
+        meta: PriceMeta<'_>,
+    ) -> Result<(), DomainError> {
+        let r = self.resources.get(id).ok_or(DomainError::NotFound { what: "recursos", id: id.0 })?;
+        if r.kind == kind {
+            return Err(DomainError::InvalidValue {
+                field: "naturaleza",
+                reason: format!("«{}» ya está en {}", r.code, kind.catalog_label()),
+            });
+        }
+        if let Some(why) = self.conversion_block(r) {
+            return Err(DomainError::Protected(why));
+        }
+        let new = Resource { updated: Some(whole_second(meta.at)), ..self.converted(r, kind, subkind) };
+        self.replace_with_price(new, meta).map(drop)
+    }
+
+    /// Comprueba la ficha nueva, la pone y registra su precio si cambió.
+    fn replace_with_price(&mut self, new: Resource, meta: PriceMeta<'_>) -> Result<bool, DomainError> {
+        if let Some(p) = self.resource_problems(&new).into_iter().next() {
+            return Err(self.refuse(&new, p));
+        }
+        let old = self.resources.get(new.id).and_then(|r| r.price);
+        // El historial no tiene cómo decir «sin precio»: solo lo pierde quien pasa a
+        // ser porcentual, que no lleva costo propio (RN‑11).
+        if old.is_some() && new.price.is_none() && new.percent_base.is_none() {
+            let reason = "un costo ya capturado no se quita; si no cuesta nada, escriba 0".to_string();
+            return Err(FormProblem { field: FormField::National, reason }.into());
+        }
+        let record = match new.price {
+            Some(p) if new.price != old => {
+                let rec = PriceRecord { id: self.prices.next_id, ..self.record(&new, p, old, meta)? };
+                // Todo lo que puede fallar, antes de cambiar la ficha.
+                rec.check()?;
+                Some(rec)
+            }
+            _ => None,
+        };
+        self.resources.swap(new)?;
+        if let Some(rec) = record {
+            self.prices.push(rec)?;
+        }
+        Ok(true)
+    }
+
+    /// El error de una ficha rechazada; el de clave repetida dice con cuál choca.
+    fn refuse(&self, r: &Resource, p: FormProblem) -> DomainError {
+        match self.resources.occupant(r).filter(|_| p.field == FormField::Code) {
+            Some(x) => DomainError::DuplicateCode {
+                catalog: r.kind.catalog_label(),
+                code: r.code.clone(),
+                existing: self.resources.get(x).map(|x| x.code.clone()).unwrap_or_default(),
+            },
+            None => p.into(),
+        }
+    }
+
+    /// Cómo está un recurso ahora (exista o no), para poder regresarlo.
+    pub fn state_of(&self, id: ResourceId) -> ResourceState {
+        ResourceState {
+            id,
+            resource: self.resources.get(id).cloned(),
+            records: self.prices.of(id).map(|h| h.records().to_vec()).unwrap_or_default(),
+            marks: self.resources.legacy_duplicates().clone(),
+        }
+    }
+
+    /// El archivo tiene ahora lo mismo que este catálogo. Desde aquí, deshacer deja
+    /// constancia en lugar de borrar lo que ya está guardado.
+    pub fn mark_saved(&mut self) {
+        self.resources.mark_saved();
+        self.prices.mark_saved();
+    }
+
+    /// Regresa un recurso a un estado anterior (deshacer o rehacer).
+    ///
+    /// - Lo que no ha llegado al archivo se quita o se repone tal cual, marca de
+    ///   repetición incluida.
+    /// - Un registro de precio que ya está en el archivo se queda, y se agrega uno
+    ///   `deshacer` con el precio que regresa (RN‑20).
+    /// - Una eliminación ya guardada se deshace con el mismo id y `uid` y un
+    ///   registro inicial nuevo, con la nota «restaurado» (§8.7).
+    /// - Un alta con información que el archivo protege no se puede quitar: queda
+    ///   inactiva (RN‑45).
+    ///
+    /// Si falla, nada cambia.
+    pub fn return_to(
+        &mut self,
+        state: ResourceState,
+        at: DateTime<Utc>,
+        costing: Costing,
+    ) -> Result<Returned, DomainError> {
+        let ResourceState { id, resource, records, marks } = state;
+        let meta = PriceMeta { note: "restaurado", ..PriceMeta::new(PriceChange::Created, at, costing) };
+        let Some(r) = resource else {
+            return match self.remove_resource(id) {
+                Ok(_) | Err(DomainError::NotFound { .. }) => Ok(Returned::Same),
+                Err(DomainError::Protected(why)) => {
+                    let r = self.resources.get(id).cloned().expect("está protegido, luego existe");
+                    if r.status == ResourceStatus::Active {
+                        self.resources.swap(Resource {
+                            status: ResourceStatus::Inactive,
+                            updated: Some(whole_second(at)),
+                            ..r
+                        })?;
+                    }
+                    Ok(Returned::Deactivated(why))
+                }
+                Err(e) => Err(e),
+            };
+        };
+        let now = self.prices.of(id).map(|h| h.records().to_vec()).unwrap_or_default();
+        let exists = self.resources.get(id).is_some();
+        let common = now.iter().zip(&records).take_while(|(a, b)| a.id == b.id).count();
+        let current = self.resources.get(id).and_then(|r| r.price);
+        enum Plan {
+            /// Quitar lo que sobra y reponer lo que falta.
+            Exact,
+            /// Conservar el historial y agregar esto.
+            Append(Box<PriceRecord>),
+            Keep,
+        }
+        let kept = now[common..].iter().any(|x| self.prices.in_file.contains(&x.id));
+        let gone = records[common..].iter().any(|x| self.prices.erased.contains(&x.id));
+        let plan = if !exists && gone {
+            r.price.map_or(Ok(Plan::Keep), |p| self.record(&r, p, None, meta).map(|x| Plan::Append(Box::new(x))))?
+        } else if kept || gone {
+            match r.price {
+                Some(p) if r.price != current => {
+                    let meta = PriceMeta { origin: PriceChange::Undo, note: "", ..meta };
+                    Plan::Append(Box::new(self.record(&r, p, current, meta)?))
+                }
+                _ => Plan::Keep,
+            }
+        } else {
+            Plan::Exact
+        };
+        if let Plan::Append(x) = &plan {
+            PriceRecord { id: self.prices.next_id, ..(**x).clone() }.check()?;
+        }
+        // Sus familias, proveedor y campos siguen existiendo: cada paso se deshace en
+        // el orden contrario al que se hizo.
+        self.check_links(&r)?;
+        self.resources.put_back(r, &marks)?;
+        match plan {
+            Plan::Exact => {
+                self.prices.rewind(id, common);
+                for x in records.into_iter().skip(common) {
+                    self.prices.put_back(x)?;
+                }
+                Ok(Returned::Same)
+            }
+            Plan::Append(x) => {
+                self.prices.push(*x)?;
+                Ok(Returned::Recorded)
+            }
+            Plan::Keep => Ok(Returned::Recorded),
+        }
+    }
+
     /// Sustituye la ficha. El precio no se cambia por aquí: deja historial con
     /// [`Self::set_price`].
     pub fn replace_resource(&mut self, r: Resource) -> Result<Resource, DomainError> {
@@ -414,6 +712,9 @@ impl Catalog {
             .resources
             .all()
             .iter()
+            // Un porcentual o un compuesto puede quedar sin precio propio; su
+            // historial anterior no es una diferencia (RN‑11, RN‑19).
+            .filter(|r| r.price.is_some() || r.needs_cost())
             .filter(|r| !self.prices.of(r.id).unwrap_or(&empty).matches(r.price.as_ref()))
             .map(|r| r.id)
             .collect();
@@ -545,42 +846,10 @@ impl Catalog {
 
     /// Referencias de una ficha a otras entidades y tipo de sus valores.
     fn check_links(&self, r: &Resource) -> Result<(), DomainError> {
-        let fail = |reason: String| Err(DomainError::InvalidResource { label: format!("«{}»", r.code), reason });
-        if let Some(f) = r.family
-            && self.families.get(f).is_none()
-        {
-            return fail(format!("su familia ({f}) no existe"));
+        match self.link_problems(r).into_iter().next() {
+            Some(p) => Err(DomainError::InvalidResource { label: format!("«{}»", r.code), reason: p.reason }),
+            None => Ok(()),
         }
-        if let Some(s) = r.supplier
-            && self.suppliers.get(s).is_none()
-        {
-            return fail(format!("su proveedor ({s}) no existe"));
-        }
-        if let Some(t) = r.merged_into {
-            match self.resources.get(t) {
-                None => return fail(format!("el recurso que lo sustituye ({t}) no existe")),
-                Some(x) if x.kind != r.kind => {
-                    return fail("el recurso que lo sustituye es de otra naturaleza".into());
-                }
-                _ => {}
-            }
-        }
-        if r.price.is_some_and(|p| p.foreign.is_some()) && self.currencies.foreign.is_none() {
-            return fail("tiene costo en moneda extranjera y no hay moneda extranjera definida".into());
-        }
-        for (id, v) in &r.values {
-            match self.fields.get(*id) {
-                None => return fail(format!("tiene un valor del campo {id}, que no existe")),
-                Some(f) if f.scope.is_some_and(|k| k != r.kind) => {
-                    return fail(format!("tiene un valor del campo «{}», que es de otra naturaleza", f.name));
-                }
-                Some(f) if !f.kind.accepts(v) => {
-                    return fail(format!("el valor del campo «{}» no es de su tipo", f.name));
-                }
-                _ => {}
-            }
-        }
-        Ok(())
     }
 
     /// Comprueba las referencias entre entidades y las reglas que cruzan varias.
@@ -677,7 +946,7 @@ impl PriceMeta<'_> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::currency::Currency;
     use crate::money::Money;
@@ -686,10 +955,10 @@ mod tests {
     use crate::resource::tests::{res, uid};
     use rust_decimal_macros::dec;
 
-    const NOW: DateTime<Utc> = DateTime::UNIX_EPOCH;
+    pub(crate) const NOW: DateTime<Utc> = DateTime::UNIX_EPOCH;
     /// Regla de prueba: el costo final de una fórmula es un error con su texto. La
     /// de verdad está en `neodapus-calc`, que este crate no puede usar.
-    const R: Costing = Costing { rounding: RoundingStrategy::HalfAwayFromZero, rule };
+    pub(crate) const R: Costing = Costing { rounding: RoundingStrategy::HalfAwayFromZero, rule };
 
     fn rule(s: &PriceSnapshot, p: &CapturedPrice) -> Result<CostResult, DomainError> {
         let base = s.base_cost(p)?;
@@ -697,7 +966,7 @@ mod tests {
         Ok(CostResult { base, final_cost: if s.is_plain() { Ok(base) } else { Err(failed()) } })
     }
 
-    fn price(v: rust_decimal::Decimal) -> CapturedPrice {
+    pub(crate) fn price(v: rust_decimal::Decimal) -> CapturedPrice {
         CapturedPrice { national: Some(Money(v)), foreign: None, date: date(2027, 1, 5) }
     }
 

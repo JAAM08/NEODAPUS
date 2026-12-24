@@ -3,11 +3,13 @@
 //! Aplicar un comando devuelve su inverso: el comando que deja el documento
 //! como estaba. El historial guarda esos inversos para deshacer y rehacer.
 
+use std::collections::BTreeMap;
+
 use chrono::{DateTime, Utc};
 use neodapus_domain::{
     Budget, BudgetNode, BudgetVersion, ColumnSpec, CostPart, CurrencySet, CustomField, DomainError, FieldId,
-    FieldValue, NodeField, NodeId, NodeValue, ProjectInfo, RemovedSubtree, ResourceId, ResourceKind, ResourceStatus,
-    SheetSettings, VersionId,
+    FieldValue, NodeField, NodeId, NodeValue, PriceChange, PriceMeta, ProjectInfo, RemovedSubtree, Resource,
+    ResourceId, ResourceKind, ResourceState, ResourceStatus, ResourceSubkind, Returned, SheetSettings, VersionId,
 };
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -99,11 +101,23 @@ pub enum Command {
     SetCostFormula { kind: ResourceKind, part: CostPart, expression: String },
     /// Inverso de `SetCostFormula`, sin volver a validar.
     RestoreCostFormula { kind: ResourceKind, part: CostPart, expression: String },
-    /// Cambia las fórmulas particulares y los índices de un recurso. Su pantalla
-    /// es la ficha, de M1.2.3.
+    /// Cambia las fórmulas particulares y los índices de un recurso.
     SetResourceFormulas(Box<ResourceFormulas>),
-    /// Inverso de `SetResourceFormulas`, sin volver a validar.
-    RestoreResourceFormulas(Box<ResourceFormulas>),
+    /// Alta de un recurso, con su registro inicial (RN‑21).
+    AddResource { resource: Box<Resource>, at: DateTime<Utc> },
+    /// Deja la ficha de un recurso como se da, precio incluido. La naturaleza no
+    /// cambia por aquí. `origin` es el del registro de precio, si cambia.
+    SetResource { resource: Box<Resource>, at: DateTime<Utc>, origin: PriceChange },
+    /// Activa o desactiva un recurso (RN‑49).
+    SetResourceStatus { id: ResourceId, status: ResourceStatus, at: DateTime<Utc> },
+    /// Convierte un recurso a otra naturaleza (RN‑09).
+    ConvertResource { id: ResourceId, kind: ResourceKind, subkind: Option<ResourceSubkind>, at: DateTime<Utc> },
+    /// Elimina un recurso sin información relacionada (RN‑45). Qué se elimina y qué
+    /// se desactiva lo decide [`crate::resources::removal_plan`].
+    RemoveResource { id: ResourceId },
+    /// Inverso de los anteriores: regresa un recurso a como estaba. Si el archivo ya
+    /// guarda el cambio, deja constancia en lugar de borrarla (RN‑20, §8.7).
+    ReturnResource(Box<ResourceState>),
 }
 
 /// Efecto visible de un comando, útil para que la interfaz ajuste la selección.
@@ -113,16 +127,42 @@ pub struct Effect {
     pub created: Vec<NodeId>,
     /// Elementos eliminados.
     pub removed: Vec<NodeId>,
+    /// Recursos agregados, cambiados o restaurados que siguen en el catálogo.
+    pub resources: Vec<ResourceId>,
+    /// Lo que conviene decirle al usuario además del resultado.
+    pub notices: Vec<String>,
 }
 
 impl Effect {
     fn merge(&mut self, other: Effect) {
+        self.resources.extend(other.resources);
+        self.notices.extend(other.notices);
         self.created.extend(other.created);
         self.removed.extend(other.removed);
     }
 }
 
 impl Command {
+    /// Al deshacer, da otra clave a los recursos que ya no pueden regresar con la
+    /// suya (RN‑05).
+    pub(crate) fn with_codes(self, codes: &BTreeMap<ResourceId, String>) -> Result<Self, AppError> {
+        Ok(match self {
+            Command::ReturnResource(mut s) => {
+                if let (Some(code), Some(r)) = (codes.get(&s.id), s.resource.as_mut()) {
+                    let code = code.trim();
+                    neodapus_domain::check::check_code(code)?;
+                    r.code = code.to_string();
+                }
+                Command::ReturnResource(s)
+            }
+            Command::Batch { label, commands } => {
+                let commands = commands.into_iter().map(|c| c.with_codes(codes)).collect::<Result<_, _>>()?;
+                Command::Batch { label, commands }
+            }
+            other => other,
+        })
+    }
+
     /// Descripción breve para el historial y los mensajes.
     pub fn label(&self) -> String {
         match self {
@@ -155,9 +195,15 @@ impl Command {
             Command::SetCostFormula { kind, .. } | Command::RestoreCostFormula { kind, .. } => {
                 format!("Cambiar fórmula de costo de {}", kind.catalog_label())
             }
-            Command::SetResourceFormulas(_) | Command::RestoreResourceFormulas(_) => {
-                "Cambiar fórmulas e índices del recurso".into()
+            Command::SetResourceFormulas(_) => "Cambiar fórmulas e índices del recurso".into(),
+            Command::AddResource { resource, .. } => format!("Agregar recurso «{}»", resource.code),
+            Command::SetResource { resource, .. } => format!("Modificar recurso «{}»", resource.code),
+            Command::SetResourceStatus { status, .. } => {
+                if *status == ResourceStatus::Active { "Reactivar recurso" } else { "Desactivar recurso" }.into()
             }
+            Command::ConvertResource { kind, .. } => format!("Convertir recurso a {}", kind.catalog_label()),
+            Command::RemoveResource { .. } => "Eliminar recurso".into(),
+            Command::ReturnResource(_) => "Restaurar recurso".into(),
         }
     }
 
@@ -172,7 +218,7 @@ impl Command {
             }
             Command::Insert { parent, index, node } => {
                 let id = budget.insert(parent, index, node)?;
-                (Command::Remove { id }, Effect { created: vec![id], removed: vec![] })
+                (Command::Remove { id }, Effect { created: vec![id], ..Effect::default() })
             }
             Command::InsertTree { parent, index, nodes } => {
                 let count = nodes.len();
@@ -226,19 +272,19 @@ impl Command {
                     label: format!("Pegar {count} renglón(es)"),
                     commands: tops.into_iter().rev().map(|id| Command::Remove { id }).collect(),
                 };
-                (inverse, Effect { created, removed: vec![] })
+                (inverse, Effect { created, ..Effect::default() })
             }
             Command::Remove { id } => {
                 let removed = budget.remove_subtree(id)?;
                 let ids = removed.nodes.iter().map(|n| n.id).collect();
-                (Command::Restore(removed), Effect { created: vec![], removed: ids })
+                (Command::Restore(removed), Effect { removed: ids, ..Effect::default() })
             }
             Command::Restore(subtree) => {
                 let root = subtree.nodes.first().map(|n| n.id);
                 let ids: Vec<NodeId> = subtree.nodes.iter().map(|n| n.id).collect();
                 budget.restore_subtree(subtree)?;
                 let root = root.ok_or_else(|| AppError::Invalid("subárbol vacío".into()))?;
-                (Command::Remove { id: root }, Effect { created: ids, removed: vec![] })
+                (Command::Remove { id: root }, Effect { created: ids, ..Effect::default() })
             }
             Command::Move { id, parent, index } => {
                 let (old_parent, old_index) = budget.move_node(id, parent, index)?;
@@ -404,7 +450,7 @@ impl Command {
                 let removed: Vec<NodeId> = doc.budget.ids().collect();
                 let old = std::mem::replace(&mut doc.budget, *budget);
                 let created: Vec<NodeId> = doc.budget.ids().collect();
-                (Command::ReplaceBudget(Box::new(old)), Effect { created, removed })
+                (Command::ReplaceBudget(Box::new(old)), Effect { created, removed, ..Effect::default() })
             }
             Command::SetCurrencies { set, keep_amounts } => {
                 let new = set.tidy();
@@ -427,22 +473,53 @@ impl Command {
                 (Command::RestoreCostFormula { kind, part, expression: old }, Effect::default())
             }
             Command::SetResourceFormulas(new) => {
-                let new = ResourceFormulas {
-                    national: new.national.trim().to_string(),
-                    foreign: new.foreign.trim().to_string(),
-                    ..*new
+                let missing = DomainError::NotFound { what: "recursos", id: new.id.0 };
+                let r = doc.catalog.resources.get(new.id).cloned().ok_or(missing)?;
+                let r = Resource {
+                    formula_national: new.national.trim().to_string(),
+                    formula_foreign: new.foreign.trim().to_string(),
+                    indices: new.indices,
+                    ..r
                 };
-                check_cost_formula(CostPart::National, &new.national)?;
-                check_cost_formula(CostPart::Foreign, &new.foreign)?;
-                if doc.catalog.resources.get(new.id).is_some_and(|r| r.status == ResourceStatus::Merged) {
-                    return Err(AppError::Invalid(
-                        "un recurso homologado no se edita; revierta la homologación".into(),
-                    ));
-                }
-                (Command::RestoreResourceFormulas(Box::new(set_resource_formulas(doc, new)?)), Effect::default())
+                set_resource(doc, r, PriceChange::Captured, new.updated.unwrap_or_else(Utc::now))?
             }
-            Command::RestoreResourceFormulas(new) => {
-                (Command::RestoreResourceFormulas(Box::new(set_resource_formulas(doc, *new)?)), Effect::default())
+            Command::AddResource { resource, at } => {
+                check_new_formulas(doc, &resource)?;
+                let costing = neodapus_calc::costing(doc.info.rounding.strategy);
+                let before = doc.catalog.state_of(ResourceId(doc.catalog.resources.next_id()));
+                let id = doc.catalog.create_resource(*resource, at, costing)?;
+                (Command::ReturnResource(Box::new(before)), Effect { resources: vec![id], ..Effect::default() })
+            }
+            Command::SetResource { resource, at, origin } => set_resource(doc, *resource, origin, at)?,
+            Command::SetResourceStatus { id, status, at } => {
+                let missing = DomainError::NotFound { what: "recursos", id: id.0 };
+                let r = doc.catalog.resources.get(id).cloned().ok_or(missing)?;
+                set_resource(doc, Resource { status, ..r }, PriceChange::Captured, at)?
+            }
+            Command::ConvertResource { id, kind, subkind, at } => {
+                let costing = neodapus_calc::costing(doc.info.rounding.strategy);
+                let before = doc.catalog.state_of(id);
+                let meta = PriceMeta::new(PriceChange::Captured, at, costing);
+                doc.catalog.convert_resource(id, kind, subkind, meta)?;
+                (Command::ReturnResource(Box::new(before)), Effect { resources: vec![id], ..Effect::default() })
+            }
+            Command::RemoveResource { id } => {
+                let before = doc.catalog.state_of(id);
+                doc.catalog.remove_resource(id)?;
+                (Command::ReturnResource(Box::new(before)), Effect::default())
+            }
+            Command::ReturnResource(state) => {
+                let costing = neodapus_calc::costing(doc.info.rounding.strategy);
+                let (id, before) = (state.id, doc.catalog.state_of(state.id));
+                let returned = doc.catalog.return_to(*state, Utc::now(), costing)?;
+                let mut effect = Effect::default();
+                if let Some(r) = doc.catalog.resources.get(id) {
+                    effect.resources.push(id);
+                    if let Returned::Deactivated(why) = returned {
+                        effect.notices.push(format!("El recurso «{}» quedó inactivo: {why}.", r.code));
+                    }
+                }
+                (Command::ReturnResource(Box::new(before)), effect)
             }
         })
     }
@@ -458,19 +535,25 @@ fn check_cost_formula(part: CostPart, expression: &str) -> Result<(), AppError> 
         .map_err(|e| AppError::Invalid(format!("fórmula {}: {e}", part.key())))
 }
 
-/// Aplica fórmulas e índices a la ficha y devuelve los anteriores.
-fn set_resource_formulas(doc: &mut ProjectDocument, new: ResourceFormulas) -> Result<ResourceFormulas, AppError> {
-    let missing = DomainError::NotFound { what: "recursos", id: new.id.0 };
-    let mut r = doc.catalog.resources.get(new.id).cloned().ok_or(missing)?;
-    let old = ResourceFormulas {
-        id: r.id,
-        national: std::mem::replace(&mut r.formula_national, new.national),
-        foreign: std::mem::replace(&mut r.formula_foreign, new.foreign),
-        indices: std::mem::replace(&mut r.indices, new.indices),
-        updated: std::mem::replace(&mut r.updated, new.updated.map(neodapus_domain::catalog::whole_second)),
-    };
-    doc.catalog.replace_resource(r)?;
-    Ok(old)
+/// Las fórmulas particulares nuevas o cambiadas se deben poder leer; las demás
+/// reglas de la ficha las comprueba el dominio.
+fn check_new_formulas(doc: &ProjectDocument, r: &Resource) -> Result<(), AppError> {
+    let bad = crate::resources::formula_problems(&doc.catalog, r).into_iter().next();
+    bad.map_or(Ok(()), |p| Err(AppError::Invalid(p.to_string())))
+}
+
+fn set_resource(
+    doc: &mut ProjectDocument,
+    r: Resource,
+    origin: PriceChange,
+    at: DateTime<Utc>,
+) -> Result<(Command, Effect), AppError> {
+    check_new_formulas(doc, &r)?;
+    let id = r.id;
+    let before = doc.catalog.state_of(id);
+    let meta = PriceMeta::new(origin, at, neodapus_calc::costing(doc.info.rounding.strategy));
+    doc.catalog.update_resource(r, meta)?;
+    Ok((Command::ReturnResource(Box::new(before)), Effect { resources: vec![id], ..Effect::default() }))
 }
 
 /// Valida una configuración de hoja completa (estructura y fórmulas).
@@ -522,7 +605,7 @@ fn apply_wrap(
     }
     // Para deshacer, las posiciones originales se aplican de menor a mayor.
     places.sort_by_key(|(_, i)| *i);
-    Ok((Command::Unwrap { group: gid, places }, Effect { created: vec![gid], removed: vec![] }))
+    Ok((Command::Unwrap { group: gid, places }, Effect { created: vec![gid], ..Effect::default() }))
 }
 
 fn apply_unwrap(
@@ -560,7 +643,7 @@ fn apply_unwrap(
             node = clear_children(node);
             Ok((
                 Command::Wrap { parent, index, group: Box::new(node), members },
-                Effect { created: vec![], removed: vec![group] },
+                Effect { removed: vec![group], ..Effect::default() },
             ))
         }
         Err(e) => {

@@ -930,7 +930,7 @@ mod tests {
             ("UPDATE budget_node SET quantity = '-3' WHERE kind = 'concepto'", "negativa"),
             ("UPDATE budget_node SET unit_price = '5000000000000' WHERE kind = 'concepto'", "fuera de rango"),
             ("UPDATE budget_node SET sibling_index = sibling_index + 10 WHERE parent_id IS NULL", "salteadas"),
-            ("UPDATE resource SET cost_national = '-1'", "negativo"),
+            ("UPDATE resource SET cost_national = '-1' WHERE cost_national IS NOT NULL", "negativo"),
         ];
         for (sql, expected) in cases {
             SqliteStore.save(&path, &demo_document()).unwrap();

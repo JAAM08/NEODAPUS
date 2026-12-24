@@ -219,16 +219,18 @@ pub fn demo_document() -> ProjectDocument {
         count += 1;
         let known = catalog.families.all().iter().find(|f| f.name == family).map(|f| f.id);
         let family = known.unwrap_or_else(|| catalog.families.add(None, family).expect("familia de demostración"));
-        let r = Resource {
+        let mut r = Resource {
             family: Some(family),
-            price: Some(CapturedPrice {
+            // Un porcentual no tiene costo propio (RN‑11).
+            price: (!cost.is_empty()).then(|| CapturedPrice {
                 national: Some(Money(d(cost))),
                 foreign: None,
                 date: NaiveDate::from_ymd_opt(2026, 12, 1).expect("fecha válida"),
             }),
             ..Resource::new(format!("00000000-0000-4000-8000-{count:012}"), kind, code, desc, unit)
         };
-        catalog.add_resource(r, registered, costing).expect("recurso de demostración válido");
+        r.set_unit(unit);
+        catalog.create_resource(r, registered, costing).expect("recurso de demostración válido");
     };
     use ResourceKind as K;
     add(K::Material, "MAT-001", "Cemento gris CPC 30R en saco de 50 kg", "ton", "Cementantes", "3950.00");
@@ -243,8 +245,8 @@ pub fn demo_document() -> ProjectDocument {
     add(K::Labor, "MO-002", "Oficial albañil", "jor", "Obra civil", "640.00");
     add(K::Labor, "MO-003", "Oficial electricista", "jor", "Instalaciones", "690.00");
     add(K::Labor, "MO-004", "Cabo de oficios", "jor", "Obra civil", "780.00");
-    add(K::Tool, "HER-001", "Herramienta menor", "%mo", "Porcentajes", "3.00");
-    add(K::Tool, "HER-002", "Equipo de seguridad", "%mo", "Porcentajes", "2.00");
+    add(K::Tool, "HER-001", "Herramienta menor", "(%)mo", "Porcentajes", "");
+    add(K::Tool, "HER-002", "Equipo de seguridad", "(%)mo", "Porcentajes", "");
     add(K::Equipment, "EQ-001", "Revolvedora de 1 saco", "hr", "Concreto", "0.00");
     add(K::Equipment, "EQ-002", "Vibrador para concreto", "hr", "Concreto", "0.00");
     add(K::Equipment, "EQ-003", "Bailarina compactadora", "hr", "Compactación", "0.00");
@@ -268,7 +270,7 @@ pub fn demo_document() -> ProjectDocument {
             "pza",
         )
     };
-    catalog.add_resource(mixed, registered, costing).expect("recurso de demostración válido");
+    catalog.create_resource(mixed, registered, costing).expect("recurso de demostración válido");
     doc
 }
 
@@ -284,6 +286,7 @@ mod tests {
         assert!(doc.catalog.resources.count_of(ResourceKind::Material) > 0);
         assert!(doc.info.problems().is_empty());
         doc.catalog.check().unwrap();
+        assert!(crate::resources::resource_issues(&doc.catalog).is_empty());
         // 35 pesos + 42 dólares entre 0.05 dólares por peso.
         let costs = neodapus_calc::CostTable::compute(&doc.catalog, doc.info.rounding.strategy);
         let id = doc.catalog.resources.find_code(ResourceKind::Material, "MAT-009").unwrap();

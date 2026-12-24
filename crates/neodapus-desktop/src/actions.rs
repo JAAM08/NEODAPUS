@@ -87,6 +87,21 @@ pub enum Action {
     BreakdownTab,
     /// Pegar con el asistente de columnas.
     PasteWizard,
+    // Catálogos (M1.2.3)
+    /// Alta de un recurso en el catálogo abierto; en «Todos» se elige la naturaleza.
+    AddResource,
+    /// Ficha del recurso activo.
+    EditResource,
+    /// Editar en celda el recurso activo (F2).
+    EditResourceCell,
+    /// Eliminar o desactivar la selección, con vista previa (RN‑45).
+    RemoveResources,
+    /// Desactivar la selección, o reactivarla si ya está inactiva.
+    ToggleResourceActive,
+    /// Convertir el recurso activo a otra naturaleza.
+    ConvertResource,
+    /// Ir a un recurso en su catálogo.
+    SelectResource(neodapus_domain::ResourceId),
     // Navegación y entorno
     OpenView(ViewId),
     FocusSearch,

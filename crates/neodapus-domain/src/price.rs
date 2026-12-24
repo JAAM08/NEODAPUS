@@ -298,6 +298,11 @@ impl PriceHistory {
         Ok(())
     }
 
+    /// Quita los registros finales que todavía no llegan al archivo (RN‑20).
+    pub(crate) fn truncate(&mut self, len: usize) {
+        self.0.truncate(len);
+    }
+
     /// Lo único que se puede cambiar de un registro (RN‑20).
     pub fn set_note(&mut self, id: u64, note: &str) -> Result<(), DomainError> {
         let r =

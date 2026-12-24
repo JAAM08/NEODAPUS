@@ -64,10 +64,13 @@ pub enum Injected {
     Frame,
     Event(egui::Event),
     /// Clic con el botón principal en el centro del widget marcado. Si el
-    /// widget aún no se dibuja, espera (hasta `tries` cuadros).
+    /// widget aún no se dibuja o se está moviendo (una lista que se desplaza),
+    /// espera hasta `tries` cuadros.
     Click {
         key: String,
         tries: u32,
+        /// Dónde estaba en el cuadro anterior.
+        seen: Option<egui::Rect>,
     },
 }
 
@@ -77,7 +80,10 @@ pub fn feed(queue: &mut VecDeque<Injected>, ctx: &Context, events: &mut Vec<egui
     match next {
         Injected::Frame => {}
         Injected::Event(e) => events.push(e),
-        Injected::Click { key, tries } => match rect(ctx, &key) {
+        Injected::Click { key, tries, seen } => match rect(ctx, &key) {
+            Some(r) if tries > 0 && seen != Some(r) => {
+                queue.push_front(Injected::Click { key, tries: tries - 1, seen: Some(r) });
+            }
             Some(r) => {
                 let pos = r.center();
                 let button = |pressed| egui::Event::PointerButton {
@@ -91,7 +97,7 @@ pub fn feed(queue: &mut VecDeque<Injected>, ctx: &Context, events: &mut Vec<egui
                 queue.push_front(Injected::Event(button(false)));
                 queue.push_front(Injected::Event(button(true)));
             }
-            None if tries > 0 => queue.push_front(Injected::Click { key, tries: tries - 1 }),
+            None if tries > 0 => queue.push_front(Injected::Click { key, tries: tries - 1, seen: None }),
             None => tracing::warn!("prueba: no apareció el control «{key}»"),
         },
     }

@@ -1,0 +1,147 @@
+# Entrega M1.2.3 · Ficha, alta, edición, estados y eliminación segura
+
+> **Estado: por revisar por Antonio.** Diseño aprobado: `DISEÑO_M1.2.md`, revisión 2.4
+> (`cd446ef`), §10. Autorizada el 23/12/2026 con el cierre de M1.2.2 (D-073).
+> Probada en Linux; en Windows todavía no (§5).
+
+## 1. Resultado
+
+Los ocho catálogos ya se capturan y se mantienen desde el programa:
+
+- **Ficha** (Insert para agregar, Mayús+F2 o doble clic para modificar) con cinco
+  pestañas: General, Precio, Fórmulas e índices, Datos del tipo y Datos adicionales.
+  Lo que está mal se dice junto a su dato. El costo base y el final se ven mientras se
+  escribe.
+- **Edición en celda** (F2, Tab, Mayús+Tab, Enter, Esc) de clave, descripción, unidad,
+  costos, fecha y familia.
+- **«Todos los insumos»** también agrega (pregunta la naturaleza), abre la ficha,
+  desactiva y elimina.
+- **Estados:** activo e inactivo (Ctrl+Mayús+D). El inactivo se ve en gris en su
+  catálogo y no sale en el buscador, salvo que se marque «Incluir recursos inactivos».
+- **Eliminar** (Supr) dice antes de confirmar qué pasa con cada recurso: se elimina, se
+  desactiva porque tiene historial, cotizaciones o adjuntos, o se bloquea porque está en
+  uso.
+- **Convertir a…** otra naturaleza, con lo que se pierde a la vista.
+- Si la clave de un alta ya existe, la ficha ofrece ir a ese recurso.
+- **Todo se deshace,** también después de guardar.
+
+![Ficha](capturas/46_ficha_general.png)
+![Precio](capturas/47_ficha_precio.png)
+![Eliminar](capturas/52_eliminar_recursos.png)
+
+El formato del archivo no cambia.
+
+## 2. Criterios de aceptación (§10), prueba y resultado
+
+`domain`, `app` y `store` son los `crates/neodapus-*`. Las pruebas de `store` cierran y
+abren el archivo. La columna Windows se llena con la CI, después de subir.
+
+| Criterio | Prueba | Linux |
+|---|---|---|
+| Alta, edición y baja de cada naturaleza y subtipo; persiste tras cerrar y abrir | store `every_kind_and_subkind_is_created_edited_and_removed_and_stays_after_reopening`; domain `every_kind_and_subkind_is_created_with_its_initial_record` | Pasa |
+| Material, mano de obra y equipo `001` coexisten | store `the_same_code_lives_once_in_each_kind`; prueba de uso u51 | Pasa |
+| Un segundo material `001`, ` 001 ` o con otro acento se rechaza en alta, celda, ficha, renombre y conversión | app `a_repeated_code_is_refused_in_the_form_the_cell_the_rename_and_the_conversion`; domain `a_taken_code_is_refused_in_every_route`; prueba de uso u50, u55 y u61 | Pasa |
+| Lo mismo si el archivo ya trae materiales `001` heredados | store `files_with_inherited_repetitions_do_not_accept_another_one` (esquemas 1 a 4); prueba de uso u62 | Pasa |
+| Con solo su registro inicial se elimina | store `a_removal_that_the_file_protects_deactivates_and_a_use_blocks_it`; prueba de uso u58 | Pasa |
+| Con un cambio de precio, un renglón de cotización o un adjunto se desactiva | La misma prueba; app `a_mixed_removal_deletes_deactivates_and_blocks_in_one_command` | Pasa |
+| Con un uso simulado se bloquea y ofrece desactivar o reemplazar | Las dos anteriores; app `a_resource_in_use_is_neither_removed_nor_converted_by_any_command`; prueba de uso u59 | Pasa |
+| El inactivo no sale en el buscador por omisión | app `states_change_nothing_but_the_state`; prueba de uso u60 | Pasa |
+| Todo se deshace | app `everything_undoes_and_redoes_step_by_step`; store `undo_works_the_same_before_and_after_saving_and_the_file_keeps_what_happened`; prueba de uso u56 y u57 | Pasa |
+| Registro inicial y un registro por cada cambio de precio | domain `an_edit_changes_everything_or_nothing_and_records_the_price_with_the_new_formulas`; prueba de uso u49, u52 y u54 | Pasa |
+| Conversión de tipo | domain `conversion_drops_only_what_the_target_cannot_have`; prueba de uso u61 | Pasa |
+
+## 3. Una sola regla para todo
+
+El riesgo que señala el diseño es que la ficha y la celda validen distinto. La regla está
+en un solo lugar, `Catalog::resource_problems` (`domain/form.rs`), y pasan por ella el
+alta, la ficha, la celda, el renombre y la conversión. Lo comprueban las pruebas del
+tercer renglón de la tabla. Pegar recursos es de M1.2.4 y tendrá que usar los mismos
+comandos; importar parámetros de otra obra no trae recursos.
+
+**Deshacer no vuelve a revisar la ficha,** porque regresa a un estado que ya existía,
+pero sí la clave. Si la clave ya la ocupa otro recurso y el archivo guardado ya no
+admite la repetición, pide otra y sugiere una libre (RN‑05).
+
+## 4. Revisión propia
+
+| Qué se revisó | Resultado |
+|---|---|
+| Edición, deshacer y guardado al azar, con 80 semillas (12 quedan en la suite) | **Tres fallas encontradas y corregidas.** (1) Deshacer un cambio cualquiera en un `001` heredado pedía otra clave sin motivo. (2) y (3) Deshacer la eliminación de un recurso ya guardado intentaba reutilizar registros de historial que ya no existían en el archivo |
+| La ventana, con teclado y ratón | **Una falla encontrada y corregida.** Un clic justo sobre un texto de la lista seleccionaba el texto y no el renglón |
+| Dos sesiones en el mismo archivo | store `two_sessions_editing_resources_do_not_lose_each_others_work`: la segunda recibe el conflicto y no se pierde nada (D-061) |
+| Obra con «PESOS» en lugar de MXN | store `a_project_whose_currency_is_written_as_pesos_keeps_its_costs_when_editing` |
+| Archivos de los esquemas 1 a 4 con claves repetidas, vacías o sin unidad | Abren, se avisa en la columna de estado y en Validación, y se puede editar lo demás sin corregirlo antes |
+| Pruebas que detectan fallas | Se quitaron nueve reglas del programa, una por una. Ocho las notó al menos una prueba. La novena, que un costo capturado no se borre en un recurso compuesto, no la notaba ninguna: se agregó `a_captured_cost_is_never_erased_except_by_becoming_a_percentage` y ya la detecta |
+
+**Una prueba de uso que ya existía fallaba a veces** (u33, fórmulas de costo, 2 de 7
+corridas): hacía clic en un campo mientras la lista todavía se desplazaba. Ahora el clic
+espera a que el control esté quieto. Era la prueba, no el programa. Después, seis
+corridas seguidas sin fallas.
+
+## 5. Verificación general
+
+En el equipo de desarrollo (Linux, 24/12/2026):
+
+- Formato y Clippy con `-D warnings`: sin avisos.
+- `cargo test --workspace --locked`: 334 pruebas pasan, ninguna falla (dominio 88,
+  cálculo 26, servicios 82, persistencia 113, escritorio 25). M1.2.2 cerró con 295.
+- Recorrido de la interfaz 81 de 81 y prueba de uso 172 de 172 con el ejecutable
+  (M1.2.2 cerró con 72 y 139).
+- **Mini Súper:** 47 conceptos, $402,567.80, al centavo. Usa datos privados que no
+  están en el repositorio; no corre en la CI ni en Windows.
+- **Regresión:** las pruebas con que cerraron M1.2.1 y M1.2.2 siguen todas y pasan, con
+  los tres ajustes de §6.
+
+**Falta Windows.** Las pruebas de Windows corren en GitHub Actions al subir, y la subida
+espera el sí de Antonio.
+
+## 6. Cambios en pruebas anteriores
+
+Ninguna comprobación se quitó.
+
+- `errors_are_listed_once_per_kind_and_reason` (`app/cost_ops.rs`) usa una herramienta
+  sin costo. Ahora eso da un aviso, y la prueba lo espera además de los errores que ya
+  revisaba.
+- `out_of_range_values_are_an_error` (`store`) ponía un costo negativo en todos los
+  recursos de la obra de demostración. La herramienta menor y el equipo de seguridad ya
+  son porcentuales y no llevan costo, así que lo pone solo en los que tienen.
+- Las del buscador indican si se incluyen los inactivos.
+
+## 7. Huecos del diseño que se resolvieron al programar
+
+Ninguno cambia una regla aprobada:
+
+1. **Qué costo es obligatorio.** El Anexo B lo pide y RN‑08 admite recursos sin costo.
+   Quedó: obligatorio en los recursos simples, nacional o extranjero; el cero vale. No
+   lo es en los porcentuales ni en los compuestos.
+2. **Un costo ya capturado no se borra,** se pone en 0. La excepción es un recurso que
+   pasa a porcentual. El historial no tiene cómo anotar «sin costo».
+3. **La unidad `(%)mo`, `(%)m`, `(%)e` o `(%)he` es lo que hace porcentual a un
+   recurso.** No hay una casilla aparte que pueda contradecirla.
+4. **Lo que ya venía mal de una obra anterior no estorba.** Un recurso sin unidad se
+   puede renombrar sin corregir antes la unidad; se avisa. Es el criterio de D-071.
+5. **Un costo nuevo toma la fecha de hoy,** salvo que se escriba otra. Una fecha futura
+   solo se avisa.
+6. **Deshacer un alta que ya se guardó y ya tiene historial** deja el recurso inactivo,
+   con aviso, porque el historial no se borra (RN‑45).
+7. **«Reemplazar por otro recurso» se ofrece apagado:** homologar es de M1.2.7.
+8. **Las listas de familia y proveedor solo permiten elegir.** Se crean en M1.2.4 y
+   M1.2.5.
+9. **En celda no se editan los índices ni los campos personalizados,** que §6.2
+   menciona: sus columnas llegan con las columnas configurables de M1.2.4 y los campos
+   de M1.2.8. Los índices se capturan en la ficha. La subfamilia se escribe en la celda
+   de familia.
+10. **«Aceptar y nuevo» conserva subtipo y familia** en la siguiente ficha.
+11. **Esc con datos sin guardar pregunta** antes de descartarlos.
+12. **Los inactivos sí se ven en su catálogo,** en gris; el filtro de estado los oculta.
+
+## 8. Lo que no se puede hacer todavía
+
+- Ver el historial completo con sus notas: M1.2.5. La ficha enseña los últimos ocho
+  registros.
+- Capturar campos personalizados y adjuntos en la ficha: M1.2.8. Sus pestañas salen
+  apagadas.
+- Pegar recursos desde Excel: M1.2.4.
+- Ver los usos reales de un recurso: M1.3, cuando existan las matrices. Aquí el bloqueo
+  se prueba con usos simulados.
+- Los porcentuales no muestran importe hasta que se usen en una matriz (M1.3).

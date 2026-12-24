@@ -4,6 +4,7 @@
 mod currency;
 mod open;
 mod project;
+pub mod resource;
 pub mod sheet;
 
 use egui::RichText;
@@ -58,6 +59,7 @@ pub struct Dialogs {
     pub project: Option<ProjectDialog>,
     project_result: Option<neodapus_app::Command>,
     pub sheet: sheet::SheetDialogs,
+    pub resource: resource::ResourceDialogs,
     pub about: bool,
     pub shortcuts: bool,
     pub confirm_open: bool,
@@ -126,6 +128,7 @@ pub fn show(app: &mut NeoApp, ctx: &egui::Context) {
         }
     }
     sheet::show(app, ctx);
+    resource::show(app, ctx);
     confirm(app, ctx);
     confirm_delete(app, ctx);
     about(app, ctx);
@@ -512,6 +515,12 @@ pub const SHORTCUTS: &[(&str, &str)] = &[
     ("Alt+→ · Alt+←", "Sangrar / desangrar"),
     ("Ctrl+C · Ctrl+V", "Copiar / pegar renglones (formato Excel)"),
     ("Ctrl+A", "Seleccionar todo"),
+    ("En catálogos: Insert", "Agregar recurso"),
+    ("En catálogos: F2", "Editar en celda (Tab pasa a la siguiente)"),
+    ("En catálogos: Mayús+F2 · doble clic", "Ficha del recurso"),
+    ("En catálogos: Supr", "Eliminar o desactivar, con vista previa"),
+    ("En catálogos: Ctrl+Mayús+D", "Desactivar o reactivar"),
+    ("En la ficha: Enter · Ctrl+Enter", "Aceptar / aceptar y nuevo"),
     ("F7 · F8", "Mostrar u ocultar explorador / panel inferior"),
     ("Ctrl+F1", "Contraer o expandir la cinta"),
     ("F1", "Esta lista"),

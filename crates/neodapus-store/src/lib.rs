@@ -65,3 +65,5 @@ mod tests_m11;
 mod tests_migration;
 #[cfg(test)]
 mod tests_recovery;
+#[cfg(test)]
+mod tests_resources;

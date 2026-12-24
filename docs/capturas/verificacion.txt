@@ -70,5 +70,16 @@ Verificación automática de la interfaz M1.2
 [OK] El panel de validación dice qué recurso y por qué
 [OK] Con una versión congelada, la moneda de la obra no se puede cambiar
 [OK] Moneda de la obra a USD: enumera precios de la hoja, de versiones y fórmulas
+[OK] Obra sin moneda: la pregunta, con MXN sugerida
+[OK] Obra sin moneda: no se abre y el archivo no cambia al preguntar
+[OK] Celda: MAT-009 pasa a 38.50
+[OK] Ficha: abre MAT-009
+[OK] Ficha › Precio
+[OK] Ficha › Fórmulas
+[OK] Ficha › Datos del tipo
+[OK] Ficha: «eq-001» choca con «EQ-001»
+[OK] Eliminar: pide confirmar y dice qué pasa con cada uno
+[OK] Convertir a…: abre
+[OK] Desactivar dos a la vez
 
-70 de 70 comprobaciones correctas.
+81 de 81 comprobaciones correctas.

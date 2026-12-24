@@ -96,6 +96,10 @@ depende de `egui`; sólo `store` depende de `rusqlite`.
 - Catálogo (M1.2.1, `catalog`): `Catalog` reúne recursos, historial (`price`),
   monedas (`currency`), familias (`family`), proveedores, cotizaciones y
   adjuntos (`purchasing`), homologaciones y campos. `norm` normaliza claves.
+- Ficha (M1.2.3, `form`): `Catalog::resource_problems` es la única regla de qué ficha
+  se admite; la usan `create_resource`, `update_resource` y `convert_resource`.
+  `Catalog::state_of` y `return_to` deshacen por estados (D-075): saben qué está ya en
+  el archivo y dejan constancia en el historial en vez de borrarlo.
 - Hoja (M1.1, `sheet`): `SheetSettings` (columnas con orden, visibilidad y
   ancho; campos personalizados `CustomField`; estilos por nivel), `ColumnKey`
   (columna del programa o campo), `FieldValue`; cada `BudgetNode` guarda sus
@@ -119,6 +123,11 @@ depende de `egui`; sólo `store` depende de `rusqlite`.
   cada uso trae su vocabulario (`Vocabulary`), el de la hoja y el de los costos.
 - **La regla de costo entra al dominio como dato** (`Costing`, D-064): el registro
   del historial guarda el resultado y el dominio no depende de `calc`.
+- **Recursos** (`app::resources`, M1.2.3): lee la ficha y las celdas y arma los
+  comandos; `removal_plan` dice qué pasa al eliminar cada uno (RN‑45).
+- **Usos** (`app::usage`): `UsageSource` responde dónde se usa un recurso. Hasta M1.3
+  es `NoUsage`; las pruebas usan `SimulatedUsage`. `Session` no ejecuta un comando que
+  elimine o convierta un recurso en uso.
 - **Cambio de moneda** (`app::currency_change`, D-070): `currency_impact` revisa
   todos los importes guardados. Un tipo de importe nuevo (matrices en M1.3, por
   ejemplo) se agrega ahí.

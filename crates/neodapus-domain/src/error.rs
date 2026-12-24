@@ -34,6 +34,12 @@ pub enum DomainError {
     InvalidCounter { what: &'static str, value: u64 },
     #[error("la clave «{code}» ya existe en {catalog} («{existing}»); la clave es única dentro de cada catálogo")]
     DuplicateCode { catalog: &'static str, code: String, existing: String },
+    /// Deshacer volvería a repetir una clave que en el archivo ya no está repetida
+    /// (RN‑05). `existing` es la descripción de quien la ocupa.
+    #[error(
+        "la clave «{code}» ya la ocupa «{existing}» en {catalog} y la obra ya se guardó así: solo se puede regresar con otra clave, por ejemplo «{suggestion}»"
+    )]
+    CodeTaken { id: ResourceId, catalog: &'static str, code: String, existing: String, suggestion: String },
     #[error("el recurso {label} no es válido: {reason}")]
     InvalidResource { label: String, reason: String },
     /// Operación que borraría información que se conserva (RN‑45).

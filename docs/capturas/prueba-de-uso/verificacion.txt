@@ -126,5 +126,51 @@ Prueba de uso de NEODAPUS
 [OK] Moneda de la obra con la casilla marcada: queda en USD
 [OK] Moneda de la obra: ningún precio unitario, costo ni registro cambió
 [OK] Ctrl+Z: la obra regresa a MXN, igual que en el archivo
+[OK] Obra sin moneda: la pregunta antes de abrir y sugiere MXN
+[OK] Obra sin moneda: sigue abierta la obra anterior
+[OK] Obra sin moneda: preguntar no cambia el archivo
+[OK] Moneda › Cancelar: no se abre y queda la obra anterior
+[OK] Moneda › Cancelar: el archivo queda igual byte por byte
+[OK] Moneda › USD: precios, versión congelada e historial en USD
+[OK] Moneda › USD: queda por guardar y el archivo no cambia
+[OK] Cerrar sin guardar: el archivo queda igual byte por byte
+[OK] Cerrar sin guardar: al abrir vuelve a preguntar
+[OK] Moneda › Otra: se escribe CAD y la obra abre en CAD
+[OK] Moneda › Otra: Ctrl+S la guarda
+[OK] Obra ya guardada: abre en CAD sin volver a preguntar
+[OK] Obra ya guardada: la versión congelada protege su moneda (D-070)
+[OK] Recursos: obra nueva sin recursos
+[OK] Insert abre la ficha; Enter vacía no la acepta y señala 4 datos
+[OK] Ficha vacía: no se agregó nada
+[OK] Alta con la ficha: material 001 en m a $1,018.40
+[OK] Alta con la ficha: fecha de hoy y un registro inicial
+[OK] Ctrl+Enter deja lista otra ficha vacía
+[OK] Un segundo material « 001 » se rechaza y la ficha regresa a la clave
+[OK] «Ir al recurso que ya la tiene»: cierra el alta y selecciona el 001
+[OK] Con la clave 002 la ficha se acepta
+[OK] Material, mano de obra y equipo 001 conviven; se agregan desde «Todos»
+[OK] Ficha › Modificar: descripción y costo $1,050.00, con un registro nuevo en el historial
+[OK] Esc con datos sin guardar pregunta antes de descartar
+[OK] Esc: el recurso no cambia
+[OK] Celdas: F2, Tab y Enter capturan descripción, unidad y costo
+[OK] Celdas: al terminar no queda ninguna en edición
+[OK] Celda: la clave « 001 » repetida se rechaza y se queda en edición con el motivo
+[OK] Ctrl+Z ocho veces: catálogo e historial vacíos otra vez
+[OK] Ctrl+Y ocho veces: todo vuelve igual
+[OK] Ctrl+S: los recursos se guardan
+[OK] Cerrar y abrir: los recursos vuelven iguales
+[OK] Eliminar: el 002, solo con su registro inicial, se borra
+[OK] Eliminar: el 001, con cambios de precio, se desactiva y conserva su historial
+[OK] Eliminar uno en uso (simulado): se bloquea y ofrece desactivarlo
+[OK] Desactivar uno en uso: queda inactivo
+[OK] Buscar: un inactivo no sale por omisión
+[OK] Buscar: con «Incluir recursos inactivos» sí sale
+[OK] Convertir a material con el 001 ocupado: se rechaza
+[OK] Convertir a herramienta: misma clave y conserva su precio
+[OK] Repetidos: se prepara la obra anterior
+[OK] Obra con 001 repetidos: abre, los marca y no admite otro 001
+[OK] Repetido corregido y guardado: queda como 001-B
+[OK] Deshacer después de guardar: pide otra clave porque 001 sigue ocupada
+[OK] Deshacer con otra clave: regresa como 001-C y se guarda
 
-126 de 126 comprobaciones correctas.
+172 de 172 comprobaciones correctas.

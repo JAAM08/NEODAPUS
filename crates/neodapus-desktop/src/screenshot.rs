@@ -62,6 +62,9 @@ pub(crate) fn check(c: &mut Vec<(String, bool)>, what: impl Into<String>, ok: bo
 /// Obra que escribió el programa de M1.1 con la moneda vacía (datos ficticios).
 pub const WITHOUT_CURRENCY: &[u8] = include_bytes!("../../neodapus-store/tests/datos/m11-sin-moneda.neodapus");
 
+/// Obra de esquema 4 con tres materiales «001» y otras claves repetidas.
+pub const WITH_REPEATED_CODES: &[u8] = include_bytes!("../../neodapus-store/tests/datos/esquema-4.neodapus");
+
 /// Copia de esa obra en `dir`.
 pub fn project_without_currency(dir: &std::path::Path) -> PathBuf {
     let path = dir.join(format!("Obra de M1.1.{}", neodapus_app::PROJECT_FILE_EXTENSION));
@@ -422,6 +425,15 @@ impl ScreenshotScript {
             Step { name: "43_monedas_version_congelada", size: None, setup: m12::frozen_version },
             Step { name: "44_monedas_importes_que_no_se_convierten", size: None, setup: m12::other_currency },
             Step { name: "45_moneda_de_una_obra_que_no_la_dice", size: None, setup: m12::missing_currency },
+            Step { name: "46_ficha_general", size: None, setup: m123::form_general },
+            Step { name: "47_ficha_precio", size: None, setup: m123::form_price },
+            Step { name: "48_ficha_formulas", size: None, setup: m123::form_formulas },
+            Step { name: "49_ficha_datos_del_tipo", size: None, setup: m123::form_kind },
+            Step { name: "50_ficha_oscuro_1366x768", size: Some([1366.0, 768.0]), setup: m123::form_dark },
+            Step { name: "51_todos_los_insumos", size: Some([1600.0, 900.0]), setup: m123::all_resources },
+            Step { name: "52_eliminar_recursos", size: None, setup: m123::removal },
+            Step { name: "53_convertir_recurso", size: None, setup: m123::convert },
+            Step { name: "54_catalogo_con_estados", size: None, setup: m123::statuses },
         ];
         Self {
             dir,
@@ -1076,5 +1088,118 @@ mod m12 {
         app.dispatch(ctx, Action::OpenView(ViewId::Catalog(ResourceKind::Material)));
         app.dispatch(ctx, Action::ShowValidation);
         app.prefs.context_tab = ContextTab::Validation;
+    }
+}
+
+/// Pasos de M1.2.3: ficha, estados y eliminación, con la obra de demostración.
+mod m123 {
+    use neodapus_app::ViewId;
+    use neodapus_app::resources::{CellField, set_active, set_cell};
+    use neodapus_app::usage::{ResourceUse, SimulatedUsage, UseSite};
+    use neodapus_domain::{ResourceId, ResourceKind, ResourceStatus, ResourceSubkind};
+
+    use super::check;
+    use crate::actions::Action;
+    use crate::app::NeoApp;
+    use crate::dialogs::resource::{FormDialog, FormTab, today};
+
+    type C = Vec<(String, bool)>;
+
+    fn id(app: &NeoApp, kind: ResourceKind, code: &str) -> Option<ResourceId> {
+        app.session.as_ref()?.doc().catalog.resources.find_code(kind, code)
+    }
+
+    fn open_form(app: &mut NeoApp, kind: ResourceKind, code: &str, tab: FormTab) -> bool {
+        let Some(id) = id(app, kind, code) else { return false };
+        let form = app.session.as_ref().and_then(|s| FormDialog::for_edit(s.doc(), id));
+        app.dialogs.resource.form = form.map(|mut f| {
+            f.tab = tab;
+            f
+        });
+        app.dialogs.resource.form.is_some()
+    }
+
+    pub fn form_general(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+        app.dialogs.currency = None;
+        app.dispatch(ctx, Action::OpenDemo);
+        app.dispatch(ctx, Action::OpenView(ViewId::Catalog(ResourceKind::Material)));
+        // Un cambio de precio, para que la ficha tenga historial.
+        let cmd = app.session.as_ref().and_then(|s| {
+            let r = s.doc().catalog.resources.find_code(ResourceKind::Material, "MAT-009")?;
+            let now = chrono::Utc::now();
+            set_cell(&s.doc().catalog, r, CellField::National, "38.50", now, today()).ok().flatten()
+        });
+        check(c, "Celda: MAT-009 pasa a 38.50", cmd.is_some_and(|x| app.execute(x).is_some()));
+        check(c, "Ficha: abre MAT-009", open_form(app, ResourceKind::Material, "MAT-009", FormTab::General));
+    }
+
+    pub fn form_price(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+        check(c, "Ficha › Precio", open_form(app, ResourceKind::Material, "MAT-009", FormTab::Price));
+    }
+
+    pub fn form_formulas(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+        check(c, "Ficha › Fórmulas", open_form(app, ResourceKind::Material, "MAT-009", FormTab::Formulas));
+        if let Some(d) = app.dialogs.resource.form.as_mut() {
+            d.form.formulas[0] = "costo * (1 + indice1)".into();
+            d.form.indices[0] = "0.08".into();
+        }
+    }
+
+    pub fn form_kind(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+        check(c, "Ficha › Datos del tipo", open_form(app, ResourceKind::Equipment, "EQ-001", FormTab::Kind));
+    }
+
+    pub fn form_dark(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+        app.dispatch(ctx, Action::ToggleTheme);
+        let mut d = FormDialog::for_new(ResourceKind::Equipment);
+        d.form.code = "eq-001".into();
+        d.form.subkind = Some(ResourceSubkind::EquipmentRental);
+        let doc = app.session.as_ref().expect("obra").doc();
+        let repeated = d.form.problems(&doc.catalog, today()).iter().any(|p| p.to_string().contains("EQ-001"));
+        check(c, "Ficha: «eq-001» choca con «EQ-001»", repeated);
+        app.dialogs.resource.form = Some(d);
+    }
+
+    pub fn all_resources(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+        app.dialogs.resource.form = None;
+        app.dispatch(ctx, Action::ToggleTheme);
+        app.dispatch(ctx, Action::OpenView(ViewId::AllResources));
+    }
+
+    pub fn removal(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+        // Uno se borra, uno se desactiva por su historial y uno está en uso (simulado).
+        let ids: Vec<_> =
+            ["MAT-001", "MAT-009", "MAT-002"].iter().filter_map(|x| id(app, ResourceKind::Material, x)).collect();
+        let used = id(app, ResourceKind::Material, "MAT-002");
+        if let (Some(s), Some(u)) = (app.session.as_mut(), used) {
+            let site = ResourceUse::at(UseSite::MatrixComponent { matrix: u });
+            s.set_usage(std::sync::Arc::new(SimulatedUsage([(u, vec![site])].into())));
+        }
+        app.dispatch(ctx, Action::OpenView(ViewId::Catalog(ResourceKind::Material)));
+        app.views.catalogs.entry(ResourceKind::Material).or_default().select_all(&ids);
+        app.dispatch(ctx, Action::RemoveResources);
+        check(c, "Eliminar: pide confirmar y dice qué pasa con cada uno", app.dialogs.resource.removal.is_some());
+    }
+
+    pub fn convert(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+        app.dialogs.resource.removal = None;
+        let st = app.views.catalogs.entry(ResourceKind::Material).or_default();
+        if let Some(id) = st.active {
+            st.select_only(id);
+        }
+        app.dispatch(ctx, Action::ConvertResource);
+        check(c, "Convertir a…: abre", app.dialogs.resource.convert.is_some());
+    }
+
+    pub fn statuses(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+        app.dialogs.resource.convert = None;
+        let ids: Vec<_> = ["MAT-003", "MAT-005"].iter().filter_map(|x| id(app, ResourceKind::Material, x)).collect();
+        let cmd = app.session.as_ref().and_then(|s| set_active(&s.doc().catalog, &ids, false, chrono::Utc::now()));
+        let ok = cmd.is_some_and(|x| app.execute(x).is_some());
+        let off = |app: &NeoApp| {
+            let r = &app.session.as_ref().expect("obra").doc().catalog.resources;
+            r.all().iter().filter(|r| r.status == ResourceStatus::Inactive).count()
+        };
+        check(c, "Desactivar dos a la vez", ok && off(app) == 2);
     }
 }

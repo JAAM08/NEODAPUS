@@ -1,16 +1,22 @@
-//! Catálogos de recursos: consulta, filtro, orden y selección múltiple, con los
-//! costos capturados en su moneda y los derivados (base y final) en la de la obra.
-//! La captura y edición llega en M1.2.3.
+//! Catálogos de recursos: consulta, filtro, orden, selección múltiple y edición en
+//! celda, con los costos capturados en su moneda y los derivados (base y final) en la
+//! de la obra. La ficha está en [`crate::dialogs::resource`].
 
-use egui::{Align, Layout, RichText, Sense};
+use egui::{Align, Key, Layout, RichText, Sense};
 use egui_extras::{Column, TableBuilder};
+use neodapus_app::resources::{CellField, cell_text, set_cell, undo_warning};
 use neodapus_app::search::matches;
+use neodapus_app::{ProjectDocument, Stage, ViewId};
 use neodapus_calc::CostTable;
-use neodapus_domain::{Currency, CurrencySet, FamilyTree, Money, Resource, ResourceKind};
+use neodapus_domain::{Currency, CurrencySet, FamilyTree, Money, Resource, ResourceId, ResourceKind, ResourceStatus};
 
+use crate::actions::Action;
 use crate::app::NeoApp;
-use crate::state::CatalogColumn;
-use crate::widgets::stage_badge;
+use crate::state::{CatalogColumn, CatalogViewState, ResourceEdit, StatusFilter};
+use crate::views::budget::{Nav, nav_target};
+
+/// Alto de un renglón de los catálogos.
+const ROW_H: f32 = 21.0;
 
 /// Contenido de una celda de costo.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -92,6 +98,7 @@ pub fn rows<'a>(
     };
     v.sort_by(|a, b| {
         let o = match sort {
+            CatalogColumn::Status => a.status.key().cmp(b.status.key()),
             CatalogColumn::Code => a.code.cmp(&b.code),
             CatalogColumn::Description => a.description.to_lowercase().cmp(&b.description.to_lowercase()),
             CatalogColumn::Unit => a.unit.cmp(&b.unit),
@@ -109,15 +116,220 @@ pub fn rows<'a>(
     v
 }
 
+/// Punto de estado: lleno = activo, hueco = inactivo; con aviso si algo está por
+/// corregir. Devuelve lo que dice al pasar el ratón.
+pub fn status_ui(
+    ui: &mut egui::Ui,
+    pal: &crate::theme::Palette,
+    r: &Resource,
+    doc: &ProjectDocument,
+    costs: &CostTable,
+) {
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(12.0, 14.0), Sense::hover());
+    let center = rect.center();
+    match r.status {
+        ResourceStatus::Active => drop(ui.painter().circle_filled(center, 3.5, pal.ok)),
+        ResourceStatus::Inactive => {
+            ui.painter().circle_stroke(center, 3.5, egui::Stroke::new(1.3, pal.text_muted));
+        }
+        ResourceStatus::Merged => {
+            crate::icons::paint(ui.painter(), rect, crate::icons::Icon::Equal, pal.text_muted);
+        }
+    }
+    let mut notes: Vec<String> = r.form_problems().iter().map(ToString::to_string).collect();
+    if !doc.catalog.resources.same_code(r.id).is_empty() {
+        notes.push("clave repetida desde una obra anterior".into());
+    }
+    if let Some(e) = costs.get(r.id).and_then(|c| c.final_cost.as_ref().err()) {
+        notes.push(e.clone());
+    }
+    let mut text = r.status.label().to_string();
+    if !notes.is_empty() {
+        crate::icons::icon(ui, crate::icons::Icon::Warning, 12.0, pal.warn).on_hover_text(notes.join("\n"));
+        text = format!("{text}\n{}", notes.join("\n"));
+    }
+    resp.on_hover_text(text);
+}
+
+/// Empieza a editar una celda, si se puede.
+pub fn start_edit(app: &mut NeoApp, kind: ResourceKind, id: ResourceId, column: CatalogColumn) {
+    let (Some(field), Some(s)) = (column.cell(), app.session.as_ref()) else { return };
+    let catalog = &s.doc().catalog;
+    let Some(r) = catalog.resources.get(id) else { return };
+    if r.status == ResourceStatus::Merged {
+        app.log.info(format!("«{}» está homologado; solo se consulta.", r.code));
+        return;
+    }
+    let buffer = cell_text(catalog, r, field);
+    let st = app.views.catalogs.entry(kind).or_default();
+    st.select_only(id);
+    st.editing = Some(ResourceEdit { id, column, buffer, error: None, request_focus: true });
+}
+
+/// Aplica la celda en edición con las reglas de la ficha. `true` si terminó.
+fn commit_edit(app: &mut NeoApp, kind: ResourceKind) -> bool {
+    let Some(edit) = app.views.catalogs.entry(kind).or_default().editing.clone() else { return true };
+    let (Some(field), Some(s)) = (edit.column.cell(), app.session.as_ref()) else { return true };
+    let catalog = &s.doc().catalog;
+    let fail = |app: &mut NeoApp, message: String| {
+        if let Some(e) = app.views.catalogs.entry(kind).or_default().editing.as_mut() {
+            (e.error, e.request_focus) = (Some(message), true);
+        }
+        false
+    };
+    let now = chrono::Utc::now();
+    let cmd = match set_cell(catalog, edit.id, field, &edit.buffer, now, crate::dialogs::resource::today()) {
+        Ok(c) => c,
+        Err(e) => return fail(app, e.to_string()),
+    };
+    let warning = (field == CellField::Code).then(|| undo_warning(catalog, edit.id, Some((kind, &edit.buffer))));
+    if let Some(cmd) = cmd {
+        // Lo que no se podrá deshacer igual después de guardar se confirma antes (RN‑05).
+        if let Some(text) = warning.flatten() {
+            app.dialogs.resource.confirm = Some((text, Box::new(cmd)));
+        } else if let Err(e) = app.try_execute(cmd) {
+            return fail(app, e.to_string());
+        }
+    }
+    app.views.catalogs.entry(kind).or_default().editing = None;
+    true
+}
+
+/// Siguiente celda que se captura en el mismo renglón.
+fn next_cell(columns: &[CatalogColumn], from: CatalogColumn, backwards: bool) -> Option<CatalogColumn> {
+    let i = columns.iter().position(|c| *c == from)?;
+    let editable = |c: &&CatalogColumn| c.cell().is_some();
+    if backwards {
+        columns[..i].iter().rev().find(editable).copied()
+    } else {
+        columns[i + 1..].iter().find(editable).copied()
+    }
+}
+
+enum EditOutcome {
+    Commit,
+    Move { backwards: bool },
+    Cancel,
+}
+
+fn edit_ui(ui: &mut egui::Ui, pal: &crate::theme::Palette, edit: &mut ResourceEdit) -> Option<EditOutcome> {
+    let numeric = matches!(edit.column, CatalogColumn::NationalCost | CatalogColumn::ForeignCost);
+    let mut te = egui::TextEdit::singleline(&mut edit.buffer)
+        .desired_width(f32::INFINITY)
+        .id(egui::Id::unique("catalog_cell_edit"));
+    if numeric {
+        te = te.align(egui::Align2::RIGHT_CENTER);
+    }
+    if edit.error.is_some() {
+        te = te.text_color(pal.error);
+    }
+    let resp = ui.add(te);
+    if std::mem::take(&mut edit.request_focus) {
+        resp.request_focus();
+    }
+    if let Some(e) = &edit.error {
+        resp.show_tooltip_text(e.clone());
+    }
+    let (enter, esc, tab, shift) = ui
+        .input(|i| (i.key_pressed(Key::Enter), i.key_pressed(Key::Escape), i.key_pressed(Key::Tab), i.modifiers.shift));
+    if esc {
+        Some(EditOutcome::Cancel)
+    } else if tab && (resp.has_focus() || resp.lost_focus()) {
+        Some(EditOutcome::Move { backwards: shift })
+    } else if resp.lost_focus() || (enter && resp.has_focus()) {
+        Some(EditOutcome::Commit)
+    } else {
+        None
+    }
+}
+
+/// Flechas, Re Pág, Av Pág, Ctrl+Inicio y Ctrl+Fin, Ctrl+A y Esc en una lista de
+/// recursos. Lo comparten los catálogos y «Todos los insumos».
+pub fn list_keyboard(ui: &egui::Ui, st: &mut CatalogViewState, rows: &[ResourceId]) {
+    if st.editing.is_some() || ui.ctx().memory(|m| m.focused().is_some()) {
+        return;
+    }
+    for e in ui.input(|i| i.events.clone()) {
+        let egui::Event::Key { key, pressed: true, modifiers, .. } = e else { continue };
+        let nav = match key {
+            Key::ArrowDown => Nav::Down,
+            Key::ArrowUp => Nav::Up,
+            Key::Home if modifiers.command => Nav::First,
+            Key::End if modifiers.command => Nav::Last,
+            Key::PageDown => Nav::PageDown,
+            Key::PageUp => Nav::PageUp,
+            Key::A if modifiers.command => {
+                st.selection = rows.iter().copied().collect();
+                st.active = st.active.or(rows.first().copied());
+                continue;
+            }
+            Key::Escape => {
+                st.selection.clear();
+                continue;
+            }
+            _ => continue,
+        };
+        let pos = st.active.and_then(|a| rows.iter().position(|r| *r == a));
+        if let Some(i) = nav_target(rows.len(), pos, nav) {
+            if modifiers.shift {
+                st.extend_to(rows[i], rows);
+            } else {
+                st.select_only(rows[i]);
+            }
+            st.scroll_to = Some(rows[i]);
+        }
+    }
+}
+
+/// Menú contextual de un recurso. `cells` = la vista edita en celda.
+pub fn context_menu(
+    ui: &mut egui::Ui,
+    pal: &crate::theme::Palette,
+    queue: &mut Vec<Action>,
+    active: bool,
+    cells: bool,
+) {
+    use crate::icons::Icon as I;
+    use crate::widgets::{menu_future, menu_item};
+    ui.set_min_width(290.0);
+    let mut pick = |ui: &mut egui::Ui, g: I, label: &str, keys: &str, a: Action| {
+        if menu_item(ui, pal, Some(g), label, keys, true) {
+            queue.push(a);
+        }
+    };
+    pick(ui, I::AddRow, "Agregar recurso", "Insert", Action::AddResource);
+    pick(ui, I::Pencil, "Ficha del recurso", "Mayús+F2", Action::EditResource);
+    if cells {
+        pick(ui, I::Table, "Editar en celda", "F2", Action::EditResourceCell);
+    }
+    ui.separator();
+    let state = if active { "Desactivar" } else { "Reactivar" };
+    pick(ui, I::Check, state, "Ctrl+Mayús+D", Action::ToggleResourceActive);
+    pick(ui, I::Refresh, "Convertir a…", "", Action::ConvertResource);
+    pick(ui, I::Delete, "Eliminar", "Supr", Action::RemoveResources);
+    ui.separator();
+    menu_future(
+        ui,
+        pal,
+        Some(I::Family),
+        "Cambiar familia",
+        Stage::M1_2,
+        "Familia de varios recursos a la vez (M1.2.4)",
+    );
+    menu_future(ui, pal, Some(I::Equal), "Homologar", Stage::M1_2, "Sustituir por otro recurso (M1.2.7)");
+}
+
 pub fn show(app: &mut NeoApp, ui: &mut egui::Ui, kind: ResourceKind) {
     let pal = app.palette;
     let Some(session) = app.session.as_ref() else { return };
-    let doc = session.doc().clone();
+    let doc = session.doc();
+    let focused = app.focused_view == Some(ViewId::Catalog(kind)) && !app.dialogs.resource.is_open();
     let st = app.views.catalogs.entry(kind).or_default();
+    let queue = &mut app.queue;
 
     ui.horizontal(|ui| {
         ui.label(RichText::new(kind.catalog_label()).strong());
-        stage_badge(ui, &pal, neodapus_app::Stage::M1_2);
+        ui.label(RichText::new(format!("{} recurso(s)", doc.catalog.resources.count_of(kind))).color(pal.text_muted));
         ui.add(
             egui::TextEdit::singleline(&mut st.filter)
                 .hint_text("Filtrar por clave, descripción, unidad o familia")
@@ -128,31 +340,53 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui, kind: ResourceKind) {
         {
             st.filter.clear();
         }
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.label(
-                RichText::new("Consulta · la captura y edición de recursos llegan en M1.2.3").small().color(pal.brand),
-            );
-        });
+        egui::ComboBox::from_id_salt(("catalog_status", kind.key())).selected_text(st.status.label()).show_ui(
+            ui,
+            |ui| {
+                for s in StatusFilter::ALL {
+                    ui.selectable_value(&mut st.status, s, s.label());
+                }
+            },
+        );
     });
     if doc.info.is_demo {
         ui.label(RichText::new("Recursos de demostración: costos ficticios.").small().color(pal.warn));
     }
     let costs = session.costs();
-    let list =
-        rows(doc.catalog.resources.of_kind(kind), &doc.catalog.families, costs, &st.filter, st.sort, st.ascending);
+    let items = doc.catalog.resources.of_kind(kind).filter(|r| st.status.accepts(r.status));
+    let mut list = rows(items, &doc.catalog.families, costs, &st.filter, st.sort, st.ascending);
+    // El renglón en edición no desaparece aunque ya no cumpla el filtro.
+    if let Some(r) = st.editing.as_ref().and_then(|e| doc.catalog.resources.get(e.id))
+        && !list.iter().any(|x| x.id == r.id)
+    {
+        list.push(r);
+    }
+    let ids: Vec<ResourceId> = list.iter().map(|r| r.id).collect();
+    if focused {
+        list_keyboard(ui, st, &ids);
+    }
     if list.is_empty() {
         ui.add_space(12.0);
-        ui.label(
-            RichText::new(if doc.catalog.resources.count_of(kind) == 0 {
-                format!(
-                    "El catálogo de {} está vacío. La captura de recursos llega en M1.2.3.",
+        if doc.catalog.resources.count_of(kind) == 0 {
+            ui.label(
+                RichText::new(format!(
+                    "El catálogo de {} está vacío. Agregue un recurso con Insert o con el botón Agregar.",
                     kind.catalog_label().to_lowercase()
-                )
-            } else {
-                "Ningún recurso coincide con el filtro.".to_string()
-            })
-            .color(pal.text_muted),
-        );
+                ))
+                .color(pal.text_muted),
+            );
+            let r = ui.button("Agregar recurso");
+            crate::script::mark(ui.ctx(), "catalogo.agregar", r.rect);
+            if r.clicked() {
+                queue.push(Action::AddResource);
+            }
+        } else {
+            ui.label(RichText::new("Ningún recurso cumple los filtros.").color(pal.text_muted));
+            if ui.button("Quitar filtros").clicked() {
+                st.filter.clear();
+                st.status = StatusFilter::All;
+            }
+        }
         return;
     }
     let decimals = doc.info.rounding.unit_price_decimals;
@@ -160,22 +394,34 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui, kind: ResourceKind) {
     // Sin moneda extranjera en la obra, su columna no se muestra.
     let columns: Vec<CatalogColumn> =
         CatalogColumn::ALL.into_iter().filter(|c| *c != CatalogColumn::ForeignCost || set.foreign.is_some()).collect();
-    let mut clicked: Option<(neodapus_domain::ResourceId, egui::Modifiers)> = None;
+    let mut clicked: Option<(ResourceId, egui::Modifiers)> = None;
+    let mut double: Option<ResourceId> = None;
     let mut sort_click: Option<CatalogColumn> = None;
+    let mut outcome: Option<EditOutcome> = None;
     let usage = app.views.usage_panel;
     let total_h = ui.available_height();
     let table_h = if usage { (total_h * 0.5).max(120.0) } else { total_h };
+    let row_h = ROW_H + ui.spacing().item_spacing.y;
+    let scroll =
+        st.scroll_to.take().and_then(|id| ids.iter().position(|x| *x == id)).and_then(|i| st.scroll_offset(i, row_h));
     ui.allocate_ui(egui::vec2(ui.available_width(), table_h), |ui| {
         egui::ScrollArea::horizontal().id_salt(("catalog_h", kind.key())).auto_shrink([false, false]).show(ui, |ui| {
             ui.set_min_width(1000.0);
+            // Un clic sobre un texto selecciona el renglón, no el texto.
+            ui.style_mut().interaction.selectable_labels = false;
             let mut table = TableBuilder::new(ui)
+                .cell_layout(Layout::left_to_right(Align::Center))
                 .id_salt(("catalog", kind.key(), columns.len()))
                 .striped(true)
                 .resizable(true)
                 .sense(Sense::click())
                 .auto_shrink([false, false]);
+            if let Some(y) = scroll {
+                table = table.vertical_scroll_offset(y);
+            }
             for c in &columns {
                 table = table.column(match c {
+                    CatalogColumn::Status => Column::initial(38.0),
                     CatalogColumn::Code => Column::initial(90.0),
                     CatalogColumn::Description => Column::remainder().at_least(200.0).clip(true),
                     CatalogColumn::Unit => Column::initial(60.0),
@@ -184,7 +430,7 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui, kind: ResourceKind) {
                     _ => Column::initial(122.0),
                 });
             }
-            table
+            let out = table
                 .header(22.0, |mut h| {
                     for c in columns.iter().copied() {
                         h.col(|ui| {
@@ -208,6 +454,7 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui, kind: ResourceKind) {
                                     .frame(false),
                                 )
                                 .on_hover_text(match c {
+                                    CatalogColumn::Status => "Activo, inactivo u homologado, y avisos. Ordenar",
                                     CatalogColumn::BaseCost => {
                                         "Costos capturados, convertidos a la moneda de la obra y sumados. Ordenar"
                                     }
@@ -228,41 +475,64 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui, kind: ResourceKind) {
                     }
                 })
                 .body(|body| {
-                    body.rows(21.0, list.len(), |mut row| {
+                    body.rows(ROW_H, list.len(), |mut row| {
                         let r = list[row.index()];
                         row.set_selected(st.selection.contains(&r.id));
+                        let off = r.status != ResourceStatus::Active;
+                        let color = if off { pal.text_muted } else { pal.text };
                         for c in columns.iter().copied() {
-                            row.col(|ui| match c {
-                                CatalogColumn::Code => {
-                                    ui.label(RichText::new(&r.code).monospace());
+                            let (rect, resp) = row.col(|ui| {
+                                if let Some(e) = st.editing.as_mut().filter(|e| e.id == r.id && e.column == c) {
+                                    outcome = edit_ui(ui, &pal, e);
+                                    return;
                                 }
-                                CatalogColumn::Description => {
-                                    ui.add(egui::Label::new(&r.description).truncate().selectable(false));
+                                match c {
+                                    CatalogColumn::Status => {
+                                        status_ui(ui, &pal, r, doc, costs);
+                                    }
+                                    CatalogColumn::Code => {
+                                        ui.label(RichText::new(&r.code).monospace().color(color));
+                                    }
+                                    CatalogColumn::Description => {
+                                        let text = RichText::new(&r.description).color(color);
+                                        ui.add(egui::Label::new(text).truncate().selectable(false));
+                                    }
+                                    CatalogColumn::Unit => {
+                                        ui.label(RichText::new(&r.unit).color(color));
+                                    }
+                                    CatalogColumn::Date => {
+                                        let d = r.cost_date().map(|d| d.format("%d/%m/%Y").to_string());
+                                        ui.label(RichText::new(d.unwrap_or_default()).color(color));
+                                    }
+                                    CatalogColumn::Family => {
+                                        ui.label(
+                                            RichText::new(doc.catalog.families.label(r.family)).color(pal.text_muted),
+                                        );
+                                    }
+                                    _ => cost_ui(ui, &pal, &cost_cell(r, costs, set, c, decimals)),
                                 }
-                                CatalogColumn::Unit => {
-                                    ui.label(&r.unit);
-                                }
-                                CatalogColumn::Date => {
-                                    ui.label(
-                                        r.cost_date().map(|d| d.format("%d/%m/%Y").to_string()).unwrap_or_default(),
-                                    );
-                                }
-                                CatalogColumn::Family => {
-                                    ui.label(RichText::new(doc.catalog.families.label(r.family)).color(pal.text_muted));
-                                }
-                                _ => cost_ui(ui, &pal, &cost_cell(r, costs, set, c, decimals)),
                             });
+                            if let Some(field) = c.cell() {
+                                crate::script::mark(&resp.ctx, format!("celda.{}.{field:?}", r.code), rect);
+                            }
+                            if resp.double_clicked() {
+                                double = Some(r.id);
+                            } else if resp.clicked() {
+                                clicked = Some((r.id, resp.ctx.input(|i| i.modifiers)));
+                            }
                         }
-                        if row.response().clicked() {
-                            clicked = Some((r.id, row.response().ctx.input(|i| i.modifiers)));
+                        let resp = row.response();
+                        if resp.secondary_clicked() && !st.selection.contains(&r.id) {
+                            st.select_only(r.id);
                         }
+                        resp.context_menu(|ui| context_menu(ui, &pal, queue, !off, true));
                     });
                 });
+            st.viewport = (out.state.clamped_offset().y, out.inner_rect.height());
         });
     });
     if usage {
-        let selected =
-            st.selection.iter().next().and_then(|id| doc.catalog.resources.all().iter().find(|r| r.id == *id));
+        let selected = st.active.or(st.selection.first().copied()).and_then(|id| doc.catalog.resources.get(id));
         let title = match selected {
             Some(r) => format!("Matrices donde se usa {} · {}", r.code, r.description),
             None => "Matrices donde se usa (seleccione un insumo)".to_string(),
@@ -305,14 +575,26 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui, kind: ResourceKind) {
         }
     }
     if let Some((id, m)) = clicked {
-        if m.command {
-            if !st.selection.remove(&id) {
-                st.selection.insert(id);
+        st.click(id, m, &ids);
+    }
+    if let Some(id) = double {
+        st.select_only(id);
+        app.queue.push(Action::EditResource);
+    }
+    match outcome {
+        Some(EditOutcome::Commit) => drop(commit_edit(app, kind)),
+        Some(EditOutcome::Move { backwards }) => {
+            let from = app.views.catalogs.entry(kind).or_default().editing.as_ref().map(|e| (e.id, e.column));
+            if let Some((id, column)) = from
+                && commit_edit(app, kind)
+                && !app.dialogs.resource.is_open()
+                && let Some(next) = next_cell(&columns, column, backwards)
+            {
+                start_edit(app, kind, id, next);
             }
-        } else {
-            st.selection.clear();
-            st.selection.insert(id);
         }
+        Some(EditOutcome::Cancel) => app.views.catalogs.entry(kind).or_default().editing = None,
+        None => {}
     }
 }
 

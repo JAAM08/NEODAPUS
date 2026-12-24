@@ -635,9 +635,17 @@ fn principal(c: &mut Ctx<'_>, ui: &mut egui::Ui, kind: ViewKind, wrap: bool, gro
         ViewKind::Catalog => {
             clipboard(c, ui, false);
             ribbon_group(ui, &pal, "Editar", |ui| {
-                c.future(ui, Icon::AddRow, "Agregar", Stage::M1_2, "Alta de recursos en el catálogo");
-                c.future(ui, Icon::Pencil, "Modificar", Stage::M1_2, "Editar recursos del catálogo");
-                c.future(ui, Icon::Delete, "Eliminar", Stage::M1_2, "Eliminar recursos sin uso");
+                c.act(ui, Icon::AddRow, "Agregar", Action::AddResource, true, "Agregar un recurso (Insert)");
+                c.act(ui, Icon::Pencil, "Modificar", Action::EditResource, true, "Ficha del recurso (Mayús+F2)");
+                let tip = "Eliminar, o desactivar si tiene historial, cotizaciones o adjuntos (Supr)";
+                c.act(ui, Icon::Delete, "Eliminar", Action::RemoveResources, true, tip);
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 1.0;
+                    let tip = "Desactivar la selección, o reactivarla si está inactiva (Ctrl+Mayús+D)";
+                    c.small(ui, Icon::Check, "Activo / inactivo", Some(Action::ToggleResourceActive), tip);
+                    let tip = "Pasar el recurso a otra naturaleza, si no tiene información relacionada";
+                    c.small(ui, Icon::Refresh, "Convertir a…", Some(Action::ConvertResource), tip);
+                });
             });
             ribbon_group(ui, &pal, "Buscar", |ui| {
                 c.act(

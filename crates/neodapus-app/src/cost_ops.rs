@@ -155,6 +155,14 @@ pub fn try_formula(
     Ok((snapshot, steps))
 }
 
+/// Cálculo paso a paso del costo de una ficha, esté o no guardada, con las monedas y
+/// fórmulas vigentes. `None` si no tiene costo capturado.
+pub fn breakdown(doc: &ProjectDocument, r: &Resource) -> Option<Result<(PriceSnapshot, CostSteps), String>> {
+    let price = r.price?;
+    let snapshot = doc.catalog.price_snapshot(r, doc.info.rounding.strategy);
+    Some(cost_steps(&snapshot, &price).map(|steps| (snapshot, steps)).map_err(|e| e.to_string()))
+}
+
 /// Equivalencia para leer un factor al derecho: «1 USD = 20 MXN».
 pub fn reading(c: &Currency, project: &Currency) -> Option<String> {
     let inverse = Decimal::ONE.checked_div(c.factor)?;
@@ -365,7 +373,13 @@ mod tests {
         d.catalog.formulas.set(ResourceKind::Tool, CostPart::National, "precio").unwrap();
         let s = Session::from_document(d, None);
         let list: Vec<_> = s.issues().iter().map(|i| (i.severity, i.message.as_str())).collect();
-        assert_eq!(list.len(), 2, "{list:?}");
+        assert_eq!(list.len(), 3, "{list:?}");
+        let (first, list) = list.split_first().unwrap();
+        assert_eq!(
+            (first.0, first.1.contains("«T1»): costo nacional")),
+            (Severity::Warning, true),
+            "T1 no tiene costo"
+        );
         assert!(list.iter().all(|(s, _)| *s == Severity::Error));
         assert!(list[0].1.starts_with("Fórmula nacional general de Herramienta: referencia inexistente «precio»"));
         assert_eq!(

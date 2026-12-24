@@ -1,0 +1,1100 @@
+//! Ficha de un recurso (`docs/DISEÑO_M1.2.md` §7.3) y los diálogos de alta por
+//! naturaleza, eliminación, conversión y deshacer con otra clave.
+//!
+//! Aquí solo se escribe y se muestra: qué se admite lo dice
+//! [`neodapus_app::resources`], igual que en las celdas.
+
+use std::collections::BTreeMap;
+
+use chrono::{Local, NaiveDate, Utc};
+use egui::{Align, Key, Layout, RichText};
+use neodapus_app::resources::{COMMON_UNITS, RemovalPlan, ResourceForm, problems, removal_plan};
+use neodapus_app::{Command, ProjectDocument, Session, cost_ops};
+use neodapus_domain::{
+    CostPart, FormField, FormProblem, Ownership, PercentBase, Provenance, ResourceId, ResourceKind, ResourceStatus,
+    ResourceSubkind, takes_supplier,
+};
+
+use crate::app::NeoApp;
+use crate::script::mark;
+use crate::theme::Palette;
+
+/// Fecha de hoy en el equipo del usuario.
+pub fn today() -> NaiveDate {
+    Local::now().date_naive()
+}
+
+/// Pestañas de la ficha.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FormTab {
+    General,
+    Price,
+    Formulas,
+    Kind,
+    More,
+}
+
+impl FormTab {
+    pub const ALL: [FormTab; 5] = [Self::General, Self::Price, Self::Formulas, Self::Kind, Self::More];
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::General => "General",
+            Self::Price => "Precio",
+            Self::Formulas => "Fórmulas e índices",
+            Self::Kind => "Datos del tipo",
+            Self::More => "Datos adicionales",
+        }
+    }
+    /// Pestaña en que se captura un dato.
+    fn of(field: FormField) -> Self {
+        use FormField as F;
+        match field {
+            F::Code | F::UserCode | F::Description | F::Unit | F::Subkind | F::Compound | F::Family | F::Status => {
+                Self::General
+            }
+            F::National | F::Foreign | F::Date | F::Supplier => Self::Price,
+            F::Formula(_) | F::Index(_) => Self::Formulas,
+            F::Weight | F::Inegi | F::Specs | F::Values => Self::More,
+            _ => Self::Kind,
+        }
+    }
+}
+
+/// Ficha abierta.
+pub struct FormDialog {
+    pub form: ResourceForm,
+    pub tab: FormTab,
+    /// Ya se intentó aceptar: se señalan también los datos que faltan.
+    attempted: bool,
+    /// Llevar el cursor a la clave en el siguiente cuadro.
+    focus_code: bool,
+    /// Se pidió cancelar con algo escrito: se confirma antes de perderlo.
+    discarding: bool,
+    /// Falla al guardar que no es de un dato.
+    error: Option<String>,
+    /// Se pidió dejar la ficha e ir al recurso que ya tiene esa clave.
+    go_to: Option<ResourceId>,
+}
+
+impl FormDialog {
+    fn new(form: ResourceForm) -> Self {
+        let focus_code = form.is_new();
+        Self { form, tab: FormTab::General, attempted: false, focus_code, discarding: false, error: None, go_to: None }
+    }
+
+    pub fn for_new(kind: ResourceKind) -> Self {
+        Self::new(ResourceForm::for_new(kind, today()))
+    }
+
+    pub fn for_edit(doc: &ProjectDocument, id: ResourceId) -> Option<Self> {
+        doc.catalog.resources.get(id).map(|r| Self::new(ResourceForm::for_edit(r)))
+    }
+
+    /// `true` si el problema se muestra ya. En un alta no se reclama lo que falta
+    /// hasta intentar aceptar.
+    fn shows(&self, field: FormField) -> bool {
+        let f = &self.form;
+        self.attempted
+            || !f.is_new()
+            || match field {
+                FormField::Code => !f.code.is_empty(),
+                FormField::Description => !f.description.is_empty(),
+                FormField::Unit => !f.unit.is_empty(),
+                FormField::National => !f.national.trim().is_empty(),
+                FormField::Subkind => false,
+                _ => true,
+            }
+    }
+}
+
+/// Eliminación en espera de confirmar.
+pub struct RemovalDialog {
+    pub ids: Vec<ResourceId>,
+    /// Desactivar también los que están en uso.
+    pub deactivate_used: bool,
+}
+
+/// Conversión a otra naturaleza.
+pub struct ConvertDialog {
+    pub id: ResourceId,
+    pub kind: ResourceKind,
+    pub subkind: Option<ResourceSubkind>,
+}
+
+/// Deshacer necesita otra clave (RN‑05).
+pub struct UndoCodeDialog {
+    /// Claves ya elegidas en este mismo deshacer.
+    pub codes: BTreeMap<ResourceId, String>,
+    pub id: ResourceId,
+    pub message: String,
+    pub code: String,
+}
+
+/// Diálogos de los catálogos. A lo más uno abierto.
+#[derive(Default)]
+pub struct ResourceDialogs {
+    pub form: Option<FormDialog>,
+    pub choose_kind: bool,
+    pub removal: Option<RemovalDialog>,
+    pub convert: Option<ConvertDialog>,
+    /// Edición en celda que conviene confirmar antes: aviso y comando.
+    pub confirm: Option<(String, Box<Command>)>,
+    pub undo_code: Option<UndoCodeDialog>,
+}
+
+impl ResourceDialogs {
+    pub fn is_open(&self) -> bool {
+        self.form.is_some()
+            || self.choose_kind
+            || self.removal.is_some()
+            || self.convert.is_some()
+            || self.confirm.is_some()
+            || self.undo_code.is_some()
+    }
+}
+
+pub fn show(app: &mut NeoApp, ctx: &egui::Context) {
+    if app.session.is_none() {
+        app.dialogs.resource = ResourceDialogs::default();
+        return;
+    }
+    form(app, ctx);
+    choose_kind(app, ctx);
+    removal(app, ctx);
+    convert(app, ctx);
+    confirm(app, ctx);
+    undo_code(app, ctx);
+}
+
+// ---------------------------------------------------------------- la ficha
+
+enum Answer {
+    Accept { another: bool },
+    Cancel,
+}
+
+/// Observaciones de la ficha en este cuadro, para ponerlas junto a su dato.
+struct Notes<'a> {
+    pal: &'a Palette,
+    problems: Vec<&'a FormProblem>,
+    warnings: &'a [(FormField, String)],
+}
+
+impl Notes<'_> {
+    /// Bajo el dato: por qué no se acepta, o qué conviene saber.
+    fn show(&self, ui: &mut egui::Ui, field: FormField) {
+        for p in self.problems.iter().filter(|p| p.field == field) {
+            ui.label(RichText::new(capitalized(&p.reason)).small().color(self.pal.error));
+        }
+        for (_, w) in self.warnings.iter().filter(|(f, _)| *f == field) {
+            ui.label(RichText::new(capitalized(w)).small().color(self.pal.warn));
+        }
+    }
+
+    /// Renglón de texto con su etiqueta y sus observaciones. Devuelve la respuesta.
+    fn text(
+        &self,
+        ui: &mut egui::Ui,
+        label: &str,
+        field: FormField,
+        key: &str,
+        text: &mut String,
+        width: f32,
+    ) -> egui::Response {
+        ui.label(label);
+        let r = ui
+            .vertical(|ui| {
+                let bad = self.problems.iter().any(|p| p.field == field);
+                let mut edit = egui::TextEdit::singleline(text).desired_width(width);
+                if bad {
+                    edit = edit.text_color(self.pal.error);
+                }
+                let r = ui.add(edit);
+                mark(ui.ctx(), format!("ficha.{key}"), r.rect);
+                self.show(ui, field);
+                r
+            })
+            .inner;
+        ui.end_row();
+        r
+    }
+}
+
+fn capitalized(s: &str) -> String {
+    let mut c = s.chars();
+    let mut out: String = c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default();
+    if !out.ends_with('.') {
+        out.push('.');
+    }
+    out
+}
+
+fn form(app: &mut NeoApp, ctx: &egui::Context) {
+    let Some(mut dlg) = app.dialogs.resource.form.take() else { return };
+    let pal = app.palette;
+    let session = app.session.as_ref().expect("verificado en show");
+    let doc = session.doc();
+    let (catalog, now) = (&doc.catalog, today());
+    let all = dlg.form.problems(catalog, now);
+    let warnings = dlg.form.warnings(catalog, now);
+    let notes = Notes { pal: &pal, problems: all.iter().filter(|p| dlg.shows(p.field)).collect(), warnings: &warnings };
+    let current = dlg.form.id().and_then(|id| catalog.resources.get(id));
+    let merged = current.is_some_and(|r| r.status == ResourceStatus::Merged);
+    let mut answer = None;
+    let mut multiline_focus = false;
+    let screen = ctx.content_rect();
+    egui::Modal::new(egui::Id::unique("ficha_de_recurso")).show(ctx, |ui| {
+        ui.set_width(660.0_f32.min(screen.width() - 40.0));
+        let kind = dlg.form.kind();
+        ui.horizontal(|ui| {
+            let title = match current {
+                None => format!("Alta · {}", kind.label()),
+                Some(r) => format!("{} · {}", kind.label(), r.code),
+            };
+            ui.heading(title);
+            if let Some(r) = current.filter(|r| r.status != ResourceStatus::Active) {
+                ui.label(RichText::new(r.status.label()).color(pal.warn));
+            }
+        });
+        ui.horizontal(|ui| {
+            for t in FormTab::ALL {
+                let bad = notes.problems.iter().any(|p| FormTab::of(p.field) == t);
+                let text = RichText::new(t.label()).color(if bad { pal.error } else { pal.text });
+                let r = ui.selectable_label(dlg.tab == t, text);
+                mark(ui.ctx(), format!("ficha.pestana.{}", t.label()), r.rect);
+                if r.clicked() {
+                    dlg.tab = t;
+                }
+            }
+            for (label, what) in [("Campos", "Campos personalizados del recurso"), ("Adjuntos", "Documentos adjuntos")]
+            {
+                ui.add_enabled(false, egui::Button::selectable(false, label))
+                    .on_disabled_hover_text(format!("{what}: llegan en M1.2.8."));
+            }
+        });
+        ui.separator();
+        // Alto fijo: la ventana no salta al cambiar de pestaña.
+        let height = 380.0_f32.min(screen.height() - 200.0);
+        ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), height), Layout::top_down(Align::Min), |ui| {
+            ui.set_min_height(height);
+            egui::ScrollArea::vertical().id_salt("ficha_datos").auto_shrink([false, false]).show(ui, |ui| {
+                ui.add_enabled_ui(!merged, |ui| match dlg.tab {
+                    FormTab::General => general(ui, doc, &mut dlg, &notes, &mut multiline_focus),
+                    FormTab::Price => price(ui, session, &mut dlg.form, &notes),
+                    FormTab::Formulas => formulas(ui, doc, &mut dlg.form, &notes),
+                    FormTab::Kind => kind_data(ui, &mut dlg.form, &notes, &mut multiline_focus),
+                    FormTab::More => more(ui, &mut dlg.form, &notes, &mut multiline_focus),
+                });
+            });
+        });
+        ui.separator();
+        if merged {
+            ui.label(RichText::new("Este recurso está homologado en otro: solo se consulta.").color(pal.warn));
+        }
+        if let Some(e) = &dlg.error {
+            ui.label(RichText::new(e).color(pal.error));
+        }
+        if dlg.discarding {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Hay datos sin guardar en la ficha. ¿Descartarlos?").color(pal.warn));
+                let r = ui.button("Descartar");
+                mark(ui.ctx(), "ficha.descartar", r.rect);
+                if r.clicked() {
+                    answer = Some(Answer::Cancel);
+                }
+                let r = ui.button("Seguir editando");
+                mark(ui.ctx(), "ficha.seguir", r.rect);
+                if r.clicked() {
+                    dlg.discarding = false;
+                }
+            });
+        } else {
+            ui.horizontal(|ui| {
+                if !notes.problems.is_empty() {
+                    let n = notes.problems.len();
+                    ui.label(RichText::new(format!("{n} dato(s) por corregir")).small().color(pal.error));
+                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let r = ui.add_enabled(!merged, egui::Button::new(RichText::new("Aceptar").strong()));
+                    mark(ui.ctx(), "ficha.aceptar", r.rect);
+                    if r.on_hover_text("Enter").clicked() {
+                        answer = Some(Answer::Accept { another: false });
+                    }
+                    if dlg.form.is_new() {
+                        let r = ui.button("Aceptar y nuevo");
+                        mark(ui.ctx(), "ficha.aceptar_y_nuevo", r.rect);
+                        if r.on_hover_text("Ctrl+Enter").clicked() {
+                            answer = Some(Answer::Accept { another: true });
+                        }
+                    }
+                    let r = ui.button("Cancelar");
+                    mark(ui.ctx(), "ficha.cancelar", r.rect);
+                    if r.on_hover_text("Esc").clicked() {
+                        answer = Some(Answer::Cancel);
+                    }
+                });
+            });
+        }
+        // Enter acepta desde cualquier renglón de texto; sobre un botón o una lista
+        // hace lo suyo, y en un texto de varios renglones agrega uno.
+        let (enter, command, esc) =
+            ui.input(|i| (i.key_pressed(Key::Enter), i.modifiers.command, i.key_pressed(Key::Escape)));
+        let free = ui.ctx().memory(|m| m.focused().is_none()) && !egui::Popup::is_any_open(ui.ctx());
+        if enter && !merged && !dlg.discarding && ((command && dlg.form.is_new()) || (free && !multiline_focus)) {
+            answer = Some(Answer::Accept { another: command && dlg.form.is_new() });
+        }
+        if esc && !egui::Popup::is_any_open(ui.ctx()) {
+            if dlg.discarding {
+                dlg.discarding = false;
+            } else {
+                answer = Some(Answer::Cancel);
+            }
+        }
+    });
+    drop(notes);
+    if let Some(id) = dlg.go_to {
+        app.queue.push(crate::actions::Action::SelectResource(id));
+        return;
+    }
+    match answer {
+        None => app.dialogs.resource.form = Some(dlg),
+        Some(Answer::Cancel) => {
+            if dlg.form.is_touched(now) && !dlg.discarding && !merged {
+                dlg.discarding = true;
+                app.dialogs.resource.form = Some(dlg);
+            }
+        }
+        Some(Answer::Accept { another }) => accept(app, dlg, another),
+    }
+}
+
+fn accept(app: &mut NeoApp, mut dlg: FormDialog, another: bool) {
+    let Some(session) = app.session.as_mut() else { return };
+    dlg.attempted = true;
+    dlg.error = None;
+    match dlg.form.command(&session.doc().catalog, Utc::now(), today()) {
+        Err(list) => {
+            // A la pestaña del primer dato por corregir.
+            if !list.iter().any(|p| FormTab::of(p.field) == dlg.tab)
+                && let Some(p) = list.first()
+            {
+                dlg.tab = FormTab::of(p.field);
+            }
+            app.dialogs.resource.form = Some(dlg);
+        }
+        Ok(None) => {}
+        Ok(Some(cmd)) => {
+            let (label, kind) = (cmd.label(), dlg.form.kind());
+            match app.try_execute(cmd) {
+                Ok(_) => {
+                    app.log.success(format!("{label}. Ctrl+Z para deshacer."));
+                    if another {
+                        // La siguiente ficha empieza con la misma clasificación.
+                        let mut next = FormDialog::for_new(kind);
+                        (next.form.subkind, next.form.family) = (dlg.form.subkind, dlg.form.family);
+                        app.dialogs.resource.form = Some(next);
+                    }
+                }
+                Err(e) => {
+                    dlg.error = Some(capitalized(&e.to_string()));
+                    app.dialogs.resource.form = Some(dlg);
+                }
+            }
+        }
+    }
+}
+
+fn grid(ui: &mut egui::Ui, id: &str, add: impl FnOnce(&mut egui::Ui)) {
+    egui::Grid::new(id).num_columns(2).spacing([14.0, 7.0]).min_col_width(130.0).show(ui, add);
+}
+
+/// Lista con una opción vacía.
+fn pick<T: Copy + PartialEq>(ui: &mut egui::Ui, key: &str, value: &mut Option<T>, none: &str, options: &[(T, String)]) {
+    let shown = value.and_then(|v| options.iter().find(|(o, _)| *o == v)).map_or(none, |(_, l)| l);
+    let r = egui::ComboBox::from_id_salt(("ficha", key)).selected_text(shown).width(230.0).show_ui(ui, |ui| {
+        let r = ui.selectable_value(value, None, none);
+        mark(ui.ctx(), format!("ficha.{key}.ninguno"), r.rect);
+        for (i, (v, label)) in options.iter().enumerate() {
+            let r = ui.selectable_value(value, Some(*v), label);
+            mark(ui.ctx(), format!("ficha.{key}.{i}"), r.rect);
+        }
+    });
+    mark(ui.ctx(), format!("ficha.{key}"), r.response.rect);
+}
+
+fn general(ui: &mut egui::Ui, doc: &ProjectDocument, dlg: &mut FormDialog, n: &Notes<'_>, multiline: &mut bool) {
+    use FormField as F;
+    let kind = dlg.form.kind();
+    let focus = std::mem::take(&mut dlg.focus_code);
+    let f = &mut dlg.form;
+    grid(ui, "ficha_general", |ui| {
+        ui.label("Naturaleza");
+        ui.label(RichText::new(kind.label()).strong());
+        ui.end_row();
+        let options: Vec<_> =
+            ResourceSubkind::ALL.into_iter().filter(|s| s.kind() == kind).map(|s| (s, s.label().to_string())).collect();
+        if !options.is_empty() {
+            ui.label("Subtipo");
+            ui.vertical(|ui| {
+                let required = matches!(kind, ResourceKind::Equipment | ResourceKind::Subcontract);
+                pick(ui, "subtipo", &mut f.subkind, if required { "Elija uno" } else { "Sin especificar" }, &options);
+                n.show(ui, F::Subkind);
+            });
+            ui.end_row();
+        }
+        let r = n.text(ui, "Clave", F::Code, "clave", &mut f.code, 230.0);
+        if focus {
+            r.request_focus();
+        }
+        // §6.1: si la clave ya existe, se puede ir a ese recurso.
+        let taken = doc.catalog.resources.find_code(kind, &f.code).filter(|id| Some(*id) != f.id());
+        if let Some(id) = taken.filter(|_| f.is_new()) {
+            ui.label("");
+            let r = ui.small_button("Ir al recurso que ya la tiene");
+            mark(ui.ctx(), "ficha.ir_al_recurso", r.rect);
+            if r.on_hover_text("Cierra esta alta sin guardarla").clicked() {
+                dlg.go_to = Some(id);
+            }
+            ui.end_row();
+        }
+        n.text(ui, "Clave de usuario", F::UserCode, "clave_usuario", &mut f.user_code, 230.0);
+        ui.label("Descripción");
+        ui.vertical(|ui| {
+            let r = ui.add(egui::TextEdit::multiline(&mut f.description).desired_rows(3).desired_width(460.0));
+            mark(ui.ctx(), "ficha.descripcion", r.rect);
+            *multiline |= r.has_focus();
+            n.show(ui, F::Description);
+        });
+        ui.end_row();
+        ui.label("Unidad");
+        ui.vertical(|ui| {
+            ui.horizontal(|ui| {
+                let r = ui.add(egui::TextEdit::singleline(&mut f.unit).desired_width(90.0));
+                mark(ui.ctx(), "ficha.unidad", r.rect);
+                egui::ComboBox::from_id_salt("ficha_unidades").selected_text("Usuales").width(90.0).show_ui(ui, |ui| {
+                    for u in COMMON_UNITS {
+                        if ui.selectable_label(f.unit == u, u).clicked() {
+                            f.unit = u.to_string();
+                        }
+                    }
+                });
+                if let Some(b) = PercentBase::from_unit(&f.unit) {
+                    ui.label(
+                        RichText::new(format!("Porcentual sobre {}: sin costo propio; se calcula en M1.3.", b.label()))
+                            .small()
+                            .color(n.pal.text_muted),
+                    );
+                }
+            });
+            n.show(ui, F::Unit);
+        });
+        ui.end_row();
+        ui.label("Familia");
+        ui.vertical(|ui| {
+            let mut families: Vec<_> =
+                doc.catalog.families.all().iter().map(|x| (x.id, doc.catalog.families.label(Some(x.id)))).collect();
+            families.sort_by_key(|x| x.1.to_lowercase());
+            pick(ui, "familia", &mut f.family, "Sin familia", &families);
+            n.show(ui, F::Family);
+        });
+        ui.end_row();
+        ui.label("");
+        ui.vertical(|ui| {
+            match kind {
+                ResourceKind::Tool => {}
+                ResourceKind::Matrix => {
+                    ui.label(RichText::new("Una matriz siempre es compuesta.").small().color(n.pal.text_muted));
+                }
+                _ => {
+                    let r = ui.checkbox(&mut f.is_compound, "Compuesto (su composición se captura en M1.3)");
+                    mark(ui.ctx(), "ficha.compuesto", r.rect);
+                }
+            }
+            n.show(ui, F::Compound);
+            let r = ui.checkbox(&mut f.active, "Activo");
+            mark(ui.ctx(), "ficha.activo", r.rect);
+            n.show(ui, F::Status);
+        });
+        ui.end_row();
+    });
+}
+
+fn price(ui: &mut egui::Ui, session: &Session, f: &mut ResourceForm, n: &Notes<'_>) {
+    use FormField as F;
+    let doc = session.doc();
+    let set = &doc.catalog.currencies;
+    let labor = f.kind() == ResourceKind::Labor;
+    grid(ui, "ficha_precio", |ui| {
+        let what = if labor { "Salario base" } else { "Costo" };
+        n.text(ui, &format!("{what} {}", set.national.code), F::National, "nacional", &mut f.national, 140.0);
+        match &set.foreign {
+            Some(c) => {
+                n.text(ui, &format!("{what} {}", c.code), F::Foreign, "extranjero", &mut f.foreign, 140.0);
+            }
+            None if !f.foreign.is_empty() => {
+                n.text(ui, "Costo extranjero", F::Foreign, "extranjero", &mut f.foreign, 140.0);
+            }
+            None => {
+                ui.label("Costo extranjero");
+                ui.label(
+                    RichText::new("La obra no tiene moneda extranjera (Datos de la obra › Monedas).")
+                        .small()
+                        .color(n.pal.text_muted),
+                );
+                ui.end_row();
+            }
+        }
+        n.text(ui, "Fecha del precio", F::Date, "fecha", &mut f.date, 100.0);
+        if takes_supplier(f.kind()) {
+            ui.label("Proveedor por omisión");
+            ui.vertical(|ui| {
+                let list: Vec<_> = doc.catalog.suppliers.all().iter().map(|s| (s.id, s.name.clone())).collect();
+                pick(ui, "proveedor", &mut f.supplier, "Sin proveedor", &list);
+                n.show(ui, F::Supplier);
+            });
+            ui.end_row();
+        }
+    });
+    let (r, _) = f.read(today());
+    if let (Some(p), Some(old)) = (r.price, f.id().and_then(|id| doc.catalog.resources.get(id)).and_then(|r| r.price))
+        && p != old
+        && p.date == today()
+        && f.date.trim() == old.date.format("%d/%m/%Y").to_string()
+        && old.date != today()
+    {
+        ui.label(
+            RichText::new("Al aceptar, el costo nuevo queda con la fecha de hoy; escriba otra si no es la suya.")
+                .small()
+                .color(n.pal.text_muted),
+        );
+    }
+    crate::widgets::section(ui, n.pal, "Cálculo");
+    steps(ui, doc, &r, n.pal);
+    let records = f.id().and_then(|id| doc.catalog.prices.of(id)).map_or(&[][..], |h| h.records());
+    if !records.is_empty() {
+        crate::widgets::section(ui, n.pal, "Historial");
+        let decimals = doc.info.rounding.unit_price_decimals;
+        let amount = |c: &str, m: neodapus_domain::Money| format!("{} {c}", m.format(decimals));
+        egui::Grid::new("ficha_historial").num_columns(5).striped(true).spacing([14.0, 3.0]).show(ui, |ui| {
+            for h in ["Fecha", "Capturado", "Costo final", "Origen", "Nota"] {
+                ui.label(RichText::new(h).small().strong().color(n.pal.text_muted));
+            }
+            ui.end_row();
+            for x in records.iter().rev().take(8) {
+                ui.label(x.captured.date.format("%d/%m/%Y").to_string());
+                let parts = [
+                    x.captured.national.map(|m| amount(&x.snapshot.currency_national, m)),
+                    x.captured.foreign.map(|m| amount(x.snapshot.currency_foreign.as_deref().unwrap_or(""), m)),
+                ];
+                ui.label(parts.into_iter().flatten().collect::<Vec<_>>().join(" + "));
+                match &x.final_cost {
+                    Ok(m) => ui.label(amount(&x.snapshot.currency_project, *m)),
+                    Err(e) => ui.label(RichText::new("Error").color(n.pal.error)).on_hover_text(e),
+                };
+                ui.label(origin_label(x.origin));
+                ui.label(&x.note);
+                ui.end_row();
+            }
+        });
+        let more = records.len().saturating_sub(8);
+        let text = if more > 0 { format!("Y {more} registro(s) anteriores. ") } else { String::new() };
+        ui.label(
+            RichText::new(format!("{text}El historial completo, con sus parámetros y notas, llega en M1.2.5."))
+                .small()
+                .color(n.pal.text_muted),
+        );
+    }
+}
+
+fn origin_label(o: neodapus_domain::PriceChange) -> &'static str {
+    use neodapus_domain::PriceChange as P;
+    match o {
+        P::Created => "Alta",
+        P::Captured => "Captura",
+        P::Quote => "Cotización",
+        P::Library => "Biblioteca",
+        P::Pasted => "Pegado",
+        P::Bulk => "Edición masiva",
+        P::Migration => "Obra anterior",
+        P::Correction => "Corrección",
+        P::Undo => "Deshacer",
+    }
+}
+
+/// Partes convertidas, fórmulas y costos de lo escrito, sin guardar nada.
+fn steps(ui: &mut egui::Ui, doc: &ProjectDocument, r: &neodapus_domain::Resource, pal: &Palette) {
+    let (snapshot, s) = match cost_ops::breakdown(doc, r) {
+        None => {
+            let text = match (r.percent_base, r.is_compound) {
+                (Some(b), _) => {
+                    format!("Se calculará como porcentaje de {} al usarse en una matriz (M1.3).", b.label())
+                }
+                (None, true) => "Su costo saldrá de su composición (M1.3); mientras tanto se puede capturar.".into(),
+                _ => "Escriba el costo para ver el cálculo.".into(),
+            };
+            ui.label(RichText::new(text).color(pal.text_muted));
+            return;
+        }
+        Some(Err(e)) => {
+            ui.label(RichText::new(capitalized(&e)).color(pal.error));
+            return;
+        }
+        Some(Ok(x)) => x,
+    };
+    let project = &doc.catalog.currencies.project;
+    let decimals = doc.info.rounding.unit_price_decimals;
+    let money = |v| project.format(neodapus_domain::Money(v), decimals);
+    let part = |ui: &mut egui::Ui, name: &str, b, formula: &str, f: &Option<Result<rust_decimal::Decimal, String>>| {
+        let Some(b) = b else { return };
+        ui.label(name);
+        ui.label(RichText::new(money(b)).monospace());
+        ui.label(if formula.is_empty() { RichText::new("sin fórmula").color(pal.text_muted) } else { formula.into() });
+        match f {
+            Some(Ok(v)) => ui.label(RichText::new(money(*v)).monospace()),
+            Some(Err(e)) => ui.label(RichText::new("Error").color(pal.error)).on_hover_text(e),
+            None => ui.label(""),
+        };
+        ui.end_row();
+    };
+    egui::Grid::new("ficha_calculo").num_columns(4).spacing([18.0, 3.0]).show(ui, |ui| {
+        for h in ["Parte", &format!("Convertida a {}", project.code), "Fórmula", "Resultado"] {
+            ui.label(RichText::new(h).small().strong().color(pal.text_muted));
+        }
+        ui.end_row();
+        part(ui, "Nacional", s.converted.national, &snapshot.formula_national, &s.national);
+        part(ui, "Extranjera", s.converted.foreign, &snapshot.formula_foreign, &s.foreign);
+    });
+    ui.horizontal(|ui| {
+        ui.label("Costo base:");
+        ui.label(RichText::new(money(s.result.base.0)).monospace());
+        ui.add_space(12.0);
+        ui.label(RichText::new("Costo final:").strong());
+        let r = match &s.result.final_cost {
+            Ok(v) => ui.label(RichText::new(money(v.0)).monospace().strong()),
+            Err(e) => ui.label(RichText::new(capitalized(e)).color(pal.error)),
+        };
+        mark(ui.ctx(), "ficha.costo_final", r.rect);
+    });
+}
+
+fn formulas(ui: &mut egui::Ui, doc: &ProjectDocument, f: &mut ResourceForm, n: &Notes<'_>) {
+    let kind = f.kind();
+    grid(ui, "ficha_formulas", |ui| {
+        for (i, part) in CostPart::ALL.into_iter().enumerate() {
+            let (label, key) = match part {
+                CostPart::National => ("Fórmula nacional", "formula_nacional"),
+                CostPart::Foreign => ("Fórmula extranjera", "formula_extranjera"),
+            };
+            n.text(ui, label, FormField::Formula(part), key, &mut f.formulas[i], 440.0);
+            ui.label("");
+            let general = doc.catalog.formulas.get(kind, part);
+            let text = match (f.formulas[i].trim().is_empty(), general) {
+                (true, Some(g)) => format!("Vacía: usa la general de {}, «{g}».", kind.catalog_label()),
+                (true, None) => "Vacía y sin fórmula general: el costo final es igual al convertido.".into(),
+                (false, Some(g)) => format!("Sustituye a la general, «{g}»."),
+                (false, None) => format!("Puede usar: {}.", neodapus_calc::resource_cost::cost_words(part).join(", ")),
+            };
+            ui.label(RichText::new(text).small().color(n.pal.text_muted));
+            ui.end_row();
+        }
+    });
+    crate::widgets::section(ui, n.pal, "Índices");
+    egui::Grid::new("ficha_indices").num_columns(6).spacing([10.0, 6.0]).show(ui, |ui| {
+        for (row, note) in [(0, "Para la fórmula nacional"), (3, "Para la fórmula extranjera")] {
+            for i in row..row + 3 {
+                ui.label(format!("Índice {}", i + 1));
+                ui.vertical(|ui| {
+                    let r = ui.add_sized([80.0, 20.0], egui::TextEdit::singleline(&mut f.indices[i]));
+                    mark(ui.ctx(), format!("ficha.indice{}", i + 1), r.rect);
+                    n.show(ui, FormField::Index(i as u8 + 1));
+                });
+            }
+            ui.label(RichText::new(note).small().color(n.pal.text_muted));
+            ui.end_row();
+        }
+    });
+    crate::widgets::section(ui, n.pal, "Prueba con lo capturado");
+    steps(ui, doc, &f.read(today()).0, n.pal);
+}
+
+fn kind_data(ui: &mut egui::Ui, f: &mut ResourceForm, n: &Notes<'_>, multiline: &mut bool) {
+    use FormField as F;
+    let provenance = Provenance::ALL.map(|p| (p, p.label().to_string()));
+    let kind = f.kind();
+    match kind {
+        ResourceKind::Material => grid(ui, "ficha_tipo", |ui| {
+            n.text(ui, "Marca", F::Brand, "marca", &mut f.brand, 260.0);
+            n.text(ui, "País", F::Country, "pais", &mut f.country, 260.0);
+            ui.label("Origen");
+            pick(ui, "origen", &mut f.provenance, "Sin especificar", &provenance);
+            ui.end_row();
+        }),
+        ResourceKind::Labor => {
+            grid(ui, "ficha_tipo", |ui| {
+                n.text(ui, "Clase de riesgo IMSS", F::ImssClass, "clase_imss", &mut f.imss_class, 160.0);
+            });
+            ui.label(
+                RichText::new("El factor de salario real y el salario real se calculan en M1.4.")
+                    .small()
+                    .color(n.pal.text_muted),
+            );
+        }
+        ResourceKind::Equipment => {
+            grid(ui, "ficha_tipo", |ui| {
+                ui.label("Propiedad");
+                pick(
+                    ui,
+                    "propiedad",
+                    &mut f.ownership,
+                    "Sin especificar",
+                    &Ownership::ALL.map(|o| (o, o.label().to_string())),
+                );
+                ui.end_row();
+                ui.label("Origen");
+                pick(ui, "origen", &mut f.provenance, "Sin especificar", &provenance);
+                ui.end_row();
+                n.text(ui, "Marca", F::Brand, "marca", &mut f.brand, 260.0);
+                n.text(ui, "Modelo", F::Model, "modelo", &mut f.model, 260.0);
+                n.text(ui, "Placas", F::Plates, "placas", &mut f.plates, 160.0);
+                n.text(ui, "Número de serie", F::Serial, "serie", &mut f.serial, 260.0);
+                n.text(ui, "País", F::Country, "pais", &mut f.country, 260.0);
+                n.text(ui, "Capacidad", F::Capacity, "capacidad", &mut f.capacity, 160.0);
+                n.text(ui, "Vida útil (horas)", F::UsefulLife, "vida_util", &mut f.useful_life, 100.0);
+                n.text(ui, "Horas de uso", F::HoursUsed, "horas_uso", &mut f.hours_used, 100.0);
+            });
+            ui.label(RichText::new("El costo horario se analiza en M1.5.").small().color(n.pal.text_muted));
+        }
+        ResourceKind::Subcontract => grid(ui, "ficha_tipo", |ui| {
+            ui.label("Alcance");
+            ui.vertical(|ui| {
+                let r = ui.add(egui::TextEdit::multiline(&mut f.scope).desired_rows(8).desired_width(460.0));
+                mark(ui.ctx(), "ficha.alcance", r.rect);
+                *multiline |= r.has_focus();
+                n.show(ui, F::Scope);
+            });
+            ui.end_row();
+        }),
+        _ => {
+            ui.label(
+                RichText::new(format!("{} no tiene datos particulares en esta etapa.", kind.label()))
+                    .color(n.pal.text_muted),
+            );
+        }
+    }
+}
+
+fn more(ui: &mut egui::Ui, f: &mut ResourceForm, n: &Notes<'_>, multiline: &mut bool) {
+    use FormField as F;
+    grid(ui, "ficha_mas", |ui| {
+        n.text(ui, "Peso (kg por unidad)", F::Weight, "peso", &mut f.weight, 120.0);
+        n.text(ui, "Índice INEGI", F::Inegi, "inegi", &mut f.inegi, 260.0);
+        ui.label("Especificaciones");
+        ui.vertical(|ui| {
+            let r = ui.add(egui::TextEdit::multiline(&mut f.specs).desired_rows(10).desired_width(460.0));
+            mark(ui.ctx(), "ficha.especificaciones", r.rect);
+            *multiline |= r.has_focus();
+            n.show(ui, F::Specs);
+        });
+        ui.end_row();
+    });
+}
+
+// ---------------------------------------------------------------- los demás
+
+/// Marco de los diálogos cortos: título, contenido y si se pulsó Esc.
+fn modal(ctx: &egui::Context, id: &str, title: &str, add: impl FnOnce(&mut egui::Ui)) -> bool {
+    egui::Modal::new(egui::Id::unique(id))
+        .show(ctx, |ui| {
+            ui.set_width(480.0);
+            ui.heading(title);
+            ui.add_space(4.0);
+            add(ui);
+            ui.input(|i| i.key_pressed(Key::Escape)) && !egui::Popup::is_any_open(ui.ctx())
+        })
+        .inner
+}
+
+/// Botones de un diálogo corto. `Some(true)` = aceptar, `Some(false)` = cancelar.
+fn buttons(ui: &mut egui::Ui, key: &str, accept: &str, enabled: bool) -> Option<bool> {
+    ui.add_space(8.0);
+    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        let ok = ui.add_enabled(enabled, egui::Button::new(RichText::new(accept).strong()));
+        mark(ui.ctx(), format!("{key}.aceptar"), ok.rect);
+        let no = ui.button("Cancelar");
+        mark(ui.ctx(), format!("{key}.cancelar"), no.rect);
+        if ok.clicked() { Some(true) } else { no.clicked().then_some(false) }
+    })
+    .inner
+}
+
+/// Alta desde «Todos los insumos»: primero la naturaleza (RN‑07).
+fn choose_kind(app: &mut NeoApp, ctx: &egui::Context) {
+    if !app.dialogs.resource.choose_kind {
+        return;
+    }
+    let mut picked = None;
+    let mut cancel = false;
+    let esc = modal(ctx, "elegir_naturaleza", "Agregar recurso", |ui| {
+        ui.label("¿De qué naturaleza es?");
+        egui::Grid::new("naturalezas").num_columns(4).spacing([6.0, 6.0]).show(ui, |ui| {
+            for (i, k) in ResourceKind::ALL.into_iter().enumerate() {
+                let r = ui.add(egui::Button::new(k.label()).min_size(egui::vec2(108.0, 28.0)));
+                mark(ui.ctx(), format!("naturaleza.{}", k.key()), r.rect);
+                if r.clicked() {
+                    picked = Some(k);
+                }
+                if i % 4 == 3 {
+                    ui.end_row();
+                }
+            }
+        });
+        ui.add_space(6.0);
+        cancel = ui.button("Cancelar").clicked();
+    });
+    if let Some(k) = picked {
+        app.dialogs.resource.form = Some(FormDialog::for_new(k));
+    }
+    if picked.is_some() || cancel || esc {
+        app.dialogs.resource.choose_kind = false;
+    }
+}
+
+/// Cuántos recursos se borran y cuántos se desactivan al confirmar.
+fn removal_counts(plan: &RemovalPlan, used_too: bool) -> (usize, usize) {
+    use neodapus_app::resources::Removal as R;
+    let used = plan.items.iter().filter(|i| i.active && matches!(i.outcome, R::Blocked(_))).count();
+    let off = plan.count(|r| matches!(r, R::Deactivate(_))) + if used_too { used } else { 0 };
+    (plan.count(|r| *r == R::Delete), off)
+}
+
+/// Lo que se hizo, para los mensajes.
+fn removal_done((deleted, off): (usize, usize)) -> String {
+    let deleted = (deleted > 0).then(|| format!("{deleted} recurso(s) eliminado(s)"));
+    let off = (off > 0).then(|| format!("{off} desactivado(s)"));
+    deleted.into_iter().chain(off).collect::<Vec<_>>().join(", ")
+}
+
+/// Texto del botón que confirma la eliminación.
+fn removal_button(counts: (usize, usize)) -> String {
+    match counts {
+        (0, 0) => "Eliminar".into(),
+        (d, 0) => format!("Eliminar {d}"),
+        (0, o) => format!("Desactivar {o}"),
+        (d, o) => format!("Eliminar {d} y desactivar {o}"),
+    }
+}
+
+fn removal(app: &mut NeoApp, ctx: &egui::Context) {
+    let Some(mut dlg) = app.dialogs.resource.removal.take() else { return };
+    let pal = app.palette;
+    let session = app.session.as_ref().expect("verificado en show");
+    let plan = removal_plan(session.doc(), session.usage(), &dlg.ids);
+    if plan.items.is_empty() {
+        return;
+    }
+    let used = plan.count(|r| matches!(r, neodapus_app::resources::Removal::Blocked(_)));
+    let command = plan.command(dlg.deactivate_used, Utc::now());
+    let mut answer = None;
+    let esc = modal(ctx, "eliminar_recursos", "Eliminar recursos", |ui| {
+        ui.label(RichText::new(plan.summary()).strong());
+        ui.add_space(4.0);
+        egui::ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
+            for i in &plan.items {
+                ui.add(egui::Label::new(RichText::new(&i.label)).truncate());
+                ui.label(RichText::new(i.reason()).small().color(pal.text_muted));
+                if let Some(w) = &i.warning {
+                    ui.label(RichText::new(capitalized(w)).small().color(pal.warn));
+                }
+                ui.add_space(3.0);
+            }
+        });
+        if used > 0 {
+            ui.separator();
+            let r = ui.checkbox(&mut dlg.deactivate_used, "Desactivar los que están en uso");
+            mark(ui.ctx(), "eliminar.desactivar_usados", r.rect);
+            ui.label(
+                RichText::new("Siguen valiendo donde ya se usan y dejan de proponerse para usos nuevos.")
+                    .small()
+                    .color(pal.text_muted),
+            );
+            let r = ui.add_enabled(false, egui::Button::new("Reemplazar por otro recurso…"));
+            mark(ui.ctx(), "eliminar.reemplazar", r.rect);
+            r.on_disabled_hover_text("Homologar con otro recurso llega en M1.2.7.");
+        }
+        answer = buttons(
+            ui,
+            "eliminar_recursos",
+            &removal_button(removal_counts(&plan, dlg.deactivate_used)),
+            command.is_some(),
+        );
+    });
+    match answer {
+        Some(true) => {
+            if let Some(cmd) = command
+                && app.execute(cmd).is_some()
+            {
+                let done = removal_done(removal_counts(&plan, dlg.deactivate_used));
+                app.log.success(format!("{done}. Ctrl+Z para deshacer."));
+            }
+        }
+        Some(false) => {}
+        None if esc => {}
+        None => app.dialogs.resource.removal = Some(dlg),
+    }
+}
+
+fn convert(app: &mut NeoApp, ctx: &egui::Context) {
+    let Some(mut dlg) = app.dialogs.resource.convert.take() else { return };
+    let pal = app.palette;
+    let session = app.session.as_ref().expect("verificado en show");
+    let catalog = &session.doc().catalog;
+    let Some(r) = catalog.resources.get(dlg.id) else { return };
+    let mut answer = None;
+    let esc = modal(ctx, "convertir_recurso", "Convertir a otra naturaleza", |ui| {
+        ui.add(egui::Label::new(format!("{} · {}", r.code, r.description)).truncate());
+        ui.label(RichText::new(format!("Hoy está en {}.", r.kind.catalog_label())).color(pal.text_muted));
+        let uses = session.usage().uses(session.doc(), r.id).len();
+        let blocked = catalog
+            .conversion_block(r)
+            .or_else(|| (uses > 0).then(|| format!("«{}» se usa en {uses} lugar(es); no se convierte", r.code)));
+        if let Some(why) = blocked {
+            ui.add_space(4.0);
+            ui.label(RichText::new(capitalized(&why)).color(pal.error));
+            answer = buttons(ui, "convertir", "Convertir", false);
+            return;
+        }
+        ui.add_space(4.0);
+        grid(ui, "convertir_datos", |ui| {
+            ui.label("Naturaleza");
+            let c = egui::ComboBox::from_id_salt("convertir_a").selected_text(dlg.kind.label()).show_ui(ui, |ui| {
+                for k in ResourceKind::ALL.into_iter().filter(|k| *k != r.kind) {
+                    let o = ui.selectable_label(dlg.kind == k, k.label());
+                    mark(ui.ctx(), format!("convertir.{}", k.key()), o.rect);
+                    if o.clicked() {
+                        (dlg.kind, dlg.subkind) = (k, None);
+                    }
+                }
+            });
+            mark(ui.ctx(), "convertir.naturaleza", c.response.rect);
+            ui.end_row();
+            let subkinds: Vec<_> = ResourceSubkind::ALL
+                .into_iter()
+                .filter(|s| s.kind() == dlg.kind)
+                .map(|s| (s, s.label().to_string()))
+                .collect();
+            if !subkinds.is_empty() {
+                ui.label("Subtipo");
+                pick(ui, "convertir_subtipo", &mut dlg.subkind, "Sin especificar", &subkinds);
+                ui.end_row();
+            }
+        });
+        let losses = catalog.conversion_losses(r, dlg.kind);
+        if !losses.is_empty() {
+            ui.label(
+                RichText::new(format!("Se descarta lo que no existe allá: {}.", losses.join(", "))).color(pal.warn),
+            );
+        }
+        if let Some(w) = neodapus_app::resources::undo_warning(catalog, r.id, Some((dlg.kind, &r.code))) {
+            ui.label(RichText::new(capitalized(&w)).small().color(pal.warn));
+        }
+        let bad = problems(catalog, &catalog.converted(r, dlg.kind, dlg.subkind));
+        for p in &bad {
+            ui.label(RichText::new(capitalized(&p.to_string())).color(pal.error));
+        }
+        answer = buttons(ui, "convertir", "Convertir", bad.is_empty());
+    });
+    match answer {
+        Some(true) => {
+            let cmd = Command::ConvertResource { id: dlg.id, kind: dlg.kind, subkind: dlg.subkind, at: Utc::now() };
+            let label = cmd.label();
+            if app.execute(cmd).is_some() {
+                app.log.success(format!("{label}. Ctrl+Z para deshacer."));
+            }
+        }
+        Some(false) => {}
+        None if esc => {}
+        None => app.dialogs.resource.convert = Some(dlg),
+    }
+}
+
+/// Confirma una edición en celda que después no se podrá deshacer igual.
+fn confirm(app: &mut NeoApp, ctx: &egui::Context) {
+    let Some((text, cmd)) = app.dialogs.resource.confirm.take() else { return };
+    let mut answer = None;
+    let esc = modal(ctx, "confirmar_celda", "Cambiar la clave", |ui| {
+        ui.label(capitalized(&text));
+        answer = buttons(ui, "confirmar_celda", "Cambiar", true);
+    });
+    match answer {
+        Some(true) => drop(app.execute(*cmd)),
+        Some(false) => {}
+        None if esc => {}
+        None => app.dialogs.resource.confirm = Some((text, cmd)),
+    }
+}
+
+/// Deshacer con otra clave: la anterior ya está ocupada en el archivo.
+fn undo_code(app: &mut NeoApp, ctx: &egui::Context) {
+    let Some(mut dlg) = app.dialogs.resource.undo_code.take() else { return };
+    let mut answer = None;
+    let esc = modal(ctx, "deshacer_con_clave", "Deshacer con otra clave", |ui| {
+        ui.label(capitalized(&dlg.message));
+        ui.horizontal(|ui| {
+            ui.label("Clave con la que regresa:");
+            let r = ui.add(egui::TextEdit::singleline(&mut dlg.code).desired_width(180.0));
+            mark(ui.ctx(), "deshacer.clave", r.rect);
+        });
+        answer = buttons(ui, "deshacer", "Deshacer", !dlg.code.trim().is_empty());
+    });
+    match answer {
+        Some(true) => {
+            dlg.codes.insert(dlg.id, dlg.code.clone());
+            app.undo_with(dlg.codes);
+        }
+        Some(false) => {}
+        None if esc => {}
+        None => app.dialogs.resource.undo_code = Some(dlg),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_form_complains_about_what_is_missing_only_after_trying() {
+        let doc = neodapus_app::demo::demo_document();
+        let mut d = FormDialog::for_new(ResourceKind::Equipment);
+        let shown =
+            |d: &FormDialog| d.form.problems(&doc.catalog, today()).into_iter().filter(|p| d.shows(p.field)).count();
+        assert_eq!(shown(&d), 0);
+        d.form.code = "EQ-001".into();
+        assert_eq!(shown(&d), 1, "una clave repetida se dice de inmediato");
+        d.attempted = true;
+        assert_eq!(shown(&d), 5, "clave, descripción, unidad, subtipo y costo");
+        let d = FormDialog::for_edit(&doc, doc.catalog.resources.all()[0].id).unwrap();
+        assert_eq!(shown(&d), 0);
+    }
+
+    #[test]
+    fn a_removal_says_what_it_did() {
+        assert_eq!(removal_button((2, 1)), "Eliminar 2 y desactivar 1");
+        assert_eq!(removal_done((2, 1)), "2 recurso(s) eliminado(s), 1 desactivado(s)");
+        assert_eq!(removal_done((0, 1)), "1 desactivado(s)");
+    }
+
+    #[test]
+    fn every_datum_has_its_tab() {
+        use FormField as F;
+        for (f, t) in [
+            (F::Code, FormTab::General),
+            (F::Foreign, FormTab::Price),
+            (F::Index(6), FormTab::Formulas),
+            (F::Serial, FormTab::Kind),
+            (F::Weight, FormTab::More),
+        ] {
+            assert_eq!(FormTab::of(f), t);
+        }
+        assert_eq!(capitalized("es obligatoria"), "Es obligatoria.");
+    }
+}

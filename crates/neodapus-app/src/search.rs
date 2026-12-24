@@ -1,6 +1,6 @@
 //! Búsqueda global en la obra (presupuesto y catálogos).
 
-use neodapus_domain::{NodeId, ResourceId, ResourceKind};
+use neodapus_domain::{NodeId, ResourceId, ResourceKind, ResourceStatus};
 
 use crate::document::ProjectDocument;
 
@@ -39,8 +39,9 @@ pub fn matches(query: &str, haystack: &str) -> bool {
     normalize(query).split_whitespace().all(|w| hay.contains(w))
 }
 
-/// Busca en claves y descripciones. Devuelve como máximo `limit` resultados.
-pub fn search(doc: &ProjectDocument, query: &str, limit: usize) -> Vec<SearchHit> {
+/// Busca en claves y descripciones. Devuelve como máximo `limit` resultados. Los
+/// recursos inactivos y homologados solo salen con `include_inactive` (§4.5).
+pub fn search(doc: &ProjectDocument, query: &str, limit: usize, include_inactive: bool) -> Vec<SearchHit> {
     let mut out = Vec::new();
     if query.trim().is_empty() {
         return out;
@@ -63,13 +64,18 @@ pub fn search(doc: &ProjectDocument, query: &str, limit: usize) -> Vec<SearchHit
             }
         }
     }
-    for r in doc.catalog.resources.all() {
-        if matches(query, &format!("{} {}", r.code, r.description)) {
+    let resources = doc.catalog.resources.all().iter();
+    for r in resources.filter(|r| include_inactive || r.status == ResourceStatus::Active) {
+        if matches(query, &format!("{} {} {}", r.code, r.user_code, r.description)) {
             out.push(SearchHit {
                 target: HitTarget::Resource(r.kind, r.id),
                 code: r.code.clone(),
                 description: r.description.clone(),
-                context: format!("Catálogo · {}", r.kind.catalog_label()),
+                context: if r.status == ResourceStatus::Active {
+                    format!("Catálogo · {}", r.kind.catalog_label())
+                } else {
+                    format!("Catálogo · {} · {}", r.kind.catalog_label(), r.status.label().to_lowercase())
+                },
             });
             if out.len() >= limit {
                 break;
@@ -92,9 +98,21 @@ mod tests {
     #[test]
     fn search_finds_nodes_and_resources() {
         let doc = crate::demo::demo_document();
-        let hits = search(&doc, "cemento", 50);
+        let hits = search(&doc, "cemento", 50, false);
         assert!(hits.iter().any(|h| matches!(h.target, HitTarget::Resource(..))));
-        assert!(search(&doc, "   ", 10).is_empty());
-        assert!(search(&doc, "01", 3).len() <= 3);
+        // Un inactivo no sale por omisión; se puede pedir.
+        let mut doc = doc;
+        let id = doc.catalog.resources.find_code(ResourceKind::Material, "MAT-001").unwrap();
+        let mut r = doc.catalog.resources.get(id).unwrap().clone();
+        (r.status, r.user_code) = (ResourceStatus::Inactive, "ALTERNA-9".into());
+        doc.catalog.replace_resource(r).unwrap();
+        let found = |all| {
+            let hits = search(&doc, "alterna-9", 50, all);
+            hits.iter().map(|h| (h.target.clone(), h.context.contains("inactivo"))).collect::<Vec<_>>()
+        };
+        assert_eq!(found(false), []);
+        assert_eq!(found(true), [(HitTarget::Resource(ResourceKind::Material, id), true)]);
+        assert!(search(&doc, "   ", 10, true).is_empty());
+        assert!(search(&doc, "01", 3, false).len() <= 3);
     }
 }

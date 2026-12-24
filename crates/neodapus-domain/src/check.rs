@@ -27,12 +27,22 @@ pub fn check_number(field: &'static str, v: Decimal) -> Result<(), DomainError> 
 pub fn check_text(field: &'static str, s: &str, min: usize, max: usize) -> Result<(), DomainError> {
     let n = s.trim().chars().count();
     if n < min {
-        return Err(invalid(field, "es obligatorio"));
+        return Err(invalid(field, "falta capturar este dato"));
     }
     if s.chars().count() > max {
         return Err(invalid(field, format!("tiene más de {max} caracteres")));
     }
     Ok(())
+}
+
+/// Como [`check_text`], sin saltos de línea, tabuladores ni otros caracteres de
+/// control: para los datos de una sola línea.
+pub fn check_line(field: &'static str, s: &str, min: usize, max: usize) -> Result<(), DomainError> {
+    check_text(field, s, min, max)?;
+    match s.chars().find(|c| c.is_control()) {
+        Some(c) => Err(invalid(field, format!("tiene un carácter que no se admite (U+{:04X})", c as u32))),
+        None => Ok(()),
+    }
 }
 
 /// `true` si el carácter no se admite en una clave (RN‑02): control, formato

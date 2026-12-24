@@ -1,5 +1,9 @@
 //! Historial de deshacer/rehacer de la sesión.
 
+use std::collections::BTreeMap;
+
+use neodapus_domain::ResourceId;
+
 use crate::command::{Command, Effect};
 use crate::document::ProjectDocument;
 use crate::error::AppError;
@@ -40,8 +44,17 @@ impl History {
     }
 
     pub fn undo(&mut self, doc: &mut ProjectDocument) -> Result<(String, Effect), AppError> {
+        self.undo_with(doc, &BTreeMap::new())
+    }
+
+    /// Deshace dando otra clave a los recursos indicados (RN‑05).
+    pub fn undo_with(
+        &mut self,
+        doc: &mut ProjectDocument,
+        codes: &BTreeMap<ResourceId, String>,
+    ) -> Result<(String, Effect), AppError> {
         let entry = self.undo.pop().ok_or(AppError::NothingToUndo)?;
-        match entry.inverse.clone().apply(doc) {
+        match entry.inverse.clone().with_codes(codes).and_then(|c| c.apply(doc)) {
             Ok((redo, effect)) => {
                 self.redo.push(Entry { label: entry.label.clone(), inverse: redo });
                 Ok((entry.label, effect))

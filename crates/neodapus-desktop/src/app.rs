@@ -1,18 +1,20 @@
 //! Aplicación de escritorio: estado de la ventana y despacho de acciones.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use egui_dock::DockState;
 use neodapus_app::{
-    APP_DISPLAY_NAME, Command, DEVELOPMENT_STAGE, Effect, MessageLog, PROJECT_FILE_EXTENSION, Session, ViewId,
-    budget_ops, clipboard,
+    APP_DISPLAY_NAME, AppError, Command, DEVELOPMENT_STAGE, Effect, MessageLog, PROJECT_FILE_EXTENSION, Session,
+    ViewId, budget_ops, clipboard,
 };
+use neodapus_domain::{DomainError, ResourceId};
 use neodapus_store::SqliteStore;
 
 use crate::actions::Action;
 use crate::dialogs::Dialogs;
 use crate::screenshot::ScreenshotScript;
-use crate::state::{ContextTab, Prefs, ViewStates};
+use crate::state::{CatalogViewState, ContextTab, Prefs, ViewStates};
 use crate::theme::{self, Palette};
 
 const PREFS_KEY: &str = "neodapus.prefs";
@@ -156,13 +158,9 @@ impl NeoApp {
 
     /// Ejecuta un comando sobre la obra y ajusta la selección.
     pub fn execute(&mut self, cmd: Command) -> Option<Effect> {
-        let session = self.session.as_mut()?;
         let label = cmd.label();
-        match session.execute(cmd) {
-            Ok(effect) => {
-                self.after_change(&effect);
-                Some(effect)
-            }
+        match self.try_execute(cmd) {
+            Ok(effect) => Some(effect),
             Err(e) => {
                 self.log.error(format!("{label}: {e}"));
                 None
@@ -170,7 +168,77 @@ impl NeoApp {
         }
     }
 
+    /// Como [`Self::execute`], pero quien llama muestra el error.
+    pub fn try_execute(&mut self, cmd: Command) -> Result<Effect, AppError> {
+        let session = self.session.as_mut().ok_or_else(|| AppError::Invalid("no hay una obra abierta".into()))?;
+        let effect = session.execute(cmd)?;
+        self.after_change(&effect);
+        Ok(effect)
+    }
+
+    /// Selecciona lo que cambió y olvida lo que ya no existe, en cada catálogo.
+    fn after_resources(&mut self, effect: &Effect) {
+        let Some(session) = self.session.as_ref() else { return };
+        let resources = &session.doc().catalog.resources;
+        for (kind, st) in &mut self.views.catalogs {
+            st.prune(|id| resources.get(id).is_some_and(|r| r.kind == *kind));
+        }
+        self.views.all_resources.prune(|id| resources.get(id).is_some());
+        for n in &effect.notices {
+            self.log.warn(n.clone());
+        }
+        let Some(first) = effect.resources.first().and_then(|id| resources.get(*id)) else { return };
+        let same: Vec<_> = effect
+            .resources
+            .iter()
+            .copied()
+            .filter(|id| resources.get(*id).is_some_and(|r| r.kind == first.kind))
+            .collect();
+        let st = self.views.catalogs.entry(first.kind).or_default();
+        st.select_all(&same);
+        st.scroll_to = Some(first.id);
+        let st = &mut self.views.all_resources;
+        st.select_all(&effect.resources);
+        st.scroll_to = Some(first.id);
+    }
+
+    /// Lista de recursos de la vista activa: un catálogo o «Todos los insumos».
+    fn resource_list(&mut self) -> Option<&mut CatalogViewState> {
+        match self.active_view()? {
+            ViewId::Catalog(kind) => Some(self.views.catalogs.entry(kind).or_default()),
+            ViewId::AllResources => Some(&mut self.views.all_resources),
+            _ => None,
+        }
+    }
+
+    /// Recursos seleccionados en la vista activa, el activo primero.
+    fn selected_resources(&mut self) -> Vec<ResourceId> {
+        let Some(st) = self.resource_list() else { return Vec::new() };
+        let active = st.active.filter(|a| st.selection.contains(a));
+        active.into_iter().chain(st.selection.iter().copied().filter(|id| Some(*id) != active)).collect()
+    }
+
+    /// Deshace dando otra clave a los recursos indicados (RN‑05).
+    pub fn undo_with(&mut self, codes: BTreeMap<ResourceId, String>) {
+        let Some(result) = self.session.as_mut().map(|s| s.undo_with(&codes)) else { return };
+        match result {
+            Ok((label, effect)) => {
+                self.after_change(&effect);
+                self.log.info(format!("Deshacer: {label}"));
+            }
+            Err(AppError::Domain(e @ DomainError::CodeTaken { .. })) => {
+                let message = e.to_string();
+                let DomainError::CodeTaken { id, suggestion, .. } = e else { return };
+                self.dialogs.resource.undo_code =
+                    Some(crate::dialogs::resource::UndoCodeDialog { codes, id, message, code: suggestion });
+            }
+            Err(e @ AppError::NothingToUndo) => self.log.info(e.to_string()),
+            Err(e) => self.log.error(format!("Deshacer: {e}")),
+        }
+    }
+
     fn after_change(&mut self, effect: &Effect) {
+        self.after_resources(effect);
         let Some(session) = self.session.as_ref() else { return };
         let budget = &session.doc().budget;
         // Pestañas de desglose de elementos que ya no existen.
@@ -515,15 +583,7 @@ impl NeoApp {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
             Action::Undo => {
-                let r = self.session.as_mut().map(Session::undo);
-                match r {
-                    Some(Ok((label, effect))) => {
-                        self.after_change(&effect);
-                        self.log.info(format!("Deshacer: {label}"));
-                    }
-                    Some(Err(e)) => self.log.info(e.to_string()),
-                    None => {}
-                }
+                self.undo_with(BTreeMap::new());
             }
             Action::Redo => {
                 let r = self.session.as_mut().map(Session::redo);
@@ -545,6 +605,68 @@ impl NeoApp {
             Action::SelectAll => {
                 let rows = crate::views::budget::sheet_rows(self);
                 self.views.budget.selection = rows.iter().map(|r| r.id).collect();
+            }
+            Action::AddResource => match self.active_view() {
+                Some(ViewId::Catalog(kind)) => {
+                    self.dialogs.resource.form = Some(crate::dialogs::resource::FormDialog::for_new(kind));
+                }
+                _ => self.dialogs.resource.choose_kind = true,
+            },
+            Action::EditResource => {
+                let id = self.selected_resources().first().copied();
+                let doc = self.session.as_ref().expect("verificado").doc();
+                match id.and_then(|id| crate::dialogs::resource::FormDialog::for_edit(doc, id)) {
+                    Some(d) => self.dialogs.resource.form = Some(d),
+                    None => self.log.info("Seleccione un recurso para ver su ficha."),
+                }
+            }
+            Action::EditResourceCell => {
+                let id = self.selected_resources().first().copied();
+                match (self.active_view(), id) {
+                    (Some(ViewId::Catalog(kind)), Some(id)) => {
+                        crate::views::catalog::start_edit(self, kind, id, crate::state::CatalogColumn::Description);
+                    }
+                    (_, Some(_)) => self.queue.push(Action::EditResource),
+                    _ => self.log.info("Seleccione un recurso para modificarlo."),
+                }
+            }
+            Action::RemoveResources => {
+                let ids = self.selected_resources();
+                if ids.is_empty() {
+                    self.log.info("Seleccione recursos para eliminar.");
+                } else {
+                    let d = crate::dialogs::resource::RemovalDialog { ids, deactivate_used: false };
+                    self.dialogs.resource.removal = Some(d);
+                }
+            }
+            Action::ToggleResourceActive => self.toggle_active(),
+            Action::ConvertResource => {
+                let id = self.selected_resources().first().copied();
+                let catalog = &self.session.as_ref().expect("verificado").doc().catalog;
+                match id.and_then(|id| catalog.resources.get(id)) {
+                    Some(r) => {
+                        let kind = neodapus_domain::ResourceKind::ALL.into_iter().find(|k| *k != r.kind);
+                        self.dialogs.resource.convert = Some(crate::dialogs::resource::ConvertDialog {
+                            id: r.id,
+                            kind: kind.expect("hay ocho naturalezas"),
+                            subkind: None,
+                        });
+                    }
+                    None => self.log.info("Seleccione un recurso para convertirlo."),
+                }
+            }
+            Action::SelectResource(id) => {
+                let catalog = &self.session.as_ref().expect("verificado").doc().catalog;
+                let Some(r) = catalog.resources.get(id) else { return };
+                let (kind, status) = (r.kind, r.status);
+                self.open_view(ViewId::Catalog(kind));
+                let st = self.views.catalogs.entry(kind).or_default();
+                st.filter.clear();
+                if !st.status.accepts(status) {
+                    st.status = crate::state::StatusFilter::All;
+                }
+                st.select_only(id);
+                st.scroll_to = Some(id);
             }
             Action::InsertGroup | Action::InsertConcept => {
                 self.open_view(ViewId::BudgetSheet);
@@ -753,6 +875,26 @@ impl NeoApp {
         }
     }
 
+    /// Desactiva la selección, o la reactiva si toda está inactiva.
+    fn toggle_active(&mut self) {
+        let ids = self.selected_resources();
+        let Some(s) = self.session.as_ref() else { return };
+        let catalog = &s.doc().catalog;
+        let any_active = ids
+            .iter()
+            .filter_map(|id| catalog.resources.get(*id))
+            .any(|r| r.status == neodapus_domain::ResourceStatus::Active);
+        match neodapus_app::resources::set_active(catalog, &ids, !any_active, chrono::Utc::now()) {
+            Some(cmd) => {
+                let label = cmd.label();
+                if self.execute(cmd).is_some() {
+                    self.log.success(format!("{label}. Ctrl+Z para deshacer."));
+                }
+            }
+            None => self.log.info("Seleccione recursos activos o inactivos para cambiar su estado."),
+        }
+    }
+
     pub fn copy_selection(&mut self, ctx: &egui::Context, with_header: bool) {
         let Some(s) = self.session.as_ref() else { return };
         let b = &s.doc().budget;
@@ -897,6 +1039,10 @@ impl NeoApp {
 
     fn handle_shortcuts(&mut self, ctx: &egui::Context) {
         use egui::{Key, KeyboardShortcut as K, Modifiers as M};
+        // Con una ficha o su diálogo abiertos, las teclas son suyas.
+        if self.dialogs.resource.is_open() || self.dialogs.currency.is_some() {
+            return;
+        }
         let text_focus = ctx.memory(|m| m.focused().is_some()) && ctx.egui_wants_keyboard_input();
         let fire = |s: K, a: Action, q: &mut Vec<Action>| {
             if ctx.input_mut(|i| i.consume_shortcut(&s)) {
@@ -919,6 +1065,13 @@ impl NeoApp {
             fire(K::new(M::COMMAND | M::SHIFT, Key::Z), Action::Redo, &mut q);
             fire(K::new(M::COMMAND, Key::Z), Action::Undo, &mut q);
             fire(K::new(M::COMMAND, Key::Y), Action::Redo, &mut q);
+            if matches!(self.active_view(), Some(ViewId::Catalog(_) | ViewId::AllResources)) {
+                fire(K::new(M::COMMAND | M::SHIFT, Key::D), Action::ToggleResourceActive, &mut q);
+                fire(K::new(M::SHIFT, Key::F2), Action::EditResource, &mut q);
+                fire(K::new(M::NONE, Key::F2), Action::EditResourceCell, &mut q);
+                fire(K::new(M::NONE, Key::Insert), Action::AddResource, &mut q);
+                fire(K::new(M::NONE, Key::Delete), Action::RemoveResources, &mut q);
+            }
             if self.active_view_is_budget() {
                 fire(K::new(M::COMMAND | M::SHIFT, Key::Insert), Action::InsertGroup, &mut q);
                 fire(K::new(M::COMMAND | M::SHIFT, Key::A), Action::InsertGroup, &mut q);

@@ -73,6 +73,20 @@ impl ResourceKind {
         }
     }
 
+    /// Nombre de un recurso de esa naturaleza, en singular.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Material => "Material",
+            Self::Labor => "Mano de obra",
+            Self::Tool => "Herramienta",
+            Self::Equipment => "Equipo",
+            Self::Auxiliary => "Auxiliar",
+            Self::Matrix => "Matriz",
+            Self::Freight => "Flete",
+            Self::Subcontract => "Trabajo",
+        }
+    }
+
     /// Prefijo corto que se usa en claves y columnas.
     pub fn short(self) -> &'static str {
         match self {
@@ -192,6 +206,29 @@ impl PercentBase {
     pub fn from_key(k: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|r| r.key() == k)
     }
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Labor => "mano de obra",
+            Self::Materials => "materiales",
+            Self::Equipment => "equipo",
+            Self::Tools => "herramienta",
+        }
+    }
+    /// La unidad porcentual como se guarda y se muestra [manual, pág. 95].
+    pub fn unit(self) -> &'static str {
+        match self {
+            Self::Labor => "(%)mo",
+            Self::Materials => "(%)m",
+            Self::Equipment => "(%)e",
+            Self::Tools => "(%)he",
+        }
+    }
+    /// Base de una unidad escrita a mano: `(%)mo`, `%mo` o `% MO`.
+    pub fn from_unit(text: &str) -> Option<Self> {
+        let t: String = text.chars().filter(|c| !c.is_whitespace()).flat_map(char::to_lowercase).collect();
+        let key = t.strip_prefix("(%)").or_else(|| t.strip_prefix('%'))?;
+        Self::from_key(key)
+    }
 }
 
 /// Estado de un recurso (§4.5 del diseño).
@@ -215,6 +252,13 @@ impl ResourceStatus {
     }
     pub fn from_key(k: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|r| r.key() == k)
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Active => "Activo",
+            Self::Inactive => "Inactivo",
+            Self::Merged => "Homologado",
+        }
     }
 }
 
@@ -247,6 +291,13 @@ pub enum Provenance {
 }
 
 impl Provenance {
+    pub const ALL: [Provenance; 2] = [Self::National, Self::Foreign];
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::National => "Nacional",
+            Self::Foreign => "Extranjero",
+        }
+    }
     pub fn key(self) -> &'static str {
         match self {
             Self::National => "nacional",
@@ -267,6 +318,14 @@ pub enum Ownership {
 }
 
 impl Ownership {
+    pub const ALL: [Ownership; 3] = [Self::Owned, Self::Rented, Self::RentToOwn];
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Owned => "Propio",
+            Self::Rented => "Rentado",
+            Self::RentToOwn => "Rentado a compra",
+        }
+    }
     pub fn key(self) -> &'static str {
         match self {
             Self::Owned => "propio",
@@ -594,15 +653,28 @@ struct CatalogRows {
 
 /// Recursos de una obra o biblioteca, en orden de identificador, con el índice
 /// por `(naturaleza, clave normalizada)` que hace cumplir la unicidad.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(try_from = "CatalogRows", into = "CatalogRows")]
 pub struct ResourceCatalog {
     items: Vec<Resource>,
     next_id: u64,
-    /// Repeticiones heredadas. Solo entran al leer un archivo; después solo salen.
+    /// Repeticiones heredadas. Solo entran al leer un archivo; después solo salen,
+    /// salvo al deshacer un cambio que todavía no llega al archivo.
     legacy: BTreeSet<ResourceId>,
+    /// Marcas que tiene el archivo desde la última lectura o guardado: las únicas
+    /// que se pueden volver a poner (RN‑05). No es contenido de la obra.
+    in_file: BTreeSet<ResourceId>,
     keys: BTreeMap<(ResourceKind, String), BTreeSet<ResourceId>>,
 }
+
+/// Dos catálogos son iguales si tienen lo mismo; lo que se sabe del archivo no cuenta.
+impl PartialEq for ResourceCatalog {
+    fn eq(&self, o: &Self) -> bool {
+        (&self.items, self.next_id, &self.legacy) == (&o.items, o.next_id, &o.legacy)
+    }
+}
+
+impl Eq for ResourceCatalog {}
 
 impl From<ResourceCatalog> for CatalogRows {
     fn from(c: ResourceCatalog) -> Self {
@@ -628,7 +700,7 @@ impl Default for ResourceCatalog {
 
 impl ResourceCatalog {
     pub fn new() -> Self {
-        Self { items: Vec::new(), next_id: 1, legacy: BTreeSet::new(), keys: BTreeMap::new() }
+        Self { items: Vec::new(), next_id: 1, legacy: BTreeSet::new(), in_file: BTreeSet::new(), keys: BTreeMap::new() }
     }
 
     /// Reconstruye el catálogo desde almacenamiento, con las marcas de
@@ -668,13 +740,22 @@ impl ResourceCatalog {
         }
         // `check_id` garantiza que el máximo + 1 no se desborda.
         let next_id = items.last().map_or(0, |r| r.id.0) + 1;
-        Ok(Self { items, next_id, legacy, keys })
+        Ok(Self { items, next_id, in_file: legacy.clone(), legacy, keys })
     }
 
     /// Recurso que ya ocupa esa clave en esa naturaleza. Cuentan todos los
     /// estados (activo, inactivo y homologado).
     pub fn find_code(&self, kind: ResourceKind, code: &str) -> Option<ResourceId> {
         self.keys.get(&(kind, norm_v1(code))).and_then(|ids| ids.iter().find(|id| !self.legacy.contains(id)).copied())
+    }
+
+    /// Otro recurso que impide que `r` tenga su clave. Una repetición heredada
+    /// que no cambia de clave ni de naturaleza la conserva (RN‑05).
+    pub fn occupant(&self, r: &Resource) -> Option<ResourceId> {
+        if self.get(r.id).is_some_and(|old| old.kind == r.kind && old.code_norm() == r.code_norm()) {
+            return None;
+        }
+        self.find_code(r.kind, &r.code).filter(|id| *id != r.id)
     }
 
     fn check_free(&self, r: &Resource) -> Result<(), DomainError> {
@@ -686,6 +767,32 @@ impl ResourceCatalog {
             }),
             _ => Ok(()),
         }
+    }
+
+    /// Recursos que comparten la clave de `id` en su naturaleza, sin contarlo.
+    pub fn same_code(&self, id: ResourceId) -> Vec<ResourceId> {
+        let Some(r) = self.get(id) else { return Vec::new() };
+        let ids = self.keys.get(&(r.kind, r.code_norm()));
+        ids.map(|ids| ids.iter().copied().filter(|x| *x != id).collect()).unwrap_or_default()
+    }
+
+    /// Clave libre parecida a `code`: «001-2», «001-3»…
+    pub fn free_code(&self, kind: ResourceKind, code: &str) -> String {
+        let clean: String = code.trim().chars().filter(|c| check_code(&c.to_string()).is_ok() || *c == ' ').collect();
+        let base = if clean.trim().is_empty() { kind.short().to_string() } else { clean };
+        (2u64..)
+            .map(|n| {
+                let end = format!("-{n}");
+                let head: String = base.chars().take(30 - end.len()).collect();
+                format!("{}{end}", head.trim())
+            })
+            .find(|c| self.find_code(kind, c).is_none())
+            .expect("siempre queda una libre")
+    }
+
+    /// El archivo tiene ahora lo mismo que este catálogo.
+    pub(crate) fn mark_saved(&mut self) {
+        self.in_file = self.legacy.clone();
     }
 
     fn check_uid_free(&self, r: &Resource) -> Result<(), DomainError> {
@@ -733,8 +840,16 @@ impl ResourceCatalog {
     /// heredado, y si era el ancla de un grupo la ocupa el heredado de
     /// identificador menor (RN‑05). Si falla, nada cambia.
     pub fn replace(&mut self, r: Resource) -> Result<Resource, DomainError> {
-        let i = self.position(r.id).ok_or(DomainError::NotFound { what: "recursos", id: r.id.0 })?;
         r.check()?;
+        self.swap(r)
+    }
+
+    /// Como [`Self::replace`], para una ficha que ya pasó por
+    /// [`crate::catalog::Catalog::resource_problems`], que sí distingue lo que
+    /// venía mal en una obra anterior.
+    pub(crate) fn swap(&mut self, r: Resource) -> Result<Resource, DomainError> {
+        let i = self.position(r.id).ok_or(DomainError::NotFound { what: "recursos", id: r.id.0 })?;
+        r.check_stored()?;
         let old = &self.items[i];
         if old.uid != r.uid {
             return Err(DomainError::InvalidResource {
@@ -757,6 +872,69 @@ impl ResourceCatalog {
     pub(crate) fn remove(&mut self, id: ResourceId) -> Result<Resource, DomainError> {
         let i = self.position(id).ok_or(DomainError::NotFound { what: "recursos", id: id.0 })?;
         Ok(self.leave(i))
+    }
+
+    /// Deja un recurso como estaba (deshacer), con las marcas de repetición que
+    /// había entonces: `marks` son las de todo el catálogo en ese momento. Una
+    /// marca solo regresa si el archivo todavía la tiene; si ya se guardó sin
+    /// ella, la clave está ocupada y se rechaza con una clave libre como propuesta
+    /// (RN‑05). Devuelve la ficha que había. Si falla, nada cambia.
+    pub(crate) fn put_back(
+        &mut self,
+        r: Resource,
+        marks: &BTreeSet<ResourceId>,
+    ) -> Result<Option<Resource>, DomainError> {
+        check_id("recurso", r.id.0)?;
+        r.check_stored()?;
+        let at = self.position(r.id);
+        if at.is_none() {
+            if r.id.0 >= self.next_id {
+                return Err(DomainError::InvalidId { what: "recursos", id: r.id.0 });
+            }
+            self.check_uid_free(&r)?;
+        }
+        let key = (r.kind, r.code_norm());
+        // Si su clave no cambia, su grupo tampoco: las marcas se quedan.
+        if let Some(i) = at.filter(|i| (self.items[*i].kind, self.items[*i].code_norm()) == key) {
+            return Ok(Some(std::mem::replace(&mut self.items[i], r)));
+        }
+        let before = self.legacy.clone();
+        let old = at.map(|i| self.leave(i));
+        let mut group = self.keys.get(&key).cloned().unwrap_or_default();
+        // Quien ocupa hoy la clave sin marca: a lo más uno.
+        let anchor = group.iter().find(|id| !self.legacy.contains(id)).copied();
+        group.insert(r.id);
+        let mut marked: BTreeSet<ResourceId> = group.intersection(marks).copied().collect();
+        if marked.len() == group.len() {
+            // El ancla de entonces ya no está con ellos: sigue la de hoy, y quien
+            // está solo con su clave no repite a nadie.
+            marked.remove(&anchor.unwrap_or(r.id));
+        }
+        let known = |id: &ResourceId| self.legacy.contains(id) || self.in_file.contains(id);
+        if marked.len() + 1 == group.len() && marked.iter().all(known) {
+            for id in &group {
+                self.legacy.remove(id);
+            }
+            self.legacy.extend(marked);
+            self.enter(r);
+            return Ok(old);
+        }
+        let other = group.iter().find(|id| **id != r.id && !self.legacy.contains(id)).copied();
+        let error = DomainError::CodeTaken {
+            id: r.id,
+            catalog: r.kind.catalog_label(),
+            code: r.code.clone(),
+            existing: other
+                .and_then(|id| self.get(id))
+                .map(|x| x.description.chars().take(60).collect())
+                .unwrap_or_default(),
+            suggestion: self.free_code(r.kind, &r.code),
+        };
+        if let Some(old) = old {
+            self.enter(old);
+        }
+        self.legacy = before;
+        Err(error)
     }
 
     fn enter(&mut self, r: Resource) {

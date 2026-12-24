@@ -5,7 +5,8 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 
 use neodapus_app::filters::ColumnFilter;
-use neodapus_domain::{ColumnKey, CostPart, NodeId, ResourceId, ResourceKind, VersionId};
+use neodapus_app::resources::CellField;
+use neodapus_domain::{ColumnKey, CostPart, NodeId, ResourceId, ResourceKind, ResourceStatus, VersionId};
 use serde::{Deserialize, Serialize};
 
 use crate::theme::ThemeMode;
@@ -209,6 +210,8 @@ impl BudgetViewState {
 /// Columnas de los catálogos.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum CatalogColumn {
+    /// Estado y avisos del recurso.
+    Status,
     Code,
     Description,
     Unit,
@@ -223,7 +226,8 @@ pub enum CatalogColumn {
 }
 
 impl CatalogColumn {
-    pub const ALL: [CatalogColumn; 9] = [
+    pub const ALL: [CatalogColumn; 10] = [
+        Self::Status,
         Self::Code,
         Self::Description,
         Self::Unit,
@@ -236,6 +240,7 @@ impl CatalogColumn {
     ];
     pub fn label(self) -> &'static str {
         match self {
+            Self::Status => "Est.",
             Self::Code => "Clave",
             Self::Description => "Descripción",
             Self::Unit => "Unidad",
@@ -247,19 +252,153 @@ impl CatalogColumn {
             Self::Family => "Familia",
         }
     }
+    /// Dato que se captura en la celda; `None` si solo se consulta.
+    pub fn cell(self) -> Option<CellField> {
+        Some(match self {
+            Self::Code => CellField::Code,
+            Self::Description => CellField::Description,
+            Self::Unit => CellField::Unit,
+            Self::Family => CellField::Family,
+            Self::NationalCost => CellField::National,
+            Self::ForeignCost => CellField::Foreign,
+            Self::Date => CellField::Date,
+            Self::Status | Self::BaseCost | Self::FinalCost => return None,
+        })
+    }
+}
+
+/// Celda de un catálogo en edición.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ResourceEdit {
+    pub id: ResourceId,
+    pub column: CatalogColumn,
+    pub buffer: String,
+    pub error: Option<String>,
+    pub request_focus: bool,
+}
+
+/// Qué recursos se ven según su estado.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum StatusFilter {
+    #[default]
+    All,
+    Active,
+    Inactive,
+}
+
+impl StatusFilter {
+    pub const ALL: [StatusFilter; 3] = [Self::All, Self::Active, Self::Inactive];
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::All => "Todos los estados",
+            Self::Active => "Solo activos",
+            Self::Inactive => "Solo inactivos",
+        }
+    }
+    pub fn accepts(self, status: ResourceStatus) -> bool {
+        match self {
+            Self::All => true,
+            Self::Active => status == ResourceStatus::Active,
+            Self::Inactive => status == ResourceStatus::Inactive,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
 pub struct CatalogViewState {
     pub filter: String,
+    pub status: StatusFilter,
     pub sort: CatalogColumn,
     pub ascending: bool,
     pub selection: BTreeSet<ResourceId>,
+    pub active: Option<ResourceId>,
+    pub anchor: Option<ResourceId>,
+    pub editing: Option<ResourceEdit>,
+    pub scroll_to: Option<ResourceId>,
+    /// Desplazamiento y alto visible de la lista en el último cuadro.
+    pub viewport: (f32, f32),
 }
 
 impl Default for CatalogViewState {
     fn default() -> Self {
-        Self { filter: String::new(), sort: CatalogColumn::Code, ascending: true, selection: BTreeSet::new() }
+        Self {
+            filter: String::new(),
+            status: StatusFilter::All,
+            sort: CatalogColumn::Code,
+            ascending: true,
+            selection: BTreeSet::new(),
+            active: None,
+            anchor: None,
+            editing: None,
+            scroll_to: None,
+            viewport: (0.0, 0.0),
+        }
+    }
+}
+
+impl CatalogViewState {
+    pub fn select_only(&mut self, id: ResourceId) {
+        self.selection = [id].into();
+        (self.active, self.anchor) = (Some(id), Some(id));
+    }
+
+    /// Selecciona varios; el primero queda como activo.
+    pub fn select_all(&mut self, ids: &[ResourceId]) {
+        self.selection = ids.iter().copied().collect();
+        (self.active, self.anchor) = (ids.first().copied(), ids.first().copied());
+    }
+
+    /// Clic en un renglón de la lista `rows`, con las teclas de siempre: Ctrl agrega
+    /// o quita, Mayús extiende desde el último.
+    pub fn click(&mut self, id: ResourceId, m: egui::Modifiers, rows: &[ResourceId]) {
+        if m.shift {
+            self.extend_to(id, rows);
+        } else if m.command {
+            if !self.selection.remove(&id) {
+                self.selection.insert(id);
+            }
+            (self.active, self.anchor) = (Some(id), Some(id));
+        } else {
+            self.select_only(id);
+        }
+    }
+
+    /// Selecciona desde el ancla hasta `id`.
+    pub fn extend_to(&mut self, id: ResourceId, rows: &[ResourceId]) {
+        let at = |x: ResourceId| rows.iter().position(|r| *r == x);
+        let Some(to) = at(id) else { return };
+        let from = self.anchor.and_then(at).unwrap_or(to);
+        self.selection = rows[from.min(to)..=from.max(to)].iter().copied().collect();
+        self.active = Some(id);
+    }
+
+    /// Desplazamiento para que se vea el renglón `i`, de alto `row`; `None` si ya se ve.
+    pub fn scroll_offset(&self, i: usize, row: f32) -> Option<f32> {
+        let (top, height) = self.viewport;
+        let y = i as f32 * row;
+        if height <= 0.0 {
+            // La lista todavía no se dibuja: se deja con unos renglones encima.
+            Some((y - 5.0 * row).max(0.0))
+        } else if y < top {
+            Some(y)
+        } else if y + row > top + height {
+            Some((y + row - height).max(0.0))
+        } else {
+            None
+        }
+    }
+
+    /// Olvida los recursos que ya no están en la lista de su naturaleza.
+    pub fn prune(&mut self, exists: impl Fn(ResourceId) -> bool) {
+        self.selection.retain(|id| exists(*id));
+        for x in [&mut self.active, &mut self.anchor, &mut self.scroll_to] {
+            if x.is_some_and(|id| !exists(id)) {
+                *x = None;
+            }
+        }
+        if self.editing.as_ref().is_some_and(|e| !exists(e.id)) {
+            self.editing = None;
+        }
     }
 }
 
@@ -313,6 +452,10 @@ pub struct ViewStates {
     /// Nota en edición en el panel contextual: (elemento, texto).
     pub notes: Option<(NodeId, String)>,
     pub catalogs: HashMap<ResourceKind, CatalogViewState>,
+    /// Selección de «Todos los insumos».
+    pub all_resources: CatalogViewState,
+    /// La búsqueda global incluye también recursos inactivos.
+    pub search_inactive: bool,
     pub explosion: ExplosionOptions,
     /// Panel «Matrices donde se usa» bajo los catálogos.
     pub usage_panel: bool,
@@ -446,6 +589,27 @@ mod tests {
     fn description_column_cannot_be_hidden() {
         assert!(!BudgetColumn::Description.can_hide());
         assert!(BudgetColumn::Code.width_px() > 0.0);
+    }
+
+    #[test]
+    fn catalog_selection_with_the_usual_keys() {
+        use egui::Modifiers as M;
+        let rows: Vec<ResourceId> = [5, 3, 9, 1].map(ResourceId).to_vec();
+        let mut s = CatalogViewState::default();
+        let picked = |s: &CatalogViewState| s.selection.iter().map(|r| r.0).collect::<Vec<_>>();
+        s.click(rows[1], M::NONE, &rows);
+        s.click(rows[3], M::SHIFT, &rows);
+        assert_eq!((picked(&s), s.active), (vec![1, 3, 9], Some(rows[3])));
+        s.click(rows[0], M::SHIFT, &rows);
+        assert_eq!(picked(&s), [3, 5], "Mayús extiende siempre desde el ancla");
+        s.click(rows[2], M::COMMAND, &rows);
+        s.click(rows[0], M::COMMAND, &rows);
+        assert_eq!(picked(&s), [3, 9]);
+        s.viewport = (100.0, 200.0);
+        let offsets = [2, 6, 20].map(|i| s.scroll_offset(i, 20.0));
+        assert_eq!(offsets, [Some(40.0), None, Some(220.0)], "solo se mueve lo necesario");
+        s.prune(|id| id == rows[2]);
+        assert_eq!((picked(&s), s.active), (vec![9], None));
     }
 
     #[test]

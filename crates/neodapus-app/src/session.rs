@@ -1,9 +1,11 @@
 //! Sesión de trabajo: una obra abierta con su historial, totales y validaciones.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use neodapus_calc::{BudgetTotals, CostTable, CustomValues, costing};
-use neodapus_domain::ProjectInfo;
+use neodapus_domain::{ProjectInfo, ResourceId};
 
 use crate::command::{Command, Effect};
 use crate::document::ProjectDocument;
@@ -11,6 +13,7 @@ use crate::error::AppError;
 use crate::history::History;
 use crate::messages::MessageLog;
 use crate::ports::{Opening, ProjectStore, SaveReport, SavedBase};
+use crate::usage::{NoUsage, UsageSource};
 use crate::validation::{Issue, validate};
 
 /// Obra abierta.
@@ -33,6 +36,8 @@ pub struct Session {
     /// La apertura agregó algo que todavía no está en el archivo: una corrección del
     /// historial (RN‑19) o la moneda que faltaba (D-072).
     corrected: bool,
+    /// Dónde se usa cada recurso. En M1.2 no hay usos reales (§9.4).
+    usage: Arc<dyn UsageSource>,
 }
 
 impl Session {
@@ -54,6 +59,7 @@ impl Session {
             last_save: None,
             notices: Vec::new(),
             corrected: false,
+            usage: Arc::new(NoUsage),
         };
         s.refresh();
         s
@@ -128,6 +134,7 @@ impl Session {
             (!report.token.is_empty()).then(|| SavedBase { doc: self.doc.clone(), token: report.token.clone() });
         self.last_save = Some(report);
         self.corrected = false;
+        self.doc.catalog.mark_saved();
         self.history.mark_saved();
     }
 
@@ -138,6 +145,7 @@ impl Session {
 
     /// Ejecuta una modificación registrándola en el historial.
     pub fn execute(&mut self, cmd: Command) -> Result<Effect, AppError> {
+        self.check_uses(&cmd)?;
         let effect = self.history.execute(cmd, &mut self.doc)?;
         self.refresh();
         Ok(effect)
@@ -147,6 +155,39 @@ impl Session {
         let r = self.history.undo(&mut self.doc)?;
         self.refresh();
         Ok(r)
+    }
+
+    /// Deshace dando otra clave a los recursos que ya no pueden regresar con la suya
+    /// (después de un [`neodapus_domain::DomainError::CodeTaken`]).
+    pub fn undo_with(&mut self, codes: &BTreeMap<ResourceId, String>) -> Result<(String, Effect), AppError> {
+        let r = self.history.undo_with(&mut self.doc, codes)?;
+        self.refresh();
+        Ok(r)
+    }
+
+    /// Un recurso en uso no se elimina ni se convierte (RN‑09, RN‑45).
+    fn check_uses(&self, cmd: &Command) -> Result<(), AppError> {
+        let (id, what) = match cmd {
+            Command::Batch { commands, .. } => return commands.iter().try_for_each(|c| self.check_uses(c)),
+            Command::RemoveResource { id } => (*id, "no se elimina; se puede desactivar o reemplazar por otro"),
+            Command::ConvertResource { id, .. } => (*id, "no se convierte a otra naturaleza"),
+            _ => return Ok(()),
+        };
+        let uses = self.usage.uses(&self.doc, id).len();
+        if uses == 0 {
+            return Ok(());
+        }
+        let code = self.doc.catalog.resources.get(id).map(|r| r.code.clone()).unwrap_or_default();
+        Err(AppError::Invalid(format!("«{code}» se usa en {uses} lugar(es): {what}")))
+    }
+
+    pub fn usage(&self) -> &dyn UsageSource {
+        &*self.usage
+    }
+
+    /// Cambia la fuente de usos. En M1.2 solo la usan las pruebas y el recorrido.
+    pub fn set_usage(&mut self, usage: Arc<dyn UsageSource>) {
+        self.usage = usage;
     }
 
     pub fn redo(&mut self) -> Result<(String, Effect), AppError> {
@@ -162,6 +203,7 @@ impl Session {
         self.custom = CustomValues::compute(&self.doc.budget, &self.doc.sheet, &self.totals, &self.doc.info.rounding);
         self.costs = CostTable::compute(&self.doc.catalog, self.doc.info.rounding.strategy);
         self.issues = validate(&self.doc);
+        self.issues.extend(crate::resources::resource_issues(&self.doc.catalog));
         self.issues.extend(crate::cost_ops::cost_issues(&self.doc, &self.costs));
         self.issues.extend(self.notices.iter().map(|n| crate::validation::Issue {
             severity: crate::validation::Severity::Warning,
