@@ -213,7 +213,7 @@ decisión propia de NEODAPUS.
   M1.3.
 
 **N-06 · Lo escrito al pasar a otro renglón o a otra fórmula (inicio de M1.2.4)**
-- *Hoy:* cerrar el programa o la obra ya pregunta por lo que falta aplicar (D‑108). Elegir otro renglón
+- *Hoy:* cerrar el programa o la obra ya pregunta por lo que falta aplicar (D‑108, D‑112). Elegir otro renglón
   con la pestaña Notas abierta, o abrir otra fórmula general, sustituye lo escrito sin preguntar. La
   pantalla dice «Nota modificada sin aplicar».
 - *Evidencia:* [P] el manual no describe este caso.

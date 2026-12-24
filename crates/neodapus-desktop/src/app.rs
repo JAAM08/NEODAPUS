@@ -383,7 +383,7 @@ impl NeoApp {
                 // «Guardada» no incluye lo que se escribió y no se ha aplicado (N-02).
                 match self.drafts_text().filter(|_| !self.drafts_discarded) {
                     Some(left) => self.log.warn(format!(
-                        "Obra guardada en {}, pero falta aplicar: {left}. Eso no está en el archivo.",
+                        "Guardada, pero falta aplicar: {left}. Eso no está en el archivo {}",
                         path.display()
                     )),
                     None => self.log.success(format!("Obra guardada en {}", path.display())),

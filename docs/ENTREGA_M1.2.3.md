@@ -579,6 +579,8 @@ Encargo de Antonio del 24/12/2026, 14:23 UTC. El informe completo, con el dictam
 | N-02 | Antes de cerrar se pregunta por lo que falta aplicar en notas, fórmulas generales y Parámetros | 15:41, punto 3 | D-108 |
 | N-03 | Las seis pestañas del panel inferior se ven a 1366 × 768 | 15:41, punto 4 | D-109 |
 | N-04 | Prueba propia de F-01 en las notas y en las fórmulas generales | 14:33 | D-102 |
+| N-10 | El panel inferior conserva su alto en las seis pestañas | 15:41, punto 4 | D-112 |
+| N-11 y N-12 | El doble clic no contesta la pregunta de guardar; el aviso al guardar empieza por lo que falta | 15:41, punto 3 | D-112 |
 
 F-01, F-02 y F-05 también corrigen la hoja de presupuesto de M1.1. N-02 y N-03 ya existían antes de
 M1.2.3 y son de toda la aplicación. El formato del archivo, los

@@ -107,11 +107,12 @@ impl NeoApp {
                     _ => continue,
                 },
             };
-            ready.push((d, command.map_err(|e| format!("{label}: {e}"))?, label));
+            ready.push((d, command.map_err(|e| format!("No se aplicó nada. {label}: {e}"))?, label));
         }
-        for (d, command, label) in ready {
+        for (n, (d, command, label)) in ready.into_iter().enumerate() {
             if self.execute(command).is_none() {
-                return Err(format!("{label}: no se pudo aplicar; el motivo está en Mensajes."));
+                let rest = if n == 0 { "No se aplicó nada" } else { "Solo se aplicó una parte" };
+                return Err(format!("{rest}. {label}: no se pudo aplicar; el motivo está en Mensajes."));
             }
             match d {
                 Draft::Note { .. } => self.views.notes = None,

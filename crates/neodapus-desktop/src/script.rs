@@ -77,6 +77,9 @@ pub enum Injected {
     /// Un cuadro sin eventos.
     Frame,
     Event(egui::Event),
+    /// Un cuadro de un doble clic: para el programa pasan cuando mucho 0.04 segundos, así
+    /// que en un equipo lento sigue siendo un doble clic.
+    Quick(Option<egui::Event>),
     /// Pedir que se cierre la ventana, como con la X o Alt+F4.
     CloseWindow,
     /// Preparar o anotar algo entre un clic y otro.
@@ -88,7 +91,8 @@ pub enum Injected {
     },
     /// Clic con el botón principal en el centro del widget marcado. Si el
     /// widget aún no se dibuja o se está moviendo (una lista que se desplaza),
-    /// espera hasta `tries` cuadros. Con `times` 2 es un doble clic sin mover el ratón.
+    /// espera hasta `tries` cuadros. Con `times` 2 es un doble clic sin mover el ratón, con
+    /// 0.2 segundos cuando mucho entre un clic y otro.
     Click {
         key: String,
         tries: u32,
@@ -104,6 +108,11 @@ pub fn feed(queue: &mut VecDeque<Injected>, ctx: &Context, input: &mut egui::Raw
     match next {
         Injected::Frame => {}
         Injected::Event(e) => input.events.push(e),
+        Injected::Quick(e) => {
+            let soon = ctx.input(|i| i.time) + 0.04;
+            input.time = Some(input.time.map_or(soon, |now| now.min(soon)));
+            input.events.extend(e);
+        }
         Injected::Call(_) => unreachable!("la aplicación las atiende antes"),
         Injected::Drag { key, by } => {
             let Some(from) = rect(ctx, &key).map(|r| r.center()) else {
@@ -140,14 +149,23 @@ pub fn feed(queue: &mut VecDeque<Injected>, ctx: &Context, input: &mut egui::Raw
                     modifiers: egui::Modifiers::NONE,
                 };
                 input.events.push(egui::Event::PointerMoved(pos));
-                for _ in 0..times {
-                    // Entre un clic y otro la pantalla alcanza a cambiar.
+                if times == 1 {
                     (0..3).for_each(|_| queue.push_front(Injected::Frame));
                     queue.push_front(Injected::Event(button(false)));
                     queue.push_front(Injected::Event(button(true)));
+                    return true;
+                }
+                // Entre un clic y otro la pantalla alcanza a cambiar.
+                let one = [Some(button(true)), Some(button(false)), None, None, None];
+                for e in std::iter::repeat_n(one, times as usize).flatten().collect::<Vec<_>>().into_iter().rev() {
+                    queue.push_front(Injected::Quick(e));
                 }
             }
-            None if tries > 0 => queue.push_front(Injected::Click { key, tries: tries - 1, seen: None, times }),
+            None if tries > 0 => {
+                // Una pregunta tarda medio segundo en atender: se espera con reloj.
+                std::thread::sleep(std::time::Duration::from_millis(8));
+                queue.push_front(Injected::Click { key, tries: tries - 1, seen: None, times });
+            }
             None => tracing::warn!("prueba: no apareció el control «{key}»"),
         },
     }

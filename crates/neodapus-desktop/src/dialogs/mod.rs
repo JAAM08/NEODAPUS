@@ -402,8 +402,38 @@ fn explosion(app: &mut NeoApp, ctx: &egui::Context) {
     }
 }
 
+/// Tiempo en que una pregunta recién abierta no atiende sus botones, en segundos. Es el
+/// doble clic más lento con la configuración normal de Windows.
+const QUESTION_PAUSE: f64 = 0.5;
+
+/// Si la pregunta ya atiende sus botones. El segundo clic de un doble clic cae donde se
+/// abrió la pregunta y no debe contestarla (N-11).
+fn takes_clicks(ctx: &egui::Context, question: &str, open: bool) -> bool {
+    let id = egui::Id::unique("pregunta_abierta_desde").with(question);
+    if !open {
+        ctx.data_mut(|d| d.remove::<f64>(id));
+        return false;
+    }
+    let now = ctx.input(|i| i.time);
+    let left = QUESTION_PAUSE - (now - ctx.data_mut(|d| *d.get_temp_mut_or(id, now)));
+    if left > 0.0 {
+        ctx.request_repaint_after(std::time::Duration::from_secs_f64(left));
+    }
+    left <= 0.0
+}
+
+/// Botón de una pregunta. Las pruebas lo encuentran cuando ya atiende.
+fn answer_button(ui: &mut egui::Ui, label: &str, key: &str, ready: bool) -> bool {
+    let r = ui.add_enabled(ready, egui::Button::new(label));
+    if ready {
+        crate::script::mark(ui.ctx(), key, r.rect);
+    }
+    r.clicked()
+}
+
 /// «Cambios sin aplicar»: lo escrito que todavía no está en la obra.
 fn drafts(app: &mut NeoApp, ctx: &egui::Context) {
+    let ready = takes_clicks(ctx, "borradores", app.dialogs.drafts.is_some());
     let Some(prompt) = &app.dialogs.drafts else { return };
     let pal = app.palette;
     let names: Vec<String> = app.drafts().iter().map(|d| app.draft_label(d)).collect();
@@ -417,7 +447,7 @@ fn drafts(app: &mut NeoApp, ctx: &egui::Context) {
         }
         if let Some(e) = &prompt.error {
             ui.add_space(4.0);
-            ui.label(RichText::new(format!("No se aplicó nada. {e}")).color(pal.error));
+            ui.label(RichText::new(e).color(pal.error));
         }
         ui.add_space(8.0);
         ui.horizontal(|ui| {
@@ -426,9 +456,7 @@ fn drafts(app: &mut NeoApp, ctx: &egui::Context) {
                 ("Descartar", "borradores.descartar", DraftsAnswer::Discard),
                 ("Cancelar", "borradores.cancelar", DraftsAnswer::Cancel),
             ] {
-                let r = ui.button(label);
-                crate::script::mark(ui.ctx(), key, r.rect);
-                if r.clicked() {
+                if answer_button(ui, label, key, ready) {
                     answer = Some(a);
                 }
             }
@@ -441,6 +469,7 @@ fn drafts(app: &mut NeoApp, ctx: &egui::Context) {
 }
 
 fn confirm(app: &mut NeoApp, ctx: &egui::Context) {
+    let ready = takes_clicks(ctx, "guardar", app.dialogs.confirm_open);
     if !app.dialogs.confirm_open {
         return;
     }
@@ -452,17 +481,15 @@ fn confirm(app: &mut NeoApp, ctx: &egui::Context) {
         ui.label(format!("La obra «{name}» tiene cambios sin guardar. ¿Desea guardarlos antes de continuar?"));
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            let save = ui.button("Guardar");
-            crate::script::mark(ui.ctx(), "cambios.guardar", save.rect);
-            if save.clicked() {
+            if answer_button(ui, "Guardar", "cambios.guardar", ready) {
                 answer = Some(ConfirmAnswer::Save);
             }
-            let discard = ui.button("No guardar");
-            crate::script::mark(ui.ctx(), "cambios.no_guardar", discard.rect);
-            if discard.clicked() {
+            if answer_button(ui, "No guardar", "cambios.no_guardar", ready) {
                 answer = Some(ConfirmAnswer::Discard);
             }
-            if ui.button("Cancelar").clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            if answer_button(ui, "Cancelar", "cambios.cancelar", ready)
+                || ui.input(|i| i.key_pressed(egui::Key::Escape))
+            {
                 answer = Some(ConfirmAnswer::Cancel);
             }
         });

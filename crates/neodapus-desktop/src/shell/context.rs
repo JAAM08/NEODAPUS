@@ -59,6 +59,7 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
             // El contenido se desplaza dentro de lo que queda del panel: si lo rebasara, el
             // panel crecería sobre el área de vistas y sus pestañas quedarían tapadas (N-03).
             let height = ui.available_height();
+            crate::script::mark(ui.ctx(), "panel.contenido", ui.available_rect_before_wrap());
             match app.prefs.context_tab {
                 ContextTab::Breakdown => scroll().show(ui, |ui| breakdown(app, ui, height)).inner,
                 ContextTab::Detail => detail(app, ui),
@@ -70,6 +71,8 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
                 ContextTab::Validation => validation(app, ui),
                 ContextTab::Messages => messages(app, ui),
             }
+            // Una pestaña con poco contenido no encoge el panel para las demás (N-10).
+            ui.take_available_space();
         });
 }
 
