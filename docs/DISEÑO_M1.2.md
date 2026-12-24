@@ -833,9 +833,11 @@ Todas [P] salvo marca distinta. Las que vienen de un dictamen llevan [A].
   puede ser porcentual.
   **Herramienta no porcentual [P, D‑081]:** el manual describe la herramienta con
   costos «(Sin efecto)» y dice que su unidad «Generalmente será un (%)mo» [D p. 75]; la
-  de mano y el equipo de seguridad son factores sobre la mano de obra. NEODAPUS admite
-  además una herramienta con otra unidad (por ejemplo, una broca por pieza), y esa sí
-  lleva costo propio. La ficha lo dice junto a la unidad.
+  de mano y el equipo de seguridad son factores sobre la mano de obra. La pág. 95 define
+  `(%)he` como un porcentaje de la herramienta «que no es porcentaje», así que supone que
+  existe, pero no dice cómo se captura. NEODAPUS admite una herramienta con otra unidad
+  (por ejemplo, una broca por pieza), y esa sí lleva costo propio. La ficha lo dice junto
+  a la unidad.
 - **RN‑12** Peso, vida útil, horas de uso e índices siguen las reglas
   numéricas de RN‑13.
 
