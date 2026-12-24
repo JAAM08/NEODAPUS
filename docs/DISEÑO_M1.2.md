@@ -5,11 +5,12 @@
 > pruebas, dependencias ni datos. M1.2 no ha empezado: este documento se
 > revisa y aprueba antes de programar M1.2.1.
 >
-> Revisión 2.8 (costos en 0.00 heredados de M1.1, Año y Ubicación actual, y ficha de
-> matriz hasta M1.3) · 24/12/2026. La 2.7 precisó que el mismo importe con otra fecha es
+> Revisión 2.9 (protección del historial con todos los decimales y pendientes con su etapa)
+> · 24/12/2026. La 2.8 definió los costos en 0.00 heredados de M1.1, Año y Ubicación actual, y
+> la ficha de matriz hasta M1.3. La 2.7 precisó que el mismo importe con otra fecha es
 > otro precio. La 2.6 comprobó las citas en el PDF original y precisó el costo
 > cero y las unidades porcentuales. La 2.5 es la de las correcciones de la
-> auditoría de M1.2.3. Las cuatro son del 24/12/2026.
+> auditoría de M1.2.3. Las cinco son del 24/12/2026.
 > La revisión 2.4, aprobada para programar, es del 22/12/2026 · Base del
 > repositorio: `main` en `89ad60d` (revisión 2.3 de este documento) sobre el
 > cierre de M1.1 (`e7ff9b7`, bitácora D-050) · Esquema de obra vigente: versión 4.
@@ -30,6 +31,7 @@
 | 2.6 | 24/12/2026 | Pendientes P‑01, P‑02 y P‑03 autorizados por Antonio (bitácora D‑086 a D‑089). Condiciones de un recurso desactivado (RN‑49). Un costo capturado en cero se distingue de un costo sin capturar (RN‑08a). Una unidad con signo de porcentaje es una de las cuatro o no se acepta (RN‑11). Todas las citas del manual se compararon con el PDF original, página por página: se corrigen las que apuntaban a otra página, las que atribuían a OPUS algo que es deducción o decisión propia y las que repetían el texto cortado de la extracción (§0.2, §3, §4.1, §12 y Anexos B y C). La ficha de matriz **no cambia**; §3.3 separa lo documentado, lo contradictorio y lo que no se puede determinar |
 | 2.7 | 24/12/2026 | Antonio decide que el mismo importe con otra fecha cuenta como otro precio (RN‑44, bitácora D‑090); el programa ya lo cumplía. §3.3 agrega qué contradice exactamente el texto de la pág. 82 a su figura y qué decisión falta sobre la matriz, cuya ficha **no cambia**. §1 deja de decir que no queda ninguna decisión pendiente: las abiertas están en `ENTREGA_M1.2.3.md` §11.3 |
 | 2.8 | 24/12/2026 | Antonio define las tres decisiones que quedaban de M1.2.3 (bitácora D‑093 a D‑095). Los costos en 0.00 de obras de M1.1 se muestran $0.00 y se conservan (RN‑08b). Año del equipo pasa a M1.5 y Ubicación actual queda fuera del alcance (Anexo B). La ficha de matriz no cambia hasta M1.3; falta como evidencia una captura de OPUS (§3.3). La cantidad por expresión de la pág. 72 se asigna a M1.3 (§2.2, D‑096) |
+| 2.9 | 24/12/2026 | El trigger `resource_protect_delete` compara los costos con todos sus decimales, igual que el dominio (§8.4.5, D‑097). Obra 6 → 7 y biblioteca 2 → 3, con las migraciones publicadas intactas (§8.5). Los hallazgos de la auditoría que se atienden después tienen etapa, evidencia y criterio en `ROADMAP_M1.md` (§2.2, §10, D‑099). La ficha de matriz **no cambia** |
 
 ## Índice
 
@@ -242,8 +244,9 @@ definió Antonio el 24/12/2026; están en `ENTREGA_M1.2.3.md` §11.3.
 | Usos reales en matrices y conceptos («Matrices donde se usa» con datos reales, cantidades, rendimientos, totales, navegación a matrices, edición desde el panel [D p. 10]) | Necesita la composición | M1.3 |
 | Insertar componente en varias matrices [D p. 118–119] | Necesita la composición | M1.3 |
 | Cantidad por expresión en materiales («Edición de cantidad en base a expresión» [D p. 72]) | Da la cantidad del recurso en los desgloses, que necesitan la composición (D‑096) | M1.3 |
+| Peso en mano de obra y en fletes, «parámetro no aplicable» [D p. 74 y 84] | Solo importa al sumar el peso de la explosión (H‑13, D‑099) | M1.3 |
 | F5 desde la hoja de presupuesto y desde el desglose | Necesita matrices | M1.3 |
-| FASAR, salario real, factor de salario gravable, cuadrillas | Motor de mano de obra | M1.4 |
+| FASAR, salario real, factor de salario gravable, cuadrillas | Motor de mano de obra. Hasta entonces el costo final sale del salario base y la interfaz lo dice (H‑15, D‑098) | M1.4 |
 | Análisis de costo horario, reserva y espera | Motor de maquinaria | M1.5 |
 | Fórmulas que dependen de escalatorias, sobrecostos o del cálculo del PU (pie de precios, variables de sobrecosto [D p. 49]) | Sistemas de etapas posteriores | M1.6, M1.9, M2 |
 | Presupuesto completo en dos monedas: pie de precios en dos partes, importes y reportes en ambas [D p. 49, 237–240] | Ya asignado en el roadmap | M1.9 |
@@ -447,7 +450,7 @@ campos se modifican hasta M1.3. En M1.3 habrá que resolver dos preguntas separa
 
 *Evidencia pendiente:* una captura de OPUS de la opción Modificar en una matriz ya
 analizada, con sus dos pestañas. Hasta tenerla, la contradicción de la pág. 82 sigue sin
-resolverse.
+resolverse, y que falte no autoriza a cambiar el diseño.
 
 ### 3.4 Monedas y tipo de cambio
 
@@ -1161,7 +1164,7 @@ Todas [P] salvo marca distinta. Las que vienen de un dictamen llevan [A].
   **fuente de usos simulada** (§9.4). Los usos reales llegan con M1.3.
 - **RN‑44** La **información relacionada** de un recurso es: **historial con más
   de un precio** (dos o más precios distintos, por costo nacional, costo extranjero o
-  fecha; los costos se comparan como números; **el mismo importe con otra fecha es otro
+  fecha; los costos se comparan como números, con todos sus decimales [D‑097]; **el mismo importe con otra fecha es otro
   precio** [P, D‑090]); renglones de cotización; documentos
   adjuntos; y **aparecer en cualquier registro de homologación**, como destino
   o como origen, vigente o revertido. Revertir una homologación regresa estados
@@ -2195,8 +2198,8 @@ BEGIN
     SELECT RAISE(ABORT, 'neodapus: recurso homologado; no se elimina')
      WHERE OLD.status = 'homologado';
     SELECT RAISE(ABORT, 'neodapus: el recurso tiene historial de precios; se desactiva')
-     WHERE (SELECT count(*) FROM (          -- más de un precio distinto (RN‑44, rev. 2.5)
-            SELECT DISTINCT CAST(cost_national AS REAL), CAST(cost_foreign AS REAL), price_date
+     WHERE (SELECT count(*) FROM (          -- más de un precio distinto (RN‑44, rev. 2.9)
+            SELECT DISTINCT <forma única de cost_national>, <forma única de cost_foreign>, price_date
               FROM price_record WHERE resource_id = OLD.id AND price_date IS NOT NULL)) > 1;
     SELECT RAISE(ABORT, 'neodapus: el recurso tiene renglones de cotización; se desactiva')
      WHERE EXISTS (SELECT 1 FROM quote_line WHERE resource_id = OLD.id);
@@ -2208,8 +2211,11 @@ BEGIN
      WHERE EXISTS (SELECT 1 FROM attachment WHERE resource_id = OLD.id);
 END;
 
--- (El dominio compara los costos exactos, con 12 decimales; SQLite los compara como REAL,
--- que distingue unas 15 cifras. Dos precios más parecidos que eso los protege solo el dominio.)
+-- Forma única de un costo c (`catalog_schema::v3::exact`): dos columnas, si es negativo y sus
+-- cifras sin ceros sobrantes. Compara texto con funciones propias de SQLite, sin pasar por REAL.
+--   substr(c, 1, 1) = '-' AND ltrim(c, '-0.') <> ''
+--   ltrim(CASE WHEN instr(c, '.') THEN rtrim(rtrim(c, '0'), '.') ELSE c END, '-0')
+-- «10», «10.0» y «10.00» dan «10»; 99999.123456789012 y …013 son distintos; NULL sigue NULL.
 
 -- Historial: solo se agregan registros; de uno existente solo cambia la nota.
 CREATE TRIGGER price_record_no_update
@@ -2519,6 +2525,14 @@ y `uid`) y la revisión de conflictos entre sesiones; una obra de esquema 1 a 4 
 reescribe completa, como antes. Si el guardado se interrumpe, el archivo queda como estaba, en
 su esquema anterior. Un ejecutable anterior no abre un archivo ya actualizado: avisa
 que se guardó con una versión más reciente y no lo toca.
+
+**Obra 6 → 7 y biblioteca 2 → 3 (rev. 2.9, D‑097).** Sustituye solo
+`resource_protect_delete` (`migrations::catalog_3`); ninguna tabla, índice ni dato cambia.
+Antes comprueba que el esquema sea el de la edición anterior. Hace falta subir el número porque
+el trigger vive dentro de cada archivo y el programa exige su texto exacto (§8.4.7): con el mismo
+número, los archivos ya guardados se rechazarían como dañados. Valen las mismas reglas: abrir no
+escribe, el archivo recibe la protección la primera vez que se guarda, y hasta entonces conserva
+la anterior.
 
 ### 8.6 Restricciones de integridad
 
@@ -2907,6 +2921,9 @@ siguiente.
   de recursos** con la obra como fuente (sin F5 todavía); copiar con
   encabezados y pegar desde Excel creando o actualizando por `(naturaleza,
   clave)`, con selección de naturaleza por renglón en Todos (RN‑07).
+- **Pendientes de la auditoría de M1.2.3 que atiende** (criterios en `ROADMAP_M1.md`, D‑099):
+  indicador de compuesto (H‑10), unidad porcentual desde la celda (H‑12), familias de H‑16 y
+  unidad sugerida (H‑19).
 - **Afecta:** `desktop/views/catalog.rs`, nuevos `desktop/views/families.rs` y
   `desktop/dialogs/resource_search.rs`, `app/clipboard.rs`, `app/filters.rs`.
 - **Aceptación:** eliminar una familia con recursos los mueve a la elegida y se
@@ -2924,6 +2941,7 @@ siguiente.
   tasa, factor, neto y comparable; incompletos; vigencia; comparativo; aplicar
   como vigente (RN‑41); anular y eliminar (RN‑42). Agregar renglones usa el
   buscador de M1.2.4.
+- **Pendiente de la auditoría de M1.2.3 que atiende:** proveedores de H‑16 (`ROADMAP_M1.md`).
 - **Afecta:** nuevos `domain/quote.rs`, `domain/price.rs`, `app/quotes.rs`,
   `calc/quote.rs`, `desktop/views/suppliers.rs`, `desktop/views/quotes.rs`.
 - **Aceptación:** caso preparado de 3 proveedores y 10 recursos con unidades
@@ -3052,7 +3070,7 @@ siguiente.
 | Referencias históricas | Homologar, eliminar y cambiar factores no cambian versiones congeladas (comparación del árbol de versiones) |
 | Adjuntos | Adjunto sin dueño o con dos (rechazado por `CHECK`); cambiar su dueño (rechazado); eliminar un proveedor con adjuntos (se desactiva; por SQL, rechazado); eliminar una cotización sin renglones aplicados con adjuntos (adjuntos, bytes, renglones y cotización se borran en una transacción; fallo provocado entre pasos deja todo igual); borrar por SQL los bytes de un adjunto existente (rechazado); deshacer la eliminación de la cotización después de guardar (regresa con sus adjuntos y los mismos ids); 0 bytes; 25 MB exactos; 25 MB + 1; firma que no coincide con la extensión; documento con macros; nombre reservado; blob alterado; respaldo y restauración; copia temporal borrada |
 | Campos | Nombre que choca con un campo fijo; calculado sobre costo final; calculado usado en fórmula de costo (rechazado); borrar con valores |
-| Persistencia y migraciones | Cerrar y abrir tras cada operación; migración en memoria sin tocar el archivo hasta guardar; archivos de esquema 1, 2, 3 y 4; esquema 6 rechazado; biblioteca de esquema 1 |
+| Persistencia y migraciones | Cerrar y abrir tras cada operación; migración en memoria sin tocar el archivo hasta guardar; archivos de esquema 1, 2, 3 y 4; un esquema posterior al del programa, rechazado; biblioteca de esquema 1 |
 | Recuperación | Corte durante el guardado de muchos registros, de un intercambio de claves y de un adjunto grande |
 | Integración M1.1 | Mini Súper abre y cuadra al centavo con IL‑01 provisional sin cambiarlo; versiones, campos de la hoja y respaldos funcionan igual; fórmulas de la hoja dan lo mismo tras generalizar el motor |
 | Compatibilidad M1.3 | La fuente simulada representa componentes de matriz: baja bloqueada, homologación que mueve usos, panel con cantidades y rendimientos |
@@ -3288,7 +3306,7 @@ M1.2 se aprueba cuando se cumplen **todos**:
 | Fórmula particular nacional / extranjera | ✓ | | | | | | | | | 72, 239 | No |
 | Índices 1–3 / 4–6 | ✓ | | | | | | | | | 72, 238–239 | No |
 | Proveedor por omisión | | ✓ | | | ✓ | | | | ✓ [P] | 72, 128; en Trabajos el manual no lo tiene | No |
-| Peso (kg/unidad) | ✓ | | | | | | | | | 72 | No |
+| Peso (kg/unidad) | ✓ | | no aplica; se atiende en M1.3 (H‑13) | | | | | igual que MO | | 72, 74, 84 | No |
 | Índice INEGI | ✓ | | | | | | | | | 72 | No |
 | Especificaciones (comentarios) | ✓ | | | | | | | | | 72 | No |
 | Estado (activo/inactivo/homologado) | ✓ | | | | | | | | | — | — |

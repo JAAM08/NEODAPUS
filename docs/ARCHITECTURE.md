@@ -248,7 +248,7 @@ La UI **lee** la sesión para dibujar y **escribe** solo mediante comandos.
 - Las vistas que requieren obra se cierran al cerrar la obra y no se restauran
   sin obra.
 
-## 7. Persistencia: obra, esquema 6; biblioteca, esquema 2
+## 7. Persistencia: obra, esquema 7; biblioteca, esquema 3
 
 | Tabla | Contenido |
 |-------|-----------|
@@ -338,6 +338,13 @@ distintos, no registros. El catálogo v1 queda congelado en `catalog_schema`
 (`Edition::V1`): sirve para comprobar el archivo antes de actualizarlo. Un archivo de
 obra 5 o de biblioteca 1 se actualiza en su lugar al guardar, con la misma revisión de
 conflictos.
+
+### Catálogo v3 (M1.2.3, 24/12/2026)
+
+La migración 7 de la obra y la 3 de la biblioteca (`migrations::catalog_3`, D-097) sustituyen
+solo `resource_protect_delete`: compara los costos con todos sus decimales, sin pasar por `REAL`
+(`catalog_schema::v3::exact`). Ninguna tabla ni dato cambia. El v2 queda congelado
+(`Edition::V2`).
 
 Reglas de evolución: nunca se edita una migración publicada; cada etapa agrega
 la suya. M2 agregará tablas propias referidas a `budget_node.id` sin alterar las

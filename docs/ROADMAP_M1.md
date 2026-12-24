@@ -82,8 +82,116 @@ orden, cada una con la revisión de Antonio antes de la siguiente:
 |---|---|
 | M1.2.1 Modelo de datos, migraciones y tipos de archivo | **APROBADA Y CERRADA** (23/12/2026), `c494625` (`ENTREGA_M1.2.1.md`) |
 | M1.2.2 Tres monedas y fórmulas de costo | **APROBADA Y CERRADA** (23/12/2026), `89bf675` (`ENTREGA_M1.2.2.md`) |
-| M1.2.3 Ficha, alta, edición, estados y eliminación segura | Probada en Linux y Windows; falta la aprobación definitiva (`ENTREGA_M1.2.3.md`) |
-| M1.2.4 a M1.2.9 | Sin iniciar |
+| M1.2.3 Ficha, alta, edición, estados y eliminación segura | Abierta: `a5e5820` probado en Linux y sin probar en Windows; falta la revisión de Antonio (`ENTREGA_M1.2.3.md`) |
+| M1.2.4 Familias, vista Todos, buscador, filtros y pegado | Sin iniciar. Atiende H-10, H-12, H-19 y las familias de H-16 |
+| M1.2.5 Historial de precios, proveedores y cotizaciones | Sin iniciar. Atiende los proveedores de H-16 |
+| M1.2.6 a M1.2.9 | Sin iniciar |
+
+Los catálogos de **familias y proveedores están incompletos** hasta esas dos entregas: hoy la
+ficha solo permite elegir los que la obra ya traiga.
+
+### Pendientes registrados en M1.2.3
+
+Hallazgos de la auditoría que se atienden en otra etapa (D‑099). Ninguno está resuelto. La
+etapa de H-15, H-16 y H-17 ya estaba en el plan; la de H-10, H-12, H-13 y H-19, y los
+criterios, son propuesta de esta entrega para la revisión de Antonio.
+
+| Id | Pendiente | Etapa | Depende de |
+|---|---|---|---|
+| H-10 | Las listas no dicen qué recurso es compuesto | M1.2.4 | Columnas configurables |
+| H-12 | Pasar de unidad ordinaria a porcentual, o al revés, desde la celda | M1.2.4 | Pegado desde Excel: la misma regla |
+| H-13 | Peso en mano de obra y en fletes | M1.3 | Explosión de insumos con peso total |
+| H-15 | Mano de obra calculada con el salario base | M1.4 | Motor de FASAR |
+| H-16 | Catálogos de familias y de proveedores | M1.2.4 y M1.2.5 | Vistas propias de cada uno |
+| H-17 | Cantidad por expresión | M1.3 (D‑096) | Desglose de matrices y generadores |
+| H-19 | Sugerir la unidad habitual | M1.2.4 | H-12, por la unidad porcentual |
+| D-095 | Ficha de matriz: contradicción de la pág. 82 | M1.3 | Captura de OPUS que falta |
+
+Las páginas son las impresas del manual. [D] está en el manual, [R] se deduce y [P] es
+decisión propia de NEODAPUS.
+
+**H-10 · Indicador de compuesto (M1.2.4)**
+- *Hoy:* la casilla «Compuesto» está en la ficha y se guarda, pero ninguna lista lo dice. En
+  equipo tampoco se distingue el costo horario de la renta.
+- *Evidencia:* [D] columna C, con «+» para compuesto, en mano de obra, auxiliares, matrices,
+  fletes y trabajos (págs. 73, 79, 81, 83 y 85). En equipo (pág. 77): H costo horario, «+»
+  compuesto y vacío renta horaria. Materiales y herramienta no la tienen (págs. 71 y 75).
+- *Aceptación:* las listas tienen una columna C con esos signos; el recurso simple queda vacío.
+  También en materiales, porque su ficha admite compuestos (pág. 71) [P]; no en herramienta, que
+  nunca lo es. Se puede ordenar y filtrar por ella.
+  Una prueba comprueba que mostrarla, ordenar y filtrar no cambia naturaleza, costo ni costo
+  directo, y que coincide con la ficha en las ocho naturalezas.
+
+**H-12 · Unidad porcentual desde la celda (M1.2.4)**
+- *Hoy:* en la celda sí se cambia entre las cuatro porcentuales. Pasar de `pza` a `(%)mo` pide
+  dejar vacío el costo, y vaciar el costo pide capturarlo; al revés pasa lo mismo. En la ficha
+  funciona, porque los dos datos cambian juntos.
+- *Evidencia:* [D] un porcentual no tiene costo propio, sale de otros recursos (pág. 95). [P]
+  El manual no describe esta edición en la celda; las reglas son RN‑08, RN‑11 y D‑088.
+- *Aceptación:* la celda no hace el cambio por su cuenta, porque quitaría un costo sin
+  avisar. Ofrece abrir la ficha con la unidad nueva ya escrita, y ahí se confirma o se cancela.
+  Las reglas de las unidades porcentuales no cambian y el historial anota el precio que se
+  quitó. Un renglón pegado trae unidad y costo juntos y se revisa como la ficha. Prueba en los
+  dos sentidos, con cancelar y deshacer.
+
+**H-13 · Peso donde no aplica (M1.3)**
+- *Hoy:* la ficha captura el peso en las ocho naturalezas, sin aviso. No entra en ningún
+  cálculo.
+- *Mano de obra:* [D] pág. 74, «parámetro no aplicable». [R] Una jornada no tiene kilogramos.
+- *Fletes:* [D] pág. 84, «Parámetro no aplicable». [R] Lo que se transporta ya pesa en su
+  material; sumarlo en el flete lo contaría dos veces.
+- En las dos figuras el campo se ve abierto y en 0, así que OPUS no impide capturarlo. No hay una
+  justificación propia de NEODAPUS para conservarlo.
+- *Aceptación, en cada una por separado:* la ficha no ofrece capturar el peso y dice que no
+  aplica. Un peso que ya traiga el archivo se conserva, se ve y se puede quitar; no se borra
+  solo. El peso total de la explosión no lo suma. Pegar o importar sigue la misma regla. Las
+  otras seis naturalezas no cambian.
+
+**H-15 · Salario real y FASAR (M1.4)**
+- *Hoy:* el costo final de mano de obra es el salario base con sus fórmulas. Desde `a5e5820` lo
+  dicen la ficha (Precio y Fórmulas), la prueba de fórmulas y las listas (D‑098).
+- *Evidencia:* [D] «Salario Real. Producto del Salario nominal por el FASAR» y las fórmulas de
+  la parte nacional usan el salario real (pág. 74); la opción de calcular el FASAR (págs. 73, 74
+  y 88); el salario en moneda extranjera no se afecta (pág. 88); la fórmula, con el artículo 191
+  (pág. 87); los compuestos no entran en ese cálculo (pág. 94).
+- *Aceptación:* la de M1.4, abajo.
+
+**H-16 · Familias (M1.2.4) y proveedores (M1.2.5)**
+- *Hoy:* las listas de la ficha solo permiten elegir. En una obra nueva salen vacías y la ficha
+  no dice por qué. «Familias y subfamilias» se ve como vista pendiente.
+- *Evidencia:* [D] catálogo de familias (págs. 116 y 117) y cambio en varios recursos (pág.
+  119); proveedor en materiales (pág. 72) y «Proveedor del equipo» (pág. 78). [P] El catálogo de
+  proveedores es de NEODAPUS (DP‑12).
+- *Aceptación:* la de cada entrega en el diseño §10. Además, con una lista vacía la ficha dice
+  cómo crear el primero. Mientras no pase, ningún documento da estos catálogos por completos.
+
+**H-17 · Cantidad por expresión (M1.3)**
+- *Hoy:* no existe ni se implementó nada.
+- *Evidencia:* [D] «Edición de cantidad en base a expresión» (pág. 72): usa las variables de los
+  números generadores en fórmulas que dan la cantidad del recurso en los desgloses.
+- *Aceptación:* en un desglose, la cantidad de un material sale de una expresión con variables
+  del generador; se recalcula al cambiar la variable; un error se muestra y no deja una
+  cantidad vieja como buena; la expresión se conserva al cerrar y abrir.
+
+**H-19 · Unidad sugerida (M1.2.4)**
+- *Hoy:* la unidad de un alta empieza vacía; hay una lista de unidades usuales, igual para todas
+  las naturalezas.
+- *Evidencia:* [D] «Generalmente» jornada (jor) en mano de obra (pág. 73), (%)mo en herramienta
+  (pág. 75) y hora (hr) en equipo (pág. 77). [P] Que el programa la sugiera.
+- *Aceptación:* solo se sugieren esas tres, y solo en un alta con la unidad vacía. En las otras
+  naturalezas el manual no da una y no se sugiere nada. Se ve como sugerencia y el usuario la
+  acepta o escribe otra; nunca se guarda sola, no sustituye lo escrito y no aparece al modificar
+  ni al convertir. Aceptar sin unidad se sigue rechazando.
+
+**D-095 · Ficha de matriz (M1.3)**
+- *Hoy:* la ficha no cambia, ni su estructura ni sus campos.
+- *Evidencia que falta:* la ventana de OPUS para **modificar una matriz existente**, ya
+  analizada, con sus dos pestañas. El manual solo enseña la de inserción (págs. 81 y 82), y ahí
+  su texto y su figura se contradicen (diseño §3.3).
+- Mientras falte, **no hay autorización para cambiar el diseño**: la falta de evidencia no es
+  una respuesta.
+- *Aceptación:* con la captura, Antonio decide qué se captura en la ficha antes de que M1.3 la
+  modifique.
 
 ## M1.3 · Matrices y análisis de precios unitarios
 Motor `calc::matrix`: matrices por concepto y compartidas, básicos y
@@ -93,13 +201,31 @@ insumos, recálculo en cascada. Prueba: matrices del Mini Súper al centavo. Un
 recurso inactivo no se puede agregar a una matriz (diseño de M1.2, RN‑49).
 Antes de cambiar la ficha de matriz hace falta la captura de OPUS que aclare la
 pág. 82 (diseño de M1.2, §3.3; D‑095). Incluye la cantidad por expresión en
-materiales (manual, pág. 72; D‑096).
+materiales (manual, pág. 72; H-17, D‑096) y el tratamiento del peso en mano de obra y fletes
+(H-13). Criterios en «Pendientes registrados en M1.2.3».
 
 ## M1.4 · Mano de obra
 Motor `calc::labor`: FSR con días pagados y laborados, IMSS por clase de
 riesgo, INFONAVIT, SAR, CEAV, tablas anuales (salario mínimo, UMA);
 cuadrillas. Prueba: oficial con salario nominal $600, clase V, días 2026,
 contra Excel revisado por Antonio.
+
+Atiende H-15. Alcance necesario para el salario real, con la numeración impresa del manual:
+
+- **Orden del cálculo:** salario base nacional × FASAR = salario real (pág. 74); la fórmula de la
+  parte nacional se aplica al salario real; la parte extranjera no lleva FASAR (pág. 88); la suma
+  de las dos es el salario final.
+- **Opción «Calcular FASAR» por categoría** (págs. 74 y 88): sin ella, el factor se captura, y
+  con 1 el salario real es el base.
+- **Compuestos:** no llevan FASAR propio; suman el de sus recursos (pág. 94).
+- **Trazabilidad:** la ficha y las listas muestran por separado salario base, FASAR, salario real
+  y salario final. Cada registro del historial guarda los cuatro y los parámetros del factor.
+- **Lo ya guardado:** el salario base capturado no cambia. Los registros anteriores conservan su
+  costo final, calculado con el salario base, y se distinguen por su versión de cálculo
+  (`calc_version`). No se recalculan.
+- **Aceptación:** la prueba de arriba; categorías con FASAR calculado, capturado y en 1; una con
+  salario en dos monedas; una obra de M1.2.3 que se abre, conserva su historial y recalcula; y se
+  quitan los avisos de «salario base» de H-15.
 
 ## M1.5 · Maquinaria
 Motor `calc::equipment`: cargos fijos, consumos, operación, reserva, espera

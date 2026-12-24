@@ -1,12 +1,14 @@
 # Entrega M1.2.3 · Ficha, alta, edición, estados y eliminación segura
 
-> **Estado: abierta. Antonio aprobó la revisión funcional y documental el 24/12/2026
-> (05:13); falta su aprobación definitiva de cierre.** Diseño: `DISEÑO_M1.2.md`, revisión 2.8,
+> **Estado: abierta.** Antonio aprobó la revisión funcional y documental el 24/12/2026 (05:13) y
+> pidió después una corrección y ordenar los pendientes (05:47, §12). **Falta su revisión de ese
+> resultado, validarlo en Windows y su aprobación definitiva.** Diseño: `DISEÑO_M1.2.md`, revisión 2.9,
 > §10. Autorizada el 23/12/2026 con el cierre de M1.2.2 (D-073). Primera versión:
 > `5080561`. Corregida el 24/12/2026 con las decisiones de Antonio sobre la auditoría (§9), con los
-> pendientes P-01 a P-03 (§10) y con la revisión final (§11).
-> Código final: `c1e5617`, probado en Linux y en Windows (§5).
-> Decisiones y hallazgos sin autorizar: §11.3. Fechas y horas en UTC.
+> pendientes P-01 a P-03 (§10), con la revisión final (§11) y con el cierre de correcciones (§12).
+> Código final: `a5e5820`, probado en Linux (§5). **En Windows el último probado es `c1e5617`,
+> que no tiene esta corrección.**
+> Decisiones: §11.3. Pendientes con su etapa: §12.4. Fechas y horas en UTC.
 
 ## 1. Resultado
 
@@ -33,12 +35,12 @@ Los ocho catálogos ya se capturan y se mantienen desde el programa:
 ![Precio](capturas/47_ficha_precio.png)
 ![Eliminar](capturas/52_eliminar_recursos.png)
 
-El formato del archivo cambia: obra 5 → 6 y biblioteca 1 → 2 (§9.2).
+El formato del archivo cambia: obra 5 → 7 y biblioteca 1 → 3, en dos pasos (§9.2 y §12.2).
 
 ## 2. Criterios de aceptación (§10), prueba y resultado
 
 `domain`, `app` y `store` son los `crates/neodapus-*`. Las pruebas de `store` cierran y
-abren el archivo. El resultado de Windows es el de la corrida de §5.1.
+abren el archivo. El resultado de Linux es de `a5e5820`; el de Windows, de `c1e5617`.
 
 | Criterio | Prueba | Linux | Windows |
 |---|---|---|---|
@@ -88,26 +90,27 @@ Este es el único lugar del documento con las cifras de las pruebas.
 
 ### 5.1 Verificación final
 
-Código probado: **`c1e5617`**, el 24/12/2026. El commit que agrega este texto solo cambia
-documentos. Linux es el equipo de desarrollo; Windows es la corrida
+Código final: **`a5e5820`**, el 24/12/2026, probado en Linux en el equipo de desarrollo. El
+commit que agrega este texto solo cambia documentos. La columna de Windows es de **`c1e5617`**, el
+código anterior a la corrección de §12: la corrida
 [51516722660](https://github.com/JAAM08/NEODAPUS/actions/runs/51516722660) de GitHub Actions,
-lanzada a mano sobre `revision/m1.2.3`, sin pull request. Esa corrida repite también los
-trabajos de Linux: **4 de 4 correctos**.
+lanzada a mano sobre `revision/m1.2.3`, sin pull request (4 de 4 trabajos correctos). **`a5e5820`
+no se ha probado en Windows.**
 
-| Grupo | Linux | Windows |
+| Grupo | Linux, `a5e5820` | Windows, `c1e5617` |
 |---|---|---|
-| Formato y Clippy con `-D warnings` | Sin avisos, también con Clippy 1.100, el de la CI | No aplica: la CI los corre en Linux |
-| Suite automática (`cargo test --workspace --locked`) | **374 pasan, 0 fallan** | **374 pasan, 0 fallan** |
-| Por crate (dominio, cálculo, servicios, persistencia, escritorio) | 94, 26, 83, 144 y 27 | 94, 26, 83, 144 y 27 |
-| Recorrido de la interfaz (`--screenshot`) | **85 de 85** | **85 de 85,** con el ejecutable Release |
-| Prueba de uso (`--prueba-de-uso`) | **196 de 196** | **196 de 196,** con el ejecutable Release |
-| Mini Súper | 47 conceptos, $402,567.80, al centavo | **No se ejecutó.** Usa datos privados que no están en el repositorio |
+| Formato y Clippy con `-D warnings` | Sin avisos, con Clippy 1.100, el de la CI | No aplica: la CI los corre en Linux |
+| Suite automática (`cargo test --workspace --locked`) | **381 pasan, 0 fallan** | 374 pasan, 0 fallan |
+| Por crate (dominio, cálculo, servicios, persistencia, escritorio) | 95, 26, 83, 149 y 28 | 94, 26, 83, 144 y 27 |
+| Recorrido de la interfaz (`--screenshot`) | **86 de 86** | 85 de 85, con el ejecutable Release |
+| Prueba de uso (`--prueba-de-uso`) | **196 de 196** | 196 de 196, con el ejecutable Release |
+| Mini Súper | 47 conceptos, $402,567.80, al centavo | No se ejecutó. Usa datos privados que no están en el repositorio |
 
-- Las dos listas de comprobaciones, la del recorrido y la de uso, son iguales en los dos
-  sistemas.
+- Sobre `c1e5617`, las dos listas de comprobaciones, la del recorrido y la de uso, son iguales en
+  los dos sistemas. `a5e5820` agrega una al recorrido (§12.3).
 - Van contadas arriba las pruebas del mismo importe con otra fecha (§11.1) y las de los
   costos 0.00 heredados (§11.7).
-- La suite salta tres pruebas al correr completa, y no están entre las 374: el Mini Súper,
+- La suite salta tres pruebas al correr completa, y no están entre las 381: el Mini Súper,
   que se corre aparte; una medición de tiempos con 10,000 recursos, que no comprueba nada; y
   un proceso auxiliar que lanza otra prueba.
 - En la CI el ejecutable se prueba con OpenGL por software (Mesa), porque ese equipo no tiene
@@ -126,7 +129,8 @@ Cada renglón es del código de su commit, en Linux. Solo el último describe el
 | Revisión final (§11.1 a §11.5) | `d51e35e` | 372 | 85 de 85 | 196 de 196 | Al centavo |
 | Detalles de la auditoría (§11.6) | `8f911a7` | 372 | 85 de 85 | 196 de 196 | Al centavo |
 | Ceros heredados de M1.1 (§11.7) | `b933ac3` | 374 | 85 de 85 | 196 de 196 | Al centavo |
-| **Validación en Windows (§11.8)** | **`c1e5617`** | **374** | **85 de 85** | **196 de 196** | **Al centavo** |
+| Validación en Windows (§11.8) | `c1e5617` | 374 | 85 de 85 | 196 de 196 | Al centavo |
+| **Precisión del historial (§12)** | **`a5e5820`** | **381** | **86 de 86** | **196 de 196** | **Al centavo** |
 
 - `b5b44c2` y `ad01d3f` solo cambiaron documentos: les corresponden las cifras de
   `6abea57`.
@@ -135,7 +139,7 @@ Cada renglón es del código de su commit, en Linux. Solo el último describe el
   anteriores son los que se anotaron en su momento; no se repitieron.
 - `fc30905` solo cambió documentos: le corresponden las cifras de `d51e35e`. En `8f911a7`
   el total no sube porque se ampliaron dos pruebas que ya existían. `b9da371`, `8c64e24` y
-  `5b49b5b` también son solo de documentos.
+  `5b49b5b` también son solo de documentos, y `811d210`.
 - Desglose por crate (dominio, cálculo, servicios, persistencia, escritorio): `6abea57`
   92, 26, 83, 135 y 25; `3a52b6a` 93, 26, 83, 140 y 26.
 - **Regresión:** las pruebas con que cerraron M1.2.1 y M1.2.2 siguen todas y pasan, con
@@ -212,7 +216,8 @@ propio está en §11.3:
 
 ### 9.2 Formato del archivo
 
-Una sola migración, obra 5 → 6 y biblioteca 1 → 2 (diseño §8.5, D-085).
+Una sola migración, obra 5 → 6 y biblioteca 1 → 2 (diseño §8.5, D-085). El paso siguiente, 7 y 3,
+está en §12.2.
 
 | Caso | Prueba en `store` |
 |---|---|
@@ -355,16 +360,8 @@ por definidas.
 expresión, que el manual describe en la pág. 72 («Edición de cantidad en base a expresión»),
 se atenderá en M1.3. No se implementa ahora y el alcance de M1.2.3 no cambia.
 
-**Hallazgos de la auditoría sin autorización para corregirse.** Siguen como estaban:
-
-| Hallazgo | Qué pasa hoy |
-|---|---|
-| H-10 | Las listas no dicen qué recurso es compuesto; OPUS tiene una columna para eso |
-| H-12 | En celdas no se puede pasar un recurso a porcentual ni regresarlo: cada dato pide cambiar antes el otro. En la ficha sí se puede |
-| H-13 | El peso se captura en mano de obra y flete sin avisar que ahí no aplica |
-| H-15 | La fórmula de mano de obra usa el salario base, porque el real llega en M1.4. La lista lo advierte y la pestaña Precio no |
-| H-16 | Familia y proveedor salen vacíos en una obra nueva, sin explicar que se crean en M1.2.4 y M1.2.5 |
-| H-19 | La ficha no propone la unidad habitual de cada naturaleza |
+**Hallazgos H-10, H-12, H-13, H-15, H-16 y H-19.** No se corrigen en M1.2.3. Desde el encargo de
+las 05:47 tienen etapa y criterio: §12.4 (D-099).
 
 **Criterio propio, aplicado y sin confirmación expresa de Antonio.** No son preguntas
 nuevas; se anotan para no darlas por aprobadas. De §7: lo heredado que no se toca no estorba
@@ -382,18 +379,15 @@ Los puntos 3, 5, 7 y 8 de §7 siguen el diseño aprobado.
 | Persistencia, cierre y reapertura | Correcto, en obra y biblioteca |
 | Historial de recursos desactivados | Completo en la ficha. Con miles de registros la pestaña se vuelve lenta (§11.5) |
 | Eliminar y reactivar | Sin pérdida de información |
-| Migraciones | Sin cambios desde `6abea57`: obra 6 y biblioteca 2 |
+| Migraciones | Sin cambios desde `6abea57`: obra 6 y biblioteca 2. La 7 y la 3 llegaron después (§12.2) |
 | Decisiones anteriores | Ninguna cambió, salvo la regresión de §11.2, ya corregida |
 | Documentos | Se corrigió que el diseño decía «no queda ninguna decisión pendiente», que era cierto el 21/12/2026 y ya no |
 
 ### 11.5 Limitaciones conocidas
 
 - **Usos reales** de un recurso: hasta M1.3 el bloqueo se prueba con usos simulados.
-- **Costos con más de unas 16 cifras.** El trigger compara los costos con la precisión
-  numérica de SQLite. Dos costos que solo difieren más allá de eso, por ejemplo
-  99999.123456789012 y 99999.123456789013 con la misma fecha, son dos precios para el
-  programa y uno para el trigger. Desde NEODAPUS el recurso queda protegido; solo un borrado
-  por SQL directo lo eludiría. Corregirlo cambia el esquema, y no se hizo.
+- **Costos con más de unas 16 cifras.** Corregido (§12.1). Queda una condición: un archivo guardado
+  con un programa anterior conserva dentro la protección anterior hasta que se guarda con este.
 - **Historiales muy largos.** La ficha dibuja todos los registros: con 200 precios tarda
   unos 6 ms por cuadro y con 3,000 unos 40 ms, que ya se nota al desplazarse.
 - **Una unidad con % mal escrita que venga de un archivo anterior** impide marcar el recurso
@@ -451,6 +445,112 @@ nuevo que el del equipo de desarrollo (1.97), y pide recorrer de otra forma los 
 de la ficha (`dialogs/resource.rs`). Se cambiaron dos líneas; la ficha enseña y guarda lo
 mismo. Se repitió todo en Linux y en Windows.
 
+**Qué no cubre.** El código cambió después (§12), así que esta validación no vale para `a5e5820`.
+Hace falta otra corrida, que solo se lanza cuando Antonio la autorice.
+
 **Mensajes que no son fallas.** Al cerrar el recorrido en la pantalla virtual de Linux salen
 dos mensajes de X11 (`BadWindow`), después de terminar las comprobaciones. No salían en
 M1.2.2 ni salen en Windows. La causa no se investigó.
+
+## 12. Cierre de correcciones y pendientes (24/12/2026)
+
+Encargo de Antonio del 24/12/2026, 05:47 UTC. Punto de partida: `revision/m1.2.3` en `c1e5617`, con
+`811d210` encima, en local y solo de documentos. Código nuevo: `a5e5820`.
+
+### 12.1 Precisión del historial
+
+**La falla.** Lo que impide eliminar un recurso es haber tenido dos precios distintos (D-080 y
+D-090). El dominio los compara como `Decimal`. El trigger `resource_protect_delete` pasaba los
+costos a `REAL`, que distingue unas 16 cifras. Con 99999.123456789012 y 99999.123456789013 de la
+misma fecha, el dominio veía dos precios y el archivo uno: un `DELETE` directo eliminaba el recurso
+y su historial. Desde la ventana no pasaba, porque el dominio lo detenía antes.
+
+**La corrección** (D-097). El trigger compara la forma única del texto decimal: si es negativo, y
+sus cifras sin ceros sobrantes. «10», «10.0» y «10.00» dan lo mismo; dos números distintos nunca.
+
+| Requisito | Cómo se cumple |
+|---|---|
+| 1. Precisión exacta | Compara texto; ningún costo pasa por punto flotante |
+| 2. Importe y fecha | Costo nacional, costo extranjero y fecha, como `has_several_prices()` |
+| 3. Dos precios protegen | Cuenta los distintos; más de uno rechaza la eliminación |
+| 4. Uno solo no la impide | También si se quitó o se repuso igual |
+| 5. Escrituras equivalentes | La forma única las junta |
+| 6. Todas las conexiones | Solo usa funciones propias de SQLite. `neodapus_norm`, que ya existía, sigue haciendo que un programa ajeno no pueda borrar |
+| 7. Sin incompatibilidades de más | Una migración nueva que cambia un trigger; las publicadas quedan igual (§12.2) |
+
+La regla funcional y `has_several_prices()` no cambiaron.
+
+### 12.2 Archivos ya guardados
+
+Cada archivo lleva dentro sus triggers, y el programa exige su texto exacto al abrir. Cambiar solo
+el programa habría hecho dos cosas: rechazar como dañadas todas las obras de esquema 6 y no
+corregir ninguna. Por eso hay un paso nuevo: **obra 6 → 7 y biblioteca 2 → 3**, que sustituye ese
+trigger y no toca ninguna tabla ni dato.
+
+- Un archivo anterior se abre como siempre y abrir no lo modifica. **Recibe la protección la
+  primera vez que se guarda;** hasta entonces conserva la anterior.
+- El programa de `c1e5617` no abre un archivo ya actualizado: avisa que es de una versión más
+  reciente y no lo toca. Se comprobó con ese código, en obra y biblioteca. Los programas cerrados
+  (M1.0 a M1.2.2) ya no abrían los de esquema 6.
+
+### 12.3 Pruebas agregadas
+
+Ninguna prueba se quitó. La primera se escribió antes de corregir y fallaba.
+
+| Qué comprueba | Prueba |
+|---|---|
+| `DELETE` directo con trece historiales, entre ellos los seis casos pedidos, en obra y biblioteca, en archivos escritos completos y por cambios; lo que se rechaza no pierde nada, y el dominio contesta lo mismo | store `a_direct_delete_compares_the_prices_with_all_their_decimals` |
+| La forma única junta y separa igual que `Decimal`, con más de 600 números comparados todos contra todos | store `the_sql_form_of_a_decimal_is_the_same_only_for_the_same_number` |
+| Conexión del programa, de solo lectura, sin llaves foráneas ni triggers recursivos, y de un programa ajeno | store `every_connection_finds_the_protection` |
+| Una obra de esquema 6 y una biblioteca 2 escritas por `c1e5617`: tenían la falla, y al guardarse quedan protegidas sin que cambie un valor | store `a_file_with_the_previous_protection_receives_the_exact_one_when_saved` |
+| Actualización interrumpida y archivo alterado | store `an_update_from_schema_6_is_all_or_nothing` |
+| Los mismos casos en el dominio | domain `prices_are_compared_with_all_their_decimals` |
+| El costo final de mano de obra dice que sale del salario base, y el de las otras siete no | desktop `the_final_cost_of_labor_says_that_it_comes_from_the_base_salary`; recorrido, captura 58 |
+
+Se dañó la corrección de nueve formas, una por una, y las pruebas notaron las nueve: volver a
+`REAL`, no comparar el extranjero o la fecha, quitar ceros a los enteros, comparar el texto tal
+cual, distinguir -0 de 0, proteger con un solo precio, dejar el trigger anterior al actualizar y
+actualizar sin comprobar el archivo. También se repitió el borrado con otro programa (Python), sobre
+una obra antes y después de actualizarla.
+
+Tres pruebas anteriores esperaban los números de esquema 6 y 2 y ahora esperan los vigentes; no
+revisan menos.
+
+### 12.4 Pendientes para otras etapas
+
+Ninguno se implementó. Comportamiento, evidencia del manual, criterio y dependencias están en
+`ROADMAP_M1.md`, «Pendientes registrados en M1.2.3» (D-099).
+
+| Id | Pendiente | Etapa | De quién es la etapa |
+|---|---|---|---|
+| H-10 | Indicador de compuesto en las listas | M1.2.4 | Propuesta, por confirmar |
+| H-12 | Unidad porcentual desde la celda | M1.2.4 | Propuesta, por confirmar |
+| H-13 | Peso en mano de obra y en fletes | M1.3 | Propuesta, por confirmar |
+| H-15 | Salario real y FASAR | M1.4 | Antonio |
+| H-16 | Familias y proveedores | M1.2.4 y M1.2.5 | Antonio |
+| H-17 | Cantidad por expresión | M1.3 | Antonio (D-096) |
+| H-19 | Unidad sugerida | M1.2.4 | Propuesta, por confirmar |
+| D-095 | Captura de OPUS de una matriz existente al modificarla | M1.3 | Antonio |
+
+De H-15 sí se atendió una parte, porque el encargo pide que la interfaz no dé a entender otra cosa:
+la ficha, la prueba de fórmulas y las listas dicen que el costo final sale del salario base (D-098).
+El cálculo no cambió.
+
+![Mano de obra](capturas/58_ficha_mano_de_obra_salario_base.png)
+
+### 12.5 Decisiones que no debían cambiar
+
+| Decisión | Comprobación |
+|---|---|
+| D-093, ceros de M1.1 en $0.00 | Pasan `an_inherited_zero_cost_stays_a_zero_when_opening_editing_and_saving` y `an_inherited_zero_is_shown_as_zero`, ahora hasta el esquema 7 |
+| D-094, sin Año ni Ubicación actual | Ni la ficha ni el archivo los tienen |
+| D-095, ficha de matriz | Mismos campos y misma estructura. Los avisos nuevos solo salen en mano de obra |
+| D-096, cantidad por expresión en M1.3 | No hay nada implementado |
+
+### 12.6 Hallazgos nuevos
+
+| Id | Hallazgo | Severidad | Etapa propuesta |
+|---|---|---|---|
+| N-01 | En el explorador de vistas, la ayuda de los catálogos dice «En M1.0 solo consulta, filtro y orden», que ya no es cierto (`app/views.rs`) | Menor, solo texto | M1.2.4 |
+
+No se corrigió, porque está fuera de lo pedido.
