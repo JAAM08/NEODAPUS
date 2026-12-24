@@ -670,6 +670,44 @@ mod tests {
         assert!(matches!(&c[3], CostCell::Error(e) if e.contains("índice 4")), "{c:?}");
     }
 
+    /// D‑093: los 0.00 que trae una obra de M1.1 se ven $0.00, también después de editar
+    /// otro dato, guardar y reabrir. Nunca «por analizar» ni vacíos.
+    #[test]
+    fn an_inherited_zero_is_shown_as_zero() {
+        use neodapus_app::resources::{CellField, set_cell};
+        use neodapus_app::{ProjectStore, Session};
+        use neodapus_store::SqliteStore;
+        let data = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../neodapus-store/tests/datos");
+        let dir = std::env::temp_dir().join(format!("neodapus-ceros-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for version in 1..=4 {
+            let path = dir.join(format!("{version}.neodapus"));
+            std::fs::copy(data.join(format!("esquema-{version}.neodapus")), &path).unwrap();
+            // Tres equipos, dos auxiliares, un equipo más y un material, escritos en cero.
+            let shown = |s: &Session| {
+                for id in [15, 16, 17, 18, 19, 28, 30].map(neodapus_domain::ResourceId) {
+                    let r = s.doc().catalog.resources.get(id).unwrap();
+                    for c in [CatalogColumn::NationalCost, CatalogColumn::BaseCost, CatalogColumn::FinalCost] {
+                        let cell = cost_cell(r, s.costs(), &s.doc().catalog.currencies, c, 2);
+                        assert_eq!(cell, CostCell::Amount("$0.00".into()), "esquema {version}: {id:?} {c:?}");
+                    }
+                }
+            };
+            let mut s = Session::open(&SqliteStore, &path).unwrap();
+            shown(&s);
+            let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 24).unwrap();
+            for id in [15, 18].map(neodapus_domain::ResourceId) {
+                let edit = set_cell(&s.doc().catalog, id, CellField::Description, "Otra", chrono::Utc::now(), today);
+                s.execute(edit.unwrap().unwrap()).unwrap();
+            }
+            shown(&s);
+            s.save(&SqliteStore).unwrap();
+            shown(&Session::from_document(SqliteStore.load(&path).unwrap(), None));
+            std::fs::remove_file(&path).unwrap();
+        }
+        std::fs::remove_dir(&dir).unwrap();
+    }
+
     /// P‑01: sin capturar, cero y otro importe se ven distinto en las ocho
     /// naturalezas y en las cuatro columnas.
     #[test]

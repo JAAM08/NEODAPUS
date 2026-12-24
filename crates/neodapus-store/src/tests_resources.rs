@@ -350,6 +350,62 @@ fn undo_works_the_same_before_and_after_saving_and_the_file_keeps_what_happened(
     let _ = reopen(&mut s, &path2);
 }
 
+/// Compatibilidad con archivos heredados (D‑093): un 0.00 de una obra anterior se queda
+/// como estaba al abrir, editar otros datos, guardar y reabrir. No pasa a vacío.
+#[test]
+fn an_inherited_zero_cost_stays_a_zero_when_opening_editing_and_saving() {
+    let zeros = |s: &Session, when: &str| {
+        for r in s.doc().catalog.resources.all() {
+            let price = r.price.unwrap_or_else(|| panic!("{when}: {} se quedó sin costo", r.code));
+            assert_eq!((price.national, price.foreign), (Some(Money::ZERO), None), "{when}: {}", r.code);
+            let [h] = s.doc().catalog.prices.of(r.id).unwrap().records() else { panic!("{when}: {}", r.code) };
+            assert_eq!((h.origin, h.captured()), (PriceChange::Migration, r.price), "{when}: {}", r.code);
+            assert_eq!(s.costs().get(r.id).unwrap().final_cost, Ok(Money::ZERO), "{when}: {}", r.code);
+        }
+    };
+    // El texto exacto del archivo, no solo su valor.
+    let written = |path: &Path, column: &str| -> Vec<String> {
+        let c = conn(path);
+        let mut q = c.prepare(&format!("SELECT DISTINCT {column} FROM resource")).unwrap();
+        q.query_map([], |r| r.get::<_, Option<String>>(0)).unwrap().map(|t| t.unwrap().unwrap_or_default()).collect()
+    };
+    for version in 1..=4 {
+        let dir = tempfile::tempdir().unwrap();
+        let (path, _) = fixture(dir.path(), version);
+        conn(&path).execute("UPDATE resource SET cost = '0.00'", []).unwrap();
+        // Las obras de prueba no traen matrices: una de sus filas pasa a serlo.
+        conn(&path).execute("UPDATE resource SET kind = 'matriz' WHERE id = 1", []).unwrap();
+        let mut s = Session::open(&SqliteStore, &path).unwrap();
+        let all = s.doc().catalog.resources.all().to_vec();
+        assert!(K::ALL.iter().all(|k| all.iter().any(|r| r.kind == *k)), "las ocho naturalezas");
+        zeros(&s, "al abrir");
+        assert_eq!(written(&path, "cost"), ["0.00"], "abrir no toca el archivo");
+        // Se edita antes de guardar por primera vez y otra vez con el archivo ya actualizado.
+        for turn in ["primera", "segunda"] {
+            for r in &all {
+                cell(&mut s, r.id, CellField::Description, &format!("{turn} edición")).unwrap();
+                let mut f = ResourceForm::for_edit(get(&s, r.id).unwrap());
+                assert_eq!(f.national, "0", "la ficha lo enseña");
+                f.specs = format!("{turn} nota");
+                accept(&mut s, &f).unwrap();
+            }
+            zeros(&s, "al editar");
+            s = reopen(&mut s, &path);
+            zeros(&s, "al reabrir");
+            assert_eq!(written(&path, "cost_national"), ["0.00"], "esquema {version}: {turn}");
+        }
+        // Tampoco lo cambian desactivar, reactivar ni deshacer.
+        let ids: Vec<_> = all.iter().map(|r| r.id).collect();
+        for on in [false, true] {
+            s.execute(set_active(&s.doc().catalog, &ids, on, at(6)).unwrap()).unwrap();
+        }
+        s.undo().unwrap();
+        s = reopen(&mut s, &path);
+        zeros(&s, "inactivos");
+        assert_eq!(written(&path, "cost_national"), ["0.00"], "esquema {version}");
+    }
+}
+
 #[test]
 fn undoing_a_saved_rename_of_an_inherited_repetition_asks_for_another_code() {
     let dir = tempfile::tempdir().unwrap();
