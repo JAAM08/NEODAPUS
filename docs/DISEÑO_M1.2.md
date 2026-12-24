@@ -5,12 +5,13 @@
 > curso: M1.2.1 y M1.2.2 cerradas y M1.2.3 abierta (`ROADMAP_M1.md`). Esquema vigente: obra 7 y
 > biblioteca 3 (§8.5).
 >
-> Revisión 2.10 (coherencia del documento, sin cambiar ninguna regla) · 24/12/2026. La 2.9 es la
+> Revisión 2.11 (cita de la clave única) · 24/12/2026. La 2.10 fue de coherencia del documento. Ninguna
+> de las dos cambia una regla. La 2.9 es la
 > de la protección del historial con todos los decimales y los pendientes con su etapa. La 2.8 definió los costos en 0.00 heredados de M1.1, Año y Ubicación actual, y
 > la ficha de matriz hasta M1.3. La 2.7 precisó que el mismo importe con otra fecha es
 > otro precio. La 2.6 comprobó las citas en el PDF original y precisó el costo
 > cero y las unidades porcentuales. La 2.5 es la de las correcciones de la
-> auditoría de M1.2.3. Las seis son del 24/12/2026.
+> auditoría de M1.2.3. Las siete son del 24/12/2026.
 > El análisis partió de `main` en `89ad60d`, sobre el cierre de M1.1 (`e7ff9b7`, bitácora D-050),
 > con la obra en esquema 4. Donde el texto dice «hoy» sin otra fecha, habla de ese momento.
 
@@ -30,6 +31,7 @@
 | 2.8 | 24/12/2026 | Antonio define las tres decisiones que quedaban de M1.2.3 (bitácora D‑093 a D‑095). Los costos en 0.00 de obras de M1.1 se muestran $0.00 y se conservan (RN‑08b). Año del equipo pasa a M1.5 y Ubicación actual queda fuera del alcance (Anexo B). La ficha de matriz no cambia hasta M1.3; falta como evidencia una captura de OPUS (§3.3). La cantidad por expresión de la pág. 72 se asigna a M1.3 (§2.2, D‑096) |
 | 2.9 | 24/12/2026 | El trigger `resource_protect_delete` compara los costos con todos sus decimales, igual que el dominio (§8.4.5, D‑097). Obra 6 → 7 y biblioteca 2 → 3, con las migraciones publicadas intactas (§8.5); Antonio decidió conservar esta segunda migración (D‑100). Los hallazgos de la auditoría que se atienden después tienen etapa, evidencia y criterio en `ROADMAP_M1.md` (§2.2, §10, D‑099). La ficha de matriz **no cambia** |
 | 2.10 | 24/12/2026 | Coherencia, sin cambiar reglas: el encabezado dice el estado y el esquema vigentes; §1 y DP‑15 dicen que protege haber tenido más de un precio, como RN‑44; los avisos de §7.7 hablan de usted, como el programa; y las notas de la revisión 2.6 en el Anexo C pasan de C30 a C33 a C34 a C37, porque la bitácora ya usaba C30 a C32 para tres correcciones de M1.2.1 |
+| 2.11 | 24/12/2026 | La clave única sí está en el manual: la pág. 253 dice que «las claves de los recursos son únicas dentro de los catálogos». T10 decía lo contrario (hallazgo F-26, Anexo C, C38). La regla no cambia: hay un catálogo por naturaleza y la clave es única en cada uno (RN‑03, DP‑4). El aviso de §7.7 al abrir una biblioteca como obra dice lo que se puede hacer hoy |
 
 ## Índice
 
@@ -853,7 +855,9 @@ Todas [P] salvo marca distinta. Las que vienen de un dictamen llevan [A].
   sin caracteres de formato invisibles (U+200B a U+200F, U+2028 a U+202E,
   U+2060 a U+206F, U+FEFF) y sin caracteres de uso privado (U+E000 a U+F8FF;
   el programa reserva U+E000 para las claves temporales del guardado, §8.4.6).
-- **RN‑03** La clave es **única dentro de cada naturaleza** [A DP‑4]. La
+- **RN‑03** La clave es **única dentro de cada naturaleza** [A DP‑4]. El manual dice
+  que las claves «son únicas dentro de los catálogos» [D p. 253] y hay un catálogo por
+  naturaleza [D p. 60]; que el ámbito sea la naturaleza se deduce de los dos [R]. La
   misma clave puede existir en naturalezas distintas: material `001`, mano de
   obra `001` y equipo `001` son tres recursos válidos y distintos. La comparación
   usa la **clave normalizada** `code_norm = norm_v1(code)` (§8.4.2): sin
@@ -1421,7 +1425,7 @@ Enter transfiere los marcados; Esc cierra; Alt+1 a Alt+4 cambian el campo.
 
 ```mermaid
 flowchart TD
-    A[Datos de la obra › Monedas] --> B[Moneda de la obra, nacional, extranjera: código, nombre, símbolo, abreviatura, fracción]
+    A[Parámetros del proyecto › Monedas] --> B[Moneda de la obra, nacional, extranjera: código, nombre, símbolo, abreviatura, fracción]
     B --> C[TC_N y TC_E: unidades de esa moneda por 1 de la obra]
     C --> D[Vista previa: 3 recursos de ejemplo de la obra con su costo base antes y después]
     D -->|Aceptar| E[Comando: parámetros + recálculo de los costos derivados, sin registros de historial]
@@ -1643,7 +1647,8 @@ Aceptar y nuevo (Ctrl+Enter). Errores junto al campo y en lenguaje claro
   ligas siguen y se marcan «biblioteca no disponible»; la obra funciona igual.
 - Biblioteca de una versión futura: se abre solo en lectura con aviso.
 - Archivo del tipo equivocado: «Este archivo es una biblioteca de NEODAPUS.
-  Ábrala desde Insumos › Biblioteca.» (y al revés).
+  Ábrala desde Insumos › Biblioteca.» (y al revés). Ese menú llega en M1.2.6; hasta
+  entonces el aviso dice que esta versión todavía no abre bibliotecas.
 - Error de fórmula: celda «Error» con el motivo en la información emergente y
   en el panel de validación.
 - Carga: la búsqueda en una fuente grande muestra avance, se cancela con Esc y
@@ -3108,7 +3113,7 @@ impresa (PDF = impresa + 2, comprobado en el PDF original).
 | T07 | Conceptos de referencia | 81 (83), 146–147 (148–149) | Matrices y catálogo de referencia | Matrices reutilizables desde la biblioteca (M1.3) | La biblioteca admite matrices | R + A |
 | T08 | Recursos porcentuales | 95 (97), 75 (77) | `(%)mo` `(%)m` `(%)e` `(%)he` | `percent_base`; una unidad con % es una de las cuatro (RN‑11) | Compuesto porcentual rechazado; «(%)mat» rechazada | D + P |
 | T09 | Campos comunes | 71–86 (73–88) | Clave, tipo, compuesto, unidad, fecha, clave de usuario, familias, costos, descripción, datos adicionales | Anexo B | Ida y vuelta de cada campo | D |
-| T10 | Clave única | 55 (57), 118–119 (120–121) | Búsqueda por clave; no dice que sea única | **Única por naturaleza**, con `norm_v1` | `001` en tres naturalezas válido; repetida en una, con espacios o con acento distinto, rechazada | R + A |
+| T10 | Clave única | 253 (255), 55 (57), 118–119 (120–121) | «Las claves de los recursos son únicas dentro de los catálogos» (pág. 253); búsqueda por clave | **Única por naturaleza**, porque hay un catálogo por cada una, con `norm_v1` | `001` en tres naturalezas válido; repetida en una, con espacios o con acento distinto, rechazada | D + R + A |
 | T11 | Repeticiones heredadas | — | — | Abren como advertencia; solo la migración las marca; ancla protegida y promovida | Migración sin fallar; no se crean nuevas; promoción del ancla | P + A |
 | T12 | Tres monedas | 46–48 (48–50), 237 (239) | Obra, nacional, extranjera; nombre, símbolo, abreviatura, fracción | `currency` con roles | Configuración guardada y validada | D + A |
 | T13 | Dirección del tipo de cambio | 47–48 (49–50), 237 (239) | Unidades de esa moneda por 1 de la obra | `B_N = C_N/TC_N`, `B_E = C_E/TC_E` | Caso donde multiplicar falla | D + A |
@@ -3388,3 +3393,9 @@ Revisión 2.6 (comparación de las citas con el PDF original). C30 a C32 son de 
 | C35 | §3.5 decía que las pantallas no muestran el orden del cálculo | El diagrama de la pág. 237 sí lo muestra y coincide con RN‑15 |
 | C36 | «Nunca [D p. 75]» para la herramienta compuesta, subtipo obligatorio como [D] y proveedor en Trabajos con cita del manual | Son reglas de NEODAPUS [P]; el manual dice «(Sin efecto)» (pág. 75), no dice que el subtipo sea obligatorio y no pone proveedor en Trabajos (págs. 85 y 86) |
 | C37 | Citas que apuntaban a otra página: alta por clave (54 por 55), parámetros y resultados de F5 (64 por 65), decimales (44 por 45), definiciones de costos y fórmulas (238 por 239), costo final (71 por 72), nombre de las monedas (240 por 241) | Corregidas en todo el documento |
+
+Revisión 2.11 (auditoría final de M1.2.3):
+
+| # | Contradicción o error | Resolución |
+|---|---|---|
+| C38 | T10 decía que el manual «no dice que sea única» la clave | La pág. 253, sobre copiar un recurso, sí lo dice. Se agrega a T10 y a RN‑03; la regla ya era esa |

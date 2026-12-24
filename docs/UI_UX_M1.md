@@ -655,7 +655,7 @@ definir con Antonio.
 | Ctrl+A | Seleccionar todo lo visible |
 | F7 / F8 | Explorador / panel contextual |
 | Ctrl+F1 | Contraer la cinta |
-| F1 | Lista de atajos |
+| F1 | Abrir o cerrar la lista de atajos (también se cierra con Esc) |
 | Previstos | F5 buscar recurso (M1.2) · F9 recalcular (M1.3) · Ctrl+E generadores (M1.9) |
 
 ## 13. Estados vacíos, errores y mensajes
@@ -737,7 +737,7 @@ Capturas 24 a 38 en `docs/capturas`.
 
 ## 17. Lo que agregó M1.2.2 (23/12/2026)
 
-- **Datos de la obra › Monedas:** reemplaza el campo «Tipo de cambio» (DP‑18).
+- **Parámetros del proyecto › Configuración › Monedas:** reemplaza el campo «Tipo de cambio» (DP‑18).
   Cada moneda lleva código, nombre, símbolo, abreviatura, fracción y factor. El
   de una moneda igual a la de la obra es 1 y no se edita. Al cambiar un código se
   proponen los demás textos (pesos, dólares, euros) y se vacía el factor, porque
@@ -796,4 +796,13 @@ Capturas 40 a 44 en `docs/capturas`.
 | Activar o desactivar | Ctrl+Mayús+D |
 | Eliminar o desactivar | Supr |
 
-Capturas 46 a 58 en `docs/capturas`.
+Con los hallazgos de las auditorías (24/12/2026, bitácora D-102 a D-107):
+
+- Supr, Ctrl+Mayús+D, F2 y la ficha solo alcanzan recursos que están a la vista. Los
+  seleccionados que oculta el filtro o un grupo contraído se dejan fuera, con un aviso.
+- Ctrl+S acepta primero la celda abierta. Si su valor no es válido, no guarda.
+- La cinta mide lo mismo en todas las vistas, para que el Explorador no se mueva al
+  abrir una: el doble clic abre la misma vista que un clic.
+- Vista › Columnas está apagado en los catálogos hasta M1.2.4.
+
+Capturas 46 a 59 en `docs/capturas`.

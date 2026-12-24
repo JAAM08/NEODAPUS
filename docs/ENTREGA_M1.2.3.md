@@ -557,3 +557,24 @@ El cálculo no cambió.
 | Id | Hallazgo | Severidad | Estado |
 |---|---|---|---|
 | N-01 | En el explorador de vistas, la ayuda de los catálogos dice «En M1.0 solo consulta, filtro y orden», que ya no es cierto (`app/views.rs`) | Menor, solo texto | Corregido en la auditoría final (D-101) |
+
+## 13. Auditoría final (24/12/2026)
+
+Encargo de Antonio del 24/12/2026, 14:23 UTC. El informe completo, con el dictamen, está en
+[`CIERRE_M1.2.3.md`](CIERRE_M1.2.3.md). Aquí solo queda lo que cambió en el programa.
+
+| Id | Qué cambió | Autorización | Bitácora |
+|---|---|---|---|
+| N-01 | La ayuda de las vistas dice lo que el programa hace hoy | 14:23, sección 2 | D-101 |
+| F-01 | Ctrl+Z en una celda, ficha, nota o fórmula ya no trae el texto de otra | 14:33 | D-102 |
+| F-02 | Guardar y cerrar toman en cuenta la celda abierta | 14:33 | D-103 |
+| F-03 | Las acciones solo alcanzan recursos a la vista | 14:33 | D-104 |
+| F-04 y F-06 | Lista de atajos completa en pantallas bajas; avisos con menús que existen | 14:33 | D-106 |
+| F-05 | Los importes se muestran con el criterio de redondeo de la obra | 14:33 | D-105 |
+| F-24 y F-25 | El doble clic en el Explorador abre la vista elegida; Vista › Columnas se apaga en los catálogos | 14:54 | D-107 |
+| T-01 | Prueba del mismo importe que pasa de costo nacional a extranjero | 14:54 | |
+
+F-01, F-02 y F-05 también corrigen la hoja de presupuesto de M1.1. El formato del archivo, los
+cálculos y la ficha de matriz no cambiaron.
+
+![Atajos](capturas/59_atajos_1366x768.png)
