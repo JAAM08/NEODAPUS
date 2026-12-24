@@ -19,11 +19,15 @@ use crate::conflict;
 use crate::connection::{copy, open_for_reading, open_in_memory, open_rw};
 use crate::migrations::{Unstated, Upgrade, catalog_since, current_version, latest_version, migrate};
 use crate::nodes::{Tree, TreeWriter, read_tree};
-use crate::settings::{read_info_extra, read_sheet, read_versions, write_info_extra, write_sheet, write_version};
+use crate::settings::{
+    read_info_extra, read_resource_columns, read_sheet, read_versions, write_info_extra, write_resource_columns,
+    write_sheet, write_version,
+};
 
 /// Tablas propias de la obra (sin las del catálogo ni `app_meta`), en el orden en
 /// que se vacían respetando llaves foráneas.
-const PROJECT_TABLES: [&str; 14] = [
+const PROJECT_TABLES: [&str; 15] = [
+    "resource_column",
     "node_value",
     "version_node_value",
     "version_node",
@@ -158,6 +162,7 @@ impl SqliteStore {
         let mut rows = Self::write_info(tx, &doc.info)?;
         rows += write_info_extra(tx, &doc.info)?;
         rows += write_sheet(tx, &doc.sheet)?;
+        rows += write_resource_columns(tx, &doc.resource_columns)?;
         rows += TreeWriter::new(tx, Tree::Working)?.insert_all(&doc.budget)?;
         for (i, v) in doc.versions.all().iter().enumerate() {
             rows += write_version(tx, v, i)?;
@@ -466,7 +471,8 @@ impl SqliteStore {
         if problems.iter().any(|p| p.contains("logotipo") || p.contains("división")) {
             return Err(StoreFailure(format!("datos de la obra inválidos: {}", problems.join(" "))));
         }
-        Ok(ProjectDocument { info, budget, catalog, sheet, versions })
+        let resource_columns = read_resource_columns(conn)?;
+        Ok(ProjectDocument { info, budget, catalog, sheet, versions, resource_columns })
     }
 }
 

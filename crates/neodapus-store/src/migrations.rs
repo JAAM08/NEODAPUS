@@ -310,6 +310,22 @@ UPDATE version_node SET quantity_set = 1 WHERE kind = 'agrupador' AND CAST(quant
         code: Some(|tx, up| catalog_2(tx, up, FileKind::Project)),
     },
     Migration { version: 7, description: CATALOG_3, sql: "", code: Some(|tx, _| catalog_3(tx, FileKind::Project)) },
+    Migration {
+        version: 8,
+        description: "M1.2.4: columnas de cada lista de recursos",
+        // Sin renglones, la lista usa las columnas iniciales (bitácora D-114).
+        sql: r#"
+CREATE TABLE resource_column (
+    list       TEXT NOT NULL,
+    sort_index INTEGER NOT NULL CHECK (sort_index >= 0),
+    key        TEXT NOT NULL,
+    visible    INTEGER NOT NULL CHECK (visible IN (0, 1)),
+    width      INTEGER,
+    PRIMARY KEY (list, key)
+);
+"#,
+        code: None,
+    },
 ];
 
 /// Esquema de la biblioteca de referencia (`.neodapuslib`).
@@ -703,7 +719,8 @@ mod tests {
 
     #[test]
     fn migrate_is_idempotent() {
-        for (kind, versions) in [(FileKind::Project, vec![1, 2, 3, 4, 5, 6, 7]), (FileKind::Library, vec![1, 2, 3])] {
+        for (kind, versions) in [(FileKind::Project, vec![1, 2, 3, 4, 5, 6, 7, 8]), (FileKind::Library, vec![1, 2, 3])]
+        {
             let mut c = open_in_memory().unwrap();
             let tx = c.transaction().unwrap();
             assert_eq!(migrate(&tx, kind, &mut Upgrade::default()).unwrap(), versions);

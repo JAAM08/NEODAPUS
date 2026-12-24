@@ -4,6 +4,8 @@
 //! posiciones del texto plegado coinciden con las del original y un reemplazo
 //! puede hacerse sobre el texto original sin perder lo que no coincide.
 
+use std::cmp::Ordering;
+
 /// Pliega un carácter: minúscula y sin acento. Siempre devuelve un solo
 /// carácter (si la minúscula tiene varios, se conserva el original).
 pub fn fold_char(c: char) -> char {
@@ -25,6 +27,40 @@ pub fn fold_char(c: char) -> char {
 /// Pliega un texto completo.
 pub fn fold(s: &str) -> String {
     s.chars().map(fold_char).collect()
+}
+
+/// Compara como leería una persona: sin mayúsculas ni acentos, y MAT-2 antes que MAT-10
+/// (F‑07). La ñ va después de la n. Dos textos distintos nunca son iguales.
+pub fn natural_cmp(a: &str, b: &str) -> Ordering {
+    let (x, y) = (fold(a.trim()), fold(b.trim()));
+    let (mut p, mut q) = (x.chars().peekable(), y.chars().peekable());
+    let digits = |it: &mut std::iter::Peekable<std::str::Chars<'_>>| {
+        let mut run = String::new();
+        while let Some(c) = it.next_if(char::is_ascii_digit) {
+            run.push(c);
+        }
+        run.trim_start_matches('0').to_string()
+    };
+    let letter = |c: char| if c == 'ñ' { ('n', 1) } else { (c, 0) };
+    loop {
+        let o = match (p.peek().copied(), q.peek().copied()) {
+            (None, None) => return a.cmp(b),
+            (None, Some(_)) => Ordering::Less,
+            (Some(_), None) => Ordering::Greater,
+            (Some(c), Some(d)) if c.is_ascii_digit() && d.is_ascii_digit() => {
+                let (m, n) = (digits(&mut p), digits(&mut q));
+                m.len().cmp(&n.len()).then_with(|| m.cmp(&n))
+            }
+            (Some(c), Some(d)) => {
+                p.next();
+                q.next();
+                letter(c).cmp(&letter(d))
+            }
+        };
+        if o != Ordering::Equal {
+            return o;
+        }
+    }
 }
 
 /// Opciones de búsqueda.

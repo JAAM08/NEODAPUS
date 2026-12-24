@@ -15,6 +15,7 @@
 pub mod budget;
 pub mod catalog;
 pub mod check;
+pub mod columns;
 pub mod currency;
 pub mod error;
 pub mod family;
@@ -34,9 +35,10 @@ pub use budget::{
     Budget, BudgetNode, MAX_ID, NodeField, NodeId, NodeKind, NodeValue, PriceOrigin, RemovedSubtree, check_id,
 };
 pub use catalog::{
-    Catalog, FileKind, LibraryInfo, MergeRecord, MergeSource, PriceBook, PriceMeta, RelatedInfo, ResourceField,
-    ResourceFieldKind, ResourceState, Returned,
+    Catalog, FileKind, LibraryInfo, MergeRecord, MergeSource, PriceBook, PriceMeta, RelatedInfo, ResourceFamily,
+    ResourceField, ResourceFieldKind, ResourceState, Returned,
 };
+pub use columns::{ResourceColumn, ResourceColumnSpec, ResourceColumns, ResourceList, check_columns, compound_sign};
 pub use currency::{CostFormulaSet, CostPart, Currency, CurrencyRole, CurrencySet, initial_currency_code};
 pub use error::DomainError;
 pub use family::{Family, FamilyTree};

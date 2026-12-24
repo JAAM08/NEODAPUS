@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use neodapus_calc::{BudgetTotals, CostTable, CustomValues, costing};
 use neodapus_domain::{ProjectInfo, ResourceId};
@@ -36,6 +37,9 @@ pub struct Session {
     /// La apertura agregó algo que todavía no está en el archivo: una corrección del
     /// historial (RN‑19) o la moneda que faltaba (D-072).
     corrected: bool,
+    /// Cambia cada vez que cambia la obra y no se repite entre sesiones: con esto la
+    /// interfaz sabe si lo que calculó sigue vigente.
+    revision: u64,
     /// Dónde se usa cada recurso. En M1.2 no hay usos reales (§9.4).
     usage: Arc<dyn UsageSource>,
 }
@@ -59,6 +63,7 @@ impl Session {
             last_save: None,
             notices: Vec::new(),
             corrected: false,
+            revision: 0,
             usage: Arc::new(NoUsage),
         };
         s.refresh();
@@ -199,6 +204,8 @@ impl Session {
     /// Recalcula totales y validaciones. Es barato para presupuestos de miles de
     /// conceptos; en M1.3 se hará incremental cuando existan matrices.
     fn refresh(&mut self) {
+        static REVISIONS: AtomicU64 = AtomicU64::new(1);
+        self.revision = REVISIONS.fetch_add(1, Ordering::Relaxed);
         self.totals = BudgetTotals::compute(&self.doc.budget, &self.doc.info.rounding);
         self.custom = CustomValues::compute(&self.doc.budget, &self.doc.sheet, &self.totals, &self.doc.info.rounding);
         self.costs = CostTable::compute(&self.doc.catalog, self.doc.info.rounding.strategy);
@@ -222,6 +229,10 @@ impl Session {
 
     pub fn doc(&self) -> &ProjectDocument {
         &self.doc
+    }
+    /// Cambia con cada modificación de la obra.
+    pub fn revision(&self) -> u64 {
+        self.revision
     }
     pub fn history(&self) -> &History {
         &self.history

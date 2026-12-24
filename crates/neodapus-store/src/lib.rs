@@ -52,6 +52,8 @@ mod tests_audit;
 #[cfg(test)]
 mod tests_catalog2;
 #[cfg(test)]
+mod tests_columns;
+#[cfg(test)]
 mod tests_conflict;
 #[cfg(test)]
 mod tests_costs;

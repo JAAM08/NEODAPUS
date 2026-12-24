@@ -43,6 +43,9 @@ fn shared_file() -> (tempfile::TempDir, PathBuf) {
     let ProjectDocument { info, catalog, .. } = project(rich_catalog(FileKind::Project));
     let mut doc = ProjectDocument { catalog, ..rich_document() };
     doc.info.financial = info.financial;
+    let labor = ResourceList::Kind(ResourceKind::Labor);
+    let columns = ResourceColumns::initial(labor).into_iter().rev().collect();
+    doc.resource_columns.set(labor, columns).unwrap();
     SqliteStore.save(&path, &doc).unwrap();
     tamper(&path, "UPDATE resource SET cost_national = '1.25' WHERE code = 'L-AUX'");
     (dir, path)
@@ -503,6 +506,16 @@ fn any_change_outside_the_catalog_by_another_session_is_kept() {
                 done(d.versions.remove(id).unwrap())
             }),
             "versiones del presupuesto: 1 baja)",
+        ),
+        (
+            "columnas de un catálogo",
+            Box::new(|d| {
+                let list = ResourceList::Kind(ResourceKind::Material);
+                let mut columns = d.resource_columns.of(list);
+                columns[0].width = Some(50);
+                done(d.resource_columns.set(list, columns).unwrap())
+            }),
+            "(columnas de los catálogos)",
         ),
         ("nombre de la obra", Box::new(|d| d.info.name = "De B".into()), info),
         ("cliente", Box::new(|d| d.info.client.phone = "1".into()), info),

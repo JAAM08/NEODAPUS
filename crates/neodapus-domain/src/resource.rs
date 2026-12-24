@@ -993,6 +993,13 @@ impl ResourceCatalog {
         }
     }
 
+    /// Cambia la familia; que exista lo comprueba `Catalog`.
+    pub(crate) fn set_family(&mut self, id: ResourceId, family: Option<u64>, updated: Option<DateTime<Utc>>) {
+        if let Some(i) = self.position(id) {
+            (self.items[i].family, self.items[i].updated) = (family, updated);
+        }
+    }
+
     /// `true` si es una repetición heredada (RN‑04).
     pub fn is_legacy_duplicate(&self, id: ResourceId) -> bool {
         self.legacy.contains(&id)

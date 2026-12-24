@@ -87,6 +87,26 @@ impl FamilyTree {
         self.0.replace(f)
     }
 
+    /// Deja una familia como estaba (deshacer), sin exigir el largo de una captura: puede
+    /// venir de una obra anterior. Devuelve la que hubiera con ese identificador.
+    pub fn put_back(&mut self, f: Family) -> Result<Option<Family>, DomainError> {
+        self.check_place(&f)?;
+        self.0.put_back(f)
+    }
+
+    /// Subfamilias de una familia, o las familias si no se da ninguna, en orden alfabético.
+    pub fn children(&self, parent: Option<u64>) -> Vec<&Family> {
+        let mut v: Vec<&Family> = self.all().iter().filter(|f| f.parent == parent).collect();
+        v.sort_by(|a, b| crate::text::natural_cmp(&a.name, &b.name));
+        v
+    }
+
+    /// La hermana con ese nombre, sin distinguir mayúsculas ni acentos.
+    pub fn find(&self, parent: Option<u64>, name: &str) -> Option<u64> {
+        let norm = norm_v1(name);
+        self.all().iter().find(|f| f.parent == parent && f.name_norm() == norm).map(|f| f.id)
+    }
+
     pub fn remove(&mut self, id: u64) -> Result<Family, DomainError> {
         if self.all().iter().any(|f| f.parent == Some(id)) {
             return Err(DomainError::InvalidValue { field: "familia", reason: "tiene subfamilias".into() });

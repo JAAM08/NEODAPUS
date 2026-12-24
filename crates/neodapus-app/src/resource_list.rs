@@ -1,0 +1,701 @@
+//! Lo que enseña una lista de recursos: búsqueda, filtros, orden y grupos. Es puro: no
+//! dibuja nada y no cambia la obra. Lo usan los ocho catálogos, «Todos los insumos» y
+//! «Familias y subfamilias».
+
+use std::cmp::Ordering;
+use std::collections::{BTreeMap, BTreeSet};
+
+use chrono::NaiveDate;
+use neodapus_calc::CostTable;
+use neodapus_domain::text::{fold, natural_cmp};
+use neodapus_domain::{
+    Catalog, Resource, ResourceColumn, ResourceId, ResourceKind, ResourceList, ResourceStatus, compound_sign,
+};
+
+use crate::filters::{CellValue, FilterOp, ListFilter};
+use crate::search::matches;
+
+/// Qué recursos se ven según su estado.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum StatusFilter {
+    #[default]
+    All,
+    Active,
+    Inactive,
+}
+
+impl StatusFilter {
+    pub const ALL: [StatusFilter; 3] = [Self::All, Self::Active, Self::Inactive];
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::All => "Todos los estados",
+            Self::Active => "Solo activos",
+            Self::Inactive => "Solo inactivos",
+        }
+    }
+    pub fn accepts(self, status: ResourceStatus) -> bool {
+        match self {
+            Self::All => true,
+            Self::Active => status == ResourceStatus::Active,
+            Self::Inactive => status == ResourceStatus::Inactive,
+        }
+    }
+}
+
+/// Qué familia se ve.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum FamilyFilter {
+    #[default]
+    All,
+    /// Los que no tienen familia.
+    None,
+    /// Una familia con sus subfamilias.
+    Family(u64),
+    /// Solo lo que está directamente en la familia, sin subfamilia.
+    OnlyFamily(u64),
+    Subfamily(u64),
+}
+
+impl FamilyFilter {
+    pub fn accepts(self, catalog: &Catalog, family: Option<u64>) -> bool {
+        match self {
+            Self::All => true,
+            Self::None => family.is_none(),
+            Self::OnlyFamily(id) | Self::Subfamily(id) => family == Some(id),
+            Self::Family(id) => {
+                family == Some(id) || family.and_then(|f| catalog.families.get(f)).is_some_and(|f| f.parent == Some(id))
+            }
+        }
+    }
+}
+
+/// Búsqueda en la vista (manual, pág. 66): en todas las columnas de texto o en una, y al
+/// inicio o en cualquier lugar.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ViewSearch {
+    pub text: String,
+    pub column: Option<ResourceColumn>,
+    pub at_start: bool,
+}
+
+/// Por qué se agrupa (manual, págs. 66 y 67). Por proveedor llega en M1.2.5.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum GroupBy {
+    Kind,
+    Family,
+    Subfamily,
+}
+
+impl GroupBy {
+    pub const ALL: [GroupBy; 3] = [Self::Kind, Self::Family, Self::Subfamily];
+
+    pub fn column(self) -> ResourceColumn {
+        match self {
+            Self::Kind => ResourceColumn::Kind,
+            Self::Family => ResourceColumn::Family,
+            Self::Subfamily => ResourceColumn::Subfamily,
+        }
+    }
+    pub fn from_column(c: ResourceColumn) -> Option<Self> {
+        Self::ALL.into_iter().find(|g| g.column() == c)
+    }
+    pub fn label(self) -> &'static str {
+        self.column().label()
+    }
+    /// En un catálogo la naturaleza es siempre la misma.
+    pub fn applies_to(self, list: ResourceList) -> bool {
+        self != Self::Kind || list == ResourceList::All
+    }
+}
+
+/// Todo lo que decide qué se ve y en qué orden.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ListQuery {
+    pub search: ViewSearch,
+    pub status: StatusFilter,
+    /// Naturaleza (solo en listas con varias).
+    pub kind: Option<ResourceKind>,
+    pub family: FamilyFilter,
+    pub filters: Vec<ListFilter>,
+    /// `true` si basta con cumplir uno de los filtros por columna (O).
+    pub any: bool,
+    /// Columnas por las que se ordena, la primera manda; `true` es ascendente.
+    pub sort: Vec<(ResourceColumn, bool)>,
+    pub group: Vec<GroupBy>,
+    /// Grupos contraídos, por su camino.
+    pub collapsed: BTreeSet<String>,
+}
+
+impl Default for ListQuery {
+    fn default() -> Self {
+        Self {
+            search: ViewSearch::default(),
+            status: StatusFilter::All,
+            kind: None,
+            family: FamilyFilter::All,
+            filters: Vec::new(),
+            any: false,
+            sort: vec![(ResourceColumn::Code, true)],
+            group: Vec::new(),
+            collapsed: BTreeSet::new(),
+        }
+    }
+}
+
+impl ListQuery {
+    /// La consulta inicial de una lista: «Todos» empieza agrupada por naturaleza.
+    pub fn initial(list: ResourceList) -> Self {
+        let group = if list == ResourceList::All { vec![GroupBy::Kind] } else { Vec::new() };
+        Self { group, ..Self::default() }
+    }
+
+    /// Si algo oculta recursos.
+    pub fn is_filtered(&self) -> bool {
+        !self.search.text.trim().is_empty()
+            || self.status != StatusFilter::All
+            || self.kind.is_some()
+            || self.family != FamilyFilter::All
+            || !self.filters.is_empty()
+    }
+
+    /// Quita todo lo que oculta recursos; el orden y los grupos se quedan.
+    pub fn clear_filters(&mut self) {
+        self.search = ViewSearch::default();
+        self.status = StatusFilter::All;
+        self.kind = None;
+        self.family = FamilyFilter::All;
+        self.filters.clear();
+        self.any = false;
+    }
+
+    /// Clic en el título de una columna: la ordena; otro clic invierte. Con Mayús se
+    /// agrega como criterio (manual, pág. 70).
+    pub fn sort_click(&mut self, column: ResourceColumn, add: bool) {
+        let at = self.sort.iter().position(|(c, _)| *c == column);
+        match (at, add) {
+            (Some(i), true) => self.sort[i].1 = !self.sort[i].1,
+            (None, true) => self.sort.push((column, true)),
+            (Some(_), false) if self.sort.len() == 1 => self.sort[0].1 = !self.sort[0].1,
+            _ => self.sort = vec![(column, true)],
+        }
+    }
+}
+
+/// Renglón de la lista.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ListRow {
+    Group { depth: usize, by: GroupBy, label: String, path: String, count: usize, collapsed: bool },
+    Item(ResourceId),
+}
+
+/// Lo que se ve.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ListView {
+    pub rows: Vec<ListRow>,
+    /// Los recursos a la vista, sin los de grupos contraídos.
+    pub ids: Vec<ResourceId>,
+    /// Los que cumplen los filtros, también en grupos contraídos.
+    pub matching: usize,
+    /// Todos los de la lista, sin filtros.
+    pub total: usize,
+}
+
+/// Valor de una columna para filtrar. Un costo capturado en cero es un valor (RN‑08a).
+pub fn cell_value(catalog: &Catalog, costs: &CostTable, r: &Resource, column: ResourceColumn) -> CellValue {
+    let text = |s: &str| CellValue::Text(s.to_string());
+    let number = |v: Option<rust_decimal::Decimal>| v.map_or(CellValue::None, CellValue::Number);
+    let date = |d: Option<NaiveDate>| d.map_or(CellValue::None, CellValue::Date);
+    let derived =
+        |last: bool| costs.get(r.id).and_then(|c| if last { c.final_cost.as_ref().ok() } else { c.base.as_ref().ok() });
+    let (family, subfamily) = family_names(catalog, r.family);
+    match column {
+        ResourceColumn::Status => text(r.status.label()),
+        ResourceColumn::Compound => text(compound_sign(r)),
+        ResourceColumn::Code => text(&r.code),
+        ResourceColumn::UserCode => text(&r.user_code),
+        ResourceColumn::Description => text(&r.description),
+        ResourceColumn::Unit => text(&r.unit),
+        ResourceColumn::Kind => text(r.kind.label()),
+        ResourceColumn::Family => text(family),
+        ResourceColumn::Subfamily => text(subfamily),
+        ResourceColumn::NationalCost => number(r.price.and_then(|p| p.national).map(|m| m.0)),
+        ResourceColumn::ForeignCost => number(r.price.and_then(|p| p.foreign).map(|m| m.0)),
+        ResourceColumn::BaseCost => number(derived(false).map(|m| m.0)),
+        ResourceColumn::FinalCost => number(derived(true).map(|m| m.0)),
+        ResourceColumn::PriceDate => date(r.cost_date()),
+        ResourceColumn::Date => date(r.date),
+        ResourceColumn::Index(n) => number(r.indices.get(usize::from(n).wrapping_sub(1)).copied().flatten()),
+    }
+}
+
+/// Nombre de la familia y de la subfamilia de un recurso; vacíos si no tiene.
+pub fn family_names(catalog: &Catalog, id: Option<u64>) -> (&str, &str) {
+    let Some(f) = id.and_then(|id| catalog.families.get(id)) else { return ("", "") };
+    match f.parent.and_then(|p| catalog.families.get(p)) {
+        Some(p) => (&p.name, &f.name),
+        None => (&f.name, ""),
+    }
+}
+
+fn search_accepts(catalog: &Catalog, costs: &CostTable, r: &Resource, s: &ViewSearch) -> bool {
+    let wanted = s.text.trim();
+    if wanted.is_empty() {
+        return true;
+    }
+    let starts = |t: &str| fold(t.trim_start()).starts_with(&fold(wanted));
+    if let Some(c) = s.column {
+        let shown = match cell_value(catalog, costs, r, c) {
+            CellValue::Text(t) => t,
+            CellValue::Number(n) => n.normalize().to_string(),
+            CellValue::Date(d) => d.format("%d/%m/%Y").to_string(),
+            CellValue::None => return false,
+        };
+        return if s.at_start { starts(&shown) } else { fold(&shown).contains(&fold(wanted)) };
+    }
+    let (family, subfamily) = family_names(catalog, r.family);
+    let fields = [&r.code, &r.user_code, &r.description, &r.unit, family, subfamily];
+    if s.at_start { fields.iter().any(|t| starts(t)) } else { matches(wanted, &fields.join(" ")) }
+}
+
+/// Un dato que falta va antes que cualquiera; uno que falla, antes que todos.
+fn compare(catalog: &Catalog, costs: &CostTable, a: &Resource, b: &Resource, column: ResourceColumn) -> Ordering {
+    use ResourceColumn as C;
+    match column {
+        C::Kind => a.kind.cmp(&b.kind),
+        C::Status => a.status.key().cmp(b.status.key()),
+        C::BaseCost | C::FinalCost => {
+            let value = |r: &Resource| {
+                costs.get(r.id).map_or((1, None), |c| {
+                    let v = if column == C::FinalCost { &c.final_cost } else { &c.base };
+                    v.as_ref().map_or((0, None), |m| (2, Some(m.0)))
+                })
+            };
+            value(a).cmp(&value(b))
+        }
+        _ => match (cell_value(catalog, costs, a, column), cell_value(catalog, costs, b, column)) {
+            (CellValue::Text(x), CellValue::Text(y)) => {
+                // Dos escrituras de lo mismo empatan: deciden los demás criterios.
+                if fold(&x) == fold(&y) { Ordering::Equal } else { natural_cmp(&x, &y) }
+            }
+            (CellValue::Number(x), CellValue::Number(y)) => x.cmp(&y),
+            (CellValue::Date(x), CellValue::Date(y)) => x.cmp(&y),
+            (CellValue::None, CellValue::None) => Ordering::Equal,
+            (CellValue::None, _) => Ordering::Less,
+            (_, CellValue::None) => Ordering::Greater,
+            _ => Ordering::Equal,
+        },
+    }
+}
+
+/// Nombre del grupo de un recurso y si es de los que no tienen el dato.
+fn group_of(catalog: &Catalog, r: &Resource, by: GroupBy, with_family: bool) -> (bool, String) {
+    let (family, sub) = family_names(catalog, r.family);
+    match by {
+        GroupBy::Kind => (false, r.kind.catalog_label().to_string()),
+        GroupBy::Family if family.is_empty() => (true, "Sin familia".into()),
+        GroupBy::Family => (false, family.to_string()),
+        GroupBy::Subfamily if sub.is_empty() => (true, "Sin subfamilia".into()),
+        // Si no se agrupa también por familia, se dice de cuál es: puede haber dos iguales.
+        GroupBy::Subfamily if with_family => (false, sub.to_string()),
+        GroupBy::Subfamily => (false, format!("{family} › {sub}")),
+    }
+}
+
+/// Arma la lista. `keep` es un recurso que se queda a la vista aunque ya no cumpla los
+/// filtros: el que se está editando.
+pub fn build(
+    catalog: &Catalog,
+    costs: &CostTable,
+    list: ResourceList,
+    q: &ListQuery,
+    keep: Option<ResourceId>,
+) -> ListView {
+    let items: Vec<&Resource> = match list {
+        ResourceList::All => catalog.resources.all().iter().collect(),
+        ResourceList::Kind(k) => catalog.resources.of_kind(k).collect(),
+    };
+    let total = items.len();
+    let passes = |r: &Resource| {
+        let one = |f: &ListFilter| f.matches(&cell_value(catalog, costs, r, f.column), false);
+        q.status.accepts(r.status)
+            && q.kind.is_none_or(|k| r.kind == k)
+            && q.family.accepts(catalog, r.family)
+            && search_accepts(catalog, costs, r, &q.search)
+            && (q.filters.is_empty() || if q.any { q.filters.iter().any(one) } else { q.filters.iter().all(one) })
+    };
+    let mut v: Vec<&Resource> = items.into_iter().filter(|r| Some(r.id) == keep || passes(r)).collect();
+    v.sort_by(|a, b| {
+        for (column, ascending) in &q.sort {
+            let o = compare(catalog, costs, a, b, *column);
+            if o != Ordering::Equal {
+                return if *ascending { o } else { o.reverse() };
+            }
+        }
+        natural_cmp(&a.code, &b.code).then(a.kind.cmp(&b.kind)).then(a.id.0.cmp(&b.id.0))
+    });
+    let mut out = ListView { matching: v.len(), total, ..ListView::default() };
+    let group: Vec<GroupBy> = q.group.iter().copied().filter(|g| g.applies_to(list)).collect();
+    push_groups(catalog, q, &group, 0, "", v, &mut out);
+    out
+}
+
+fn push_groups(
+    catalog: &Catalog,
+    q: &ListQuery,
+    group: &[GroupBy],
+    depth: usize,
+    path: &str,
+    items: Vec<&Resource>,
+    out: &mut ListView,
+) {
+    let Some((by, rest)) = group.split_first() else {
+        out.ids.extend(items.iter().map(|r| r.id));
+        out.rows.extend(items.iter().map(|r| ListRow::Item(r.id)));
+        return;
+    };
+    let with_family = path.split('\u{1f}').any(|p| p.starts_with("Family:"));
+    // Se ordenan por nombre; las naturalezas, en su orden de siempre; lo que no tiene, al final.
+    let mut groups: BTreeMap<(bool, Option<ResourceKind>, NaturalText), Vec<&Resource>> = BTreeMap::new();
+    for r in items {
+        let (missing, name) = group_of(catalog, r, *by, with_family);
+        let kind = (*by == GroupBy::Kind).then_some(r.kind);
+        groups.entry((missing, kind, NaturalText(name))).or_default().push(r);
+    }
+    for ((_, _, NaturalText(label)), items) in groups {
+        let path = format!("{path}\u{1f}{by:?}:{label}");
+        let collapsed = q.collapsed.contains(&path);
+        out.rows.push(ListRow::Group { depth, by: *by, label, path: path.clone(), count: items.len(), collapsed });
+        if !collapsed {
+            push_groups(catalog, q, rest, depth + 1, &path, items, out);
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct NaturalText(String);
+
+impl Ord for NaturalText {
+    fn cmp(&self, other: &Self) -> Ordering {
+        natural_cmp(&self.0, &other.0)
+    }
+}
+
+impl PartialOrd for NaturalText {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+/// Condiciones que tienen sentido en una columna de recursos.
+pub fn operators(column: ResourceColumn) -> Vec<FilterOp> {
+    use ResourceColumn as C;
+    let numeric = matches!(
+        column,
+        C::NationalCost | C::ForeignCost | C::BaseCost | C::FinalCost | C::PriceDate | C::Date | C::Index(_)
+    );
+    FilterOp::LISTS.into_iter().filter(|op| if numeric { !op.is_text_only() } else { !op.is_numeric_only() }).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::document::ProjectDocument;
+    use neodapus_domain::{CapturedPrice, Money};
+    use rust_decimal::Decimal;
+
+    /// Generador simple para combinaciones repetibles.
+    struct Rng(u64);
+    impl Rng {
+        fn pick(&mut self, n: usize) -> usize {
+            self.0 = self.0.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            ((self.0 >> 33) as usize) % n
+        }
+        fn of<T: Copy>(&mut self, v: &[T]) -> T {
+            v[self.pick(v.len())]
+        }
+    }
+
+    fn many(n: usize) -> ProjectDocument {
+        let mut doc = crate::demo::demo_document();
+        let c = &mut doc.catalog;
+        let mut families = vec![None];
+        for f in ["Ménsulas", "Barnices", "perfil 10", "Perfil 2"] {
+            let id = c.families.add(None, f).unwrap();
+            families.push(Some(id));
+            families.push(Some(c.families.add(Some(id), "Cable").unwrap()));
+        }
+        let mut rng = Rng(7);
+        for i in 0..n {
+            let kind = rng.of(&ResourceKind::ALL);
+            let name = rng.of(&["Cable THW", "cáble desnudo", "Ñandú", "Tubo", "ÁNGULO", "Cemento gris"]);
+            let mut r = Resource::new(crate::ids::new_uid(), kind, &format!("X-{i}"), &format!("{name} {i}"), "pza");
+            r.user_code = if rng.pick(3) == 0 { format!("u{}", rng.pick(50)) } else { String::new() };
+            r.family = rng.of(&families);
+            r.is_compound = kind == ResourceKind::Matrix || (kind != ResourceKind::Tool && rng.pick(4) == 0);
+            r.indices[0] = (rng.pick(2) == 0).then(|| Decimal::from(rng.pick(5)));
+            r.date = NaiveDate::from_ymd_opt(2020 + rng.pick(8) as i32, 1 + rng.pick(12) as u32, 5);
+            if rng.pick(5) == 0 {
+                r.status = ResourceStatus::Inactive;
+            }
+            if rng.pick(3) > 0 {
+                let national = Some(Money(Decimal::new(rng.pick(9000) as i64, 2)));
+                r.price = Some(CapturedPrice { national, foreign: None, date: r.date.unwrap() });
+            }
+            c.resources.add(r).unwrap();
+        }
+        doc
+    }
+
+    fn costs(doc: &ProjectDocument) -> CostTable {
+        CostTable::compute(&doc.catalog, doc.info.rounding.strategy)
+    }
+
+    /// La lista coincide con una consulta hecha aparte, sin usar el mismo código, en
+    /// miles de combinaciones de búsqueda, filtros, orden y grupos.
+    #[test]
+    fn the_list_matches_a_reference_query() {
+        let doc = many(400);
+        let (c, costs) = (&doc.catalog, costs(&doc));
+        let plain = |s: &str| -> String {
+            s.to_lowercase().replace('á', "a").replace('é', "e").replace('í', "i").replace('ó', "o").replace('ú', "u")
+        };
+        let mut rng = Rng(99);
+        let families: Vec<u64> = c.families.all().iter().map(|f| f.id).collect();
+        let mut found = 0;
+        for round in 0..1500 {
+            let list = rng.of(&[ResourceList::All, ResourceList::Kind(ResourceKind::Material)]);
+            let mut q = ListQuery::initial(list);
+            q.search.text = rng.of(&["", "", "cable", "CÁBLE 1", "x-1", "u3", "zzz"]).into();
+            q.search.column = rng.of(&[None, None, Some(ResourceColumn::Description), Some(ResourceColumn::Code)]);
+            q.search.at_start = rng.pick(2) == 0;
+            q.status = rng.of(&StatusFilter::ALL);
+            q.kind = rng.of(&[None, None, Some(ResourceKind::Material)]);
+            let id = rng.of(&families);
+            let family_filters = [FamilyFilter::All, FamilyFilter::None, FamilyFilter::Family(id)];
+            q.family = rng.of(&family_filters);
+            let (low, high) = (rng.pick(40) as i64, 20 + rng.pick(60) as i64);
+            if rng.pick(3) == 0 {
+                q.filters = vec![
+                    ListFilter {
+                        column: ResourceColumn::NationalCost,
+                        op: FilterOp::Between,
+                        value: low.to_string(),
+                        second: high.to_string(),
+                    },
+                    ListFilter {
+                        column: ResourceColumn::Description,
+                        op: FilterOp::StartsWith,
+                        value: "angulo".into(),
+                        second: String::new(),
+                    },
+                ];
+                q.any = rng.pick(2) == 0;
+            }
+            q.group = rng.of(&[&[][..], &[GroupBy::Family], &[GroupBy::Subfamily, GroupBy::Kind]]).to_vec();
+            let got = build(c, &costs, list, &q, None);
+
+            let words = plain(&q.search.text);
+            let expected: BTreeSet<ResourceId> = c
+                .resources
+                .all()
+                .iter()
+                .filter(|r| list == ResourceList::All || r.kind == ResourceKind::Material)
+                .filter(|r| q.kind != Some(ResourceKind::Material) || r.kind == ResourceKind::Material)
+                .filter(|r| match q.status {
+                    StatusFilter::All => true,
+                    StatusFilter::Active => r.status == ResourceStatus::Active,
+                    StatusFilter::Inactive => r.status == ResourceStatus::Inactive,
+                })
+                .filter(|r| {
+                    let label = c.families.label(r.family);
+                    let top = c.families.label(Some(id));
+                    match q.family {
+                        FamilyFilter::None => label.is_empty(),
+                        FamilyFilter::Family(_) => label == top || label.starts_with(&format!("{top} › ")),
+                        _ => true,
+                    }
+                })
+                .filter(|r| {
+                    let family = c.families.label(r.family);
+                    let mut fields: Vec<&str> = match q.search.column {
+                        Some(ResourceColumn::Code) => vec![&r.code],
+                        Some(_) => vec![&r.description],
+                        None => vec![&r.code, &r.user_code, &r.description, &r.unit],
+                    };
+                    if q.search.column.is_none() {
+                        fields.extend(family.split(" › "));
+                    }
+                    if words.is_empty() {
+                        true
+                    } else if q.search.at_start {
+                        fields.iter().any(|f| plain(f).starts_with(&words))
+                    } else if q.search.column.is_some() {
+                        plain(fields[0]).contains(&words)
+                    } else {
+                        words.split(' ').all(|w| fields.iter().any(|f| plain(f).contains(w)))
+                    }
+                })
+                .filter(|r| {
+                    let (a, b) = (Decimal::from(low.min(high)), Decimal::from(low.max(high)));
+                    let cost = r.price.and_then(|p| p.national).is_some_and(|m| m.0 >= a && m.0 <= b);
+                    let name = plain(&r.description).starts_with("angulo");
+                    q.filters.is_empty() || if q.any { cost || name } else { cost && name }
+                })
+                .map(|r| r.id)
+                .collect();
+            let shown: BTreeSet<ResourceId> = got.ids.iter().copied().collect();
+            assert_eq!(shown, expected, "vuelta {round}: {q:?}");
+            assert_eq!((shown.len(), got.matching), (got.ids.len(), expected.len()));
+            found += expected.len();
+            // Los grupos cuentan lo suyo y los de afuera suman lo de todos.
+            let first: usize = got
+                .rows
+                .iter()
+                .filter_map(|r| if let ListRow::Group { depth: 0, count, .. } = r { Some(*count) } else { None })
+                .sum();
+            assert!(q.group.is_empty() || first == expected.len());
+        }
+        assert!(found > 10_000, "las combinaciones encuentran recursos: {found}");
+    }
+
+    /// F‑07 y el orden por varias columnas.
+    #[test]
+    fn order_ignores_case_and_accents_and_reads_numbers() {
+        let sorted = |mut v: Vec<&'static str>| {
+            v.sort_by(|a, b| natural_cmp(a, b));
+            v
+        };
+        assert_eq!(
+            sorted(vec!["MAT-10", "mat-2", "MAT-1", "MAT-02A", "MAT"]),
+            ["MAT", "MAT-1", "mat-2", "MAT-02A", "MAT-10"]
+        );
+        assert_eq!(
+            sorted(vec!["Zinc", "árbol", "Ñandú", "nuez", "Oro", "Arbusto"]),
+            ["árbol", "Arbusto", "nuez", "Ñandú", "Oro", "Zinc"]
+        );
+        assert_eq!(natural_cmp("99999999999999999999999", "100000000000000000000000"), Ordering::Less);
+        // Es un orden: ni se contradice ni da por iguales dos textos distintos.
+        let all = ["", "a", "A", "á", "a1", "a01", "a10", "b", "ñ", "n", "1", "01", "10", "2", "-"];
+        for a in all {
+            for b in all {
+                assert_eq!(natural_cmp(a, b), natural_cmp(b, a).reverse());
+                assert_eq!(natural_cmp(a, b) == Ordering::Equal, a == b);
+                for c in all {
+                    if natural_cmp(a, b).is_le() && natural_cmp(b, c).is_le() {
+                        assert!(natural_cmp(a, c).is_le(), "{a} {b} {c}");
+                    }
+                }
+            }
+        }
+
+        let doc = many(200);
+        let costs = costs(&doc);
+        let mut q = ListQuery::default();
+        q.sort_click(ResourceColumn::Unit, false);
+        q.sort_click(ResourceColumn::Date, true);
+        q.sort_click(ResourceColumn::Date, true);
+        q.sort_click(ResourceColumn::FinalCost, true);
+        assert_eq!(
+            q.sort,
+            [(ResourceColumn::Unit, true), (ResourceColumn::Date, false), (ResourceColumn::FinalCost, true)]
+        );
+        let v = build(&doc.catalog, &costs, ResourceList::All, &q, None);
+        let get = |id: &ResourceId| doc.catalog.resources.get(*id).unwrap();
+        for w in v.ids.windows(2) {
+            let (a, b) = (get(&w[0]), get(&w[1]));
+            if fold(&a.unit) == fold(&b.unit) {
+                assert!(a.date >= b.date, "la fecha, descendente dentro de la misma unidad");
+            }
+        }
+        q.sort_click(ResourceColumn::Code, false);
+        q.sort_click(ResourceColumn::Code, false);
+        assert_eq!(q.sort, [(ResourceColumn::Code, false)]);
+    }
+
+    #[test]
+    fn groups_nest_collapse_and_keep_what_has_no_family_last() {
+        let doc = many(300);
+        let costs = costs(&doc);
+        let mut q = ListQuery { group: vec![GroupBy::Family, GroupBy::Subfamily], ..ListQuery::default() };
+        let v = build(&doc.catalog, &costs, ResourceList::All, &q, None);
+        let top: Vec<&str> = v
+            .rows
+            .iter()
+            .filter_map(|r| if let ListRow::Group { depth: 0, label, .. } = r { Some(label.as_str()) } else { None })
+            .collect();
+        assert_eq!(top.last(), Some(&"Sin familia"));
+        let at = |n: &str| top.iter().position(|t| *t == n).unwrap();
+        assert!(at("Perfil 2") < at("perfil 10"), "{top:?}");
+        let path = v
+            .rows
+            .iter()
+            .find_map(|r| match r {
+                ListRow::Group { depth: 0, path, count, .. } => Some((path.clone(), *count)),
+                _ => None,
+            })
+            .unwrap();
+        q.collapsed.insert(path.0);
+        let w = build(&doc.catalog, &costs, ResourceList::All, &q, None);
+        assert_eq!((w.matching, w.ids.len()), (v.matching, v.ids.len() - path.1), "contraer no quita de la cuenta");
+        // Sin agrupar por familia, dos subfamilias iguales no se confunden.
+        q.group = vec![GroupBy::Subfamily];
+        let w = build(&doc.catalog, &costs, ResourceList::All, &q, None);
+        let cables = w.rows.iter().filter(
+            |r| matches!(r, ListRow::Group { label, .. } if label.ends_with("› Cable") && label != "Eléctrico › Cable"),
+        );
+        assert_eq!(cables.count(), 4);
+        // En un catálogo no se agrupa por naturaleza.
+        q.group = vec![GroupBy::Kind];
+        let w = build(&doc.catalog, &costs, ResourceList::Kind(ResourceKind::Material), &q, None);
+        assert_eq!(w.rows.len(), w.ids.len());
+    }
+
+    #[test]
+    fn a_resource_being_edited_stays_and_a_zero_cost_is_not_empty() {
+        let mut doc = many(20);
+        let id = doc.catalog.resources.of_kind(ResourceKind::Material).next().unwrap().id;
+        let mut r = doc.catalog.resources.get(id).unwrap().clone();
+        let zero = CapturedPrice {
+            national: Some(Money(Decimal::ZERO)),
+            foreign: None,
+            date: NaiveDate::from_ymd_opt(2026, 1, 1).unwrap(),
+        };
+        r.price = Some(zero);
+        let f = |op, value: &str| ListFilter {
+            column: ResourceColumn::NationalCost,
+            op,
+            value: value.into(),
+            second: String::new(),
+        };
+        let costs = costs(&doc);
+        let cell = cell_value(&doc.catalog, &costs, &r, ResourceColumn::NationalCost);
+        assert!(!f(FilterOp::Empty, "").matches(&cell, false) && f(FilterOp::Equals, "0").matches(&cell, false));
+        r.price = None;
+        let cell = cell_value(&doc.catalog, &costs, &r, ResourceColumn::NationalCost);
+        assert!(f(FilterOp::Empty, "").matches(&cell, false) && !f(FilterOp::Less, "5").matches(&cell, false));
+        let list = ResourceList::Kind(ResourceKind::Material);
+        let mut q = ListQuery::default();
+        q.search.text = "nada se llama así".into();
+        assert!(build(&doc.catalog, &costs, list, &q, None).ids.is_empty());
+        assert_eq!(build(&doc.catalog, &costs, list, &q, Some(id)).ids, [id]);
+        assert!(q.is_filtered());
+        q.clear_filters();
+        assert!(!q.is_filtered());
+        doc.catalog.families.add(None, "x").unwrap();
+    }
+
+    #[test]
+    fn filters_check_their_values() {
+        let f = |column, op, a: &str, b: &str| ListFilter { column, op, value: a.into(), second: b.into() }.check();
+        use FilterOp as O;
+        use ResourceColumn as C;
+        assert!(f(C::Code, O::StartsWith, "MAT", "").is_ok());
+        assert!(f(C::Code, O::StartsWith, " ", "").is_err() && f(C::Code, O::Empty, "", "").is_ok());
+        assert!(
+            f(C::FinalCost, O::Greater, "$1,250.00", "").is_ok() && f(C::FinalCost, O::Greater, "caro", "").is_err()
+        );
+        assert!(f(C::FinalCost, O::Between, "1", "").is_err() && f(C::FinalCost, O::Between, "9", "1").is_ok());
+        assert!(f(C::Date, O::Less, "01/02/2026", "").is_ok() && f(C::Date, O::Less, "2026", "").is_err());
+        assert!(!operators(C::Date).contains(&O::Contains) && !operators(C::Code).contains(&O::Between));
+    }
+}

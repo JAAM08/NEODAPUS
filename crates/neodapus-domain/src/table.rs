@@ -65,6 +65,22 @@ impl<T: Entity> Table<T> {
         Ok(std::mem::replace(&mut self.items[i], item))
     }
 
+    /// Deja una entidad como estaba (deshacer), con su identificador de siempre. Devuelve
+    /// la que hubiera en su lugar.
+    pub fn put_back(&mut self, item: T) -> Result<Option<T>, DomainError> {
+        let id = item.raw_id();
+        check_id(T::WHAT, id)?;
+        item.check()?;
+        match self.items.binary_search_by_key(&id, Entity::raw_id) {
+            Ok(i) => Ok(Some(std::mem::replace(&mut self.items[i], item))),
+            Err(i) => {
+                self.items.insert(i, item);
+                self.next_id = self.next_id.max(id + 1);
+                Ok(None)
+            }
+        }
+    }
+
     pub fn remove(&mut self, id: u64) -> Result<T, DomainError> {
         let i = self.position(id).ok_or(DomainError::NotFound { what: T::WHAT, id })?;
         Ok(self.items.remove(i))

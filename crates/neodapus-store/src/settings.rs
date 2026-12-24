@@ -1,12 +1,15 @@
 //! Datos que agrega M1.1: configuración de la hoja, divisiones y logotipos
-//! de la obra, y versiones del presupuesto.
+//! de la obra, y versiones del presupuesto. M1.2.4 agrega las columnas de las listas de
+//! recursos.
+
+use std::collections::BTreeMap;
 
 use chrono::NaiveDateTime;
 use neodapus_app::StoreFailure;
 use neodapus_domain::{
     BudgetVersion, ColumnKey, ColumnSpec, CustomField, CustomFieldKind, Division, FieldId, ImageFormat, LevelStyle,
-    Logo, ProjectInfo, RoundingPolicy, RoundingStrategy, SheetSettings, VERSION_DATE_FORMAT, VersionId, VersionKind,
-    VersionList,
+    Logo, ProjectInfo, ResourceColumn, ResourceColumnSpec, ResourceColumns, ResourceList, RoundingPolicy,
+    RoundingStrategy, SheetSettings, VERSION_DATE_FORMAT, VersionId, VersionKind, VersionList,
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
@@ -230,6 +233,52 @@ pub fn read_sheet(conn: &Connection) -> Result<SheetSettings, StoreFailure> {
     neodapus_app::command::check_sheet(&sheet)
         .map_err(|e| StoreFailure(format!("configuración de la hoja inconsistente: {e}")))?;
     Ok(sheet)
+}
+
+// ---------------------------------------------------------------- listas de recursos
+
+/// Escribe las columnas de las listas que el usuario cambió (la tabla debe estar vacía).
+pub fn write_resource_columns(tx: &Transaction<'_>, columns: &ResourceColumns) -> rusqlite::Result<usize> {
+    let mut rows = 0;
+    for (list, columns) in columns.changed() {
+        for (i, c) in columns.iter().enumerate() {
+            rows += tx.execute(
+                "INSERT INTO resource_column (list, sort_index, key, visible, width) VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![list.key(), idx(i)?, c.column.key(), c.visible, c.width],
+            )?;
+        }
+    }
+    Ok(rows)
+}
+
+/// Lee las columnas de las listas de recursos.
+pub fn read_resource_columns(conn: &Connection) -> Result<ResourceColumns, StoreFailure> {
+    let ctx = "lectura de las columnas de los catálogos";
+    let mut lists: BTreeMap<ResourceList, Vec<ResourceColumnSpec>> = BTreeMap::new();
+    let mut stmt = conn
+        .prepare("SELECT list, key, visible, width FROM resource_column ORDER BY list, sort_index")
+        .map_err(fail(ctx))?;
+    let mapped = stmt
+        .query_map([], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?, r.get::<_, Option<i64>>(3)?))
+        })
+        .map_err(fail(ctx))?;
+    for m in mapped {
+        let (list, key, visible, width) = m.map_err(fail(ctx))?;
+        let list = ResourceList::from_key(&list)
+            .ok_or_else(|| StoreFailure(format!("columnas de una lista desconocida «{list}»")))?;
+        let what = format!("la columna «{key}» de {}", list.label());
+        let column = ResourceColumn::from_key(&key).ok_or_else(|| StoreFailure(format!("no se conoce {what}")))?;
+        let width = width
+            .map(|w| u16::try_from(w).map_err(|_| StoreFailure(format!("ancho inválido ({w}) en {what}"))))
+            .transpose()?;
+        lists.entry(list).or_default().push(ResourceColumnSpec { column, visible: flag(visible, &what)?, width });
+    }
+    let mut out = ResourceColumns::default();
+    for (list, columns) in lists {
+        out.set(list, columns).map_err(|e| StoreFailure(format!("columnas de {}: {e}", list.label())))?;
+    }
+    Ok(out)
 }
 
 // ---------------------------------------------------------------- versiones

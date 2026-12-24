@@ -17,7 +17,7 @@ use crate::budget::MAX_ID;
 use crate::check::check_text;
 use crate::currency::{CostFormulaSet, CostPart, CurrencyRole, CurrencySet};
 use crate::error::DomainError;
-use crate::family::FamilyTree;
+use crate::family::{Family, FamilyTree};
 use crate::form::{FormField, FormProblem};
 use crate::money::RoundingStrategy;
 use crate::norm::norm_v1;
@@ -318,6 +318,14 @@ impl RelatedInfo {
     }
 }
 
+/// La familia de un recurso y cuándo se modificó.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResourceFamily {
+    pub id: ResourceId,
+    pub family: Option<u64>,
+    pub updated: Option<DateTime<Utc>>,
+}
+
 /// Cómo estaba un recurso antes de un cambio: con esto se deshace.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ResourceState {
@@ -515,6 +523,35 @@ impl Catalog {
             return Ok(false);
         }
         self.replace_with_price(Resource { updated: Some(whole_second(meta.at)), ..new }, meta)
+    }
+
+    /// Cambia la familia de varios recursos (RN‑31), todos o ninguno. No es una edición de
+    /// la ficha: alcanza a los homologados y a los que traen algo por corregir de una obra
+    /// anterior, porque si no su familia no se podría eliminar. Devuelve lo que tenían.
+    pub fn set_families(&mut self, items: Vec<ResourceFamily>) -> Result<Vec<ResourceFamily>, DomainError> {
+        let mut old = Vec::with_capacity(items.len());
+        for x in &items {
+            let missing = DomainError::NotFound { what: "recursos", id: x.id.0 };
+            let r = self.resources.get(x.id).ok_or(missing)?;
+            if let Some(f) = x.family.filter(|f| self.families.get(*f).is_none()) {
+                return Err(DomainError::NotFound { what: "familias", id: f });
+            }
+            old.push(ResourceFamily { id: x.id, family: r.family, updated: r.updated });
+        }
+        for x in items {
+            self.resources.set_family(x.id, x.family, x.updated.map(whole_second));
+        }
+        Ok(old)
+    }
+
+    /// Elimina una familia sin subfamilias ni recursos (RN‑32: antes se mueven).
+    pub fn remove_family(&mut self, id: u64) -> Result<Family, DomainError> {
+        let used = self.resources.all().iter().filter(|r| r.family == Some(id)).count();
+        if used > 0 {
+            let name = self.families.label(Some(id));
+            return Err(DomainError::Protected(format!("«{name}» tiene {used} recurso(s); primero se mueven a otra")));
+        }
+        self.families.remove(id)
     }
 
     /// Convierte un recurso a otra naturaleza (RN‑09): sin información relacionada

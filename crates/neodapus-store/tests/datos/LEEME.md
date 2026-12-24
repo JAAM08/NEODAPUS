@@ -16,6 +16,7 @@ costos sin fecha, un recurso sin clave y moneda secundaria.
 | `esquema-5.neodapus` | 5 | `5080561` (M1.2.3, antes de las correcciones de la auditoría) |
 | `biblioteca-1.neodapuslib` | biblioteca 1 | `5080561` (M1.2.3, antes de las correcciones de la auditoría) |
 | `esquema-6.neodapus` | 6 | `c1e5617` (M1.2.3, código probado en Windows) |
+| `esquema-7.neodapus` | 7 | `1853eac` (cierre de M1.2.3), al guardar `esquema-6` |
 | `biblioteca-2.neodapuslib` | biblioteca 2 | `c1e5617` (M1.2.3, código probado en Windows) |
 
 `m11-sin-moneda` no tiene los recursos sintéticos: es la obra de demostración con la
@@ -36,3 +37,6 @@ decisión D-097: dos importes que solo difieren en el doceavo decimal, el mismo 
 otra fecha, el mismo importe escrito de tres formas, un solo precio y ninguno. Llevan
 dentro la protección anterior, la que comparaba como `REAL`. Los usa
 `tests_history_delete.rs`.
+
+`esquema-7` tiene lo mismo que `esquema-6`, guardado por la versión siguiente. Lo usa
+`tests_columns.rs`: la migración 8 solo agrega la tabla de las columnas de los catálogos.

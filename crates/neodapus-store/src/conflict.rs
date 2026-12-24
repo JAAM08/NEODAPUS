@@ -170,6 +170,9 @@ fn project_changes(base: &ProjectDocument, now: &ProjectDocument) -> Vec<String>
     if base.sheet != now.sheet {
         out.push("configuración de la hoja".into());
     }
+    if base.resource_columns != now.resource_columns {
+        out.push("columnas de los catálogos".into());
+    }
     if base.info != now.info {
         out.push("datos generales de la obra".into());
     }

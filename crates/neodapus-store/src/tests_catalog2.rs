@@ -66,7 +66,7 @@ pub(crate) fn lines(c: &Catalog) -> String {
     c.resources.all().iter().map(one).collect()
 }
 
-/// Cada tabla sin lo que agrega el v2 ni la marca de guardado.
+/// Cada tabla sin lo que agregan el v2 y el esquema 8, ni la marca de guardado.
 fn old_content(path: &Path) -> Dump {
     let mut d = dump_file(path);
     for (table, column) in [("resource", " resource_date="), ("resource_equipment", " owner=")] {
@@ -78,6 +78,7 @@ fn old_content(path: &Path) -> Dump {
         }
     }
     d.get_mut("app_meta").unwrap().retain(|r| !r.contains("«save_token»"));
+    assert!(d.remove("resource_column").is_none_or(|rows| rows.is_empty()));
     d
 }
 

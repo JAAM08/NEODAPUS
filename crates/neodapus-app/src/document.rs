@@ -1,6 +1,8 @@
 //! Documentos: todo lo que se guarda en un archivo de obra o de biblioteca.
 
-use neodapus_domain::{Budget, Catalog, CurrencySet, LibraryInfo, ProjectInfo, SheetSettings, VersionList};
+use neodapus_domain::{
+    Budget, Catalog, CurrencySet, LibraryInfo, ProjectInfo, ResourceColumns, SheetSettings, VersionList,
+};
 use serde::{Deserialize, Serialize};
 
 /// Contenido completo de una obra.
@@ -17,6 +19,8 @@ pub struct ProjectDocument {
     pub catalog: Catalog,
     pub sheet: SheetSettings,
     pub versions: VersionList,
+    /// Columnas de las listas de recursos (M1.2.4).
+    pub resource_columns: ResourceColumns,
 }
 
 impl ProjectDocument {
@@ -30,6 +34,7 @@ impl ProjectDocument {
             catalog: Catalog { currencies, ..Catalog::default() },
             sheet: SheetSettings::default(),
             versions: VersionList::new(),
+            resource_columns: ResourceColumns::default(),
         }
     }
 }

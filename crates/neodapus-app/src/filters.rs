@@ -1,4 +1,4 @@
-//! Filtros por columna de la hoja de presupuesto.
+//! Filtros por columna de la hoja de presupuesto y de las listas de recursos.
 //!
 //! Cada filtro compara una columna con un valor. Un renglón pasa si cumple
 //! todos los filtros; los agrupadores que contienen renglones que pasan se
@@ -7,8 +7,10 @@
 use std::collections::HashSet;
 use std::str::FromStr;
 
-use neodapus_domain::text::{MatchOptions, find_all};
-use neodapus_domain::{Budget, BudgetNode, BuiltinColumn, ColumnKey, FieldValue, NodeId, Quantity, SheetSettings};
+use neodapus_domain::text::{MatchOptions, find_all, fold};
+use neodapus_domain::{
+    Budget, BudgetNode, BuiltinColumn, ColumnKey, FieldValue, Money, NodeId, Quantity, ResourceColumn, SheetSettings,
+};
 use rust_decimal::Decimal;
 
 use crate::budget_ops::{VisibleRow, visible_rows};
@@ -27,6 +29,10 @@ pub enum FilterOp {
     LessOrEqual,
     Empty,
     NotEmpty,
+    // En las listas de recursos (manual, pág. 70).
+    StartsWith,
+    EndsWith,
+    Between,
 }
 
 impl FilterOp {
@@ -42,6 +48,22 @@ impl FilterOp {
         Self::Empty,
         Self::NotEmpty,
     ];
+    /// Las de las listas de recursos.
+    pub const LISTS: [FilterOp; 13] = [
+        Self::Contains,
+        Self::NotContains,
+        Self::StartsWith,
+        Self::EndsWith,
+        Self::Equals,
+        Self::NotEquals,
+        Self::Greater,
+        Self::GreaterOrEqual,
+        Self::Less,
+        Self::LessOrEqual,
+        Self::Between,
+        Self::Empty,
+        Self::NotEmpty,
+    ];
     pub fn label(self) -> &'static str {
         match self {
             Self::Contains => "contiene",
@@ -54,17 +76,23 @@ impl FilterOp {
             Self::LessOrEqual => "menor o igual que",
             Self::Empty => "está vacío (o es cero)",
             Self::NotEmpty => "no está vacío",
+            Self::StartsWith => "comienza con",
+            Self::EndsWith => "acaba con",
+            Self::Between => "está entre",
         }
     }
     pub fn needs_value(self) -> bool {
         !matches!(self, Self::Empty | Self::NotEmpty)
     }
     pub fn is_numeric_only(self) -> bool {
-        matches!(self, Self::Greater | Self::GreaterOrEqual | Self::Less | Self::LessOrEqual)
+        matches!(self, Self::Greater | Self::GreaterOrEqual | Self::Less | Self::LessOrEqual | Self::Between)
+    }
+    pub fn is_text_only(self) -> bool {
+        matches!(self, Self::Contains | Self::NotContains | Self::StartsWith | Self::EndsWith)
     }
 }
 
-/// Filtro sobre una columna.
+/// Filtro sobre una columna de la hoja.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct ColumnFilter {
     pub column: ColumnKey,
@@ -72,11 +100,104 @@ pub struct ColumnFilter {
     pub value: String,
 }
 
+/// Filtro sobre una columna de una lista de recursos.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ListFilter {
+    pub column: ResourceColumn,
+    pub op: FilterOp,
+    pub value: String,
+    /// El límite superior de «está entre».
+    pub second: String,
+}
+
+impl ListFilter {
+    fn is_date(&self) -> bool {
+        matches!(self.column, ResourceColumn::Date | ResourceColumn::PriceDate)
+    }
+
+    fn is_number(&self) -> bool {
+        use ResourceColumn as C;
+        matches!(self.column, C::NationalCost | C::ForeignCost | C::BaseCost | C::FinalCost | C::Index(_))
+    }
+
+    /// Comprueba que los valores tengan sentido para la columna y la condición.
+    pub fn check(&self) -> Result<(), AppError> {
+        let values: &[&String] = match self.op {
+            FilterOp::Between => &[&self.value, &self.second],
+            op if op.needs_value() => &[&self.value],
+            _ => &[],
+        };
+        for v in values {
+            let v = v.trim();
+            if v.is_empty() {
+                return Err(AppError::Invalid(format!("escriba el valor para «{}»", self.op.label())));
+            }
+            if self.is_date() {
+                crate::resources::parse_date(v).map_err(|e| AppError::Invalid(format!("«{v}»: {e}")))?;
+            } else if self.is_number() && read_number(v).is_none() {
+                return Err(AppError::Invalid(format!("«{v}» no es un número")));
+            }
+        }
+        Ok(())
+    }
+
+    /// `true` si la celda cumple. `zero_is_empty`: en la hoja un cero cuenta como vacío;
+    /// en los costos de un recurso es un valor (RN‑08a).
+    pub fn matches(&self, cell: &CellValue, zero_is_empty: bool) -> bool {
+        let empty = match cell {
+            CellValue::None => true,
+            CellValue::Text(t) => t.trim().is_empty(),
+            CellValue::Number(n) => zero_is_empty && n.is_zero(),
+            CellValue::Date(_) => false,
+        };
+        match (self.op, cell) {
+            (FilterOp::Empty, _) => empty,
+            (FilterOp::NotEmpty, _) => !empty,
+            (FilterOp::Between, CellValue::Number(n)) => {
+                in_range(n, read_number(&self.value), read_number(&self.second))
+            }
+            (op, CellValue::Number(n)) => read_number(&self.value).is_some_and(|v| compares(op, n, &v)),
+            (op, CellValue::Date(d)) => {
+                let limit = |s: &str| crate::resources::parse_date(s.trim()).ok();
+                if op == FilterOp::Between {
+                    return in_range(d, limit(&self.value), limit(&self.second));
+                }
+                limit(&self.value).is_some_and(|v| compares(op, d, &v))
+            }
+            _ => compare_simple(self.op, &self.value, cell),
+        }
+    }
+}
+
+/// Un número o un importe con su signo de pesos.
+fn read_number(text: &str) -> Option<Decimal> {
+    let t = text.trim();
+    Money::from_str(t).map(|m| m.0).or_else(|_| Quantity::from_str(t).map(|q| q.0)).ok()
+}
+
+/// Entre los dos límites, incluidos; da igual en qué orden se escriban.
+fn in_range<T: Ord>(v: &T, a: Option<T>, b: Option<T>) -> bool {
+    matches!((a, b), (Some(a), Some(b)) if ((&a).min(&b)..=(&a).max(&b)).contains(&v))
+}
+
+fn compares<T: Ord>(op: FilterOp, a: &T, b: &T) -> bool {
+    match op {
+        FilterOp::Equals => a == b,
+        FilterOp::NotEquals => a != b,
+        FilterOp::Greater => a > b,
+        FilterOp::GreaterOrEqual => a >= b,
+        FilterOp::Less => a < b,
+        FilterOp::LessOrEqual => a <= b,
+        _ => false,
+    }
+}
+
 /// Valor de una celda para filtrar.
 #[derive(Clone, Debug, PartialEq)]
 pub enum CellValue {
     Text(String),
     Number(Decimal),
+    Date(chrono::NaiveDate),
     /// La columna no aplica al renglón (p. ej. la cantidad de un agrupador).
     None,
 }
@@ -93,41 +214,45 @@ impl ColumnFilter {
         Ok(())
     }
 
-    /// `true` si la celda cumple el filtro.
+    /// `true` si la celda cumple el filtro. En la hoja un cero cuenta como vacío.
     pub fn matches(&self, cell: &CellValue) -> bool {
-        let opts = MatchOptions::default();
-        let wanted = self.value.trim();
-        let number = Quantity::from_str(wanted).ok().map(|q| q.0);
-        match (self.op, cell) {
-            (FilterOp::Empty, CellValue::None) => true,
-            (FilterOp::Empty, CellValue::Text(t)) => t.trim().is_empty(),
-            (FilterOp::Empty, CellValue::Number(n)) => n.is_zero(),
-            (FilterOp::NotEmpty, c) => !Self { op: FilterOp::Empty, ..self.clone() }.matches(c),
-            (_, CellValue::None) => false,
-            (FilterOp::Contains, CellValue::Text(t)) => !find_all(t, wanted, opts).is_empty(),
-            (FilterOp::NotContains, CellValue::Text(t)) => find_all(t, wanted, opts).is_empty(),
-            (FilterOp::Equals, CellValue::Text(t)) => {
-                neodapus_domain::text::fold(t.trim()) == neodapus_domain::text::fold(wanted)
-            }
-            (FilterOp::NotEquals, CellValue::Text(t)) => {
-                neodapus_domain::text::fold(t.trim()) != neodapus_domain::text::fold(wanted)
-            }
-            (FilterOp::Contains, CellValue::Number(n)) => n.normalize().to_string().contains(wanted),
-            (FilterOp::NotContains, CellValue::Number(n)) => !n.normalize().to_string().contains(wanted),
-            (op, CellValue::Number(n)) => match number {
-                None => false,
-                Some(v) => match op {
-                    FilterOp::Equals => *n == v,
-                    FilterOp::NotEquals => *n != v,
-                    FilterOp::Greater => *n > v,
-                    FilterOp::GreaterOrEqual => *n >= v,
-                    FilterOp::Less => *n < v,
-                    FilterOp::LessOrEqual => *n <= v,
-                    _ => false,
-                },
-            },
-            (_, CellValue::Text(_)) => false,
+        let empty = match cell {
+            CellValue::None => true,
+            CellValue::Text(t) => t.trim().is_empty(),
+            CellValue::Number(n) => n.is_zero(),
+            CellValue::Date(_) => false,
+        };
+        match self.op {
+            FilterOp::Empty => empty,
+            FilterOp::NotEmpty => !empty,
+            op => compare_simple(op, &self.value, cell),
         }
+    }
+}
+
+/// Compara un texto o un número con un valor, sin distinguir mayúsculas ni acentos.
+fn compare_simple(op: FilterOp, value: &str, cell: &CellValue) -> bool {
+    let wanted = value.trim();
+    match cell {
+        CellValue::None | CellValue::Date(_) => false,
+        CellValue::Text(t) => {
+            let found = || !find_all(t, wanted, MatchOptions::default()).is_empty();
+            let (t, w) = (fold(t.trim()), fold(wanted));
+            match op {
+                FilterOp::Contains => found(),
+                FilterOp::NotContains => !found(),
+                FilterOp::Equals => t == w,
+                FilterOp::NotEquals => t != w,
+                FilterOp::StartsWith => t.starts_with(&w),
+                FilterOp::EndsWith => t.ends_with(&w),
+                _ => false,
+            }
+        }
+        CellValue::Number(n) => match op {
+            FilterOp::Contains => n.normalize().to_string().contains(wanted),
+            FilterOp::NotContains => !n.normalize().to_string().contains(wanted),
+            _ => Quantity::from_str(wanted).is_ok_and(|v| compares(op, n, &v.0)),
+        },
     }
 }
 

@@ -7,9 +7,10 @@ use std::collections::BTreeMap;
 
 use chrono::{DateTime, Utc};
 use neodapus_domain::{
-    Budget, BudgetNode, BudgetVersion, ColumnSpec, CostPart, CurrencySet, CustomField, DomainError, FieldId,
+    Budget, BudgetNode, BudgetVersion, ColumnSpec, CostPart, CurrencySet, CustomField, DomainError, Family, FieldId,
     FieldValue, NodeField, NodeId, NodeValue, PriceChange, PriceMeta, ProjectInfo, RemovedSubtree, Resource,
-    ResourceId, ResourceKind, ResourceState, ResourceStatus, ResourceSubkind, Returned, SheetSettings, VersionId,
+    ResourceColumnSpec, ResourceFamily, ResourceId, ResourceKind, ResourceList, ResourceState, ResourceStatus,
+    ResourceSubkind, Returned, SheetSettings, VersionId,
 };
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -115,6 +116,19 @@ pub enum Command {
     /// Elimina un recurso sin información relacionada (RN‑45). Qué se elimina y qué
     /// se desactiva lo decide [`crate::resources::removal_plan`].
     RemoveResource { id: ResourceId },
+    /// Columnas de una lista de recursos. Su inverso es él mismo.
+    SetResourceColumns { list: ResourceList, columns: Vec<ResourceColumnSpec> },
+    /// Agrega una familia, o una subfamilia si trae `parent` (RN‑29, RN‑30).
+    AddFamily { parent: Option<u64>, name: String },
+    /// Cambia el nombre o el lugar de una familia.
+    SetFamily(Box<Family>),
+    /// Elimina una familia ya vacía. Lo que tuviera lo mueve antes
+    /// [`crate::families::remove`] (RN‑32).
+    RemoveFamily { id: u64 },
+    /// Inverso de los tres anteriores: deja la familia como estaba, con su identificador.
+    ReturnFamily(Box<Family>),
+    /// Cambia la familia de varios recursos. Su inverso es él mismo.
+    SetFamilies { items: Vec<ResourceFamily> },
     /// Inverso de los anteriores: regresa un recurso a como estaba. Si el archivo ya
     /// guarda el cambio, deja constancia en lugar de borrarla (RN‑20, §8.7).
     ReturnResource(Box<ResourceState>),
@@ -204,6 +218,14 @@ impl Command {
             Command::ConvertResource { kind, .. } => format!("Convertir recurso a {}", kind.catalog_label()),
             Command::RemoveResource { .. } => "Eliminar recurso".into(),
             Command::ReturnResource(_) => "Restaurar recurso".into(),
+            Command::SetResourceColumns { list, .. } => format!("Cambiar columnas de {}", list.label()),
+            Command::AddFamily { parent, name } => {
+                format!("Agregar {} «{}»", if parent.is_none() { "familia" } else { "subfamilia" }, name.trim())
+            }
+            Command::SetFamily(f) => format!("Cambiar familia «{}»", f.name),
+            Command::RemoveFamily { .. } => "Eliminar familia".into(),
+            Command::ReturnFamily(_) => "Restaurar familia".into(),
+            Command::SetFamilies { items } => format!("Cambiar la familia de {} recurso(s)", items.len()),
         }
     }
 
@@ -502,6 +524,35 @@ impl Command {
                 let meta = PriceMeta::new(PriceChange::Captured, at, costing);
                 doc.catalog.convert_resource(id, kind, subkind, meta)?;
                 (Command::ReturnResource(Box::new(before)), Effect { resources: vec![id], ..Effect::default() })
+            }
+            Command::SetResourceColumns { list, columns } => {
+                let columns = doc.resource_columns.set(list, columns)?;
+                (Command::SetResourceColumns { list, columns }, Effect::default())
+            }
+            Command::AddFamily { parent, name } => {
+                let id = doc.catalog.families.add(parent, &name)?;
+                (Command::RemoveFamily { id }, Effect::default())
+            }
+            Command::SetFamily(f) => {
+                let old = doc.catalog.families.update(*f)?;
+                (Command::ReturnFamily(Box::new(old)), Effect::default())
+            }
+            Command::RemoveFamily { id } => {
+                let old = doc.catalog.remove_family(id)?;
+                (Command::ReturnFamily(Box::new(old)), Effect::default())
+            }
+            Command::ReturnFamily(f) => {
+                let id = f.id;
+                let inverse = match doc.catalog.families.put_back(*f)? {
+                    Some(old) => Command::ReturnFamily(Box::new(old)),
+                    None => Command::RemoveFamily { id },
+                };
+                (inverse, Effect::default())
+            }
+            Command::SetFamilies { items } => {
+                // La selección se queda como estaba: clasificar no lleva a otro lado.
+                let items = doc.catalog.set_families(items)?;
+                (Command::SetFamilies { items }, Effect::default())
             }
             Command::RemoveResource { id } => {
                 let before = doc.catalog.state_of(id);
