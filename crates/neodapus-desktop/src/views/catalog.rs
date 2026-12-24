@@ -321,6 +321,10 @@ pub fn context_menu(ui: &mut egui::Ui, pal: &crate::theme::Palette, queue: &mut 
     pick(ui, I::Pencil, "Ficha del recurso", "Mayús+F2", Action::EditResource);
     pick(ui, I::Table, "Editar en celda", "F2", Action::EditResourceCell);
     ui.separator();
+    pick(ui, I::Copy, "Copiar", "Ctrl+C", Action::Copy);
+    pick(ui, I::Table, "Copiar con encabezados", "", Action::CopyWithHeaders);
+    pick(ui, I::Paste, "Pegar…", "Ctrl+V", Action::Paste);
+    ui.separator();
     pick(ui, I::Search, "Buscar en catálogos…", "", Action::SearchResources);
     pick(ui, I::Family, "Cambiar familia…", "Ctrl+Mayús+F", Action::ChangeFamily);
     let state = if active { "Desactivar" } else { "Reactivar" };

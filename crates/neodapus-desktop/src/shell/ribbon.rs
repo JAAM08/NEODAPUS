@@ -447,11 +447,14 @@ fn clipboard(c: &mut Ctx<'_>, ui: &mut egui::Ui, budget: bool) {
                 c.small(ui, Icon::Check, "Seleccionar todo", Some(Action::SelectAll), "Seleccionar todo (Ctrl+A)");
             });
         } else {
-            c.future(ui, Icon::Copy, "Copiar", Stage::M1_2, "Copiar recursos del catálogo");
+            c.act(ui, Icon::Copy, "Copiar", Action::Copy, true, "Copiar los recursos seleccionados (Ctrl+C)");
+            let tip = "Copiar los recursos seleccionados con los títulos de las columnas";
+            c.act(ui, Icon::Table, "Copiar con\nencabezados", Action::CopyWithHeaders, true, tip);
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 1.0;
-                c.small(ui, Icon::Cut, "Cortar", None, &pending_tooltip(Stage::M1_2, "Cortar recursos"));
-                c.small(ui, Icon::Paste, "Pegar", None, &pending_tooltip(Stage::M1_2, "Pegar recursos desde Excel"));
+                // En OPUS también está apagado en los catálogos (manual, pág. 60).
+                c.small(ui, Icon::Cut, "Cortar", None, "Los recursos no se cortan: se copian o se eliminan");
+                c.small(ui, Icon::Paste, "Pegar", Some(Action::Paste), "Pegar desde Excel, con vista previa (Ctrl+V)");
             });
         }
     });

@@ -25,6 +25,13 @@ pub const HEADER: &str = "Nivel\tClave\tDescripción\tUnidad\tCantidad\tP. unita
 /// Nivel máximo que se acepta al pegar (protege de números absurdos).
 const MAX_LEVEL: usize = 32;
 
+/// Texto para una celda: sin tabuladores ni saltos de línea; uno que empieza con comilla
+/// se escribe entre comillas (como Excel) para que al pegarlo no se pierdan.
+pub fn clean(s: &str) -> String {
+    let flat = s.replace(['\t', '\n', '\r'], " ");
+    if flat.starts_with('"') { format!("\"{}\"", flat.replace('"', "\"\"")) } else { flat }
+}
+
 /// Convierte los elementos indicados (en orden del presupuesto) en TSV.
 /// `amount` da el importe de cada uno. Con `with_header` se agrega el
 /// renglón de encabezados. El nivel de cada renglón es 1 más el número de
@@ -35,12 +42,6 @@ pub fn to_tsv(budget: &Budget, ids: &[NodeId], amount: impl Fn(NodeId) -> Money,
     if with_header {
         lines.push(HEADER.to_string());
     }
-    // Sin tabuladores ni saltos de línea; un texto que empieza con comilla se
-    // escribe entre comillas (como Excel) para que al pegarlo no se pierdan.
-    let clean = |s: &str| {
-        let flat = s.replace(['\t', '\n', '\r'], " ");
-        if flat.starts_with('"') { format!("\"{}\"", flat.replace('"', "\"\"")) } else { flat }
-    };
     for id in ids {
         let Some(n) = budget.get(*id) else { continue };
         let mut level = 1;

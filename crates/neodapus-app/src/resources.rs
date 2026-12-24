@@ -205,6 +205,31 @@ impl ResourceForm {
         self.base.kind
     }
 
+    /// Ficha de la que parte.
+    pub fn base(&self) -> &Resource {
+        &self.base
+    }
+
+    /// Escribe el texto de una celda en su dato. Solo la familia puede fallar aquí; lo
+    /// demás se revisa con la ficha completa.
+    pub fn write(&mut self, catalog: &Catalog, field: CellField, text: &str) -> Result<(), String> {
+        let value = text.to_string();
+        match field {
+            CellField::Code => self.code = value,
+            CellField::Description => self.description = value,
+            CellField::Unit => self.unit = value,
+            CellField::UserCode => self.user_code = value,
+            CellField::Family => self.family = family_for_cell(catalog, self.family, text)?,
+            CellField::Subfamily => self.family = subfamily_for_cell(catalog, self.family, text)?,
+            CellField::Index(n) => self.indices[usize::from(n) - 1] = value,
+            CellField::National => self.national = value,
+            CellField::Foreign => self.foreign = value,
+            CellField::Date => self.date = value,
+            CellField::PriceDate => self.price_date = value,
+        }
+        Ok(())
+    }
+
     pub fn is_new(&self) -> bool {
         self.base.id.0 == 0
     }
@@ -549,20 +574,7 @@ pub fn set_cell(
 ) -> Result<Option<Command>, AppError> {
     let r = catalog.resources.get(id).ok_or(neodapus_domain::DomainError::NotFound { what: "recursos", id: id.0 })?;
     let mut f = ResourceForm::for_edit(r);
-    let text = text.to_string();
-    match field {
-        CellField::Code => f.code = text,
-        CellField::Description => f.description = text,
-        CellField::Unit => f.unit = text,
-        CellField::UserCode => f.user_code = text,
-        CellField::Family => f.family = family_for_cell(catalog, r.family, &text).map_err(AppError::Invalid)?,
-        CellField::Subfamily => f.family = subfamily_for_cell(catalog, r.family, &text).map_err(AppError::Invalid)?,
-        CellField::Index(n) => f.indices[usize::from(n) - 1] = text,
-        CellField::National => f.national = text,
-        CellField::Foreign => f.foreign = text,
-        CellField::Date => f.date = text,
-        CellField::PriceDate => f.price_date = text,
-    }
+    f.write(catalog, field, text).map_err(AppError::Invalid)?;
     f.command(catalog, now, today).map_err(|p| {
         let list: Vec<String> = p.iter().map(ToString::to_string).collect();
         AppError::Invalid(format!("{}.", list.join("; ")))

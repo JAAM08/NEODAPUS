@@ -6,6 +6,7 @@ pub mod lists;
 mod open;
 mod project;
 pub mod resource;
+pub mod resource_paste;
 pub mod resource_search;
 pub mod sheet;
 
@@ -65,6 +66,7 @@ pub struct Dialogs {
     pub resource: resource::ResourceDialogs,
     pub lists: lists::ListDialogs,
     pub search: Option<resource_search::ResourceSearchDraft>,
+    pub paste: Option<resource_paste::PasteDraft>,
     pub about: bool,
     pub shortcuts: bool,
     pub confirm_open: bool,
@@ -83,7 +85,7 @@ impl Dialogs {
     }
     /// Un diálogo de los recursos o de sus listas está abierto: el teclado es suyo.
     pub fn covers_lists(&self) -> bool {
-        self.resource.is_open() || self.lists.is_open() || self.search.is_some()
+        self.resource.is_open() || self.lists.is_open() || self.search.is_some() || self.paste.is_some()
     }
     pub fn take_open(&mut self) -> Option<OpenRequest> {
         self.open_result.take()
@@ -146,6 +148,7 @@ pub fn show(app: &mut NeoApp, ctx: &egui::Context) {
     resource::show(app, ctx);
     lists::show(app, ctx);
     resource_search::show(app, ctx);
+    resource_paste::show(app, ctx);
     crate::views::families::dialogs(app, ctx);
     drafts(app, ctx);
     confirm(app, ctx);
@@ -607,6 +610,7 @@ pub const SHORTCUTS: &[(&str, &str)] = &[
     ("En catálogos: Mayús+F2 · doble clic", "Ficha del recurso"),
     ("En catálogos: Supr", "Eliminar o desactivar, con vista previa"),
     ("En catálogos: Ctrl+Mayús+D", "Desactivar o reactivar"),
+    ("En catálogos: Ctrl+C y Ctrl+V", "Copiar los seleccionados y pegar desde Excel, con vista previa"),
     ("En catálogos: Ctrl+Mayús+F", "Cambiar la familia de la selección"),
     ("En catálogos: Mayús+clic en un título", "Ordenar también por esa columna"),
     ("En la ficha: Enter · Ctrl+Enter", "Aceptar / aceptar y nuevo"),

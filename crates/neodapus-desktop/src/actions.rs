@@ -104,6 +104,8 @@ pub enum Action {
     ToggleResourceActive,
     /// Convertir el recurso activo a otra naturaleza.
     ConvertResource,
+    /// Pegar ese texto en la lista de recursos abierta.
+    PasteResources(String),
     /// Buscar recursos en los catálogos de la obra.
     SearchResources,
     /// Mostrar y seleccionar esos recursos en su catálogo, o en «Todos» si son de varios.

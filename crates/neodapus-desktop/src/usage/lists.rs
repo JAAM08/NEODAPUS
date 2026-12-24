@@ -12,7 +12,7 @@ use rust_decimal::Decimal;
 use super::*;
 use crate::state::ListPlace;
 
-pub(super) const STEPS: [(&str, Setup, Setup); 24] = [
+pub(super) const STEPS: [(&str, Setup, Setup); 31] = [
     ("u133_lista_orden_por_dos_columnas", sort_two, sort_two_check),
     ("u134_lista_filtro_por_columna", column_filter, column_filter_check),
     ("u135_lista_filtro_mal_escrito", wrong_filter, wrong_filter_check),
@@ -35,8 +35,15 @@ pub(super) const STEPS: [(&str, Setup, Setup); 24] = [
     ("u152_buscador_palabras", search_words, search_words_check),
     ("u153_buscador_teclado_e_inactivos", search_keys, search_keys_check),
     ("u154_buscador_ir_a_varios", search_go, search_go_check),
-    ("u155_lista_a_1366x768", small_list, small_list_check),
-    ("u156_cinco_mil_recursos", many, many_check),
+    ("u155_copiar_con_encabezados", copy_out, copy_out_check),
+    ("u156_pegar_vista_previa", paste_preview, paste_preview_check),
+    ("u157_pegar_aplicar_y_deshacer", paste_apply, paste_apply_check),
+    ("u158_pegar_en_todos_sin_naturaleza", paste_all, paste_all_check),
+    ("u159_pegar_sin_clave", paste_costs, paste_costs_check),
+    ("u160_unidad_sugerida", suggested_unit, suggested_unit_check),
+    ("u161_lista_a_1366x768", small_list, small_list_check),
+    ("u162_cinco_mil_recursos", many, many_check),
+    ("u163_pegar_mil_renglones", paste_thousand, paste_thousand_check),
 ];
 
 const MATERIALS: ListPlace = ListPlace::Catalog(ResourceKind::Material);
@@ -606,7 +613,179 @@ fn search_go_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
     undo_once(app);
 }
 
-// ------------------------------ 155 y 156. pantalla chica y 5 000 recursos
+// ------------------------------ 155 a 159. copiar y pegar (pág. 60)
+
+/// Un pegado como el de Excel: encabezados, comas en los importes y una celda vacía.
+const PASTED: &str = "Clave\tDescripción\tUnidad\tCosto nacional\tFamilia\r\n\
+MAT-001\t\t\t4,100.00\t\r\n\
+MAT-002\tArena de río cribada\tm3\t$420.00\t\r\n\
+MAT-200\t\"Tornillo de 1/4\"\" x 1\"\"\"\tpza\t2.35\tTornillería\r\n\
+MAT-201\tSin unidad\t\t5\t\r\n\
+MAT-200\tRepetida\tpza\t9\t\r\n";
+
+/// Los mismos recursos, familias e historial. Un identificador ya usado no se repite, así
+/// que el siguiente número libre sí puede ser otro.
+fn same_catalog(app: &NeoApp) -> bool {
+    let g = BEFORE.lock().expect("estado de la prueba");
+    let (Some(a), Some(b)) = (g.as_ref(), app.session.as_ref().map(|s| s.doc())) else { return false };
+    let (a, b) = (&a.catalog, &b.catalog);
+    a.resources.all() == b.resources.all()
+        && a.families.all() == b.families.all()
+        && a.prices.all().collect::<Vec<_>>() == b.prices.all().collect::<Vec<_>>()
+}
+
+fn paste(app: &mut NeoApp, text: &str) {
+    push(app, [Some(Event::Paste(text.into())), None]);
+    idle(app, 8);
+}
+
+/// Lo que quedó en el portapapeles en este cuadro.
+fn copied(ctx: &egui::Context) -> Option<String> {
+    ctx.output(|o| {
+        o.commands.iter().rev().find_map(|c| match c {
+            egui::OutputCommand::CopyText(t) => Some(t.clone()),
+            _ => None,
+        })
+    })
+}
+
+fn copy_out(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    app.dispatch(ctx, Action::OpenView(MATERIALS.view()));
+    idle(app, 5);
+    click(app, "celda.MAT-001.Code");
+    shift_click(app, "celda.MAT-009.Code");
+}
+
+fn copy_out_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    app.dispatch(ctx, Action::CopyWithHeaders);
+    let text = copied(ctx).unwrap_or_default();
+    let lines: Vec<&str> = text.lines().collect();
+    let head: Vec<&str> = lines.first().map(|l| l.split('\t').collect()).unwrap_or_default();
+    let names: Vec<&str> = visible(app).iter().map(|c| c.label()).collect();
+    check(
+        c,
+        "Copiar con encabezados: van las columnas de la vista en su orden y los nueve renglones",
+        head == names && lines.len() == 10 && text.contains("\t21800\t"),
+    );
+    app.paste_resources(&text);
+}
+
+fn paste_preview(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    note_midway(app, |app| app.dialogs.paste.as_ref().is_some_and(|d| d.plan.same() == 9 && d.plan.command.is_none()));
+    push(app, key(Key::Escape, Modifiers::NONE));
+    idle(app, 5);
+    app.injected.push_back(Injected::Call(|app, _| remember(app)));
+    paste(app, PASTED);
+}
+
+fn paste_preview_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "Pegar lo mismo que se copió: los nueve quedan «sin cambio»", midway());
+    let p = app
+        .dialogs
+        .paste
+        .as_ref()
+        .map(|d| (d.plan.created(), d.plan.updated(), d.plan.same(), d.plan.rejected(), d.plan.missing.clone()));
+    check(
+        c,
+        "Pegar desde Excel: la vista previa cuenta 1 nuevo, 1 con cambios, 1 sin cambio y 2 rechazados",
+        p == Some((1, 1, 1, 2, codes(&["Tornillería"]))) && as_remembered(app),
+    );
+}
+
+fn paste_apply(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    click(app, "pegar.familias");
+    click(app, "pegar.aceptar");
+    idle(app, 5);
+}
+
+fn paste_apply_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let price = |x: &str| national(app, ResourceKind::Material, x);
+    check(
+        c,
+        "Pegar: entra lo que decía la vista previa, con su familia nueva",
+        price("MAT-001") == Some(dec!(4100))
+            && price("MAT-200") == Some(dec!(2.35))
+            && described(app, "MAT-200") == "Tornillo de 1/4\" x 1\""
+            && family_of(app, "MAT-200") == "Tornillería"
+            && material(app, "MAT-201").is_none(),
+    );
+    check(c, "Pegar: una celda vacía no borra", described(app, "MAT-001").starts_with("Cemento"));
+    let said = app.log.items().iter().rev().take(4).filter(|m| m.text.contains("no entró")).count();
+    check(c, "Pegar: Mensajes dice los dos renglones que no entraron y por qué", said == 2);
+    undo_once(app);
+}
+
+fn paste_all(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    check(c, "Pegar: un solo Ctrl+Z regresa todo, también la familia", same_catalog(app));
+    app.dispatch(ctx, Action::OpenView(ViewId::AllResources));
+    idle(app, 5);
+    paste(app, "MO-050\tAyudante general\tjor\t450\nMO-051\tSoldador\tjor\t800");
+    note_midway(app, |app| {
+        app.dialogs.paste.as_ref().is_some_and(|d| d.plan.rejected() == 2 && d.plan.command.is_none())
+    });
+    click(app, "pegar.naturaleza");
+    click(app, "pegar.naturaleza.mano_obra");
+}
+
+fn paste_all_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "Pegar en «Todos»: sin naturaleza no se aplica ningún renglón", midway());
+    check(
+        c,
+        "Pegar en «Todos»: al elegirla ya se pueden pegar los dos",
+        app.dialogs.paste.as_ref().is_some_and(|d| d.plan.created() == 2),
+    );
+    click(app, "pegar.cancelar");
+}
+
+fn paste_costs(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    app.dispatch(ctx, Action::OpenView(MATERIALS.view()));
+    idle(app, 5);
+    click(app, "celda.MAT-004.National");
+    paste(app, "22000\n15\n19.5");
+    click(app, "pegar.aceptar");
+    idle(app, 5);
+}
+
+fn paste_costs_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let all = ["MAT-004", "MAT-005", "MAT-006"].map(|x| national(app, ResourceKind::Material, x));
+    check(
+        c,
+        "Pegar sin clave: tres costos van al elegido y a los dos que siguen",
+        all == [Some(dec!(22000)), Some(dec!(15)), Some(dec!(19.5))],
+    );
+    let pasted = material(app, "MAT-004").and_then(|r| {
+        let h = app.session.as_ref()?.doc().catalog.prices.of(r.id)?;
+        Some(h.last()?.origin)
+    });
+    check(c, "Pegar: el historial dice «pegado»", pasted == Some(neodapus_domain::PriceChange::Pasted));
+    check(c, "Pegar en catálogos no mueve el costo directo", same_cost(app));
+}
+
+// ------------------------------ 160. unidad habitual (H-19)
+
+fn suggested_unit(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    app.dispatch(ctx, Action::OpenView(ViewId::Catalog(ResourceKind::Labor)));
+    idle(app, 5);
+    push(app, key(Key::Insert, Modifiers::NONE));
+    idle(app, 5);
+    note_midway(app, |app| app.dialogs.resource.form.as_ref().is_some_and(|d| d.form.unit.is_empty()));
+    click(app, "ficha.unidad_sugerida");
+}
+
+fn suggested_unit_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    check(c, "H-19: la unidad habitual solo se sugiere; el campo empieza vacío", midway());
+    let d = app.dialogs.resource.form.as_ref();
+    check(
+        c,
+        "H-19: al aceptarla queda «jor» y deja de sugerirse",
+        d.is_some_and(|d| d.form.unit == "jor") && !crate::script::was_drawn(ctx, "ficha.unidad_sugerida"),
+    );
+    push(app, key(Key::Escape, Modifiers::NONE));
+    idle(app, 5);
+    click(app, "ficha.descartar");
+}
+
+// ------------------------------ 161 a 163. pantalla chica y 5 000 recursos
 
 fn small_list(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
     low_screen(ctx);
@@ -662,4 +841,36 @@ fn many_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
     let builds = app.views.list(MATERIALS).builds;
     let one = shown(app, MATERIALS).len() == 2;
     check(c, "Buscar y ordenar la vuelven a calcular solo cuando cambian", one && builds <= 4);
+}
+
+static STARTED: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+
+fn paste_thousand(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    click(app, "lista.quitar_filtros");
+    let mut text = String::from("Clave\tDescripción\tUnidad\tCosto nacional\n");
+    for i in 0..1000 {
+        // La mitad ya existe y cambia de costo; la otra mitad es nueva.
+        let code = if i % 2 == 0 { format!("Z-{i:04}") } else { format!("P-{i:04}") };
+        text += &format!("{code}\tPegado {i}\tpza\t{i}.75\n");
+    }
+    remember(app);
+    app.injected.push_back(Injected::Call(|_, _| {
+        *STARTED.lock().expect("estado de la prueba") = Some(std::time::Instant::now());
+    }));
+    paste(app, &text);
+    click(app, "pegar.aceptar");
+    idle(app, 5);
+    app.injected.push_back(Injected::Call(|app, _| {
+        let took = STARTED.lock().expect("estado de la prueba").expect("empezó").elapsed();
+        tracing::info!("mil renglones pegados sobre cinco mil: {} ms", took.as_millis());
+        let kind = ResourceKind::Material;
+        let total = app.session.as_ref().map_or(0, |s| s.doc().catalog.resources.count_of(kind));
+        note(total == 5009 + 500 && national(app, kind, "Z-0998") == Some(dec!(998.75)));
+    }));
+    undo_once(app);
+}
+
+fn paste_thousand_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "Pegar 1 000 renglones: 500 nuevos y 500 con cambios, contados", noted());
+    check(c, "Pegar 1 000 renglones es un solo cambio: un Ctrl+Z los regresa", same_catalog(app));
 }

@@ -358,6 +358,15 @@ fn table(app: &mut NeoApp, ui: &mut egui::Ui, place: ListPlace) {
     let view: Rc<ListView> = st.view(session, list);
     if focused {
         list_keyboard(ui, st, &view.ids);
+        if st.editing.is_none() && ui.ctx().memory(|m| m.focused().is_none()) {
+            for e in ui.input(|i| i.events.clone()) {
+                match e {
+                    egui::Event::Copy => app.queue.push(Action::Copy),
+                    egui::Event::Paste(text) => app.queue.push(Action::PasteResources(text)),
+                    _ => {}
+                }
+            }
+        }
     }
     if view.rows.is_empty() {
         empty(ui, &pal, st, place, view.total, &mut app.queue);

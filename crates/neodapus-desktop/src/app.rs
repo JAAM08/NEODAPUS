@@ -708,6 +708,18 @@ impl NeoApp {
                     None => {}
                 }
             }
+            Action::Copy | Action::CopyWithHeaders if self.list_place().is_some() => {
+                self.copy_resources(ctx, action == Action::CopyWithHeaders);
+            }
+            Action::Paste if self.list_place().is_some() => {
+                match arboard::Clipboard::new().and_then(|mut c| c.get_text()) {
+                    Ok(text) => self.paste_resources(&text),
+                    Err(e) => {
+                        self.log.warn(format!("No se pudo leer el portapapeles ({e}). Use Ctrl+V sobre la lista."));
+                    }
+                }
+            }
+            Action::PasteResources(text) => self.paste_resources(&text),
             Action::Copy => self.copy_selection(ctx, false),
             Action::CopyWithHeaders => self.copy_selection(ctx, true),
             Action::Paste => match arboard::Clipboard::new().and_then(|mut c| c.get_text()) {
@@ -1090,6 +1102,47 @@ impl NeoApp {
         ctx.copy_text(text);
         let extra = if with_header { " con encabezados" } else { "" };
         self.log.info(format!("{} renglón(es) copiados{extra} como texto tabulado (compatible con Excel).", ids.len()));
+    }
+
+    /// Copia los recursos seleccionados y a la vista, con las columnas de la lista (manual,
+    /// pág. 60). En «Todos» siempre va la naturaleza: sin ella no se podrían pegar.
+    fn copy_resources(&mut self, ctx: &egui::Context, with_header: bool) {
+        use neodapus_domain::{ResourceColumn, ResourceList};
+        let Some(place) = self.list_place() else { return };
+        let chosen: BTreeSet<ResourceId> = self.selected_resources().into_iter().collect();
+        if chosen.is_empty() {
+            self.log.info("Seleccione recursos para copiar.");
+            return;
+        }
+        let Some(s) = self.session.as_ref() else { return };
+        let doc = s.doc();
+        let mut columns = crate::views::catalog::visible_columns(doc, place);
+        if place.list() == ResourceList::All && !columns.contains(&ResourceColumn::Kind) {
+            columns.push(ResourceColumn::Kind);
+        }
+        let Some(st) = self.views.lists.get_mut(&place) else { return };
+        let view = st.view(s, place.list());
+        let ids: Vec<ResourceId> = view.ids.iter().copied().filter(|id| chosen.contains(id)).collect();
+        ctx.copy_text(neodapus_app::resource_paste::to_tsv(&doc.catalog, s.costs(), &columns, &ids, with_header));
+        let what = if ids.len() == 1 { "1 recurso copiado".into() } else { format!("{} recursos copiados", ids.len()) };
+        let extra = if with_header { " con encabezados" } else { "" };
+        self.log.info(format!("{what}{extra}. Se puede pegar en Excel."));
+    }
+
+    /// Abre la vista previa del pegado de recursos.
+    pub fn paste_resources(&mut self, text: &str) {
+        let Some(place) = self.list_place() else { return };
+        let Some(s) = self.session.as_ref() else { return };
+        let columns = crate::views::catalog::visible_columns(s.doc(), place);
+        let st = self.views.lists.entry(place).or_insert_with(|| ResourceListState::new(place.list()));
+        let view = st.view(s, place.list());
+        // Sin clave se actualiza desde el elegido hacia abajo, en el orden de la lista.
+        let from = st.active.and_then(|a| view.ids.iter().position(|id| *id == a));
+        let targets = from.map(|i| view.ids[i..].to_vec()).unwrap_or_default();
+        match neodapus_app::resource_paste::Setup::new(place.list(), text, &columns, st.column, targets) {
+            Some(setup) => self.dialogs.paste = Some(crate::dialogs::resource_paste::PasteDraft::new(place, setup)),
+            None => self.log.info("El portapapeles no trae renglones."),
+        }
     }
 
     /// Corta la selección: la copia al portapapeles y la marca para moverla
