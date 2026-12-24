@@ -233,6 +233,12 @@ impl Resource {
                     None => "no corresponde a la base porcentual".into(),
                 },
             );
+        } else if let Some(b) = written.filter(|b| self.unit != b.unit()) {
+            add(F::Unit, format!("«{}» se escribe {}", self.unit, b.unit()));
+        } else if written.is_none() && PercentBase::has_sign(&self.unit) {
+            // Regla de NEODAPUS: no se adivina la base ni se toma por unidad común.
+            let known = PercentBase::ALL.map(|b| format!("{} ({})", b.unit(), b.label())).join(", ");
+            add(F::Unit, format!("«{}» lleva % y no es una unidad porcentual; use una de estas: {known}", self.unit));
         } else if self.needs_cost() && self.price.is_none() {
             add(F::National, "capture el costo; puede ser cero".into());
         }
@@ -579,6 +585,54 @@ mod tests {
         assert_eq!(fields(&c.resource_problems(&bad)), [F::Unit]);
         let zero = Resource { price: Some(price(dec!(0))), ..r };
         assert!(c.resource_problems(&zero).is_empty(), "cero es un costo capturado");
+    }
+
+    /// P‑02: una unidad con signo de porcentaje es una de las cuatro, escrita en su
+    /// forma canónica, o no se acepta. Nunca pasa como unidad ordinaria.
+    #[test]
+    fn a_unit_with_a_percent_sign_is_one_of_the_four_or_is_refused() {
+        let c = Catalog::default();
+        for base in PercentBase::ALL {
+            let key = base.key();
+            for text in [
+                format!("(%){key}"),
+                format!("%{key}"),
+                format!("  ( % ) {}  ", key.to_uppercase()),
+                format!("% {key}"),
+                format!("(%)\u{a0}{key}"),
+            ] {
+                let mut r = res(1, K::Tool, "P");
+                r.set_unit(&text);
+                assert_eq!((r.unit.as_str(), r.percent_base), (base.unit(), Some(base)), "{text:?}");
+                assert!(c.resource_problems(&r).is_empty(), "{text:?}");
+            }
+        }
+        let wrong = [
+            "%", "(%)", "(%)mat", "3%mo", "(3%)mo", "(%)h", "(%)eq", "(%)m.o.", "(%)mo.", "mo%", "%(mo)", "((%)mo",
+            "(%mo", "％mo", "(﹪)m", "٪e", "100%", "(%)mo/m",
+        ];
+        for text in wrong {
+            // Con o sin costo propio, y en cualquier naturaleza.
+            for (kind, cost) in [(K::Tool, true), (K::Tool, false), (K::Material, true), (K::Matrix, true)] {
+                let mut r = full(1, kind, "P");
+                r.price = r.price.filter(|_| cost);
+                r.set_unit(text);
+                assert_eq!((r.unit.as_str(), r.percent_base), (text, None), "se queda como se escribió");
+                let p = c.resource_problems(&r);
+                let said = p.iter().find(|p| p.field == F::Unit).unwrap_or_else(|| panic!("{text} pasó: {p:?}"));
+                assert!(PercentBase::ALL.iter().all(|b| said.reason.contains(b.unit())), "{}", said.reason);
+            }
+        }
+        // Las unidades comunes no cambian.
+        for text in ["pza", "m", "mo", "e", "he", "m2", "hr", "jor", "m³/h"] {
+            let mut r = full(1, K::Material, "P");
+            r.set_unit(text);
+            assert!(r.unit == text && r.percent_base.is_none() && c.resource_problems(&r).is_empty(), "{text}");
+        }
+        // Reconocida, pero guardada con otra forma: también se señala.
+        let mut r = res(1, K::Tool, "P");
+        (r.unit, r.percent_base) = ("%mo".into(), Some(PercentBase::Labor));
+        assert_eq!(fields(&c.resource_problems(&r)), [F::Unit]);
     }
 
     /// Fichas que pueden quedarse sin precio, ya con uno: compuesto, matriz, equipo de

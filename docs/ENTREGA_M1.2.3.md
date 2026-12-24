@@ -1,8 +1,9 @@
 # Entrega M1.2.3 · Ficha, alta, edición, estados y eliminación segura
 
-> **Estado: abierta, por revisar por Antonio.** Diseño: `DISEÑO_M1.2.md`, revisión 2.5,
+> **Estado: abierta, por revisar por Antonio.** Diseño: `DISEÑO_M1.2.md`, revisión 2.6,
 > §10. Autorizada el 23/12/2026 con el cierre de M1.2.2 (D-073). Primera versión:
-> `5080561`. Corregida el 24/12/2026 con las decisiones de Antonio sobre la auditoría (§9).
+> `5080561`. Corregida el 24/12/2026 con las decisiones de Antonio sobre la auditoría (§9) y con los
+> pendientes P-01 a P-03 (§10).
 > Probada en Linux; en Windows todavía no (§5).
 
 ## 1. Resultado
@@ -138,8 +139,8 @@ Ninguno cambia una regla aprobada:
 
 ## 8. Lo que no se puede hacer todavía
 
-- Ver el historial completo con sus notas: M1.2.5. La ficha enseña los últimos ocho
-  registros.
+- Ver los parámetros con que se calculó cada registro del historial y editar sus notas:
+  M1.2.5. La ficha ya enseña todos los registros.
 - Capturar campos personalizados y adjuntos en la ficha: M1.2.8. Sus pestañas salen
   apagadas.
 - Pegar recursos desde Excel: M1.2.4.
@@ -194,3 +195,48 @@ versión más reciente y no la toca. Se comprobó a mano en Linux.
 - Deshacer una eliminación guardada devuelve el historial completo (antes, un registro
   inicial nuevo).
 - Los subtipos son 10 y el esquema de la obra es 6.
+
+## 10. Pendientes P-01, P-02 y P-03, y condiciones de los desactivados (24/12/2026)
+
+Encargo de Antonio del 24/12/2026, 02:12 y 02:15 UTC, sobre `b5b44c2`. No cambian el
+formato del archivo, ningún cálculo, la regla para eliminar ni la ficha de matriz.
+
+### 10.1 Qué cambió
+
+| Punto | Qué pasaba | Cómo queda |
+|---|---|---|
+| P-01 | En equipo, auxiliares y matrices, un costo capturado en 0 se veía «por analizar» en las listas. El dato guardado estaba bien | Se ve $0.00. «Por analizar» y «—» son solo para lo que no tiene costo (RN‑08a, D-087) |
+| P-02 | `%`, `(%)mat` o `3%mo` se guardaban como unidad ordinaria | No se aceptan y la ficha dice cuáles son las cuatro. `%mo` o `( % ) MO` se siguen guardando como `(%)mo` (RN‑11, D-088) |
+| P-03 | Citas a otra página, frases mal leídas del texto extraído y reglas propias marcadas como de OPUS | Todas comparadas con el PDF original del manual (diseño, revisión 2.6, §0.2 y Anexo C, C30 a C33; D-089) |
+| Desactivados | La ficha solo enseñaba los últimos ocho registros del historial | Enseña todos. Las cuatro condiciones están en RN‑49 (D-086) |
+
+### 10.2 Pruebas nuevas
+
+| Qué | Prueba |
+|---|---|
+| Cero, vacío y otro valor, en las ocho naturalezas y las cuatro columnas de costo | desktop `a_captured_zero_is_not_shown_as_a_missing_cost`; prueba de uso u75 |
+| El cero y el vacío siguen distintos en el archivo y en el historial | store `a_captured_zero_stays_apart_from_a_missing_cost_in_the_file_and_its_history` |
+| Captura y rechazo de unidades con % | domain `a_unit_with_a_percent_sign_is_one_of_the_four_or_is_refused`; prueba de uso u76 y u77 |
+| Las cuatro unidades vuelven en su forma del manual tras cerrar y abrir | store `percent_units_are_saved_and_read_in_their_canonical_form` |
+| Un archivo que ya trae otra forma abre sin cambios y avisa | store `a_file_with_a_misspelled_percent_unit_opens_unchanged_and_says_so` |
+| Desactivar, guardar, reactivar y volver a abrir no pierde nada: precios, cotizaciones, adjuntos, homologación, fechas y campos | store `deactivating_and_reactivating_loses_nothing_even_after_saving`; prueba de uso u71 y u72 |
+| Un inactivo sin usos y sin historial que proteger se elimina; uno con varios precios, no | store `an_inactive_resource_is_deleted_only_without_uses_or_history_worth_keeping`; prueba de uso u73 y u74 |
+
+La primera prueba de costo cero y la primera de unidades se escribieron antes de corregir y
+fallaban. La del historial en la ficha se comprobó regresando el límite de ocho: falla.
+
+### 10.3 Lo que queda dicho y no resuelto
+
+- **Ceros de obras de M1.1.** Una obra anterior puede traer 0.00 en equipo, auxiliares o
+  matrices sin que se haya capturado. El archivo no lo distingue. Ahora se ve $0.00 y no
+  se convierte nada.
+- **Que un inactivo no se elija para incorporarlo** solo se puede probar cuando existan
+  las incorporaciones (M1.2.6, M1.2.7 y M1.3). Hoy el buscador ya lo oculta por omisión.
+- **Ficha de matriz:** sin cambios, por decidir (diseño §3.3).
+
+### 10.4 Verificación
+
+En Linux, el 24/12/2026: 368 pruebas pasan (dominio 93, cálculo 26, servicios 83,
+persistencia 140, escritorio 26), recorrido 85 de 85, prueba de uso 193 de 193 y Mini
+Súper con 47 conceptos y $402,567.80. Formato y Clippy sin avisos. **En Windows no se ha
+probado.**

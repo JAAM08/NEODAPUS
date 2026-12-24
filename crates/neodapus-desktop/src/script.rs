@@ -30,8 +30,20 @@ pub fn rect(ctx: &Context, key: &str) -> Option<Rect> {
 }
 
 /// Se llama al empezar cada cuadro: las marcas solo valen para lo que se dibuje.
+/// Las del cuadro anterior se guardan aparte: una comprobación corre antes de dibujar.
 pub fn clear_marks(ctx: &Context) {
-    ctx.data_mut(|d| d.remove::<HashMap<String, Rect>>(marks_id()));
+    ctx.data_mut(|d| {
+        let last = d.remove_temp::<HashMap<String, Rect>>(marks_id()).unwrap_or_default();
+        d.insert_temp(marks_id().with("anterior"), last);
+    });
+}
+
+/// Si el widget se dibujó en el cuadro anterior.
+pub fn was_drawn(ctx: &Context, key: &str) -> bool {
+    ctx.data(|d| {
+        let last = d.get_temp::<HashMap<String, Rect>>(marks_id().with("anterior"));
+        last.is_some_and(|m| m.contains_key(key))
+    })
 }
 
 static PICKS: Mutex<VecDeque<PathBuf>> = Mutex::new(VecDeque::new());

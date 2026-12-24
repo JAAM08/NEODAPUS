@@ -5,7 +5,9 @@
 > pruebas, dependencias ni datos. M1.2 no ha empezado: este documento se
 > revisa y aprueba antes de programar M1.2.1.
 >
-> Revisión 2.5 (correcciones autorizadas tras la auditoría de M1.2.3) · 24/12/2026.
+> Revisión 2.6 (citas comprobadas en el PDF original, costo cero y unidades
+> porcentuales) · 24/12/2026. La revisión 2.5 es la de las correcciones de la
+> auditoría de M1.2.3, también del 24/12/2026.
 > La revisión 2.4, aprobada para programar, es del 22/12/2026 · Base del
 > repositorio: `main` en `89ad60d` (revisión 2.3 de este documento) sobre el
 > cierre de M1.1 (`e7ff9b7`, bitácora D-050) · Esquema de obra vigente: versión 4.
@@ -23,6 +25,7 @@
 | 2.3 | 22/12/2026 | Tres hallazgos más de la auditoría de Antonio, sin cambiar DP‑1 a DP‑18. (A) `legacy_dup = NULL` eludía el trigger y el índice parcial, porque en SQLite una comparación con NULL no activa el `RAISE`: la columna pasa a `INTEGER NOT NULL DEFAULT 0` con `CHECK`, el trigger comprueba `IS NULL`, y las demás columnas que deciden un trigger quedan `NOT NULL` (§8.3, §8.4.4). (B) Un `DELETE` desde una conexión sin `neodapus_norm` podía borrar algunos recursos: `resource_protect_delete` llama a la función siempre y cada tabla del catálogo tiene una guardia de conexión (§8.4.3). (C) Los adjuntos de proveedores y cotizaciones podían quedar huérfanos: `attachment` pasa a tener una llave foránea real por dueño, un proveedor con adjuntos se desactiva y una cotización se elimina borrando primero sus adjuntos en la misma transacción (RN‑34, RN‑42, RN‑56, §8.7). Anexo C, C26 a C28 |
 | 2.4 | 22/12/2026 | Hallazgo de Antonio: `INSERT OR REPLACE` y `UPDATE OR REPLACE` borran en silencio la fila que choca, y con `recursive_triggers` desactivado esa eliminación no dispara los triggers de borrado, así que desde una conexión de NEODAPUS se podía sustituir historial, homologaciones, bytes de adjuntos o recursos. Ahora: triggers contra colisiones en cada tabla protegida, que convierten todo reemplazo en un error antes de que borre nada; `PRAGMA recursive_triggers = ON` en cada conexión como segunda capa; prohibición de `REPLACE` y de `ON CONFLICT` en las tablas protegidas, comprobada por una prueba sobre el código; y pruebas de conflicto de id y de claves únicas (§8.4.3, §8.4.5, §8.4.6). Anexo C, C29 |
 | 2.5 | 24/12/2026 | Decisiones de Antonio sobre la auditoría de M1.2.3 (bitácora D‑078 a D‑085). La fecha del recurso se separa de la fecha del precio (RN‑17a). El equipo de costo horario se da de alta sin costo. Quitar un precio se registra en el historial (origen `eliminacion`). Capturar y quitar un precio no impide eliminar: protege haber tenido **más de un precio** (RN‑44). Factor «Estándar» y campo «Propietario». Se marcan como reglas de NEODAPUS el costo obligatorio nacional o extranjero y la herramienta no porcentual. Una sola migración: obra 5 → 6 y biblioteca 1 → 2 (§8.5). La ficha de matriz **no cambia**: queda pendiente de decisión (§3.3) |
+| 2.6 | 24/12/2026 | Pendientes P‑01, P‑02 y P‑03 autorizados por Antonio (bitácora D‑086 a D‑089). Condiciones de un recurso desactivado (RN‑49). Un costo capturado en cero se distingue de un costo sin capturar (RN‑08a). Una unidad con signo de porcentaje es una de las cuatro o no se acepta (RN‑11). Todas las citas del manual se compararon con el PDF original, página por página: se corrigen las que apuntaban a otra página, las que atribuían a OPUS algo que es deducción o decisión propia y las que repetían el texto cortado de la extracción (§0.2, §3, §4.1, §12 y Anexos B y C). La ficha de matriz **no cambia**; §3.3 separa lo documentado, lo contradictorio y lo que no se puede determinar |
 
 ## Índice
 
@@ -56,7 +59,7 @@ Anexo C. Contradicciones encontradas en las revisiones 1 a 2.1 y cómo se resolv
 | Fuente | Archivo en el canal | Qué es |
 |---|---|---|
 | Manual OPUS Presupuesto programable (2016), «M1» | `uploads/hearth/0ab51e00-e375-48b4-b088-371462abd506` (612 516 bytes); Antonio lo reenvió el 21/12/2026 como `M1.pdf.txt`, idéntico | Texto extraído del PDF |
-| Manual OPUS M1, PDF original | No está en el entorno donde se escribió este documento | Revisado visualmente por Antonio el 21/12/2026 (ver 0.2) |
+| Manual OPUS M1, PDF original | `uploads/hearth/d208981c-30a9-4a19-8923-56e29437a9e2` (260 páginas, con sus figuras) | Revisado visualmente por Antonio el 21/12/2026 y comparado con este documento el 24/12/2026 (ver 0.2) |
 | Novedades OPUS 27 (folleto) | `uploads/hearth/6cf30b9a-1139-4ad0-acf7-1cf75fa37031` (PDF de 31 páginas) | PDF real |
 | Capturas de OPUS 27 que mandó Antonio | `uploads/hearth/*.png` | Usadas en M1.0 (`docs/UI_UX_M1.md` §3.8 y §3.9) |
 | Código y documentos de NEODAPUS | repositorio en `e4d6443` | Estado real del repositorio |
@@ -70,25 +73,22 @@ Anexo C. Contradicciones encontradas en las revisiones 1 a 2.1 y cómo se resolv
   catálogo de familias (116–117), homologación (117–118), matrices donde se usa
   (120), archivos adjuntos (121), catálogo de referencia (146–147) y fichas y
   fórmulas de recursos (71–86). Sus dictámenes (§14) incorporan esa revisión.
-- **Lo que consultó directamente quien escribe este documento:** el texto
-  extraído completo y el folleto de OPUS 27. El PDF original no estuvo en este
-  entorno, así que aquí no se afirma haber visto ninguna pantalla. Donde una
-  afirmación depende de una pantalla, se cita como «texto de la imagen» (los
-  rótulos que el extractor dejó como texto) o como dictamen de la revisión
-  visual.
+- **Comparación de las citas con el PDF original (24/12/2026, D‑089).** Las
+  revisiones 1 a 2.5 se escribieron con el texto extraído, sin ver las figuras.
+  Para la 2.6 se abrieron como imagen las páginas impresas 10, 11, 29, 30, 34 a
+  38, 44 a 49, 52, 54 a 87, 94 a 97, 100, 115 a 121, 127, 128, 135, 146, 147 y 237 a
+  243, y las páginas 13, 20 y 23 a 28 del folleto de OPUS 27. Cuando una
+  afirmación sale de una figura y no del texto, se dice.
 - **Numeración.** Las citas usan la **página impresa** del manual (el número
-  del encabezado «Manual OPUS Presupuesto programable N»). Según la revisión
-  visual, en las páginas inspeccionadas **la página física del PDF es la
-  impresa + 2** por las páginas preliminares. Aquí no se pudo comprobar contra
-  el PDF; el texto extraído es compatible con ese desfase. La matriz de
-  trazabilidad (§12) da ambos números: `60 (62)`.
-- **Precisión de las citas propias.** Del capítulo 3.6 en adelante, las páginas
-  impares no tienen número visible en el texto extraído; se ubicaron por el
-  índice del manual (págs. 2–8) y por las pares vecinas. Las que no cubrió la
-  revisión visual pueden variar ±1 página.
-- El texto extraído viene cortado en columnas verticales; cada frase se
-  reconstruyó uniendo las franjas. Una frase incompleta no se usa como
-  evidencia.
+  del encabezado «Manual OPUS Presupuesto programable N»). La página del PDF es
+  la impresa + 2 en todas las páginas abiertas. La matriz de trazabilidad (§12)
+  da ambos números: `60 (62)`.
+- **Páginas citadas sin abrir su figura.** De los apartados del FASAR (págs. 88
+  a 93) y del análisis de costo horario (98, 99 y 101 a 114) solo se leyó el
+  texto extraído. Son de M1.4 y M1.5; ninguna regla de M1.2 se apoya en ellas.
+- **Color de un campo en una figura.** El manual no explica qué significa que un
+  campo de una ficha aparezca en gris. Aquí se anota como «aparece en gris» y no
+  como una regla.
 
 ### 0.3 Qué se leyó del manual
 
@@ -154,8 +154,8 @@ catálogo y una biblioteca de referencia independiente.
 por naturaleza dentro de cada obra [D p. 60]; son ocho naturalezas [D p.
 57–58]; un recurso puede ser simple o compuesto [D p. 56]. Las familias tienen
 dos niveles [D p. 116]. F5 cambia según desde dónde se llama y busca en otras
-obras [D p. 62–64]. La reutilización entre obras se hace con un catálogo de
-referencia, que es una obra designada [D p. 54, 146–147]. El costo de un
+obras [D p. 62–65]. La reutilización entre obras se hace con un catálogo de
+referencia, que es una obra designada [D p. 55, 146–147]. El costo de un
 recurso tiene una parte en moneda nacional y otra en extranjera que se
 convierten a la moneda de la obra con un tipo de cambio expresado al revés de
 lo habitual [D p. 46–48], y cada parte pasa por una fórmula de su naturaleza o
@@ -183,7 +183,7 @@ usa y adjuntar archivo [D p. 116–121].
    `Costo base = Costo nacional / TC_N + Costo extranjero / TC_E`, donde cada
    TC son unidades de esa moneda por una unidad de la moneda de la obra. Para
    el costo final, cada parte se convierte primero, luego pasa por su fórmula
-   y al final se suman [D p. 238].
+   y al final se suman [D p. 237–238].
 5. **Fórmulas de costo de los recursos** en M1.2: generales por naturaleza y
    moneda, particulares por recurso, índices 1–3 y 4–6, motor seguro.
 6. **Cotizaciones con o sin IVA**, con la tasa capturada (nunca supuesta) y
@@ -244,7 +244,7 @@ No queda ninguna decisión de diseño pendiente.
 | Importar y exportar con Excel por archivo (Liga Office) | Crate `neodapus-io` | M1.9 |
 | Conversión entre unidades (para homologar unidades distintas) | Requiere un sistema de unidades y equivalencias [A DP‑6] | Futura, sin fecha |
 | Purga irreversible de historial, cotizaciones o adjuntos | Protección de la historia [A DP‑15] | Fuera de M1.2; operación administrativa futura |
-| Catálogo en línea del fabricante (ECOSTOS [D p. 64]) | NEODAPUS es local | Fuera de alcance |
+| Catálogo en línea del fabricante (ECOSTOS [D p. 65]) | NEODAPUS es local | Fuera de alcance |
 | Compras: requisiciones, órdenes, comparativos de compra | En OPUS 27 es el Módulo 3 [D folleto p. 23–28] | M3 |
 
 ### 2.3 Lo que M1.2 no puede cambiar y los dos cambios aprobados
@@ -272,10 +272,11 @@ página del PDF, sumar 2 (§0.2).
   crearse durante la presupuestación, y se dan de alta de cuatro formas:
   copiándolos de otra obra con F5, creándolos en el desglose de matrices,
   creándolos en los catálogos, o desde el portapapeles o la liga con Office.
-- [D p. 54] Al capturar la clave de un recurso en el desglose, OPUS la busca en
+- [D p. 55] Al capturar la clave de un recurso en el desglose, OPUS la busca en
   la obra; si no está, en el catálogo de referencia; si no está en ninguno,
-  abre el alta. Si está en el de referencia, lo copia a la obra.
-- [D p. 54] Cada recurso nuevo se crea en la obra y también en el catálogo de
+  abre el alta. Si está en el de referencia, lo copia a la obra [D p. 147]. En
+  el filtro «Todos» pide además el tipo antes de buscar.
+- [D p. 55] Cada recurso nuevo se crea en la obra y también en el catálogo de
   referencia, si así se configuró.
 - [D p. 146–147] El catálogo de referencia reúne materiales, mano de obra,
   equipo, herramienta, auxiliares y matrices; se designa en la configuración
@@ -285,7 +286,7 @@ página del PDF, sumar 2 (§0.2).
   precios al día porque de ahí se copian.
 - [R] En OPUS el catálogo es de la obra; la reutilización entre obras es por
   copia, y lo copiado es un recurso propio de la obra.
-- [D p. 64] La ventana F5 elige en qué catálogos buscar: las obras abiertas
+- [D p. 65] La ventana F5 elige en qué catálogos buscar: las obras abiertas
   alguna vez y un catálogo en línea; los resultados traen la columna
   «Proyecto».
 - [D folleto p. 20] En OPUS 27, el catálogo de contratistas se actualiza «en
@@ -297,22 +298,27 @@ página del PDF, sumar 2 (§0.2).
 - [D p. 56] Simple (su costo se define directamente) o compuesto (su costo es
   la suma de los importes de otros).
 - [D p. 57–58] Ocho naturalezas: material, mano de obra, herramienta, equipo,
-  matriz, auxiliar, flete y trabajo. [D p. 58, texto de la imagen] El esquema
+  matriz, auxiliar, flete y trabajo. [D p. 58, figura] El esquema
   del capítulo lista las mismas ocho.
 - [D p. 30] El explorador de vistas muestra bajo Insumos: Todos y los ocho
   catálogos.
 - [D p. 71, 73, 79, 83, 85] Materiales, mano de obra, auxiliares, fletes y
-  trabajos tienen la casilla «insumo compuesto». [D p. 75] En herramienta no
-  tiene efecto. [D p. 82] Las matrices siempre son compuestas.
-- [D p. 77] El equipo es costo horario («H»), costo renta o compuesto. [D p.
+  trabajos tienen la casilla «insumo compuesto». [D p. 75] En herramienta la
+  casilla dice «(Sin efecto)», aunque la pág. 57 afirma que «cualquier recurso se
+  puede componer de los otros» y su figura incluye la herramienta. [D p. 82] Las
+  matrices siempre se crean como compuestas.
+- [D p. 77] La columna «C» de la lista de equipo distingue costo horario
+  («H»), compuesto («+») o renta (en blanco); la ficha que muestra la figura no
+  trae la casilla «insumo compuesto». [D p.
   78] El de renta solo pide su costo por hora. [D p. 96] El costo horario lleva
   cargos fijos, consumos y operación (M1.5).
 - [D p. 86] Tipo de trabajo: subcontrato (incluye todos los recursos), acarreo
   o destajo (solo la ejecución).
 - [D p. 72] Tipo de material: de consumo (auxiliar, como cimbras) o de
   instalación permanente.
-- [D p. 76] Tipo de factor de la herramienta: herramienta de mano o equipo de
-  seguridad, como porcentaje de la mano de obra de la matriz.
+- [D p. 76] Tipo de factor de la herramienta: estándar (se puede aplicar a
+  cualquier recurso), herramienta de mano o equipo de seguridad; estos dos, como
+  porcentaje de la mano de obra de la matriz.
 - [D p. 95] Recursos tipo porcentaje: su costo es la suma de otros de la
   matriz; la unidad lo indica: `(%)mo`, `(%)m`, `(%)e`, `(%)he`; la cantidad es
   la fracción (0.03 = 3 %). [D p. 75] La herramienta suele llevar `(%)mo`.
@@ -320,22 +326,25 @@ página del PDF, sumar 2 (§0.2).
   «otros consumos» del equipo un tipo «contrato». [R] No tiene catálogo propio.
 - [R] «Básico» no es un tipo en el manual; en el oficio es un compuesto
   intermedio (mortero, concreto, cuadrilla), que OPUS resuelve con auxiliares o
-  con la casilla «compuesto» [D p. 94: las categorías compuestas de mano de
-  obra, como cuadrillas, suman sus componentes].
+  con la casilla «compuesto» [D p. 94: las cuadrillas, que son mano de obra
+  compuesta, suman los recursos que las componen].
 
 ### 3.3 Ficha del recurso
 
-Común a todos los tipos [D p. 71–86, mismas definiciones en cada catálogo]:
+Común a todos los tipos [D p. 71–86; cada catálogo repite las definiciones, y
+aquí se anotan las diferencias]:
 
 - Clave, tipo (solo se muestra, no se captura), insumo compuesto, unidad, fecha
-  (de creación o actualización), clave de usuario (clave alterna para
+  (la ficha dice «Fecha de creación»; la columna de la lista, «Fecha de creación o
+  actualización»), clave de usuario (clave alterna para
   estandarizar entre proyectos), familia, subfamilia, descripción.
-- **Costos** [D p. 71]: costo unitario en moneda nacional (M.N.), costo
+- **Costos** [D p. 71 y 72]: costo unitario en moneda nacional (M.N.), costo
   unitario en moneda extranjera (M.E.), **costo base** (suma de ambos
   convertida a la moneda de la obra) y **costo final** (costo total en moneda de
   la obra aplicando las fórmulas, si las hay).
 - **Datos adicionales** [D p. 72]: peso (kg por unidad, para el peso total en
-  la explosión), índice INEGI (clasificación oficial, para escalatorias),
+  la explosión; «parámetro no aplicable» en mano de obra [p. 74] y en fletes
+  [p. 84]), índice INEGI (clasificación oficial, para escalatorias),
   comentarios (características o especificaciones).
 - **Fórmulas** [D p. 72 y repetido en cada catálogo]: fórmula de naturaleza en
   M.N. y en M.E. (definida en la configuración general del proyecto para todos
@@ -343,33 +352,77 @@ Común a todos los tipos [D p. 71–86, mismas definiciones en cada catálogo]:
   define, invalida la general).
 - **Índices** [D p. 72]: índices 1 a 3, numéricos, para las fórmulas en moneda
   nacional; índices 4 a 6, numéricos, para las fórmulas en moneda extranjera.
-- [D p. 72] Hay edición de cantidad por expresión (para números generadores en
-  el desglose; M1.3).
+- [D p. 72, solo en materiales] «Edición de cantidad en base a expresión»: usa
+  las variables de los números generadores en fórmulas que dan la cantidad del
+  recurso en los desgloses. Una nota la destina a usos «fuera del ámbito de la
+  construcción». No se relaciona con los índices. (M1.3.)
 
 Particulares [D]: materiales (p. 71–72): proveedor, marca, país, origen
 nacional o extranjero, tipo de material. Mano de obra (p. 73–74): unidad
 normalmente jornada; salario nominal en M.N. y M.E.; casilla del FASAR; salario
-real y final; [D p. 10] factor de demanda, salario tabulado y factor de salario
-gravable. Herramienta (p. 75–76): unidad normalmente `(%)mo`; costos «sin
-efecto»; tipo de factor. Equipo (p. 77–78): tipo; unidad normalmente hora;
+real (nominal por FASAR) y final; su fórmula actúa sobre el salario real; [D p. 10] factor de demanda, salario tabulado y factor de salario
+gravable. Herramienta (p. 75–76): unidad normalmente `(%)mo`; los cuatro costos
+«(Sin efecto)»; tipo de factor. Equipo (p. 77–78): tipo; unidad normalmente hora;
 propiedad (propio, rentado, rentado a compra), procedencia, marca, modelo,
-placas, número de serie, país, uso actual, capacidad, vida útil, propietario;
+placas, número de serie, país, uso actual, capacidad, vida útil y propietario
+(«Proveedor del equipo»); Año y Ubicación actual solo están en la figura;
 [D p. 10] campos definidos por el usuario. Auxiliares, matrices y fletes (p.
 79–84): solo los comunes. Trabajos (p. 85–86): tipo de trabajo.
 
-**Pendiente (24/12/2026, D‑084): qué se captura en la ficha de matriz.** El texto dice
-que el costo de un compuesto es la suma de los importes de su análisis [D págs. 56 y
-57] y describe la fórmula para costo M.N. y M.E. y los índices 1 a 6 como datos «que
-pueden utilizarse» [D pág. 82]. Que los campos estén deshabilitados solo se ve en
-figuras: costos en la pág. 81, fórmulas e índices en la 82, las dos de la ventana
-«Insertar». No hay ninguna figura de una matriz ya analizada. El manual no lo resuelve
-y NEODAPUS conserva lo que tenía: los tres datos se pueden capturar. No se cambia hasta
-que Antonio lo decida.
+**Pendiente (24/12/2026, D‑084 y D‑089): qué se captura en la ficha de matriz.**
+Se volvió a revisar la pág. 82 en el PDF original y se comparó con las demás páginas
+que tratan de matrices, costos y fórmulas. NEODAPUS conserva la ficha como estaba
+(costos, fórmulas e índices se pueden capturar) hasta que Antonio decida.
+
+*Documentado en el manual:*
+
+- El costo de una matriz sale de su análisis: compuesto es el recurso «cuyo costo se
+  define por la suma de los importes de otros» (pág. 56); la matriz «aporta su costo
+  directo derivado de la suma de los importes del análisis» (pág. 57); cantidad por
+  costo de cada recurso determina «el costo unitario de la matriz» (pág. 58).
+- «Las matrices siempre se crean como un recurso compuesto» (pág. 82, nota).
+- El texto de la ficha define los cuatro costos (págs. 81 y 82), las fórmulas de
+  naturaleza «para todas las matrices del proyecto», las fórmulas para costo en M.N. y
+  M.E. «sólo para el recurso en cuestión», que invalidan la general, y los índices 1 a 6
+  que «pueden utilizarse en las fórmulas» (pág. 82). Es el mismo texto de las demás
+  naturalezas.
+- La configuración de fórmulas por naturaleza tiene un renglón «Matriz» (pág. 238,
+  figura).
+- Las figuras de la ficha son de la ventana «[Insertar] - Matriz CONCRETO». En ellas
+  aparecen en gris y en cero los cuatro costos (pág. 81), las cuatro fórmulas y los seis
+  índices (pág. 82). Peso, Índice INEGI y Comentarios aparecen en blanco.
+- Las ventanas de modificación «son idénticas a las ventanas de captura en la
+  inserción» (pág. 62).
+
+*Contradictorio o ambiguo:*
+
+- En la misma pág. 82, el texto presenta la fórmula del recurso y los índices como
+  datos que se definen y se utilizan, y la figura los muestra en gris.
+- La pág. 238 dice que los índices «se pueden capturar directamente en cada recurso» en
+  la ventana de modificación, y la 239, que la fórmula general se sustituye por la
+  particular «en la ventana de modificación de cada recurso». Con la pág. 62 (ventanas
+  idénticas) y la figura de la 82, en una matriz no se podría.
+- La pág. 238 da a la naturaleza Matriz fórmulas generales, y la 239 relaciona los campos
+  por moneda y sus fórmulas con los recursos «considerados como simples».
+- Las demás fichas no siguen un mismo patrón: en el auxiliar sin marcar como compuesto
+  los costos, las fórmulas del recurso y los índices aparecen en blanco (págs. 79 y 80); en el equipo de costo
+  horario, los costos y las fórmulas del recurso en gris y los índices en blanco (págs.
+  77 y 78).
+
+*No se puede determinar con el manual:*
+
+- Qué significa el gris en esos campos. La pág. 34 advierte que en otra ventana el gris
+  no quiere decir deshabilitado, pero habla de la lista de columnas, no de las fichas.
+- Si los campos cambian cuando la matriz ya tiene análisis: no hay ninguna figura de esa
+  ventana.
+- Si la fórmula general de Matriz, la fórmula del recurso o los índices se aplican al
+  costo que sale del análisis, y en qué orden.
+- Si el gris de los costos impide capturarlos o solo indica que el análisis está vacío.
 
 ### 3.4 Monedas y tipo de cambio
 
 - [D p. 46] Los recursos pueden tener su costo en dos monedas distintas, o en
-  una sola; las partes en cada moneda se convierten siempre a una tercera, la
+  una sola «si una de las dos es cero»; las partes en cada moneda se convierten siempre a una tercera, la
   **moneda de la obra**. En todo OPUS se pueden mostrar los costos en las tres
   monedas: nacional, extranjera y de la obra.
 - [D p. 47] Cada moneda tiene nombre, símbolo, abreviatura y fracción
@@ -377,11 +430,11 @@ que Antonio lo decida.
   igual a la nacional; la nacional tiene un factor de conversión a la moneda de
   la obra; la extranjera también, y por omisión aparece «dólares».
 - [D p. 48] **El tipo de cambio se captura al revés de lo habitual**: no los
-  pesos que equivalen a un dólar, sino los dólares que equivalen a un peso. [R]
-  Es decir, cada factor son unidades de esa moneda por una unidad de la moneda
-  de la obra; para convertir a la moneda de la obra se **divide** entre el
-  factor.
-- [D p. 48] El pie de precios se aplica en una sola moneda (la de la obra) o en
+  pesos que equivalen a un dólar, sino los dólares que equivalen a un peso.
+  [D p. 47, 48 y 237, figuras] Cada factor son «cuántas unidades» de esa moneda
+  «equivalen a una unidad de moneda de la obra». [R] Por eso, para convertir a la
+  moneda de la obra se **divide** entre el factor.
+- [D p. 48 y 49] El pie de precios se aplica en una sola moneda (la de la obra) o en
   dos (nacional y extranjera); esto último es del presupuesto en dos monedas
   (M1.9).
 - [D p. 237–238] En la configuración del proyecto, las monedas nacional y
@@ -389,16 +442,14 @@ que Antonio lo decida.
   partes del costo de un recurso en cada moneda se convierten a la moneda de la
   obra; a cada parte se le aplica una fórmula, y sumadas dan el costo final. El
   orden y las variables de esas fórmulas se analizan en §3.5.
-- [D p. 240] La moneda de la obra se puede nombrar y presentar; el presupuesto
+- [D p. 240 y 241] Las monedas se pueden nombrar y presentar; el presupuesto
   se puede ver en moneda de la obra o en sus partes nacional y extranjera.
 
 ### 3.5 Fórmulas de costo de los recursos
 
 Esta sección separa cuatro cosas: lo que dice el texto del manual, lo que
 muestran sus pantallas, lo que se deduce y lo que decide NEODAPUS. Las citas
-salen del texto extraído del manual (con las palabras partidas entre renglones
-ya unidas); el texto de las pantallas es el que trae ese mismo texto extraído
-de las imágenes, y Antonio revisó las páginas a la vista en el PDF (§0.2).
+se compararon con las páginas del PDF original (§0.2).
 
 **a) Lo que dice el texto del manual**
 
@@ -415,55 +466,63 @@ de las imágenes, y Antonio revisó las páginas a la vista en el PDF (§0.2).
 - [D p. 238] Variables de la fórmula extranjera: «El costo en moneda nacional.
   Tres índices para moneda extranjera». El texto dice «moneda nacional» también
   aquí.
-- [D p. 238] «Los índices no son otra cosa que tres variables definidas por
-  recurso», que se capturan en la ventana de modificación de cada recurso.
-- [D p. 238] Costo M.N.: costo unitario en moneda nacional; Costo M.E.: costo
+- [D p. 238] Los índices «no son otra cosa que, tres variables que se pueden
+  capturar directamente en cada recurso, a través de la ventana de modificación, en
+  la pestaña Datos adicionales».
+- [D p. 239] Costo M.N.: costo unitario en moneda nacional; Costo M.E.: costo
   unitario en moneda extranjera; Costo base: «costo resultado de la suma de sus
   costos en moneda nacional y extranjera convertido a moneda de la obra»; Costo
   final: «costo total en moneda de la obra, aplicando las fórmulas de los datos
   adicionales (si las hubiera)».
-- [D p. 238] Fórmula de naturaleza en M.N.: «fórmula para el cálculo del costo
-  en moneda nacional, para todos los materiales del proyecto»; en M.E.: «para
-  el cálculo del costo en moneda extranjera». Fórmula para costo en M.N. (y en
+- [D p. 239] Fórmula de naturaleza en M.N.: «Fórmula especificada en la
+  configuración general para el cálculo del costo en moneda nacional, para todos los
+  materiales del proyecto»; en M.E., lo mismo para la moneda extranjera. Fórmula para costo en M.N. (y en
   M.E.) «sólo para el recurso en cuestión (esta fórmula si se define, invalida
   la fórmula general)». Lo mismo en cada catálogo [D p. 72 y siguientes].
-- [D p. 72] «Índice 1 al 3. Campos numéricos que pueden utilizarse en…» e
-  «Índice 4 al 6. Campos numéricos que pueden utilizarse en… den como resultado
-  la "cantidad" del recurso en los desgl[oses]». El texto extraído de esa página
-  está cortado y no permite leer completa ninguna de las dos frases.
+- [D p. 72] «Índice 1 al 3. Campos numéricos que pueden utilizarse en las
+  fórmulas para moneda nacional.» «Índice 4 al 6. Campos numéricos que pueden
+  utilizarse en las fórmulas para moneda extranjera.» La frase sobre la «cantidad»
+  del recurso en los desgloses, que el texto extraído mezclaba con estas, es de otro
+  dato de la misma página («Edición de cantidad en base a expresión», §3.3).
 - [D p. 46–48] Las partes se convierten siempre a la moneda de la obra; por
   omisión, la moneda de la obra es la nacional; el factor se divide (§3.4).
 
-**b) Lo que muestran las pantallas** (texto de las imágenes de las
-págs. 238–239)
+**b) Lo que muestran las figuras** (págs. 237 a 239)
 
-- Rótulos «Índices (1 al 3) para moneda nacional», «Fórmula particular para
-  moneda nacional», «Fórmula general para moneda nacional», «Índices (4 al 6)
-  para moneda extranjera», «Fórmula particular para moneda extranjera» y
-  «Fórmula general para moneda extranjera».
-- Junto a cada fórmula, un botón de tres puntos que abre un generador de
-  expresiones.
-- Las pantallas no traen un ejemplo numérico ni dicen el orden del cálculo.
+- Pág. 237: un diagrama con el orden del cálculo. «Costo MN» y «Costo ME» entran a
+  la conversión a moneda de la obra; de ahí salen el «Costo base» y las dos fórmulas
+  de naturaleza, y las dos fórmulas llegan al «Costo final». Los rótulos de las
+  fórmulas nombran sus entradas: «(CostoMNMo)» la nacional y «(CostoMEMo)» la
+  extranjera.
+- Pág. 238: la configuración por naturaleza, con una columna de fórmula por moneda y
+  los renglones Material, Mano de obra, Herramienta, Costo renta de equipo, Auxiliar,
+  Matriz, Flete y Trabajo. No aparece un renglón de equipo de costo horario. El botón de
+  tres puntos abre un generador de expresiones; para la moneda nacional ofrece el costo
+  en moneda nacional y los índices 1 a 3.
+- Pág. 239: los rótulos «Índices (1 al 3) para moneda nacional», «Fórmula particular
+  para moneda nacional», «Fórmula general para moneda nacional», «Índices (4 al 6) para
+  moneda extranjera», «Fórmula particular para moneda extranjera» y «Fórmula general
+  para moneda extranjera».
+- Ninguna figura trae un ejemplo numérico.
 
 **c) Lo que se deduce [R]**
 
 - El orden es: convertir cada parte a la moneda de la obra, aplicar a cada
-  parte su fórmula y sumar. Lo dicen dos frases de la pág. 238 y ninguna otra
-  lo contradice. La revisión 2.1 dedujo lo contrario a partir de los nombres de
+  parte su fórmula y sumar. Lo dicen dos frases de la pág. 238 y el diagrama de la
+  237 [D]; ninguna otra página lo contradice. La revisión 2.1 dedujo lo contrario a partir de los nombres de
   las variables; esa deducción se retira (Anexo C, C19).
 - «El costo en moneda nacional» como variable de la fórmula extranjera admite
   dos lecturas, y ninguna exige suponer una errata:
   1. Es la parte extranjera ya convertida. Por omisión la moneda de la obra es
      la nacional [D p. 47]; en ese caso, la parte extranjera convertida está,
      literalmente, en moneda nacional. Esta lectura concuerda con «se aplican a
-     cada moneda convertida a moneda de la obra».
+     cada moneda convertida a moneda de la obra» y con el rótulo «(CostoMEMo)» del
+     diagrama de la pág. 237.
   2. La fórmula extranjera puede leer también el costo de la parte nacional.
   El manual no trae un ejemplo que distinga una de otra. Ambas son compatibles
   con el orden «convertir y luego aplicar».
-- Los índices 4–6 son variables de la fórmula extranjera [D p. 238]. La
-  pág. 72 sugiere que también sirven en fórmulas que dan la cantidad del
-  recurso en los desgloses, pero su texto está cortado. Las dos cosas pueden
-  ser ciertas a la vez; la de los desgloses es de M1.3 (§9.6).
+- Los índices 4–6 son variables de la fórmula extranjera [D p. 72, 238 y 239].
+  El manual no los relaciona con la cantidad del recurso en los desgloses.
 - Solo una fórmula de la forma `k × costo` da lo mismo en los dos órdenes. Con
   una constante, `max`, `min` o `redondear`, el resultado cambia según se
   aplique antes o después de convertir (ejemplo en §4.3), así que el orden no
@@ -479,7 +538,7 @@ págs. 238–239)
   sin obligar a nadie a usarla (RN‑23). Las constantes escritas en una fórmula
   están en moneda de la obra.
 - Si se define, la fórmula particular del recurso sustituye a la general de su
-  naturaleza para esa parte [D p. 72, 238].
+  naturaleza para esa parte [D p. 72, 239].
 - [D p. 49] Las fórmulas del pie de precios y de sobrecostos son otras (usan
   variables de sobrecosto) y no son de M1.2.
 
@@ -502,14 +561,14 @@ págs. 238–239)
 
 - [D p. 62] F5 o menú contextual; su comportamiento depende del lugar desde
   donde se llama; desde la hoja busca matrices.
-- [D p. 63–64] Parámetros: palabras; campo (descripción por omisión, clave, o
+- [D p. 63–65] Parámetros: palabras; campo (descripción por omisión, clave, o
   clave y descripción); al inicio o en cualquier lugar; todas las palabras o al
   menos una; catálogos a consultar.
-- [D p. 64] Resultados ordenables y filtrables, columna «Proyecto», selección
-  múltiple, doble clic o arrastrar.
-- [D p. 64] Desde la hoja: agregar, reemplazar matriz, o reemplazar matriz,
+- [D p. 65] Resultados ordenables y filtrables, con la columna «Proyecto».
+  [D p. 63 y 64] Selección múltiple, doble clic o arrastrar.
+- [D p. 65] Desde la hoja: agregar, reemplazar matriz, o reemplazar matriz,
   descripción y unidad. Desde F5 se puede desglosar una matriz y pasar
-  componentes al desglose actual [D p. 10]. (M1.3.)
+  componentes al desglose actual [D p. 10 y 64]. (M1.3.)
 - [D p. 66] Búsqueda directa en la vista por columna, al inicio o dentro.
 - [D p. 66–70] Agrupar arrastrando encabezados, ordenar por varias columnas
   (Mayús+clic), filtros automáticos y editor de filtros con operadores
@@ -517,10 +576,10 @@ págs. 238–239)
 
 ### 3.8 Familias y subfamilias
 
-- [D p. 116] Catálogo de familias especial, abierto desde su ventana: agregar
+- [D p. 116–117] Catálogo de familias especial, abierto desde su ventana: agregar
   familia, eliminar familia con sus subfamilias, agregar y eliminar subfamilia;
   lista de familias y de subfamilias de la seleccionada.
-- [D p. 116] Columnas Familia y Subfamilia en todas las vistas; se recomienda
+- [D p. 117] Columnas Familia y Subfamilia en todas las vistas; se recomienda
   asignarlas al dar de alta.
 - [D p. 119] Cambiar familia/subfamilia de uno o varios recursos.
 - [R] Dos niveles fijos; un solo catálogo de familias para todos los tipos.
@@ -540,7 +599,7 @@ págs. 238–239)
 ### 3.10 Matrices donde se usa
 
 - [D p. 120] Debajo del recurso, la lista de matrices que lo contienen: clave,
-  descripción y unidad de la matriz, cantidad, rendimiento y total; se puede
+  tipo, descripción y unidad de la matriz, cantidad, rendimiento y total; se puede
   seguir hacia arriba y navegar. [D p. 10] Desde 2016 se editan cantidad,
   rendimiento y total en esa vista.
 
@@ -561,10 +620,14 @@ págs. 238–239)
 
 ### 3.13 Precios, fechas, proveedores y cotizaciones
 
-- [D p. 71] Una fecha por recurso y [D p. 72, 78] un proveedor en texto.
+- [D p. 71] Una fecha por recurso, sin decir que sea la del precio. [D p. 72] En
+  materiales, un proveedor en texto. [D p. 78] En equipo, «Propietario. Proveedor del
+  equipo». [D p. 128] La importación desde Excel lleva el proveedor «de los recursos
+  materiales o equipo».
 - [D p. 242] Actualizar precios por familia, selección o todos; por
-  porcentaje en M.N. y M.E.; o copiando de otra obra. Actualizar fechas [R:
-  la del compuesto sigue a la del simple si es anterior].
+  porcentaje en M.N. y M.E.; o copiando de otra obra. Actualizar fechas: la de un
+  recurso simple obliga a actualizar la del compuesto que lo contenga, si la de este
+  es anterior.
 - [D folleto p. 26] Los comparativos de cotizaciones de OPUS 27 son del
   Módulo 3 (Compras).
 - No documentado en M1: historial, varias cotizaciones, IVA, activo/inactivo.
@@ -599,12 +662,12 @@ págs. 238–239)
 |---|---|---|---|---|
 | 1 | Materiales | `material` | De consumo · De instalación permanente [D p. 72] (opcional) | Casilla [D p. 71] |
 | 2 | Mano de obra | `mano_obra` | — | Casilla [D p. 73] |
-| 3 | Herramientas | `herramienta` | Herramienta de mano · Equipo de seguridad [D p. 76] (opcional) | Nunca [D p. 75] |
-| 4 | Equipo | `equipo` | Costo horario · Renta [D p. 77] (obligatorio) | Casilla [D p. 77] |
-| 5 | Auxiliares | `auxiliar` | — (aquí van los básicos) | Casilla |
+| 3 | Herramientas | `herramienta` | Estándar · Herramienta de mano · Equipo de seguridad [D p. 76] (opcional) | Nunca [P; el manual dice «(Sin efecto)», p. 75] |
+| 4 | Equipo | `equipo` | Costo horario · Renta [D p. 77] (obligatorio [P]) | Casilla [R: la lista admite compuestos, p. 77; la ficha de la figura no trae la casilla] |
+| 5 | Auxiliares | `auxiliar` | — (aquí van los básicos) | Casilla [D p. 79] |
 | 6 | Matrices | `matriz` | — | Siempre [D p. 82] |
 | 7 | Fletes | `flete` | — | Casilla [D p. 83] |
-| 8 | Trabajos | `trabajo` | Subcontrato · Acarreo · Destajo [D p. 86] (obligatorio) | Casilla [D p. 85] |
+| 8 | Trabajos | `trabajo` | Subcontrato · Acarreo · Destajo [D p. 85 y 86] (obligatorio [P]) | Casilla [D p. 85] |
 
 - No se crean categorías adicionales [A].
 - `ResourceKind` y sus claves guardadas no cambian [A]. La variante del enum
@@ -689,7 +752,7 @@ MXN, `C_E = 55` USD e `indice4 = 0.08`. Fórmula nacional `max(costo, 60)` (un
 mínimo de 60) y fórmula extranjera `redondear(costo * (1 + indice4), 0)`; las
 dos son no lineales.
 
-| Paso | Convertir y después aplicar la fórmula (pág. 238; **recomendado**) | Aplicar la fórmula y después convertir (lo que decía la revisión 2.1) |
+| Paso | Convertir y después aplicar la fórmula (págs. 237 y 238; **recomendado**) | Aplicar la fórmula y después convertir (lo que decía la revisión 2.1) |
 |---|---|---|
 | Parte nacional | `B_N = 1 000 / 20 = 50` EUR; `F_N = max(50, 60) = 60` EUR | `max(1 000, 60) = 1 000` MXN; `1 000 / 20 = 50` EUR |
 | Parte extranjera | `B_E = 55 / 1.10 = 50` EUR; `F_E = redondear(50 × 1.08, 0) = 54` EUR | `redondear(55 × 1.08, 0) = redondear(59.4, 0) = 59` USD; `59 / 1.10 = 53.636363…` EUR |
@@ -699,7 +762,7 @@ dos son no lineales.
 Los dos órdenes difieren en 10.363636363636 EUR. En el primero, el mínimo de
 60 está en euros y `redondear(…, 0)` redondea euros; en el segundo, el mínimo
 está en pesos y el redondeo cae sobre dólares. NEODAPUS usa el primero porque
-es el que describe la pág. 238; el segundo solo sirve como contraste en las
+es el que describen las págs. 237 y 238; el segundo solo sirve como contraste en las
 pruebas de M1.2.2.
 
 Reglas detalladas en RN‑13 a RN‑28.
@@ -735,8 +798,8 @@ stateDiagram-v2
 
 - **Activo**: aparece en vistas y en F5.
 - **Inactivo**: conserva ficha, historial, cotizaciones y documentos; sigue
-  valiendo donde ya se usa; no aparece en las búsquedas normales de F5 ni se
-  propone para nuevas inserciones; se puede reactivar.
+  valiendo donde ya se usa; no se puede elegir para nuevas incorporaciones; se
+  puede reactivar (reglas en RN‑49).
 - **Homologado**: condición distinta del inactivo; conserva todo y apunta al
   recurso que lo sustituyó; no se edita salvo para revertir; no se elimina.
   Revertir lo regresa a su estado anterior (activo o inactivo).
@@ -805,32 +868,52 @@ Todas [P] salvo marca distinta. Las que vienen de un dictamen llevan [A].
 - **RN‑06** La clave de usuario [D p. 71] es opcional, no única y buscable.
 - **RN‑07** Cuando una clave se teclea **sin tipo** (por ejemplo, en el pegado
   sobre «Todos» o en el desglose de M1.3) y existe en varias naturalezas, se
-  pide elegir; nunca se adivina. [R] OPUS busca la clave sin tipo [D p. 54,
-  119]; con la unicidad por naturaleza esa búsqueda puede dar varios
-  resultados.
+  pide elegir; nunca se adivina. En «Insertar componente» OPUS busca la clave
+  sin pedir el tipo [D p. 118–119]; en el desglose, el texto dice las dos cosas:
+  que busca la clave y que en «Todos» pide antes el tipo [D p. 55]. [R] Con la
+  unicidad por naturaleza, una búsqueda sin tipo puede dar varios resultados.
 
 ### 5.2 Ficha
 
 - **RN‑08** Obligatorios: naturaleza, clave, descripción (1 a 2 000
   caracteres), unidad (1 a 12 caracteres) y subtipo donde sea obligatorio
-  (equipo, trabajo). Herramienta no puede ser compuesta; matriz siempre lo es.
+  (equipo, trabajo). Que el subtipo sea obligatorio es regla de NEODAPUS [P].
+  Herramienta no puede ser compuesta [P; en el manual la casilla no tiene efecto,
+  p. 75]; matriz siempre lo es [D p. 82].
   **Costo obligatorio [P, D‑082]:** un recurso simple no porcentual lleva costo
   nacional, extranjero o los dos; el cero vale. Es una regla de NEODAPUS: el manual
-  dice en qué campo se captura cada moneda (págs. 47 y 239), no que uno de los dos sea
-  obligatorio. No se exige costo en los compuestos, en los porcentuales ni en el
+  dice en qué campo se captura cada moneda (págs. 47 y 239) y que los datos «más
+  importantes que debe capturar el usuario» son clave, descripción, unidad y costo (pág.
+  55), no que el programa rechace un recurso sin costo. No se exige costo en los compuestos, en los porcentuales ni en el
   equipo de costo horario, cuyo costo sale de su análisis [D págs. 77 y 78; M1.5]
   (D‑079).
+- **RN‑08a** **Costo cero y costo sin capturar [P, D‑087].** Son dos estados distintos
+  en la ficha, en la lista, en el archivo y en el historial. Sin capturar: el costo
+  queda vacío y la lista pone «—», o «por analizar» en equipo, auxiliares y matrices. Capturado en cero: se guarda y se muestra como cero en
+  cualquier naturaleza. El manual no hace esta distinción: sus fichas muestran «0.00» por
+  omisión y una moneda no se usa «si una de las dos es cero» (pág. 46). En el cálculo los
+  dos dan la parte en 0; la diferencia es que un costo vacío no evalúa su fórmula
+  (RN‑14).
 - **RN‑09** El tipo no se cambia en la ficha [D p. 71]. «Convertir a…» es una
   operación aparte, solo para recursos sin usos y sin información relacionada
   (§5.7) y cuya clave no exista ya en la naturaleza destino; los campos
   particulares que no existan en el destino se descartan tras confirmar.
-- **RN‑10** Compuestos: en M1.2 no tienen composición; su costo se captura y
-  queda con origen «capturado». En M1.3 el origen pasa a «composición» al
+- **RN‑10** Compuestos [P, provisional]: en M1.2 no tienen composición; su costo
+  se captura y queda con origen «capturado». No es lo que describe OPUS, donde el costo
+  de un compuesto es la suma de los importes de otros [D p. 56 y 57]. En M1.3 el origen pasa a «composición» al
   agregar componentes.
 - **RN‑11** Unidad porcentual: cualquier recurso simple puede tener unidad
   porcentual sobre una de las cuatro bases [D p. 95]; no tiene costo propio en
   moneda (sus costos quedan vacíos); su cálculo es de M1.3. Un compuesto no
   puede ser porcentual.
+  **Escritura de la unidad [P, D‑088]:** el manual da cuatro formas y dice que la unidad
+  «debe escribirse como un porcentaje entre paréntesis y las siglas» [D p. 95]. Al
+  capturar se reconocen con o sin paréntesis, con espacios y en mayúsculas o minúsculas
+  (`%mo`, `( % ) MO`), y siempre se guardan y se muestran como `(%)mo`, `(%)m`, `(%)e` o
+  `(%)he`. Una unidad con signo de porcentaje que no sea una de las cuatro (`%`,
+  `(%)mat`, `3%mo`) no se acepta, porque quedaría como unidad ordinaria. Sin signo (`mo`)
+  es una unidad ordinaria. Un archivo anterior que ya traiga una forma distinta se abre
+  sin cambiarla y Validación la señala; la corrige el usuario.
   **Herramienta no porcentual [P, D‑081]:** el manual describe la herramienta con
   costos «(Sin efecto)» y dice que su unidad «Generalmente será un (%)mo» [D p. 75]; la
   de mano y el equipo de seguridad son factores sobre la mano de obra. La pág. 95 define
@@ -853,7 +936,7 @@ Todas [P] salvo marca distinta. Las que vienen de un dictamen llevan [A].
   y no se edita; igual con la extranjera. Si no hay moneda extranjera, `C_E` no
   se captura. Una parte con su costo vacío vale 0 y su fórmula no se evalúa
   (así una fórmula como `costo + 5` no inventa un costo donde no se capturó).
-- **RN‑15** Conversión y fórmulas, en orden fijo [D p. 238]: (1) `B_N = C_N /
+- **RN‑15** Conversión y fórmulas, en orden fijo [D p. 237–238]: (1) `B_N = C_N /
   TC_N` y `B_E = C_E / TC_E`, divisiones `Decimal` exactas (28 dígitos
   significativos), sin redondeo; (2) `F_N` y `F_E` con la fórmula efectiva de
   cada parte sobre esos valores, en moneda de la obra (RN‑22 a RN‑25); (3)
@@ -878,7 +961,8 @@ Todas [P] salvo marca distinta. Las que vienen de un dictamen llevan [A].
 - **RN‑17** Fecha del precio vigente: obligatoria cuando hay costo; por
   omisión, hoy; una fecha futura se admite con advertencia. Una fecha de precio
   escrita sin ningún costo se rechaza con su motivo; nunca se descarta.
-- **RN‑17a** **Fecha del recurso** [D p. 71, «Fecha de creación o actualización»]:
+- **RN‑17a** **Fecha del recurso** [D p. 71: «Fecha de creación» en la ficha y «Fecha
+  de creación o actualización» en la lista]:
   dato propio de la ficha, aparte de la fecha del precio (D‑078). Es opcional y existe
   también en recursos sin costo. En un alta se propone hoy. La captura el usuario;
   cambiar un precio no la mueve, ni al revés, y no agrega historial.
@@ -1083,6 +1167,22 @@ Todas [P] salvo marca distinta. Las que vienen de un dictamen llevan [A].
   en M1.2; si algún día se aprueba, será una operación administrativa separada
   de una etapa futura.
 - **RN‑49** Desactivar y reactivar no cambian ningún cálculo.
+  **Desactivar en lugar de eliminar es una decisión propia de NEODAPUS
+  [P, D‑080 y D‑086]**, no un comportamiento confirmado de OPUS: el manual solo dice que
+  se elimina tras confirmar [D p. 62]. Un recurso sin usos que ha tenido dos o más
+  precios distintos se desactiva para conservar su historial. Mientras está inactivo:
+  1. **No se puede elegir para nuevas incorporaciones.** No sale en las búsquedas por
+     omisión. Si se pide «incluir inactivos», se ve para consultarlo, pero no se
+     transfiere ni se agrega: hay que reactivarlo antes. En M1.2.3 todavía no existe
+     ninguna incorporación (la búsqueda solo lleva al catálogo). Lo deben cumplir y
+     probar las que lleguen: F5 y copia desde la biblioteca u otra obra (M1.2.6),
+     destino de una homologación (M1.2.7) y componentes de matrices (M1.3).
+  2. **Su ficha y su historial se consultan** igual que los de uno activo, con todos
+     los registros.
+  3. **Se reactiva sin perder información:** solo cambian el estado y la hora de
+     actualización, también después de guardar y reabrir.
+  4. **La eliminación definitiva sigue disponible** si no tiene usos ni información
+     relacionada (RN‑44), esté activo o inactivo.
 
 ### 5.8 Duplicados y homologación [A DP‑6]
 
@@ -1244,8 +1344,8 @@ menús.
 | Vista de un catálogo o Todos, con el foco en la tabla | **F5**, botón o menú | Biblioteca activa (por omisión), otras obras elegidas, la obra | Copia los marcados a la obra con liga de origen; si la clave ya existe en esa naturaleza, ofrece comparar precios | M1.2 |
 | Renglones de una cotización | Botón «Agregar renglones…» (Insert) | La obra (o la biblioteca si se edita la biblioteca) | Agrega renglones | M1.2 |
 | Ficha, campo Proveedor por omisión | Botón junto al campo | Proveedores | Asigna proveedor | M1.2 |
-| Desglose de una matriz | F5 (a definir en M1.3) | Obra, biblioteca, otras obras | Agrega componentes [D p. 64] | M1.3 |
-| Hoja de presupuesto | F5 (a definir en M1.3) | Matrices de la obra y de la biblioteca | Agregar o reemplazar [D p. 64] | M1.3 |
+| Desglose de una matriz | F5 (a definir en M1.3) | Obra, biblioteca, otras obras | Agrega componentes [D p. 10 y 64] | M1.3 |
+| Hoja de presupuesto | F5 (a definir en M1.3) | Matrices de la obra y de la biblioteca | Agregar o reemplazar [D p. 65] | M1.3 |
 | Cualquier otra vista | F5 | — | Búsqueda global actual, sin cambio | Sin cambio |
 
 Reglas de la tecla F5:
@@ -1268,10 +1368,11 @@ flowchart LR
     F -->|Esc| H[Cerrar sin cambios]
 ```
 
-Parámetros [D p. 63–64 más P]: texto; campo (descripción, clave, clave y
+Parámetros [D p. 63–65 más P]: texto; campo (descripción, clave, clave y
 descripción, clave de usuario); posición (cualquier lugar, al inicio); palabras
 (todas, al menos una); fuentes; filtros por naturaleza, subtipo, familia y
-subfamilia; «incluir inactivos» (apagado por omisión [A DP‑14]); «precio de
+subfamilia; «incluir inactivos» (apagado por omisión [A DP‑14]; se ven, pero no se
+transfieren, RN‑49); «precio de
 hace más de N días». Los homologados no aparecen. Los resultados muestran la
 naturaleza: la misma clave puede salir en varias.
 
@@ -1424,7 +1525,7 @@ flowchart LR
 
 ### 7.3 Ficha (alta y modificación)
 
-Una sola ventana [D p. 62], con pestañas:
+Una sola ventana para agregar y modificar [D p. 62], con pestañas:
 
 1. **General**: naturaleza (solo lectura), subtipo, clave, clave de usuario,
    descripción, unidad (lista + libre; «porcentual»), fecha del recurso (RN‑17a),
@@ -2556,6 +2657,8 @@ pub trait UsageSource {
 - **M1.3:** registra la fuente real sobre las composiciones; calcula
   cantidades, rendimientos y totales reales; habilita la navegación a matrices
   y la edición desde el panel. Es un criterio de aceptación de M1.3, no de M1.2.
+  También lo es que un recurso inactivo no se pueda agregar a una composición, y que
+  siga valiendo donde ya estaba (RN‑49).
 
 ### 9.5 Reutilización de lo que ya existe
 
@@ -2818,7 +2921,8 @@ siguiente.
   borrada; F5 abre el buscador en una vista de catálogo con el foco en la tabla,
   no hace nada nuevo con el foco en un campo de texto, una celda en edición o un
   diálogo, y fuera de las vistas de catálogo hace la búsqueda global de antes;
-  Ctrl+F sigue igual (prueba de uso con teclas reales).
+  Ctrl+F sigue igual (prueba de uso con teclas reales); un recurso inactivo, aun
+  visible con «incluir inactivos», no se transfiere (RN‑49).
 
 ### M1.2.7 · Duplicados, homologación, depuración y consulta de utilización
 
@@ -2840,7 +2944,8 @@ siguiente.
   destino o un origen los desactiva (no los elimina), por la interfaz y por
   SQL directo; unidades o naturalezas distintas se bloquean con mensaje; depurar no elimina recursos con usos
   simulados ni con información relacionada; el panel muestra los usos
-  simulados y el mensaje correcto sin ellos.
+  simulados y el mensaje correcto sin ellos; un inactivo no se admite como destino
+  de una homologación, porque recibiría usos nuevos (RN‑49).
 - **No incluye:** usos reales en matrices (M1.3).
 
 ### M1.2.8 · Adjuntos y campos personalizados del catálogo
@@ -2937,40 +3042,40 @@ siguiente.
 
 Grupo: **D** documentado · **R** deducido · **P** propuesta NEODAPUS · **A**
 dictamen de Antonio (convierte una P en decisión; no la vuelve D). Páginas:
-impresa (PDF = impresa + 2, según la revisión visual).
+impresa (PDF = impresa + 2, comprobado en el PDF original).
 
 | # | Funcionalidad o requisito | Manual: página impresa (PDF) | Comportamiento documentado en OPUS | Propuesta NEODAPUS | Criterio de aceptación | Grupo |
 |---|---|---|---|---|---|---|
 | T01 | Catálogo por naturaleza dentro de la obra | 60 (62) | Los recursos se guardan en su catálogo al crearse | Igual, dentro del `.neodapus` | Ida y vuelta sin pérdida | D |
 | T02 | Ocho naturalezas | 57–58 (59–60), 30 (32) | Las ocho | Las ocho de `ResourceKind`, claves sin cambio | Alta de cada una | D + A |
-| T03 | Simple o compuesto | 56 (58), 71 (73), 75 (77), 82 (84) | Casilla; herramienta no; matriz siempre | Igual; composición en M1.3 | Herramienta compuesta rechazada | D |
-| T04 | Subtipos | 72, 76, 77, 86 (74, 78, 79, 88) | Material, herramienta, equipo, trabajo | Subtipo estructurado | Equipo y trabajo sin subtipo rechazados | D |
+| T03 | Simple o compuesto | 56–57 (58–59), 71 (73), 75 (77), 82 (84) | Casilla; en herramienta «(Sin efecto)»; matriz siempre | Casilla; herramienta nunca; matriz siempre; composición en M1.3 | Herramienta compuesta rechazada | D + P |
+| T04 | Subtipos | 72, 76, 77, 86 (74, 78, 79, 88) | Material, herramienta, equipo, trabajo | Subtipo estructurado; obligatorio en equipo y trabajo | Equipo y trabajo sin subtipo rechazados | D + P |
 | T05 | Básicos | — | No es tipo | Auxiliares o compuestos | No hay noveno tipo | R + A |
 | T06 | Subcontratos, acarreos, destajos | 86 (88) | Subtipos de trabajo | Subtipos de Trabajos | Filtro por subtipo | D + A |
 | T07 | Conceptos de referencia | 81 (83), 146–147 (148–149) | Matrices y catálogo de referencia | Matrices reutilizables desde la biblioteca (M1.3) | La biblioteca admite matrices | R + A |
-| T08 | Recursos porcentuales | 95 (97), 75 (77) | `(%)mo` `(%)m` `(%)e` `(%)he` | `percent_base` | Compuesto porcentual rechazado | D |
+| T08 | Recursos porcentuales | 95 (97), 75 (77) | `(%)mo` `(%)m` `(%)e` `(%)he` | `percent_base`; una unidad con % es una de las cuatro (RN‑11) | Compuesto porcentual rechazado; «(%)mat» rechazada | D + P |
 | T09 | Campos comunes | 71–86 (73–88) | Clave, tipo, compuesto, unidad, fecha, clave de usuario, familias, costos, descripción, datos adicionales | Anexo B | Ida y vuelta de cada campo | D |
-| T10 | Clave única | 54 (56), 119 (121) | Búsqueda de clave sin tipo | **Única por naturaleza**, con `norm_v1` | `001` en tres naturalezas válido; repetida en una, con espacios o con acento distinto, rechazada | R + A |
+| T10 | Clave única | 55 (57), 118–119 (120–121) | Búsqueda por clave; no dice que sea única | **Única por naturaleza**, con `norm_v1` | `001` en tres naturalezas válido; repetida en una, con espacios o con acento distinto, rechazada | R + A |
 | T11 | Repeticiones heredadas | — | — | Abren como advertencia; solo la migración las marca; ancla protegida y promovida | Migración sin fallar; no se crean nuevas; promoción del ancla | P + A |
-| T12 | Tres monedas | 46–47 (48–49), 237 (239) | Obra, nacional, extranjera; nombre, símbolo, abreviatura, fracción | `currency` con roles | Configuración guardada y validada | D + A |
-| T13 | Dirección del tipo de cambio | 48 (50) | Unidades de esa moneda por 1 de la obra | `B_N = C_N/TC_N`, `B_E = C_E/TC_E` | Caso donde multiplicar falla | D + A |
-| T14 | Costo base y final | 71 (73), 238 (240) | Base: suma convertida. Final: cada parte se convierte, se le aplica su fórmula y se suman | Convertir, aplicar, sumar y redondear una vez (§4.3, RN‑15) | Ejemplo 2 de §4.3 y su contraste | D + A |
+| T12 | Tres monedas | 46–48 (48–50), 237 (239) | Obra, nacional, extranjera; nombre, símbolo, abreviatura, fracción | `currency` con roles | Configuración guardada y validada | D + A |
+| T13 | Dirección del tipo de cambio | 47–48 (49–50), 237 (239) | Unidades de esa moneda por 1 de la obra | `B_N = C_N/TC_N`, `B_E = C_E/TC_E` | Caso donde multiplicar falla | D + A |
+| T14 | Costo base y final | 71–72 (73–74), 237–239 (239–241) | Base: suma convertida. Final: cada parte se convierte, se le aplica su fórmula y se suman | Convertir, aplicar, sumar y redondear una vez (§4.3, RN‑15) | Ejemplo 2 de §4.3 y su contraste | D + A |
 | T15 | Fórmulas generales por naturaleza y moneda | 72 (74), 238 (240) | Par de fórmulas por naturaleza en la configuración del proyecto | `cost_formula` | Se guardan y aplican | D + A |
 | T16 | Fórmula particular sustituye a la general | 72 (74), 239 (241) | Si se define, invalida la general | Igual | Particular gana | D + A |
-| T17 | Índices 1–3 y 4–6 | 72 (74), 238 (240) | 1–3 para moneda nacional, 4–6 para extranjera; la pág. 72 (texto cortado) también los relaciona con la cantidad en desgloses | `index1`…`index6`, vocabulario por moneda; el uso en desgloses se revisa en M1.3 | `indice4` en la nacional rechazado | D + R + A |
+| T17 | Índices 1–3 y 4–6 | 72 (74), 238–239 (240–241) | 1–3 para moneda nacional, 4–6 para extranjera | `index1`…`index6`, vocabulario por moneda | `indice4` en la nacional rechazado | D + A |
 | T18 | Evaluación segura de fórmulas | — | — | Motor de árbol, sin `eval`, errores sin corromper | Errores de §11.2 | P + A |
 | T19 | Alta en la vista y en Todos | 61 (63) | En Todos pide tipo | Igual | Recorrido | D |
-| T20 | Alta por clave con catálogo de referencia | 54 (56) | Obra, referencia, alta | Igual con la biblioteca, dentro de la naturaleza | Clave en biblioteca ofrece copiar | D + A |
+| T20 | Alta por clave con catálogo de referencia | 55 (57), 147 (149) | Obra, referencia, alta | Igual con la biblioteca, dentro de la naturaleza | Clave en biblioteca ofrece copiar | D + A |
 | T21 | Modificar con la misma ventana | 62 (64) | Idénticas | Una ficha | Interfaz | D |
 | T22 | Eliminar con confirmación | 62 (64) | Borra con aviso | RN‑45: elimina solo sin usos ni información relacionada (incluida cualquier homologación); si no, desactiva o bloquea; SQLite lo garantiza | Casos de §11.2 | D + A |
 | T23 | Estado activo/inactivo | — | — | Inactivo fuera de F5, reactivable | Prueba de búsqueda | P + A |
 | T24 | Copiar y pegar con Excel | 60 (62) | Pegar da de alta; sin clave actualiza adyacentes; en Todos pide tipo | Crea o actualiza por (naturaleza, clave) | 1 000 renglones | D/R/P |
 | T25 | F5 sensible al contexto | 62 (64) | Según el lugar | Solo en vistas de catálogo; no intercepta texto ni diálogos; Ctrl+F global | Prueba de uso con focos | D + A |
-| T26 | Parámetros de F5 | 63–64 (65–66) | Campo, posición, palabras, catálogos | Igual + naturaleza, familia, inactivos | Cada combinación | D + P |
-| T27 | Resultados de F5 | 64 (66) | Ordenar, filtrar, Proyecto, arrastrar, varios | Igual, «Fuente» y naturaleza | Teclado | D |
-| T28 | Transferencias desde la hoja y componentes | 64 (66), 10 (12) | Agregar, reemplazar; pasar componentes | M1.3 | — | D (M1.3) |
+| T26 | Parámetros de F5 | 63–65 (65–67) | Campo, posición, palabras, catálogos | Igual + naturaleza, familia, inactivos | Cada combinación | D + P |
+| T27 | Resultados de F5 | 63–65 (65–67) | Ordenar, filtrar, Proyecto, arrastrar, varios | Igual, «Fuente» y naturaleza | Teclado | D |
+| T28 | Transferencias desde la hoja y componentes | 64–65 (66–67), 10 (12) | Agregar, reemplazar; pasar componentes | M1.3 | — | D (M1.3) |
 | T29 | Búsqueda, agrupar, ordenar y filtros en la vista | 66–70 (68–72) | Por columna, operadores Y/O | Filtros D‑035, agrupar | Interfaz | D |
-| T30 | Familias de dos niveles compartidas | 116 (118) | Familia y subfamilia, catálogo único | Igual | Sin tercer nivel ni árbol por tipo | D/R + A |
+| T30 | Familias de dos niveles compartidas | 116–117 (118–119) | Familia y subfamilia, catálogo único | Igual | Sin tercer nivel ni árbol por tipo | D/R + A |
 | T31 | Eliminar familia | 116 (118) | Elimina familia y subfamilias | Pide destino de los recursos | Recursos nunca se borran | D + P |
 | T32 | Cambiar familia en lote | 119 (121) | Dos listas | Igual + arrastrar | Un comando | D |
 | T33 | Depurar catálogo | 117 (119) | Quita no usados | Solo sin usos ni información relacionada | No borra con usos simulados | D + A |
@@ -2982,14 +3087,14 @@ impresa (PDF = impresa + 2, según la revisión visual).
 | T39 | Campos personalizados | 35–38 (37–40), 10 (12); folleto 13 | Campos de usuario; en equipo; importar | Campos del catálogo | Ciclo de vida | D |
 | T40 | Catálogo de referencia | 146–147 (148–149) | Obra designada; copia al teclear; agregar nuevos; mantener precios | Biblioteca `.neodapuslib` tipo `library` | Tipo de archivo validado; obra sin biblioteca funciona | D + A |
 | T41 | Sincronización con vista previa | folleto 20 | Contratistas en doble vía con modificados | Comparar, seleccionar, confirmar | Solo lo seleccionado | D (otro módulo) + A |
-| T42 | Fecha del recurso | 71 (73) | Fecha de creación o actualización | Fecha del recurso, aparte de la fecha del precio vigente (RN‑17 y RN‑17a) | Opcional; la del precio es obligatoria con costo | D + P |
+| T42 | Fecha del recurso | 71 (73) | Fecha de creación (ficha); de creación o actualización (lista) | Fecha del recurso, aparte de la fecha del precio vigente (RN‑17 y RN‑17a) | Opcional; la del precio es obligatoria con costo | D + P |
 | T43 | Historial de precios | — | — | Datos capturados, fotografía de parámetros y resultados de su momento; solo agregable | Cambiar factores o fórmulas no produce correcciones (RN‑19) | P |
-| T44 | Proveedor | 72, 78 (74, 80) | Texto | Catálogo de proveedores | No se borra con cotizaciones | D + P |
+| T44 | Proveedor | 72 (74), 78 (80), 128 (130) | Texto en materiales; en equipo, «Propietario» | Catálogo de proveedores | No se borra con cotizaciones | D + P |
 | T45 | Cotizaciones con o sin IVA | folleto 26 (Compras) | Comparativos en el Módulo 3 | Precio original, IVA, tasa, neto, comparable | Casos al centavo; sin tasa = incompleto | P + A |
 | T46 | Aplicar cotización | — | — | Precio comparable a la parte de su moneda, con nota | Historial ligado | P + A |
 | T47 | Actualizar precios en masa | 241–243 (243–245) | Por familia/selección/todos, %, otra obra | M1.9 | — | D (M1.9) |
 | T48 | Unidad igual concepto–matriz | 59 (61) | Estrictamente igual | Regla para M1.3; homologación exige unidad igual | Bloqueo | D/R |
-| T49 | Decimales | 44 (46) | Parámetros de la obra | Exacto a 12; pantalla con decimales de PU | Ida y vuelta | D |
+| T49 | Decimales | 45 (47) | Parámetros de la obra | Exacto a 12; pantalla con decimales de PU | Ida y vuelta | D |
 | T50 | Clave de usuario | 71 (73) | Clave alterna | Opcional, buscable | F5 por clave de usuario | D |
 | T51 | Peso e índice INEGI | 72 (74) | Peso para explosión; INEGI para escalatorias | Se capturan | Ida y vuelta | D |
 | T52 | Identificadores | — | — | id local, `uid` v4, `file_uid` | Únicos y persistentes | P + A |
@@ -3023,7 +3128,7 @@ impresa (PDF = impresa + 2, según la revisión visual).
 | R21 | Una sentencia `REPLACE` u `ON CONFLICT` que sustituya una fila protegida | Baja / alto | Triggers contra colisiones; `recursive_triggers = ON`; prueba sobre el código; pruebas con el pragma activado y desactivado |
 | R16 | Momento de la cascada del registro inicial distinto del esperado | Baja / medio | Prueba en M1.2.1; variante B definida (§8.7) |
 | R17 | Normalización incompleta para algún alfabeto, o cambio futuro del algoritmo | Baja / medio | Tabla fija e independiente del compilador; `code_norm_version`; ampliarla exige una migración que recalcula y marca heredadas |
-| R18 | Orden de fórmulas distinto del que aplica OPUS en la práctica | Media / medio | Se sigue el texto literal de la pág. 238; el ejemplo de §4.3 queda como prueba; si una comparación con OPUS mostrara otro orden, se cambia con una nueva `calc_version` sin tocar el historial, que guarda su fotografía |
+| R18 | Orden de fórmulas distinto del que aplica OPUS en la práctica | Media / medio | Se siguen el texto de la pág. 238 y el diagrama de la 237; el ejemplo de §4.3 queda como prueba; si una comparación con OPUS mostrara otro orden, se cambia con una nueva `calc_version` sin tocar el historial, que guarda su fotografía |
 | R19 | Modificación externa del esquema (quitar triggers) | Baja / medio | Verificación del esquema al abrir; límite explicado en §8.4.9 |
 
 ---
@@ -3137,16 +3242,16 @@ M1.2 se aprueba cuando se cumplen **todos**:
 | Descripción | ✓ | | | | | | | | | 71 | Sí |
 | Unidad (o porcentual) | ✓ | | | | | | | | | 71, 95 | Sí |
 | Familia / subfamilia | ✓ | | | | | | | | | 71, 116 | No |
-| Compuesto | | ✓ | ✓ | nunca | ✓ | ✓ | siempre | ✓ | ✓ | 71–85 | — |
+| Compuesto | | ✓ | ✓ | nunca [P] | ✓ [R] | ✓ | siempre | ✓ | ✓ | 71, 73, 75, 77, 79, 82, 83, 85 | — |
 | Costo en moneda nacional `C_N` | ✓ | | | sin efecto si es % | | | | | | 71 | `C_N`, `C_E` o los dos en simples no porcentuales [P, D‑082]; no en costo horario |
 | Costo en moneda extranjera `C_E` | ✓ | | | | | | | | | 71 | Igual que el renglón anterior (solo si hay extranjera) |
 | Costo base (calculado) | ✓ | | | | | | | | | 71 | — |
-| Costo final (calculado) | ✓ | | | | | | | | | 71, 238 | — |
+| Costo final (calculado) | ✓ | | | | | | | | | 72, 238–239 | — |
 | Fecha del recurso (RN‑17a) | ✓ | | | | | | | | | 71 | No |
 | Fecha del precio | ✓ | | | | | | | | | — [P, RN‑17] | Sí con costo |
 | Fórmula particular nacional / extranjera | ✓ | | | | | | | | | 72, 239 | No |
-| Índices 1–3 / 4–6 | ✓ | | | | | | | | | 72, 238 | No |
-| Proveedor por omisión | | ✓ | | | ✓ | | | | ✓ | 72, 78 | No |
+| Índices 1–3 / 4–6 | ✓ | | | | | | | | | 72, 238–239 | No |
+| Proveedor por omisión | | ✓ | | | ✓ | | | | ✓ [P] | 72, 128; en Trabajos el manual no lo tiene | No |
 | Peso (kg/unidad) | ✓ | | | | | | | | | 72 | No |
 | Índice INEGI | ✓ | | | | | | | | | 72 | No |
 | Especificaciones (comentarios) | ✓ | | | | | | | | | 72 | No |
@@ -3157,13 +3262,13 @@ M1.2 se aprueba cuando se cumplen **todos**:
 | FSR, salario real y demás | | | M1.4 | | | | | | | 73–74, 87–94 | — |
 | Clase de riesgo IMSS | | | ✓ | | | | | | | — (la usa M1.4) | No |
 | Tipo de factor | | | | estándar / de mano / seguridad | | | | | | 76 | No |
-| Tipo de equipo | | | | | costo horario / renta | | | | | 77 | Sí |
+| Tipo de equipo | | | | | costo horario / renta | | | | | 77 | Sí [P] |
 | Propiedad | | | | | propio / rentado / rentado a compra | | | | | 78 | No |
 | Propietario (proveedor del equipo) | | | | | ✓ | | | | | 78 | No |
 | Modelo, placas, serie, capacidad, vida útil, uso | | | | | ✓ | | | | | 78 | No |
 | Análisis de costo horario | | | | | M1.5 | | | | | 96–115 | — |
-| Tipo de trabajo | | | | | | | | | subcontrato / acarreo / destajo | 86 | Sí |
-| Alcance | | | | | | | | | ✓ | — | No |
+| Tipo de trabajo | | | | | | | | | subcontrato / acarreo / destajo | 85, 86 | Sí [P] |
+| Alcance | | | | | | | | | ✓ [P] | — | No |
 | Composición | | | | | | M1.3 | M1.3 | M1.3 | M1.3 | 62 | — |
 
 **Año y Ubicación actual del equipo no están en la ficha (D‑083).** En el manual solo
@@ -3183,7 +3288,7 @@ actualiza en M1.2.9.
 | C1 | Clave única en toda la obra (RN‑03 anterior), con ejemplos y pruebas que la suponían | Única por naturaleza en reglas, flujo de alta, F5, homologación, esquema, índices, migración, pruebas y matriz (DP‑4) |
 | C2 | Sin índice único en la base «porque las obras viejas pueden tener repetidos»: la base no protegía nada | Índice único parcial con marca de repetición heredada y doble pasada en el guardado (revisión 2; completado en la 2.2 por C18 y C20) |
 | C3 | Costo base = principal + secundaria × tipo de cambio | `B = C_N/TC_N + C_E/TC_E` con la dirección de OPUS [D p. 48] (DP‑10) |
-| C4 | Fórmulas de costo fuera de M1.2 e índices 1–6 sustituidos por campos personalizados | Fórmulas e índices en M1.2 (DP‑11). La revisión 1 decía que los índices 4–6 «devuelven la cantidad»; la pág. 238 los asigna a la moneda extranjera y la pág. 72, con su texto cortado, también los relaciona con la cantidad en los desgloses (véase C24) |
+| C4 | Fórmulas de costo fuera de M1.2 e índices 1–6 sustituidos por campos personalizados | Fórmulas e índices en M1.2 (DP‑11). La revisión 1 decía que los índices 4–6 «devuelven la cantidad»; las págs. 72, 238 y 239 los asignan a la moneda extranjera (véanse C24 y C30) |
 | C5 | Cotizaciones solo sin IVA | Ambas modalidades con tasa indicada (DP‑12) |
 | C6 | Eliminar un recurso borraba su historial, cotizaciones y adjuntos; existía una depuración del historial y de los homologados | Se desactiva si tiene información relacionada; sin purga en M1.2 (DP‑15) |
 | C7 | Si cualquier registro de historial impidiera eliminar, ningún recurso con precio se podría eliminar (todos tienen registro inicial) | El registro inicial no cuenta como información relacionada (RN‑44) |
@@ -3208,7 +3313,7 @@ Revisión 2.2 (auditoría técnica de Antonio):
 | C21 | RN‑16 decía que cambiar un factor recalcula los costos y no reescribe el historial, y RN‑19 exigía que el último registro coincidiera con la ficha sin decir qué se compara: tras cambiar un factor o una fórmula aparecerían correcciones falsas | Datos capturados contra derivados (RN‑16); fotografía de parámetros y resultados en cada registro (RN‑18); invariante solo sobre lo capturado (RN‑19) |
 | C22 | Un recurso que estuvo en una homologación revertida no contaba como información relacionada, aunque su registro lo referencia; no se decía qué borra una cascada | RN‑44 y RN‑45 cuentan cualquier registro de homologación; CASCADE solo en datos dependientes y en el registro inicial con guardia; RESTRICT y triggers en lo histórico; orden de la eliminación (§8.7) |
 | C23 | RN‑20 quitaba el registro al deshacer un cambio de precio también después de guardar, lo que choca con un historial que SQLite protege | Antes de guardar se quita; después se agrega un registro `deshacer` (RN‑20); reglas de deshacer después de guardar en §9.2 |
-| C24 | C4 de la revisión 2.1 afirmaba que leer «cantidad» en los índices 4–6 era un error, pero el texto de la pág. 72 está cortado y sí menciona fórmulas que dan la cantidad en los desgloses | Se presenta como ambigüedad: en M1.2 son variables de la fórmula extranjera; el uso en desgloses se revisa en M1.3 (§3.5 c, T17) |
+| C24 | C4 de la revisión 2.1 afirmaba que leer «cantidad» en los índices 4–6 era un error, pero el texto de la pág. 72 está cortado y sí menciona fórmulas que dan la cantidad en los desgloses | Se presenta como ambigüedad: en M1.2 son variables de la fórmula extranjera (§3.5 c, T17). Superada por C30 |
 | C25 | El título de §2.3 decía «una excepción por decidir» cuando DP‑9 y DP‑18 ya estaban aprobadas | Título y texto corregidos; no queda ninguna mención de decisiones pendientes |
 
 Revisión 2.3 (segunda auditoría de Antonio) y 2.4:
@@ -3219,3 +3324,12 @@ Revisión 2.3 (segunda auditoría de Antonio) y 2.4:
 | C27 | §8.4.3 afirmaba que fuera de NEODAPUS no se podía borrar en `resource`, pero `resource_protect_delete` no usaba la función y la promoción solo la usaba si había heredados | `resource_protect_delete` llama siempre a `neodapus_norm`; guardias de conexión en las demás tablas del catálogo (§8.4.3, §8.4.5) |
 | C28 | `attachment.owner_id` sin llave foránea: RN‑34 permitía eliminar un proveedor con adjuntos y RN‑42 eliminaba una cotización «con sus adjuntos» sin orden ni garantía en SQLite | Una llave foránea RESTRICT por dueño con `CHECK` de un solo dueño; proveedor con adjuntos se desactiva; cotización: adjuntos, renglones y cotización en ese orden y en una transacción; los bytes solo caen con su adjunto (RN‑34, RN‑42, RN‑56, RN‑62, §8.7) |
 | C29 | §8.4.3 dejaba `recursive_triggers` desactivado y nada impedía `INSERT OR REPLACE` / `UPDATE OR REPLACE`: SQLite borra la fila que choca sin disparar los triggers de borrado, y así se podía sustituir historial, homologaciones, bytes de adjuntos o recursos desde una conexión de NEODAPUS | Triggers contra colisiones en las once tablas protegidas, `recursive_triggers = ON` en cada conexión, prohibición de `REPLACE` y `ON CONFLICT` en esas tablas comprobada por una prueba, y pruebas de conflicto con el pragma activado y desactivado (§8.4.3, §8.4.5, §8.4.6) |
+
+Revisión 2.6 (comparación de las citas con el PDF original):
+
+| # | Contradicción o error | Resolución |
+|---|---|---|
+| C30 | C24 daba por ambigua la pág. 72 porque se leyó el texto extraído, que mezcla dos columnas: la frase sobre la «cantidad» no habla de los índices sino de «Edición de cantidad en base a expresión» | La página se lee completa en el PDF. Los índices 4 a 6 son de la fórmula extranjera y nada más; se retira la ambigüedad (§3.3, §3.5, T17) |
+| C31 | §3.5 decía que las pantallas no muestran el orden del cálculo | El diagrama de la pág. 237 sí lo muestra y coincide con RN‑15 |
+| C32 | «Nunca [D p. 75]» para la herramienta compuesta, subtipo obligatorio como [D] y proveedor en Trabajos con cita del manual | Son reglas de NEODAPUS [P]; el manual dice «(Sin efecto)» (pág. 75), no dice que el subtipo sea obligatorio y no pone proveedor en Trabajos (págs. 85 y 86) |
+| C33 | Citas que apuntaban a otra página: alta por clave (54 por 55), parámetros y resultados de F5 (64 por 65), decimales (44 por 45), definiciones de costos y fórmulas (238 por 239), costo final (71 por 72), nombre de las monedas (240 por 241) | Corregidas en todo el documento |

@@ -89,7 +89,8 @@ orden, cada una con la revisión de Antonio antes de la siguiente:
 Motor `calc::matrix`: matrices por concepto y compartidas, básicos y
 anidados (sin ciclos), rendimientos, desperdicios, recursos porcentuales
 (arts. 207 y 209), relación concepto–matriz, desglose y explosión de
-insumos, recálculo en cascada. Prueba: matrices del Mini Súper al centavo.
+insumos, recálculo en cascada. Prueba: matrices del Mini Súper al centavo. Un
+recurso inactivo no se puede agregar a una matriz (diseño de M1.2, RN‑49).
 
 ## M1.4 · Mano de obra
 Motor `calc::labor`: FSR con días pagados y laborados, IMSS por clase de

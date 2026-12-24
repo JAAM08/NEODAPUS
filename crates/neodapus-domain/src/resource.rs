@@ -227,6 +227,10 @@ impl PercentBase {
             Self::Tools => "(%)he",
         }
     }
+    /// `true` si la unidad lleva un signo de porcentaje, sea o no una de las cuatro.
+    pub fn has_sign(text: &str) -> bool {
+        text.contains(['%', '％', '﹪', '٪'])
+    }
     /// Base de una unidad escrita a mano: `(%)mo`, `%mo` o `% MO`.
     pub fn from_unit(text: &str) -> Option<Self> {
         let t: String = text.chars().filter(|c| !c.is_whitespace()).flat_map(char::to_lowercase).collect();

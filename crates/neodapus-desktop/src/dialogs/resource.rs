@@ -494,7 +494,7 @@ fn general(ui: &mut egui::Ui, doc: &ProjectDocument, dlg: &mut FormDialog, n: &N
             });
             n.show(ui, F::Unit);
             // Decisión de NEODAPUS (bitácora D-081): también se admite por pieza.
-            if kind == ResourceKind::Tool && !f.unit.trim().is_empty() && PercentBase::from_unit(&f.unit).is_none() {
+            if kind == ResourceKind::Tool && !f.unit.trim().is_empty() && !PercentBase::has_sign(&f.unit) {
                 let text = "Con esta unidad lleva costo propio. La herramienta de mano y el equipo de seguridad \
                             suelen ir como (%)mo, sin costo.";
                 ui.label(RichText::new(text).small().color(n.pal.text_muted));
@@ -603,7 +603,7 @@ fn price(ui: &mut egui::Ui, session: &Session, f: &mut ResourceForm, n: &Notes<'
                 ui.label(RichText::new(h).small().strong().color(n.pal.text_muted));
             }
             ui.end_row();
-            for x in records.iter().rev().take(8) {
+            for (i, x) in records.iter().enumerate().rev() {
                 let captured = |p: neodapus_domain::CapturedPrice| {
                     let parts = [
                         p.national.map(|m| amount(&x.snapshot.currency_national, m)),
@@ -611,7 +611,8 @@ fn price(ui: &mut egui::Ui, session: &Session, f: &mut ResourceForm, n: &Notes<'
                     ];
                     parts.into_iter().flatten().collect::<Vec<_>>().join(" + ")
                 };
-                ui.label(x.recorded_at.with_timezone(&Local).format("%d/%m/%Y %H:%M").to_string());
+                let at = ui.label(x.recorded_at.with_timezone(&Local).format("%d/%m/%Y %H:%M").to_string());
+                crate::script::mark(ui.ctx(), format!("ficha.historial.{i}"), at.rect);
                 match &x.price {
                     Some(p) => {
                         ui.label(p.captured.date.format("%d/%m/%Y").to_string());
@@ -633,13 +634,8 @@ fn price(ui: &mut egui::Ui, session: &Session, f: &mut ResourceForm, n: &Notes<'
                 ui.end_row();
             }
         });
-        let more = records.len().saturating_sub(8);
-        let text = if more > 0 { format!("Y {more} registro(s) anteriores. ") } else { String::new() };
-        ui.label(
-            RichText::new(format!("{text}El historial completo, con sus parámetros y notas, llega en M1.2.5."))
-                .small()
-                .color(n.pal.text_muted),
-        );
+        let text = "Los parámetros con que se calculó cada registro y la edición de sus notas llegan en M1.2.5.";
+        ui.label(RichText::new(text).small().color(n.pal.text_muted));
     }
 }
 

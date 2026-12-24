@@ -31,12 +31,12 @@ pub enum CostCell {
 }
 
 /// Celda de costo de un recurso. Los costos capturados van en su moneda; los
-/// derivados, en la de la obra.
+/// derivados, en la de la obra. Un cero capturado es un importe: solo lo que no se
+/// capturó sale vacío o «por analizar».
 pub fn cost_cell(r: &Resource, costs: &CostTable, set: &CurrencySet, column: CatalogColumn, decimals: u32) -> CostCell {
     let amount = |c: &Currency, m: Money| CostCell::Amount(c.format(m, decimals));
     let analyzed = matches!(r.kind, ResourceKind::Equipment | ResourceKind::Auxiliary | ResourceKind::Matrix);
-    let price = r.price.filter(|p| !(p.national.unwrap_or_default().is_zero() && p.foreign.is_none() && analyzed));
-    let Some(price) = price else {
+    let Some(price) = r.price else {
         return match column {
             CatalogColumn::ForeignCost => CostCell::Empty,
             _ if analyzed => CostCell::ToAnalyze,
@@ -668,13 +668,60 @@ mod tests {
         let c = cells(&doc, id);
         assert_eq!(c[2], amount("$875.00"), "el costo base no depende de la fórmula");
         assert!(matches!(&c[3], CostCell::Error(e) if e.contains("índice 4")), "{c:?}");
-        // Sin precio no hay importe, y un auxiliar sin analizar no enseña $0.00.
-        for (kind, expected) in
-            [(ResourceKind::Material, CostCell::Empty), (ResourceKind::Auxiliary, CostCell::ToAnalyze)]
-        {
-            let r = Resource::new("sin-precio", kind, "X", "X", "pza");
-            let set = &doc.catalog.currencies;
-            assert_eq!(cost_cell(&r, &CostTable::default(), set, CatalogColumn::FinalCost, 2), expected);
+    }
+
+    /// P‑01: sin capturar, cero y otro importe se ven distinto en las ocho
+    /// naturalezas y en las cuatro columnas.
+    #[test]
+    fn a_captured_zero_is_not_shown_as_a_missing_cost() {
+        use neodapus_domain::{CapturedPrice, ResourceSubkind as S};
+        let amount = |t: &str| CostCell::Amount(t.into());
+        let money = |t: &str| t.parse::<Money>().unwrap();
+        for kind in ResourceKind::ALL {
+            let missing = match kind {
+                ResourceKind::Equipment | ResourceKind::Auxiliary | ResourceKind::Matrix => CostCell::ToAnalyze,
+                _ => CostCell::Empty,
+            };
+            let cells = |national: Option<&str>, foreign: Option<&str>| {
+                let mut doc = neodapus_app::demo::demo_document();
+                let price = (national.is_some() || foreign.is_some()).then(|| CapturedPrice {
+                    national: national.map(money),
+                    foreign: foreign.map(money),
+                    date: chrono::NaiveDate::from_ymd_opt(2026, 12, 1).unwrap(),
+                });
+                let mut r = Resource {
+                    price,
+                    subkind: match kind {
+                        ResourceKind::Equipment => Some(S::EquipmentHourly),
+                        ResourceKind::Subcontract => Some(S::WorkPiecework),
+                        _ => None,
+                    },
+                    is_compound: kind != ResourceKind::Tool,
+                    ..Resource::new("00000000-0000-4000-8000-0000000ce400", kind, "CERO", "Cero", "pza")
+                };
+                let costing = neodapus_calc::costing(doc.info.rounding.strategy);
+                if r.price.is_none() && kind == ResourceKind::Tool {
+                    r.set_unit("(%)mo");
+                }
+                let id = doc.catalog.create_resource(r, chrono::Utc::now(), costing).unwrap();
+                let costs = CostTable::compute(&doc.catalog, doc.info.rounding.strategy);
+                let r = doc.catalog.resources.get(id).unwrap();
+                [
+                    CatalogColumn::NationalCost,
+                    CatalogColumn::ForeignCost,
+                    CatalogColumn::BaseCost,
+                    CatalogColumn::FinalCost,
+                ]
+                .map(|c| cost_cell(r, &costs, &doc.catalog.currencies, c, 2))
+            };
+            let [zero, usd] = [amount("$0.00"), amount("US$0.00")];
+            let blank = CostCell::Empty;
+            assert_eq!(cells(None, None), [missing.clone(), blank.clone(), missing.clone(), missing], "{kind:?}");
+            assert_eq!(cells(Some("0"), None), [zero.clone(), blank.clone(), zero.clone(), zero.clone()], "{kind:?}");
+            assert_eq!(cells(None, Some("0")), [blank.clone(), usd.clone(), zero.clone(), zero.clone()], "{kind:?}");
+            assert_eq!(cells(Some("0"), Some("0")), [zero.clone(), usd, zero.clone(), zero], "{kind:?}");
+            let ten = amount("$10.00");
+            assert_eq!(cells(Some("10"), None), [ten.clone(), blank, ten.clone(), ten], "{kind:?}");
         }
     }
 }

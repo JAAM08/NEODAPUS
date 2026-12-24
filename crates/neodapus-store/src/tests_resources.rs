@@ -519,3 +519,216 @@ fn random_editing_undoing_and_saving_always_leaves_a_valid_file() {
     let counts = format!("guardados {saves}, claves {taken}, inactivos {offs}, precios quitados {removed}");
     assert!(saves > 60 && taken > 0 && offs > 0 && removed > 5, "{counts}");
 }
+
+/// Regla de NEODAPUS (RN‑49): desactivar es reversible y no pierde nada.
+#[test]
+fn deactivating_and_reactivating_loses_nothing_even_after_saving() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("obra.neodapus");
+    let mut s = Session::from_document(project(rich_catalog(FileKind::Project)), None);
+    s.save_as(&SqliteStore, &path).unwrap();
+    let original = s.doc().clone();
+    let active: Vec<ResourceId> =
+        original.catalog.resources.all().iter().filter(|r| r.status == ResourceStatus::Active).map(|r| r.id).collect();
+    // El catálogo trae historial, cotizaciones, adjuntos, homologación, campos y fechas.
+    assert!(active.len() > 10 && active.iter().any(|id| original.catalog.related_info(*id).len() > 1));
+    // Lo único que puede cambiar es el estado y la hora del cambio.
+    let same_but = |s: &Session, status: ResourceStatus| {
+        let (now, was) = (&s.doc().catalog, &original.catalog);
+        for (r, old) in now.resources.all().iter().zip(was.resources.all()) {
+            let expected = if active.contains(&r.id) { status } else { old.status };
+            assert_eq!(r.status, expected, "{}", r.code);
+            assert_eq!(&Resource { status: old.status, updated: old.updated, ..r.clone() }, old);
+        }
+        assert_eq!(now.resources.len(), was.resources.len());
+        assert_eq!((&now.prices, &now.quotes, &now.quote_lines), (&was.prices, &was.quotes, &was.quote_lines));
+        assert_eq!((&now.attachments, &now.merges), (&was.attachments, &was.merges));
+        assert_eq!((&now.families, &now.suppliers, &now.fields), (&was.families, &was.suppliers, &was.fields));
+    };
+    for _ in 0..2 {
+        s.execute(set_active(&s.doc().catalog, &active, false, at(8)).unwrap()).unwrap();
+        same_but(&s, ResourceStatus::Inactive);
+        s = reopen(&mut s, &path);
+        // Inactivo: la ficha se abre completa y el historial sigue entero.
+        for id in &active {
+            let r = s.doc().catalog.resources.get(*id).unwrap();
+            // (La ficha quita los espacios de una clave heredada; esas no se comparan.)
+            if r.code.trim() == r.code {
+                assert_eq!(ResourceForm::for_edit(r).command(&s.doc().catalog, at(9), today()), Ok(None));
+            }
+            assert_eq!(s.doc().catalog.prices.of(*id), original.catalog.prices.of(*id));
+        }
+        s.execute(set_active(&s.doc().catalog, &active, true, at(9)).unwrap()).unwrap();
+        s = reopen(&mut s, &path);
+        same_but(&s, ResourceStatus::Active);
+    }
+}
+
+#[test]
+fn an_inactive_resource_is_deleted_only_without_uses_or_history_worth_keeping() {
+    let (_dir, path, mut s) = new_file();
+    let [one, two, used] = ["UN-PRECIO", "DOS-PRECIOS", "EN-USO"].map(|c| accept(&mut s, &material(c)).unwrap());
+    let c = set_cell(&s.doc().catalog, two, CellField::National, "12", at(4), today()).unwrap().unwrap();
+    s.execute(c).unwrap();
+    s.execute(set_active(&s.doc().catalog, &[one, two, used], false, at(5)).unwrap()).unwrap();
+    let mut s = reopen(&mut s, &path);
+    let site = ResourceUse::at(UseSite::MatrixComponent { matrix: ResourceId(99) });
+    s.set_usage(Arc::new(SimulatedUsage([(used, vec![site.clone()])].into())));
+    let plan = removal_plan(s.doc(), s.usage(), &[one, two, used]);
+    let outcomes: Vec<_> = plan.items.iter().map(|i| i.outcome.clone()).collect();
+    assert_eq!(
+        outcomes,
+        [Removal::Delete, Removal::AlreadyInactive(vec![RelatedInfo::PriceHistory]), Removal::Blocked(vec![site])]
+    );
+    for id in [two, used] {
+        assert!(s.execute(Command::RemoveResource { id }).is_err());
+    }
+    s.execute(plan.command(true, at(6)).unwrap()).unwrap();
+    let back = reopen(&mut s, &path);
+    let state = |id| back.doc().catalog.resources.get(id).map(|r| r.status);
+    let off = Some(ResourceStatus::Inactive);
+    assert_eq!([one, two, used].map(state), [None, off, off]);
+}
+
+/// P‑01: sin costo, costo cero y otro costo son tres cosas distintas en el archivo,
+/// en el historial y al deshacer, en las ocho naturalezas.
+#[test]
+fn a_captured_zero_stays_apart_from_a_missing_cost_in_the_file_and_its_history() {
+    let (_dir, path, mut s) = new_file();
+    let mut ids = Vec::new();
+    for kind in K::ALL {
+        for (suffix, cost) in [("VACIO", ""), ("CERO", "0"), ("DIEZ", "10")] {
+            let subkind = match kind {
+                K::Equipment => Some(ResourceSubkind::EquipmentHourly),
+                K::Subcontract => Some(ResourceSubkind::WorkPiecework),
+                _ => None,
+            };
+            let mut f = form(kind, subkind, suffix);
+            f.national = cost.into();
+            f.is_compound = kind != K::Tool;
+            if kind == K::Tool && cost.is_empty() {
+                f.unit = "(%)mo".into();
+            }
+            // «costo + 5» no inventa un costo donde no se capturó; sobre cero da 5.
+            f.formulas[0] = "costo + 5".into();
+            ids.push((accept(&mut s, &f).unwrap_or_else(|e| panic!("{kind:?} {suffix}: {e}")), cost));
+        }
+    }
+    let check = |s: &Session| {
+        for (id, cost) in &ids {
+            let (c, costs) = (&s.doc().catalog, s.costs());
+            let r = c.resources.get(*id).unwrap();
+            let expected = (!cost.is_empty()).then(|| money(cost));
+            assert_eq!(r.price.map(|p| p.national.unwrap()), expected, "{} {:?}", r.code, r.kind);
+            assert_eq!(c.prices.of(*id).map_or(0, |h| h.records().len()), usize::from(expected.is_some()));
+            let last = costs.get(*id).map(|d| d.final_cost.clone().unwrap().0);
+            assert_eq!(last, expected.map(|m| m.0 + money("5").0), "{} {:?}", r.code, r.kind);
+        }
+    };
+    check(&s);
+    let mut s = reopen(&mut s, &path);
+    check(&s);
+    // De vacío a cero y de cero a vacío: cada paso queda en el historial.
+    let matrix = id_of(&s.doc().catalog, K::Matrix, "VACIO");
+    for (text, records) in [("0", 1), ("", 2), ("0.00", 3)] {
+        let c = set_cell(&s.doc().catalog, matrix, CellField::National, text, at(6), today()).unwrap().unwrap();
+        s.execute(c).unwrap();
+        s = reopen(&mut s, &path);
+        let (r, h) = (s.doc().catalog.resources.get(matrix).unwrap(), s.doc().catalog.prices.of(matrix).unwrap());
+        assert_eq!((r.price.is_some(), h.records().len()), (!text.is_empty(), records));
+        assert_eq!(h.last().unwrap().captured(), r.price);
+    }
+    // Quitar y volver a poner el mismo cero es un solo precio: se puede eliminar.
+    assert!(s.doc().catalog.related_info(matrix).is_empty());
+}
+
+/// P‑02: las cuatro unidades porcentuales por captura, celda y ficha, en el archivo.
+#[test]
+fn percent_units_are_saved_and_read_in_their_canonical_form() {
+    let (_dir, path, mut s) = new_file();
+    let written = [("(%)mo", "%MO"), ("(%)m", " ( % ) m "), ("(%)e", "% e"), ("(%)he", "(%) HE")];
+    let mut ids = Vec::new();
+    for (i, (unit, text)) in written.iter().enumerate() {
+        // Uno desde el alta; otro nace por pieza y pasa a porcentual en la ficha.
+        let mut f = form(K::Tool, None, &format!("A{i}"));
+        (f.unit, f.national) = (text.to_string(), String::new());
+        ids.push((accept(&mut s, &f).unwrap(), *unit));
+        let id = accept(&mut s, &form(K::Material, None, &format!("B{i}"))).unwrap();
+        let mut f = ResourceForm::for_edit(s.doc().catalog.resources.get(id).unwrap());
+        (f.unit, f.national) = (text.to_string(), String::new());
+        accept(&mut s, &f).unwrap();
+        ids.push((id, *unit));
+    }
+    let mut s = reopen(&mut s, &path);
+    let raw = conn(&path);
+    for (id, unit) in &ids {
+        let r = s.doc().catalog.resources.get(*id).unwrap();
+        assert_eq!((r.unit.as_str(), r.percent_base.map(PercentBase::unit), r.price), (*unit, Some(*unit), None));
+        let row: (String, String) = raw
+            .query_row("SELECT unit, percent_base FROM resource WHERE id = ?1", [id.0 as i64], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .unwrap();
+        assert_eq!((row.0.as_str(), format!("(%){}", row.1)), (*unit, unit.to_string()));
+        assert!(!s.costs().get(*id).is_some_and(|_| true), "sin costo propio");
+    }
+    // En la celda: otra base se acepta; una mal escrita, no, y no cambia nada.
+    let id = ids[0].0;
+    let c = set_cell(&s.doc().catalog, id, CellField::Unit, "%he", at(6), today()).unwrap().unwrap();
+    s.execute(c).unwrap();
+    let before = s.doc().clone();
+    for text in ["(%)mat", "3%mo", "%"] {
+        let e = set_cell(&s.doc().catalog, id, CellField::Unit, text, at(7), today()).unwrap_err().to_string();
+        assert!(e.contains("no es una unidad porcentual") && e.contains("(%)he"), "{e}");
+        let mut f = material("MAL");
+        f.unit = text.into();
+        assert!(accept(&mut s, &f).unwrap_err().contains("no es una unidad porcentual"));
+    }
+    assert_eq!(s.doc(), &before);
+    let s = reopen(&mut s, &path);
+    assert_eq!(s.doc().catalog.resources.get(id).unwrap().unit, "(%)he");
+    assert!(s.issues().is_empty(), "{:?}", s.issues());
+}
+
+/// P‑02: una obra que ya guarda una unidad mal escrita abre igual, lo avisa y no la
+/// convierte; se corrige cuando el usuario lo decide.
+#[test]
+fn a_file_with_a_misspelled_percent_unit_opens_unchanged_and_says_so() {
+    let (_dir, path, mut s) = new_file();
+    let ids = ["(%)mat", "%mo", "3%mo"].map(|unit| (accept(&mut s, &material(unit)).unwrap(), unit));
+    s.save(&SqliteStore).unwrap();
+    // Como lo escribía una versión anterior del programa.
+    for (id, unit) in ids {
+        conn(&path).execute("UPDATE resource SET unit = ?2 WHERE id = ?1", (id.0 as i64, unit)).unwrap();
+    }
+    let mut s = Session::open(&SqliteStore, &path).unwrap();
+    let warned = |s: &Session| s.issues().iter().filter(|i| i.message.contains("por corregir")).count();
+    assert_eq!(warned(&s), 3);
+    for (id, unit) in ids {
+        // Editar otro dato, en la celda o en la ficha, no toca la unidad ni el costo.
+        let c = set_cell(&s.doc().catalog, id, CellField::Description, "Otra", at(6), today()).unwrap().unwrap();
+        s.execute(c).unwrap();
+        let mut f = ResourceForm::for_edit(s.doc().catalog.resources.get(id).unwrap());
+        f.specs = "nota".into();
+        accept(&mut s, &f).unwrap();
+        let r = s.doc().catalog.resources.get(id).unwrap();
+        assert_eq!((r.unit.as_str(), r.percent_base, r.national_cost()), (unit, None, money("10")));
+    }
+    let mut s = reopen_with_notices(&mut s, &path);
+    assert_eq!(warned(&s), 3);
+    // Corregirla quita el costo a la vista y lo deja en el historial.
+    let id = ids[0].0;
+    let mut f = ResourceForm::for_edit(s.doc().catalog.resources.get(id).unwrap());
+    (f.unit, f.national) = ("(%)m".into(), String::new());
+    accept(&mut s, &f).unwrap();
+    assert_eq!(s.doc().catalog.prices.of(id).unwrap().last().unwrap().origin, PriceChange::Removed);
+    assert_eq!(warned(&reopen_with_notices(&mut s, &path)), 2);
+}
+
+fn reopen_with_notices(s: &mut Session, path: &Path) -> Session {
+    s.save(&SqliteStore).unwrap();
+    check_file(path, s.doc());
+    let r = Session::open(&SqliteStore, path).unwrap();
+    assert_eq!(r.doc(), s.doc());
+    r
+}

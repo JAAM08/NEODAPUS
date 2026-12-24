@@ -769,8 +769,8 @@ Capturas 40 a 44 en `docs/capturas`.
   lo que falta hasta pulsar Aceptar; una clave repetida sí se dice de inmediato, con un
   botón para ir al recurso que la tiene. Enter acepta, Ctrl+Enter acepta y abre otra, Esc
   cancela y, si hay algo escrito, pregunta.
-- **Precio:** costos, fecha del precio, proveedor, el cálculo paso a paso y los últimos
-  registros del historial. Si se borra el costo donde no es obligatorio, avisa que el
+- **Precio:** costos, fecha del precio, proveedor, el cálculo paso a paso y todos los
+  registros del historial, del más reciente al más antiguo. Si se borra el costo donde no es obligatorio, avisa que el
   precio se quitará y que queda en el historial.
 - **Dos fechas (D-078):** «Fecha» en General es la del recurso; «Fecha del precio» en
   Precio va con el costo. En el catálogo son dos columnas.

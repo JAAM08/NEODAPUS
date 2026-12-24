@@ -223,11 +223,13 @@ pub fn demo_document() -> ProjectDocument {
         let mut r = Resource {
             family: Some(family),
             date: Some(date),
-            // Un porcentual no tiene costo propio (RN‑11).
+            // Un porcentual no tiene costo propio (RN‑11), y lo que está por analizar
+            // todavía no lo tiene: no es lo mismo que costar cero.
             price: (!cost.is_empty()).then(|| CapturedPrice { national: Some(Money(d(cost))), foreign: None, date }),
             ..Resource::new(format!("00000000-0000-4000-8000-{count:012}"), kind, code, desc, unit)
         };
         r.set_unit(unit);
+        r.is_compound = kind == ResourceKind::Auxiliary;
         catalog.create_resource(r, registered, costing).expect("recurso de demostración válido");
     };
     use ResourceKind as K;
@@ -245,11 +247,11 @@ pub fn demo_document() -> ProjectDocument {
     add(K::Labor, "MO-004", "Cabo de oficios", "jor", "Obra civil", "780.00");
     add(K::Tool, "HER-001", "Herramienta menor", "(%)mo", "Porcentajes", "");
     add(K::Tool, "HER-002", "Equipo de seguridad", "(%)mo", "Porcentajes", "");
-    add(K::Equipment, "EQ-001", "Revolvedora de 1 saco", "hr", "Concreto", "0.00");
-    add(K::Equipment, "EQ-002", "Vibrador para concreto", "hr", "Concreto", "0.00");
-    add(K::Equipment, "EQ-003", "Bailarina compactadora", "hr", "Compactación", "0.00");
-    add(K::Auxiliary, "AUX-001", "Mortero cemento-arena 1:4", "m3", "Morteros", "0.00");
-    add(K::Auxiliary, "AUX-002", "Concreto hecho en obra f'c=200 kg/cm²", "m3", "Concretos", "0.00");
+    add(K::Equipment, "EQ-001", "Revolvedora de 1 saco", "hr", "Concreto", "");
+    add(K::Equipment, "EQ-002", "Vibrador para concreto", "hr", "Concreto", "");
+    add(K::Equipment, "EQ-003", "Bailarina compactadora", "hr", "Compactación", "");
+    add(K::Auxiliary, "AUX-001", "Mortero cemento-arena 1:4", "m3", "Morteros", "");
+    add(K::Auxiliary, "AUX-002", "Concreto hecho en obra f'c=200 kg/cm²", "m3", "Concretos", "");
     add(K::Freight, "FLE-001", "Flete de material pétreo en camión de 7 m³", "viaje", "Fletes", "1450.00");
     add(K::Subcontract, "TRA-001", "Impermeabilización de losa (subcontrato)", "m2", "Subcontratos", "165.00");
     // Uno con parte en cada moneda: 35 pesos + 42 dólares.

@@ -177,6 +177,13 @@ pub fn steps() -> (Vec<Step>, Vec<Option<Setup>>) {
         ("u68_eliminar_despues_de_quitar_el_precio", unpriced_removal, unpriced_removal_check),
         ("u69_deshacer_esa_eliminacion_guardada", unpriced_back, unpriced_back_check),
         ("u70_herramienta_por_pieza", priced_tool, priced_tool_check),
+        ("u71_consultar_un_inactivo", inactive_form, inactive_form_check),
+        ("u72_reactivar", reactivate, reactivate_check),
+        ("u73_eliminar_un_inactivo", inactive_removal, inactive_removal_check),
+        ("u74_inactivo_eliminado", inactive_removed, inactive_removed_check),
+        ("u75_costo_cero_y_sin_costo", zero_cost, zero_cost_check),
+        ("u76_unidad_porcentual_mal_escrita", wrong_percent, wrong_percent_check),
+        ("u77_unidad_porcentual_corregida", right_percent, right_percent_check),
     ];
     let mut steps = Vec::new();
     let mut verifies = Vec::new();
@@ -1279,7 +1286,11 @@ fn resources_path() -> PathBuf {
 
 /// Recurso por naturaleza y clave.
 fn find(app: &NeoApp, kind: ResourceKind, code: &str) -> Option<neodapus_domain::Resource> {
-    let c = &app.session.as_ref()?.doc().catalog;
+    find_in(app.session.as_ref()?.doc(), kind, code)
+}
+
+fn find_in(doc: &ProjectDocument, kind: ResourceKind, code: &str) -> Option<neodapus_domain::Resource> {
+    let c = &doc.catalog;
     c.resources.find_code(kind, code).and_then(|id| c.resources.get(id).cloned())
 }
 
@@ -1904,4 +1915,177 @@ fn priced_tool_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
     app.dispatch(ctx, Action::CloseProject);
     app.dispatch(ctx, Action::OpenPath(resources_path()));
     check(c, "Cerrar y abrir: todo lo corregido vuelve igual", as_remembered(app) && !app.is_dirty());
+}
+
+// ------------------------------ 71 a 73. recursos desactivados (RN‑49)
+
+/// Diez precios al material 001, que ya está inactivo, y su ficha en Precio.
+fn inactive_form(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    let id = find(app, ResourceKind::Material, "001").expect("material").id;
+    if let Some(s) = app.session.as_mut() {
+        for n in 1..=10 {
+            let cell = neodapus_app::resources::CellField::National;
+            let (now, today) = (chrono::Utc::now(), crate::dialogs::resource::today());
+            let c = neodapus_app::resources::set_cell(&s.doc().catalog, id, cell, &format!("20{n:02}"), now, today);
+            let _ = c.ok().flatten().map(|c| s.execute(c));
+        }
+    }
+    remember(app);
+    app.dispatch(ctx, Action::OpenView(ViewId::Catalog(ResourceKind::Material)));
+    idle(app, 5);
+    click(app, "celda.001.Code");
+    push(app, key(Key::F2, Modifiers::SHIFT));
+    idle(app, 5);
+    tab(app, "Precio");
+    idle(app, 3);
+}
+
+fn inactive_form_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    let r = find(app, ResourceKind::Material, "001").expect("material");
+    let total = records(app, r.id);
+    let shown = (0..total).filter(|i| crate::script::was_drawn(ctx, &format!("ficha.historial.{i}"))).count();
+    check(
+        c,
+        "Inactivo: su ficha se abre para consulta",
+        app.dialogs.resource.form.is_some() && r.status == ResourceStatus::Inactive,
+    );
+    check(c, "Inactivo: la ficha enseña todos los registros de su historial", total == 13 && shown == total);
+    push(app, key(Key::Escape, Modifiers::NONE));
+    idle(app, 5);
+    // Pedir eliminarlo no hace nada: ya está inactivo y su historial se conserva.
+    click(app, "celda.001.Code");
+    push(app, key(Key::Delete, Modifiers::NONE));
+    idle(app, 5);
+    click(app, "eliminar_recursos.aceptar");
+    push(app, key(Key::Escape, Modifiers::NONE));
+    idle(app, 5);
+}
+
+fn reactivate(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "Eliminar un inactivo con varios precios: se conserva igual", as_remembered(app));
+    click(app, "celda.001.Code");
+    push(app, key(Key::D, Modifiers { shift: true, ..ctrl() }));
+    push(app, key(Key::S, ctrl()));
+    idle(app, 5);
+}
+
+fn reactivate_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    app.dispatch(ctx, Action::CloseProject);
+    app.dispatch(ctx, Action::OpenPath(resources_path()));
+    let before = BEFORE.lock().expect("estado de la prueba").clone().expect("obra");
+    let old = find_in(&before, ResourceKind::Material, "001").expect("material");
+    let now = find(app, ResourceKind::Material, "001").expect("material");
+    let catalog = &app.session.as_ref().expect("obra").doc().catalog;
+    let same = neodapus_domain::Resource { status: old.status, updated: old.updated, ..now.clone() } == old;
+    check(
+        c,
+        "Reactivar, guardar y volver a abrir: activo, con la misma ficha y el mismo historial",
+        now.status == ResourceStatus::Active && same && catalog.prices.of(now.id) == before.catalog.prices.of(old.id),
+    );
+}
+
+fn inactive_removal(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    app.dispatch(ctx, Action::OpenView(ViewId::Catalog(ResourceKind::Tool)));
+    idle(app, 5);
+    click(app, "celda.HE-1.Code");
+    push(app, key(Key::D, Modifiers { shift: true, ..ctrl() }));
+    push(app, key(Key::S, ctrl()));
+    idle(app, 5);
+}
+
+fn inactive_removal_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let off = find(app, ResourceKind::Tool, "HE-1").is_some_and(|r| r.status == ResourceStatus::Inactive);
+    check(c, "Desactivar con el teclado una herramienta de un solo precio", off && !app.is_dirty());
+    // Sigue seleccionada.
+    push(app, key(Key::Delete, Modifiers::NONE));
+    idle(app, 5);
+    click(app, "eliminar_recursos.aceptar");
+    push(app, key(Key::S, ctrl()));
+    idle(app, 5);
+}
+
+fn inactive_removed(_app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {}
+
+fn inactive_removed_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    app.dispatch(ctx, Action::CloseProject);
+    app.dispatch(ctx, Action::OpenPath(resources_path()));
+    check(
+        c,
+        "Inactiva, sin usos y con un solo precio: se elimina de verdad y no vuelve al reabrir",
+        app.session.is_some() && find(app, ResourceKind::Tool, "HE-1").is_none(),
+    );
+}
+
+// ------------------------------ 75 a 77. costo cero y unidades porcentuales (P-01, P-02)
+
+fn new_priced(app: &mut NeoApp, code: &str, unit: &str, cost: &str) {
+    push(app, key(Key::Insert, Modifiers::NONE));
+    idle(app, 5);
+    type_general(app, code, "Prueba", unit);
+    if !cost.is_empty() {
+        tab(app, "Precio");
+        type_field(app, "ficha.nacional", cost);
+    }
+    push(app, key(Key::Enter, Modifiers::NONE));
+    idle(app, 5);
+}
+
+/// Lo que dice la vista en la columna de costo final.
+fn final_cell(app: &NeoApp, kind: ResourceKind, code: &str) -> Option<crate::views::catalog::CostCell> {
+    let (r, s) = (find(app, kind, code)?, app.session.as_ref()?);
+    let column = crate::state::CatalogColumn::FinalCost;
+    Some(crate::views::catalog::cost_cell(&r, s.costs(), &s.doc().catalog.currencies, column, 2))
+}
+
+fn zero_cost(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    app.dispatch(ctx, Action::OpenView(ViewId::Catalog(ResourceKind::Auxiliary)));
+    idle(app, 5);
+    for (code, cost) in [("AX-CERO", "0"), ("AX-DIEZ", "10")] {
+        new_priced(app, code, "m3", cost);
+    }
+    push(app, key(Key::S, ctrl()));
+    idle(app, 5);
+}
+
+fn zero_cost_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    use crate::views::catalog::CostCell;
+    app.dispatch(ctx, Action::CloseProject);
+    app.dispatch(ctx, Action::OpenPath(resources_path()));
+    let cell = |code: &str| final_cell(app, ResourceKind::Auxiliary, code);
+    let amount = |t: &str| Some(CostCell::Amount(t.into()));
+    check(
+        c,
+        "Costo cero capturado: se ve $0.00, también al reabrir",
+        cell("AX-CERO") == amount("$0.00") && cell("AX-DIEZ") == amount("$10.00"),
+    );
+    let missing = final_cell(app, ResourceKind::Equipment, "EH-1");
+    check(c, "Costo sin capturar: no se ve como cero", missing == Some(CostCell::ToAnalyze));
+    app.dispatch(ctx, Action::OpenView(ViewId::AllResources));
+}
+
+fn wrong_percent(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    app.dispatch(ctx, Action::OpenView(ViewId::Catalog(ResourceKind::Tool)));
+    idle(app, 5);
+    new_priced(app, "HP-1", "(%)mat", "");
+}
+
+fn wrong_percent_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let open = app.dialogs.resource.form.is_some() && find(app, ResourceKind::Tool, "HP-1").is_none();
+    check(c, "Unidad «(%)mat»: la ficha no la acepta como unidad común", open);
+    type_field(app, "ficha.unidad", "% M");
+    push(app, key(Key::Enter, Modifiers::NONE));
+    push(app, key(Key::S, ctrl()));
+    idle(app, 5);
+}
+
+fn right_percent(_app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {}
+
+fn right_percent_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    app.dispatch(ctx, Action::CloseProject);
+    app.dispatch(ctx, Action::OpenPath(resources_path()));
+    let r = find(app, ResourceKind::Tool, "HP-1");
+    let ok = r.is_some_and(|r| {
+        r.unit == "(%)m" && r.percent_base == Some(neodapus_domain::PercentBase::Materials) && r.price.is_none()
+    });
+    check(c, "Unidad «% M»: se guarda como (%)m, sobre materiales y sin costo", ok);
 }

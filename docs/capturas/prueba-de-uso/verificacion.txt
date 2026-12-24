@@ -183,5 +183,15 @@ Prueba de uso de NEODAPUS
 [OK] Deshacer la eliminación guardada: vuelve igual y con sus dos registros
 [OK] Herramienta con factor Estándar, por pieza y con su costo
 [OK] Cerrar y abrir: todo lo corregido vuelve igual
+[OK] Inactivo: su ficha se abre para consulta
+[OK] Inactivo: la ficha enseña todos los registros de su historial
+[OK] Eliminar un inactivo con varios precios: se conserva igual
+[OK] Reactivar, guardar y volver a abrir: activo, con la misma ficha y el mismo historial
+[OK] Desactivar con el teclado una herramienta de un solo precio
+[OK] Inactiva, sin usos y con un solo precio: se elimina de verdad y no vuelve al reabrir
+[OK] Costo cero capturado: se ve $0.00, también al reabrir
+[OK] Costo sin capturar: no se ve como cero
+[OK] Unidad «(%)mat»: la ficha no la acepta como unidad común
+[OK] Unidad «% M»: se guarda como (%)m, sobre materiales y sin costo
 
-183 de 183 comprobaciones correctas.
+193 de 193 comprobaciones correctas.
