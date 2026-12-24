@@ -738,10 +738,10 @@ fn formulas(ui: &mut egui::Ui, doc: &ProjectDocument, f: &mut ResourceForm, n: &
     crate::widgets::section(ui, n.pal, "Índices");
     egui::Grid::new("ficha_indices").num_columns(6).spacing([10.0, 6.0]).show(ui, |ui| {
         for (row, note) in [(0, "Para la fórmula nacional"), (3, "Para la fórmula extranjera")] {
-            for i in row..row + 3 {
+            for (i, text) in f.indices.iter_mut().enumerate().skip(row).take(3) {
                 ui.label(format!("Índice {}", i + 1));
                 ui.vertical(|ui| {
-                    let r = ui.add_sized([80.0, 20.0], egui::TextEdit::singleline(&mut f.indices[i]));
+                    let r = ui.add_sized([80.0, 20.0], egui::TextEdit::singleline(text));
                     mark(ui.ctx(), format!("ficha.indice{}", i + 1), r.rect);
                     n.show(ui, FormField::Index(i as u8 + 1));
                 });
