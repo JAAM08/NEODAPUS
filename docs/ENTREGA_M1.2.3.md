@@ -1,10 +1,11 @@
 # Entrega M1.2.3 · Ficha, alta, edición, estados y eliminación segura
 
-> **Estado: abierta, por revisar por Antonio.** Diseño: `DISEÑO_M1.2.md`, revisión 2.6,
+> **Estado: abierta, por revisar por Antonio.** Diseño: `DISEÑO_M1.2.md`, revisión 2.7,
 > §10. Autorizada el 23/12/2026 con el cierre de M1.2.2 (D-073). Primera versión:
-> `5080561`. Corregida el 24/12/2026 con las decisiones de Antonio sobre la auditoría (§9) y con los
-> pendientes P-01 a P-03 (§10).
-> Probada en Linux; en Windows todavía no (§5).
+> `5080561`. Corregida el 24/12/2026 con las decisiones de Antonio sobre la auditoría (§9), con los
+> pendientes P-01 a P-03 (§10) y con la revisión final (§11).
+> Código final: `d51e35e`, probado en Linux; en Windows todavía no (§5).
+> Decisiones abiertas: §11.3. Fechas y horas en UTC.
 
 ## 1. Resultado
 
@@ -82,19 +83,48 @@ corridas seguidas sin fallas.
 
 ## 5. Verificación general
 
-En el equipo de desarrollo (Linux, 24/12/2026):
+Este es el único lugar del documento con las cifras de las pruebas.
 
-- Formato y Clippy con `-D warnings`: sin avisos.
-- `cargo test --workspace --locked`: 361 pruebas pasan, ninguna falla (dominio 92,
-  cálculo 26, servicios 83, persistencia 135, escritorio 25). `5080561` tenía 334.
-- Recorrido de la interfaz 85 de 85 y prueba de uso 183 de 183 con el ejecutable
-  (`5080561` tenía 81 y 172).
-- **Mini Súper:** 47 conceptos, $402,567.80, al centavo. Usa datos privados que no
-  están en el repositorio; no corre en la CI ni en Windows.
+### 5.1 Verificación final
+
+Código probado: **`d51e35e`**, en Linux, el 24/12/2026. El commit que agrega este texto
+solo cambia documentos y capturas de `docs/`.
+
+| Grupo | Resultado |
+|---|---|
+| Formato (`cargo fmt --check`) y Clippy con `-D warnings` | Sin avisos |
+| Suite automática (`cargo test --workspace --locked`) | **372 pasan, 0 fallan:** dominio 94, cálculo 26, servicios 83, persistencia 143, escritorio 26 |
+| Recorrido de la interfaz (`--screenshot`) | **85 de 85** |
+| Prueba de uso (`--prueba-de-uso`) | **196 de 196** |
+| Mini Súper | 47 conceptos, $402,567.80, al centavo. Usa datos privados que no están en el repositorio; no corre en la CI |
+| Mismo importe con otra fecha y con la misma fecha | 4 pruebas automáticas y 3 comprobaciones de uso (§11.1); ya contadas arriba |
+
+La suite salta tres pruebas al correr completa, y no están entre las 372: el Mini Súper,
+que se corre aparte; una medición de tiempos con 10,000 recursos, que no comprueba nada;
+y un proceso auxiliar que lanza otra prueba.
+
+**Windows: no se ha ejecutado** ninguna prueba de M1.2.3. Antonio decide cuándo.
+
+### 5.2 Resultados de cada etapa (históricos)
+
+Cada renglón es del código de su commit. No describen el código final.
+
+| Etapa | Commit del código | Automáticas | Recorrido | Uso | Mini Súper |
+|---|---|---|---|---|---|
+| Primera versión | `5080561` | 334 | 81 de 81 | 172 de 172 | Al centavo |
+| Correcciones de la auditoría (§9) | `6abea57` | 361 | 85 de 85 | 183 de 183 | Al centavo |
+| P-01 a P-03 y desactivados (§10) | `3a52b6a` | 368 | 85 de 85 | 193 de 193 | Al centavo |
+| **Revisión final (§11)** | **`d51e35e`** | **372** | **85 de 85** | **196 de 196** | **Al centavo** |
+
+- `b5b44c2` y `ad01d3f` solo cambiaron documentos: les corresponden las cifras de
+  `6abea57`.
+- Las cifras de `6abea57` y `3a52b6a` se comprobaron otra vez el 24/12/2026 en una copia
+  aparte de cada commit (automáticas, recorrido y uso). Las de `5080561` y los Mini Súper
+  anteriores son los que se anotaron en su momento; no se repitieron.
+- Desglose por crate (dominio, cálculo, servicios, persistencia, escritorio): `6abea57`
+  92, 26, 83, 135 y 25; `3a52b6a` 93, 26, 83, 140 y 26.
 - **Regresión:** las pruebas con que cerraron M1.2.1 y M1.2.2 siguen todas y pasan, con
-  los tres ajustes de §6.
-
-**Falta Windows.** M1.2.3 no se ha probado en Windows. Antonio decide cuándo.
+  los ajustes de §6 y §9.3.
 
 ## 6. Cambios en pruebas anteriores
 
@@ -110,7 +140,8 @@ Ninguna comprobación se quitó.
 
 ## 7. Huecos del diseño que se resolvieron al programar
 
-Ninguno cambia una regla aprobada:
+Ninguno cambia una regla aprobada. Cuáles autorizó Antonio y cuáles siguen siendo criterio
+propio está en §11.3:
 
 1. **Qué costo es obligatorio.** El Anexo B lo pide y RN‑08 admite recursos sin costo.
    Quedó: obligatorio en los recursos simples, nacional o extranjero; el cero vale. No
@@ -236,7 +267,114 @@ fallaban. La del historial en la ficha se comprobó regresando el límite de och
 
 ### 10.4 Verificación
 
-En Linux, el 24/12/2026: 368 pruebas pasan (dominio 93, cálculo 26, servicios 83,
-persistencia 140, escritorio 26), recorrido 85 de 85, prueba de uso 193 de 193 y Mini
-Súper con 47 conceptos y $402,567.80. Formato y Clippy sin avisos. **En Windows no se ha
-probado.**
+En Linux, sobre `3a52b6a`. Las cifras están en §5.2, en el renglón de esa etapa. La
+verificación vigente es la de §5.1.
+
+## 11. Revisión final (24/12/2026)
+
+Encargo de Antonio del 24/12/2026, 02:51 UTC, sobre `3a52b6a`. No cambia el formato del
+archivo, ningún cálculo ni la ficha de matriz.
+
+### 11.1 El mismo importe con otra fecha es otro precio
+
+Decisión de Antonio (D-090). El programa ya lo cumplía y **la regla no se modificó**:
+`PriceHistory::has_several_prices` compara costo nacional, costo extranjero y fecha, y el
+trigger `resource_protect_delete` cuenta los precios distintos con esos mismos tres datos.
+Lo que faltaba eran pruebas.
+
+| Qué comprueba | Prueba |
+|---|---|
+| $100.00 del 01/01/2026 y $100.00 del 01/02/2026 son dos precios; con la misma fecha, uno. Nacional, extranjero, los dos y cero | domain `the_same_amount_on_another_date_is_another_price` |
+| Eliminar un recurso con esos dos precios lo desactiva y conserva los dos registros al reabrir; con la misma fecha se elimina de verdad | store `the_same_amount_on_another_date_deactivates_instead_of_deleting` |
+| La obra y la biblioteca responden igual a un borrado por SQL directo | store `the_same_amount_on_another_date_is_another_price_in_every_file` |
+| Lo mismo en una obra de la versión anterior del archivo, después de actualizarla | store `another_date_protects_a_resource_of_a_file_of_the_previous_version` |
+| Desde la ventana, con teclado | Prueba de uso u78 y u79 |
+
+Al quitar la fecha de la comparación en el dominio fallan las cuatro. Al quitarla del
+trigger fallan las dos de borrado directo; antes de esta revisión ninguna prueba lo habría
+notado.
+
+![Desactivado por otra fecha](capturas/prueba-de-uso/u79_otra_fecha_desactiva.png)
+
+### 11.2 Regresión encontrada y corregida
+
+`3a52b6a` (P-02) introdujo una falla: a un material de un archivo anterior con una unidad
+como `(%)mat` o `3%mo` se le podía quitar el costo, que es obligatorio (D-082). El aviso de
+la unidad ocultaba el del costo. En `b5b44c2` se rechazaba. Ahora se vuelve a rechazar
+(D-091). Se agregó la comprobación a
+`a_file_with_a_misspelled_percent_unit_opens_unchanged_and_says_so`, que fallaba antes de
+corregir.
+
+### 11.3 Estado de las decisiones
+
+**Autorizadas por Antonio e implementadas** (24/12/2026):
+
+| Tema | Autorización | Bitácora |
+|---|---|---|
+| Costo horario sin costo | 01:36, punto 1: aprobado | D-079 |
+| Fecha del recurso aparte de la del precio | 01:36, punto 2: aprobado | D-078 |
+| Herramienta no porcentual, como decisión propia | 01:36, punto 4: aprobada | D-081 |
+| Factor «Estándar» y «Propietario» | 01:36, punto 5: agregar lo que tenga respaldo | D-083 |
+| Quitar un precio se registra | 01:36, punto 6: aprobado | D-080 |
+| Costo nacional o extranjero obligatorio, regla de NEODAPUS | 01:36, punto 7: conservarla | D-082 |
+| Un solo precio no impide eliminar; dos distintos, sí | 01:36, punto 8, y 02:11: «Sí, que se desactive» | D-080 |
+| Condiciones de un recurso desactivado | 02:12: «Sí, apruebo esa regla…» | D-086 |
+| Costo cero visible, unidades porcentuales y citas | 02:15, P-01, P-02 y P-03 | D-087 a D-089 |
+| Otra fecha es otro precio | 02:47: «una fecha diferente cuenta como otro precio, aunque el importe sea igual»; 02:51, punto 1 | D-090 |
+
+De las condiciones de los desactivados, una no se puede probar todavía: que no se elijan
+para incorporarlos. Las incorporaciones llegan en M1.2.6, M1.2.7 y M1.3.
+
+**Abiertas, por decidir por Antonio:**
+
+| Tema | Estado hoy | Qué falta decidir |
+|---|---|---|
+| Ficha de matriz | Costos, fórmulas e índices se pueden capturar. **Sin autorización para modificarse** (D-084) | Diseño §3.3, «Qué decisión necesita tomar Antonio» |
+| Ceros de obras de M1.1 en equipo, auxiliares y matrices | Se ven $0.00 y no se convierte nada (D-087) | Si se quedan así o se tratan como no capturados. El archivo no dice cuál era el caso |
+| Año y Ubicación actual del equipo | No están en la ficha (D-083) | Si se agregan como dato propio de NEODAPUS o se descartan |
+
+**Hallazgos de la auditoría sin autorización para corregirse.** Siguen como estaban:
+
+| Hallazgo | Qué pasa hoy |
+|---|---|
+| H-10 | Las listas no dicen qué recurso es compuesto; OPUS tiene una columna para eso |
+| H-12 | En celdas no se puede pasar un recurso a porcentual ni regresarlo: cada dato pide cambiar antes el otro. En la ficha sí se puede |
+| H-13 | El peso se captura en mano de obra y flete sin avisar que ahí no aplica |
+| H-15 | La fórmula de mano de obra usa el salario base, porque el real llega en M1.4. La lista lo advierte y la pestaña Precio no |
+| H-16 | Familia y proveedor salen vacíos en una obra nueva, sin explicar que se crean en M1.2.4 y M1.2.5 |
+| H-17 | «Edición de cantidad en base a expresión» (pág. 72) no tiene etapa asignada en el plan |
+| H-19 | La ficha no propone la unidad habitual de cada naturaleza |
+
+**Criterio propio, aplicado y sin confirmación expresa de Antonio.** No son preguntas
+nuevas; se anotan para no darlas por aprobadas. De §7: lo heredado que no se toca no estorba
+(4), deshacer un alta guardada la deja inactiva (6), índices fuera de las celdas (9),
+«Aceptar y nuevo» (10), Esc pregunta (11) e inactivos en gris (12). También el mecanismo de
+deshacer (D-075) y qué variantes de escritura se reconocen en las cuatro unidades (D-088).
+Los puntos 3, 5, 7 y 8 de §7 siguen el diseño aprobado.
+
+### 11.4 Revisión de los cambios desde `b5b44c2`
+
+| Qué se revisó | Resultado |
+|---|---|
+| Costo cero y sin capturar, en lista, ficha, archivo e historial | Correcto. Ninguna otra parte del programa los confunde |
+| Las cuatro unidades y sus variantes | Correctas. Con cuatro unidades mal escritas heredadas se probaron doce operaciones, con guardado, reapertura y deshacer; de ahí salió §11.2 |
+| Persistencia, cierre y reapertura | Correcto, en obra y biblioteca |
+| Historial de recursos desactivados | Completo en la ficha. Con miles de registros la pestaña se vuelve lenta (§11.5) |
+| Eliminar y reactivar | Sin pérdida de información |
+| Migraciones | Sin cambios desde `6abea57`: obra 6 y biblioteca 2 |
+| Decisiones anteriores | Ninguna cambió, salvo la regresión de §11.2, ya corregida |
+| Documentos | Se corrigió que el diseño decía «no queda ninguna decisión pendiente», que era cierto el 21/12/2026 y ya no |
+
+### 11.5 Limitaciones conocidas
+
+- **Windows** sin probar.
+- **Usos reales** de un recurso: hasta M1.3 el bloqueo se prueba con usos simulados.
+- **Costos con más de unas 16 cifras.** El trigger compara los costos con la precisión
+  numérica de SQLite. Dos costos que solo difieren más allá de eso, por ejemplo
+  99999.123456789012 y 99999.123456789013 con la misma fecha, son dos precios para el
+  programa y uno para el trigger. Desde NEODAPUS el recurso queda protegido; solo un borrado
+  por SQL directo lo eludiría. Corregirlo cambia el esquema, y no se hizo.
+- **Historiales muy largos.** La ficha dibuja todos los registros: con 200 precios tarda
+  unos 6 ms por cuadro y con 3,000 unos 40 ms, que ya se nota al desplazarse.
+- **Una unidad con % mal escrita que venga de un archivo anterior** impide marcar el recurso
+  como compuesto hasta corregirla. Lo demás se puede editar.

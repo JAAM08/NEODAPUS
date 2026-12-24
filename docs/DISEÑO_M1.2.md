@@ -5,9 +5,10 @@
 > pruebas, dependencias ni datos. M1.2 no ha empezado: este documento se
 > revisa y aprueba antes de programar M1.2.1.
 >
-> Revisión 2.6 (citas comprobadas en el PDF original, costo cero y unidades
-> porcentuales) · 24/12/2026. La revisión 2.5 es la de las correcciones de la
-> auditoría de M1.2.3, también del 24/12/2026.
+> Revisión 2.7 (el mismo importe con otra fecha es otro precio, y qué decisiones siguen
+> abiertas) · 24/12/2026. La 2.6 comprobó las citas en el PDF original y precisó el costo
+> cero y las unidades porcentuales. La 2.5 es la de las correcciones de la
+> auditoría de M1.2.3. Las tres son del 24/12/2026.
 > La revisión 2.4, aprobada para programar, es del 22/12/2026 · Base del
 > repositorio: `main` en `89ad60d` (revisión 2.3 de este documento) sobre el
 > cierre de M1.1 (`e7ff9b7`, bitácora D-050) · Esquema de obra vigente: versión 4.
@@ -26,6 +27,7 @@
 | 2.4 | 22/12/2026 | Hallazgo de Antonio: `INSERT OR REPLACE` y `UPDATE OR REPLACE` borran en silencio la fila que choca, y con `recursive_triggers` desactivado esa eliminación no dispara los triggers de borrado, así que desde una conexión de NEODAPUS se podía sustituir historial, homologaciones, bytes de adjuntos o recursos. Ahora: triggers contra colisiones en cada tabla protegida, que convierten todo reemplazo en un error antes de que borre nada; `PRAGMA recursive_triggers = ON` en cada conexión como segunda capa; prohibición de `REPLACE` y de `ON CONFLICT` en las tablas protegidas, comprobada por una prueba sobre el código; y pruebas de conflicto de id y de claves únicas (§8.4.3, §8.4.5, §8.4.6). Anexo C, C29 |
 | 2.5 | 24/12/2026 | Decisiones de Antonio sobre la auditoría de M1.2.3 (bitácora D‑078 a D‑085). La fecha del recurso se separa de la fecha del precio (RN‑17a). El equipo de costo horario se da de alta sin costo. Quitar un precio se registra en el historial (origen `eliminacion`). Capturar y quitar un precio no impide eliminar: protege haber tenido **más de un precio** (RN‑44). Factor «Estándar» y campo «Propietario». Se marcan como reglas de NEODAPUS el costo obligatorio nacional o extranjero y la herramienta no porcentual. Una sola migración: obra 5 → 6 y biblioteca 1 → 2 (§8.5). La ficha de matriz **no cambia**: queda pendiente de decisión (§3.3) |
 | 2.6 | 24/12/2026 | Pendientes P‑01, P‑02 y P‑03 autorizados por Antonio (bitácora D‑086 a D‑089). Condiciones de un recurso desactivado (RN‑49). Un costo capturado en cero se distingue de un costo sin capturar (RN‑08a). Una unidad con signo de porcentaje es una de las cuatro o no se acepta (RN‑11). Todas las citas del manual se compararon con el PDF original, página por página: se corrigen las que apuntaban a otra página, las que atribuían a OPUS algo que es deducción o decisión propia y las que repetían el texto cortado de la extracción (§0.2, §3, §4.1, §12 y Anexos B y C). La ficha de matriz **no cambia**; §3.3 separa lo documentado, lo contradictorio y lo que no se puede determinar |
+| 2.7 | 24/12/2026 | Antonio decide que el mismo importe con otra fecha cuenta como otro precio (RN‑44, bitácora D‑090); el programa ya lo cumplía. §3.3 agrega qué contradice exactamente el texto de la pág. 82 a su figura y qué decisión falta sobre la matriz, cuya ficha **no cambia**. §1 deja de decir que no queda ninguna decisión pendiente: las abiertas están en `ENTREGA_M1.2.3.md` §11.3 |
 
 ## Índice
 
@@ -203,7 +205,9 @@ para monedas y fórmulas, y la integración final pasó a M1.2.9.
 dos puntos más, que Antonio aprobó el 21/12/2026: SHA‑256 con el crate `sha2`
 para el hash de los adjuntos (DP‑17) y el reemplazo del campo «Tipo de cambio»
 de Datos de la obra de M1.0/M1.1 por la configuración de tres monedas (DP‑18).
-No queda ninguna decisión de diseño pendiente.
+Con eso no quedaba ninguna decisión de diseño pendiente al 21/12/2026. Las que surgieron al
+programar M1.2.3 (ficha de matriz, ceros heredados de M1.1, Año y Ubicación actual) siguen
+abiertas; su estado está en `ENTREGA_M1.2.3.md` §11.3.
 
 ---
 
@@ -369,7 +373,8 @@ placas, número de serie, país, uso actual, capacidad, vida útil y propietario
 [D p. 10] campos definidos por el usuario. Auxiliares, matrices y fletes (p.
 79–84): solo los comunes. Trabajos (p. 85–86): tipo de trabajo.
 
-**Pendiente (24/12/2026, D‑084 y D‑089): qué se captura en la ficha de matriz.**
+**Pendiente, sin autorización para modificarse (24/12/2026, D‑084 y D‑089): qué se captura
+en la ficha de matriz.**
 Se volvió a revisar la pág. 82 en el PDF original y se comparó con las demás páginas
 que tratan de matrices, costos y fórmulas. NEODAPUS conserva la ficha como estaba
 (costos, fórmulas e índices se pueden capturar) hasta que Antonio decida.
@@ -396,8 +401,16 @@ que tratan de matrices, costos y fórmulas. NEODAPUS conserva la ficha como esta
 
 *Contradictorio o ambiguo:*
 
-- En la misma pág. 82, el texto presenta la fórmula del recurso y los índices como
-  datos que se definen y se utilizan, y la figura los muestra en gris.
+- **Texto contra figura en la pág. 82.** Es la contradicción principal:
+
+  | Dato | Texto | Figura |
+  |---|---|---|
+  | Fórmula para costo en M.N. y en M.E. | «sólo para el recurso en cuestión»; «si se define, invalida la fórmula general» | En gris y vacías |
+  | Índices 1 a 6 | «Campos numéricos, que pueden utilizarse en las fórmulas» | En gris, en 0.00 |
+  | Fórmula de naturaleza en M.N. y en M.E. | «especificada en la configuración general» | En gris y vacías. No se contradicen: se capturan en otra ventana |
+
+  Si el gris quiere decir deshabilitado, el texto describe datos que ahí no se pueden
+  definir. El manual no lo aclara.
 - La pág. 238 dice que los índices «se pueden capturar directamente en cada recurso» en
   la ventana de modificación, y la 239, que la fórmula general se sustituye por la
   particular «en la ventana de modificación de cada recurso». Con la pág. 62 (ventanas
@@ -418,6 +431,19 @@ que tratan de matrices, costos y fórmulas. NEODAPUS conserva la ficha como esta
 - Si la fórmula general de Matriz, la fórmula del recurso o los índices se aplican al
   costo que sale del análisis, y en qué orden.
 - Si el gris de los costos impide capturarlos o solo indica que el análisis está vacío.
+
+*Qué decisión necesita tomar Antonio:* qué se puede capturar a mano en la ficha de matriz.
+Son dos preguntas separadas:
+
+1. **El costo nacional y el extranjero** (el base y el final se calculan). El manual sí dice
+   de dónde sale el costo (del análisis) y la figura los muestra en gris, pero el análisis
+   no existe hasta M1.3. Pueden seguir capturándose hasta entonces o deshabilitarse.
+2. **Las fórmulas del recurso y los índices.** Aquí el manual se contradice, y ninguna
+   opción se puede presentar como comportamiento confirmado de OPUS. Pueden quedar abiertos,
+   como el texto, o deshabilitarse, como la figura.
+
+Lo resolvería ver en OPUS la ventana Modificar de una matriz ya analizada, con sus dos
+pestañas. Mientras no decida, nada de la ficha se habilita ni se deshabilita.
 
 ### 3.4 Monedas y tipo de cambio
 
@@ -1126,7 +1152,8 @@ Todas [P] salvo marca distinta. Las que vienen de un dictamen llevan [A].
   **fuente de usos simulada** (§9.4). Los usos reales llegan con M1.3.
 - **RN‑44** La **información relacionada** de un recurso es: **historial con más
   de un precio** (dos o más precios distintos, por costo nacional, costo extranjero o
-  fecha; los costos se comparan como números); renglones de cotización; documentos
+  fecha; los costos se comparan como números; **el mismo importe con otra fecha es otro
+  precio** [P, D‑090]); renglones de cotización; documentos
   adjuntos; y **aparecer en cualquier registro de homologación**, como destino
   o como origen, vigente o revertido. Revertir una homologación regresa estados
   y usos, pero su registro se conserva como auditoría (RN‑54), así que sigue

@@ -193,5 +193,8 @@ Prueba de uso de NEODAPUS
 [OK] Costo sin capturar: no se ve como cero
 [OK] Unidad «(%)mat»: la ficha no la acepta como unidad común
 [OK] Unidad «% M»: se guarda como (%)m, sobre materiales y sin costo
+[OK] Cambiar solo la fecha del precio en la ficha agrega un registro; quitarlo y reponerlo igual, dos
+[OK] Eliminar con el mismo importe y otra fecha: se desactiva y conserva sus dos registros, también al reabrir
+[OK] Eliminar con el mismo importe y la misma fecha: se elimina de verdad
 
-193 de 193 comprobaciones correctas.
+196 de 196 comprobaciones correctas.
