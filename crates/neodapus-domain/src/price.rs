@@ -445,6 +445,23 @@ pub(crate) mod tests {
         assert!(h.matches(None) && !h.matches(Some(&same)) && h.has_several_prices());
     }
 
+    /// La misma pregunta que contesta el archivo (D‑097): todos los decimales cuentan y
+    /// la forma de escribir el número, no.
+    #[test]
+    fn prices_are_compared_with_all_their_decimals() {
+        let several = |amounts: &[Decimal]| {
+            let mut h = PriceHistory::default();
+            for (i, a) in amounts.iter().enumerate() {
+                h.push(record(i as u64 + 1, *a, PriceChange::Captured)).unwrap();
+            }
+            h.has_several_prices()
+        };
+        assert!(several(&[dec!(99999.123456789012), dec!(99999.123456789013)]));
+        assert!(several(&[dec!(999999999999.000000000001), dec!(999999999999.000000000002)]));
+        assert!(!several(&[dec!(10), dec!(10.0), dec!(10.00)]));
+        assert!(!several(&[dec!(99999.123456789012)]));
+    }
+
     /// Decisión de Antonio (D‑090): el mismo importe con otra fecha es otro precio.
     #[test]
     fn the_same_amount_on_another_date_is_another_price() {

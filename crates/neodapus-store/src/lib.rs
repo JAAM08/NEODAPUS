@@ -60,6 +60,8 @@ mod tests_currency;
 #[cfg(test)]
 mod tests_files;
 #[cfg(test)]
+mod tests_history_delete;
+#[cfg(test)]
 mod tests_in_place;
 #[cfg(test)]
 mod tests_integrity;

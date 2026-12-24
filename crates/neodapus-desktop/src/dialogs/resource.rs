@@ -655,6 +655,11 @@ fn origin_label(o: neodapus_domain::PriceChange) -> &'static str {
     }
 }
 
+/// Lo que hay que decir donde se vea el costo final de una categoría (hallazgo H-15).
+/// Se quita en M1.4, cuando el cálculo use el salario real.
+pub const BASE_SALARY_ONLY: &str =
+    "Calculado con el salario base. Todavía no incluye el FASAR ni el salario real, que llegan en M1.4.";
+
 /// Partes convertidas, fórmulas y costos de lo escrito, sin guardar nada.
 fn steps(ui: &mut egui::Ui, doc: &ProjectDocument, r: &neodapus_domain::Resource, pal: &Palette) {
     let (snapshot, s) = match cost_ops::breakdown(doc, r) {
@@ -712,6 +717,9 @@ fn steps(ui: &mut egui::Ui, doc: &ProjectDocument, r: &neodapus_domain::Resource
         };
         mark(ui.ctx(), "ficha.costo_final", r.rect);
     });
+    if r.kind == ResourceKind::Labor {
+        ui.label(RichText::new(BASE_SALARY_ONLY).small().color(pal.text_muted));
+    }
 }
 
 fn formulas(ui: &mut egui::Ui, doc: &ProjectDocument, f: &mut ResourceForm, n: &Notes<'_>) {
@@ -1113,6 +1121,39 @@ mod tests {
         assert_eq!(shown(&d), 5, "clave, descripción, unidad, subtipo y costo");
         let d = FormDialog::for_edit(&doc, doc.catalog.resources.all()[0].id).unwrap();
         assert_eq!(shown(&d), 0);
+    }
+
+    /// Textos que dibuja `add`, sin abrir una ventana.
+    fn drawn(mut add: impl FnMut(&mut egui::Ui)) -> String {
+        fn collect(shape: &egui::Shape, out: &mut String) {
+            match shape {
+                egui::Shape::Text(t) => *out += &format!("{}\n", t.galley.text()),
+                egui::Shape::Vec(v) => v.iter().for_each(|s| collect(s, out)),
+                _ => {}
+            }
+        }
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900.0, 900.0));
+        let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
+        let mut out = egui::Context::default().run_ui(input, |ui| add(ui));
+        out.textures_delta.clear();
+        let mut text = String::new();
+        out.shapes.iter().for_each(|s| collect(&s.shape, &mut text));
+        text
+    }
+
+    /// Hallazgo H-15: hasta M1.4 el costo final de mano de obra sale del salario base, y
+    /// se dice donde se ve.
+    #[test]
+    fn the_final_cost_of_labor_says_that_it_comes_from_the_base_salary() {
+        let doc = neodapus_app::demo::demo_document();
+        let pal = Palette::light();
+        for kind in ResourceKind::ALL {
+            let mut f = ResourceForm::for_new(kind, today());
+            f.national = "650.50".into();
+            let text = drawn(|ui| steps(ui, &doc, &f.read(today()).0, &pal));
+            assert!(text.contains("Costo final:"), "{kind:?}: {text}");
+            assert_eq!(text.contains(BASE_SALARY_ONLY), kind == ResourceKind::Labor, "{kind:?}: {text}");
+        }
     }
 
     #[test]

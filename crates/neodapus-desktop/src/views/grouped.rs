@@ -8,6 +8,7 @@ use neodapus_domain::{Catalog, Resource, ResourceId, ResourceKind, ResourceStatu
 
 use crate::actions::Action;
 use crate::app::NeoApp;
+use crate::dialogs::resource::BASE_SALARY_ONLY;
 use crate::icons::{self, Icon};
 use crate::state::CatalogColumn;
 use crate::views::catalog::{CostCell, context_menu, cost_cell, cost_ui, list_keyboard, status_ui};
@@ -159,7 +160,12 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui, mode: Mode) {
                 .header(22.0, |mut h| {
                     for t in &cols {
                         h.col(|ui| {
-                            ui.label(RichText::new(*t).strong().size(11.5).color(pal.text));
+                            let r = ui.label(RichText::new(*t).strong().size(11.5).color(pal.text));
+                            if *t == cost {
+                                r.on_hover_text(format!(
+                                    "Costo base con sus fórmulas de costo. Mano de obra: {BASE_SALARY_ONLY}"
+                                ));
+                            }
                         });
                     }
                 })

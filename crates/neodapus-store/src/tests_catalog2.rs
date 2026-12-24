@@ -1,5 +1,5 @@
-//! Catálogo v2: obra 5 → 6 y biblioteca 1 → 2, con la obra y la biblioteca que
-//! escribió la versión anterior (`tests/datos/LEEME.md`): qué se conserva, qué se
+//! Catálogo v2 y v3: una obra 5 y una biblioteca 1 llegan al esquema vigente. Con la obra
+//! y la biblioteca que escribió esa versión (`tests/datos/LEEME.md`): qué se conserva, qué se
 //! agrega, y qué pasa si se interrumpe, si el archivo está alterado o si lo tienen
 //! abierto dos sesiones.
 
@@ -12,6 +12,7 @@ use neodapus_domain::*;
 use rusqlite::Connection;
 
 use crate::catalog_schema::{Edition, verify_edition};
+use crate::migrations::latest_version;
 use crate::testkit::*;
 use crate::tests_in_place::check_file;
 use crate::tests_migration::{fixture, user_version};
@@ -19,7 +20,7 @@ use crate::{SqliteLibraryStore, SqliteStore};
 use ResourceKind as K;
 
 /// Copia de un archivo de prueba y el texto que lo describe.
-fn sample(name: &str, ext: &str) -> (tempfile::TempDir, PathBuf, String) {
+pub(crate) fn sample(name: &str, ext: &str) -> (tempfile::TempDir, PathBuf, String) {
     let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/datos");
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join(format!("{name}.{ext}"));
@@ -37,15 +38,16 @@ fn library_1() -> (tempfile::TempDir, PathBuf, String) {
 
 /// Lo que leyó de cada recurso el programa que escribió el archivo: ficha, precio e
 /// historial.
-fn lines(c: &Catalog) -> String {
+pub(crate) fn lines(c: &Catalog) -> String {
     let m = |v: Option<Money>| v.map(|m| m.0.to_string()).unwrap_or_default();
     let one = |r: &Resource| {
         let records = c.prices.of(r.id).map(|h| h.records().to_vec()).unwrap_or_default();
         let history: Vec<_> = records
             .iter()
             .map(|x| {
-                let p = cost(x).captured;
-                format!("{}:{}:{}:{}", x.id, x.origin.key(), m(p.national), p.date)
+                let p = x.captured();
+                let date = p.map(|p| p.date.to_string()).unwrap_or_default();
+                format!("{}:{}:{}:{date}", x.id, x.origin.key(), m(p.and_then(|p| p.national)))
             })
             .collect();
         format!(
@@ -89,7 +91,7 @@ fn cell(s: &mut Session, code: &str, field: CellField, text: &str) {
     s.execute(c).unwrap();
 }
 
-fn base_of(path: &Path) -> SavedBase {
+pub(crate) fn base_of(path: &Path) -> SavedBase {
     SavedBase { doc: SqliteStore.load(path).unwrap(), token: SqliteStore.save_token(path).unwrap() }
 }
 
@@ -116,7 +118,7 @@ fn a_project_of_schema_5_keeps_every_value_of_every_table() {
     // Guardar sin cambios actualiza el archivo en su lugar.
     let report = SqliteStore.save_changes(&path, Some(&base_of(&path)), &doc).unwrap();
     assert_eq!((report.incremental, report.rows_written), (true, 0), "no se reescribe nada");
-    assert_eq!(user_version(&path), 6);
+    assert_eq!(user_version(&path), latest_version(FileKind::Project));
     assert_eq!(old_content(&path), before, "ni un valor distinto, tampoco la identidad del archivo");
     check_file(&path, &doc);
 
@@ -159,7 +161,7 @@ fn a_library_of_schema_1_is_updated_in_place_and_keeps_its_identity() {
     assert_eq!(format!("file_uid\t{}\n{}", base.file_uid, lines(&base.doc.catalog)), expected);
     let report = SqliteLibraryStore.save(&path, Some(&base), &base.doc).unwrap();
     assert!(report.incremental);
-    assert_eq!((user_version(&path), old_content(&path)), (2, before));
+    assert_eq!((user_version(&path), old_content(&path)), (latest_version(FileKind::Library), before));
     let back = SqliteLibraryStore.open(&path).unwrap();
     // Con el `file_uid` recuerda cada obra de qué biblioteca copió.
     assert_eq!((&back.doc, &back.file_uid), (&base.doc, &base.file_uid));

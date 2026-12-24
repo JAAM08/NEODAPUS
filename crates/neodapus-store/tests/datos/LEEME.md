@@ -15,6 +15,8 @@ costos sin fecha, un recurso sin clave y moneda secundaria.
 | `m11-sin-moneda.neodapus` | 4 | `fdfe001` (M1.1, código de cierre) |
 | `esquema-5.neodapus` | 5 | `5080561` (M1.2.3, antes de las correcciones de la auditoría) |
 | `biblioteca-1.neodapuslib` | biblioteca 1 | `5080561` (M1.2.3, antes de las correcciones de la auditoría) |
+| `esquema-6.neodapus` | 6 | `c1e5617` (M1.2.3, código probado en Windows) |
+| `biblioteca-2.neodapuslib` | biblioteca 2 | `c1e5617` (M1.2.3, código probado en Windows) |
 
 `m11-sin-moneda` no tiene los recursos sintéticos: es la obra de demostración con la
 moneda vacía y una versión congelada con precios. Lo usan `tests_currency.rs`, el
@@ -24,7 +26,13 @@ Cada `.txt` es lo que esa misma versión leyó de su archivo: el costo directo y
 por recurso, id, naturaleza, clave, descripción, unidad, familia, costo y fecha,
 separados por tabuladores. Los usa `tests_migration.rs`.
 
-Los dos últimos tienen todas las tablas del catálogo con datos: las ocho
+`esquema-5` y `biblioteca-1` tienen todas las tablas del catálogo con datos: las ocho
 naturalezas, historial con cambios de precio, cotizaciones, homologaciones, adjuntos,
 campos personalizados y un recurso inactivo. Los usa `tests_catalog2.rs`, que compara
 cada tabla antes y después de actualizar el archivo.
+
+`esquema-6` y `biblioteca-2` tienen además seis matrices `P-*` con los precios de la
+decisión D-097: dos importes que solo difieren en el doceavo decimal, el mismo importe en
+otra fecha, el mismo importe escrito de tres formas, un solo precio y ninguno. Llevan
+dentro la protección anterior, la que comparaba como `REAL`. Los usa
+`tests_history_delete.rs`.

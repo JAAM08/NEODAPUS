@@ -307,7 +307,12 @@ fn trial(
         Err(e) => {
             ui.label(RichText::new(e).color(pal.text_muted));
         }
-        Ok((s, steps)) => breakdown(ui, pal, doc, &s, &steps, st),
+        Ok((s, steps)) => {
+            breakdown(ui, pal, doc, &s, &steps, st);
+            if kind == ResourceKind::Labor {
+                ui.label(RichText::new(crate::dialogs::resource::BASE_SALARY_ONLY).small().color(pal.text_muted));
+            }
+        }
     }
 }
 

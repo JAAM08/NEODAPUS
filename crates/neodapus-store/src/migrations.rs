@@ -22,7 +22,7 @@ use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use crate::catalog_read::DATETIME;
 use crate::catalog_schema::{
     Edition, ORIGIN_TABLE, RESOURCE_COLUMNS, RESOURCE_INDEXES, TABLES_AFTER_RESOURCE, TABLES_BEFORE_RESOURCE,
-    create_resource_table, create_triggers, damaged, drop_triggers, triggers_v1, v2, verify_data, verify_edition,
+    create_resource_table, damaged, drop_triggers, triggers_v1, triggers_v2, v2, v3, verify_data, verify_edition,
 };
 use crate::sqlite::{date_from_sql, date_to_sql, dec_from_sql, fail};
 
@@ -309,6 +309,7 @@ UPDATE version_node SET quantity_set = 1 WHERE kind = 'agrupador' AND CAST(quant
         sql: "",
         code: Some(|tx, up| catalog_2(tx, up, FileKind::Project)),
     },
+    Migration { version: 7, description: CATALOG_3, sql: "", code: Some(|tx, _| catalog_3(tx, FileKind::Project)) },
 ];
 
 /// Esquema de la biblioteca de referencia (`.neodapuslib`).
@@ -325,10 +326,12 @@ pub const LIBRARY_MIGRATIONS: &[Migration] = &[
         sql: "",
         code: Some(|tx, up| catalog_2(tx, up, FileKind::Library)),
     },
+    Migration { version: 3, description: CATALOG_3, sql: "", code: Some(|tx, _| catalog_3(tx, FileKind::Library)) },
 ];
 
 const CATALOG_2: &str = "M1.2.3: fecha propia del recurso, propietario del equipo e historial que registra cuando se \
                          quita un precio";
+const CATALOG_3: &str = "M1.2.3: la protección del historial de precios compara los costos con todos sus decimales";
 
 /// Versión en que ese tipo de archivo recibió el catálogo v1. Al pasar por ella, la
 /// migración genera los `uid` de los recursos y del archivo; desde ahí se conservan.
@@ -433,8 +436,17 @@ fn catalog_2(tx: &Transaction<'_>, up: &mut Upgrade<'_>, kind: FileKind) -> Resu
     tx.execute_batch(v2::COLUMNS).map_err(sql())?;
     resource_dates(tx, up)?;
     tx.execute_batch(v2::PRICE_RECORD).map_err(sql())?;
-    create_triggers(tx, kind).map_err(sql())?;
+    create_all(tx, &triggers_v2(kind)).map_err(sql())?;
     verify_data(tx)
+}
+
+/// Catálogo v3 (obra 7, biblioteca 3). Sustituye un trigger; ninguna tabla, índice ni
+/// dato cambia. Si el archivo no tiene el esquema que debe, no se actualiza.
+fn catalog_3(tx: &Transaction<'_>, kind: FileKind) -> Result<(), StoreFailure> {
+    let sql = || fail("actualización del catálogo");
+    verify_edition(tx, kind, Edition::V2)?;
+    tx.execute_batch(&format!("DROP TRIGGER {}", v3::PROTECT_DELETE)).map_err(sql())?;
+    tx.execute_batch(&v3::protect_delete()).map_err(sql())
 }
 
 /// La fecha del recurso: la que hasta ahora se veía en su ficha, que era la de su
@@ -691,7 +703,7 @@ mod tests {
 
     #[test]
     fn migrate_is_idempotent() {
-        for (kind, versions) in [(FileKind::Project, vec![1, 2, 3, 4, 5, 6]), (FileKind::Library, vec![1, 2])] {
+        for (kind, versions) in [(FileKind::Project, vec![1, 2, 3, 4, 5, 6, 7]), (FileKind::Library, vec![1, 2, 3])] {
             let mut c = open_in_memory().unwrap();
             let tx = c.transaction().unwrap();
             assert_eq!(migrate(&tx, kind, &mut Upgrade::default()).unwrap(), versions);

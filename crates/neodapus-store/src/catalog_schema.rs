@@ -1,7 +1,7 @@
 //! Esquema de catálogo, el mismo en la obra (`.neodapus`) y en la biblioteca
 //! (`.neodapuslib`): tablas, índices y triggers (`docs/DISEÑO_M1.2.md` §8.3 y
 //! §8.4). El v1 llega a la obra en la migración 5 y a la biblioteca en su esquema
-//! 1; el v2 ([`v2`]), en la 6 y en el 2.
+//! 1; el v2 ([`v2`]), en la 6 y en el 2; el v3 ([`v3`]), en la 7 y en el 3.
 //!
 //! Los triggers son la garantía de que ni un error del programa ni una sentencia
 //! SQL directa repiten una clave dentro de una naturaleza, cambian o borran el
@@ -347,8 +347,8 @@ CREATE INDEX price_record_quote_line ON price_record (quote_line_id) WHERE quote
 "#;
 
     /// Triggers que sustituyen al del mismo nombre del v1. Lo que protege el
-    /// historial es haber tenido más de un precio (RN‑44): se comparan los costos como
-    /// números, para que «10» y «10.00» sean el mismo, igual que en el dominio.
+    /// historial es haber tenido más de un precio (RN‑44). Compara los costos como
+    /// `REAL`, que no distingue todos sus decimales: lo corrige [`super::v3`].
     pub(super) const TRIGGERS: &[&str] = &["CREATE TRIGGER resource_protect_delete BEFORE DELETE ON resource
 BEGIN
     SELECT RAISE(ABORT, 'neodapus: code_norm no corresponde a la clave')
@@ -370,8 +370,59 @@ BEGIN
 END"];
 }
 
+/// Lo que cambia en el catálogo v3: la protección del historial compara los costos
+/// con todos sus decimales (D‑097). El v2 los pasaba a `REAL`, que distingue unas 16
+/// cifras: dos precios que solo diferían en la 17.ª le parecían el mismo.
+pub(crate) mod v3 {
+    /// El único trigger del catálogo que cambia.
+    pub(crate) const PROTECT_DELETE: &str = "resource_protect_delete";
+
+    /// Forma única, en SQL y sin pasar por punto flotante, de un decimal guardado como
+    /// texto (`-123.45`): si es negativo y sus cifras sin ceros sobrantes. Dos textos
+    /// dan lo mismo si y solo si son el mismo número: «10», «10.0», «010» y «10.00» dan
+    /// «10»; «-0» y «0.00», nada; sin costo (NULL), NULL. Solo usa funciones propias de
+    /// SQLite, así que no depende de lo que registre cada conexión.
+    pub(crate) fn exact(column: &str) -> String {
+        format!(
+            "substr({column}, 1, 1) = '-' AND ltrim({column}, '-0.') <> '',
+                   ltrim(CASE WHEN instr({column}, '.') THEN rtrim(rtrim({column}, '0'), '.') ELSE {column} END, '-0')"
+        )
+    }
+
+    /// `resource_protect_delete`. Lo que protege el historial es haber tenido más de un
+    /// precio (RN‑44): cuentan los dos costos y la fecha, como en
+    /// `PriceHistory::has_several_prices`.
+    pub(crate) fn protect_delete() -> String {
+        let (national, foreign) = (exact("cost_national"), exact("cost_foreign"));
+        format!(
+            "CREATE TRIGGER {PROTECT_DELETE} BEFORE DELETE ON resource
+BEGIN
+    SELECT RAISE(ABORT, 'neodapus: code_norm no corresponde a la clave')
+     WHERE neodapus_norm(OLD.code) IS NOT OLD.code_norm;
+    SELECT RAISE(ABORT, 'neodapus: recurso homologado; no se elimina')
+     WHERE OLD.status = 'homologado';
+    SELECT RAISE(ABORT, 'neodapus: el recurso tiene historial de precios; se desactiva')
+     WHERE (SELECT count(*) FROM (
+            SELECT DISTINCT
+                   {national},
+                   {foreign},
+                   price_date
+              FROM price_record WHERE resource_id = OLD.id AND price_date IS NOT NULL)) > 1;
+    SELECT RAISE(ABORT, 'neodapus: el recurso tiene renglones de cotización; se desactiva')
+     WHERE EXISTS (SELECT 1 FROM quote_line WHERE resource_id = OLD.id);
+    SELECT RAISE(ABORT, 'neodapus: el recurso aparece en una homologación; se desactiva')
+     WHERE EXISTS (SELECT 1 FROM merge_record WHERE target_id = OLD.id)
+        OR EXISTS (SELECT 1 FROM merge_source WHERE source_id = OLD.id)
+        OR EXISTS (SELECT 1 FROM resource WHERE merged_into = OLD.id);
+    SELECT RAISE(ABORT, 'neodapus: el recurso tiene documentos adjuntos; se desactiva')
+     WHERE EXISTS (SELECT 1 FROM attachment WHERE resource_id = OLD.id);
+END"
+        )
+    }
+}
+
 /// Triggers escritos a mano del catálogo v1 (§8.4.4 y §8.4.5). No se modifican: un
-/// cambio va en [`v2`] o en la versión que siga.
+/// cambio va en la versión que siga.
 const TRIGGERS: &[&str] = &[
     // --- Clave única por naturaleza.
     "CREATE TRIGGER resource_key_insert BEFORE INSERT ON resource
@@ -551,8 +602,14 @@ fn trigger_name(sql: &str) -> Option<&str> {
     sql.split_whitespace().nth(2)
 }
 
-/// Todos los triggers del catálogo vigente (v2) para un tipo de archivo.
+/// Todos los triggers del catálogo vigente (v3) para un tipo de archivo.
 pub(crate) fn triggers(kind: FileKind) -> Vec<String> {
+    let newest = |t: String| if trigger_name(&t) == Some(v3::PROTECT_DELETE) { v3::protect_delete() } else { t };
+    triggers_v2(kind).into_iter().map(newest).collect()
+}
+
+/// Los del catálogo v2, para la migración que lo creó.
+pub(crate) fn triggers_v2(kind: FileKind) -> Vec<String> {
     let newer = |old: &String| v2::TRIGGERS.iter().find(|t| trigger_name(t) == trigger_name(old));
     triggers_v1(kind).into_iter().map(|t| newer(&t).map_or(t, |n| n.to_string())).collect()
 }
@@ -630,21 +687,23 @@ fn schema_objects(conn: &Connection, kind: FileKind) -> rusqlite::Result<Vec<Sch
         .collect())
 }
 
-/// Edición del catálogo: la que dejan las migraciones 5 (obra) y 1 (biblioteca), y
-/// la vigente.
+/// Edición del catálogo: la que dejan las migraciones 5 (obra) y 1 (biblioteca), la
+/// de la 6 y la 2, y la vigente.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Edition {
     V1,
+    V2,
     Current,
 }
 
 /// El esquema exacto que debe tener un archivo: se obtiene aplicando las migraciones
 /// a una base de datos vacía.
 fn expected(kind: FileKind, edition: Edition) -> Result<&'static [SchemaObject], StoreFailure> {
-    static CELLS: [OnceLock<Vec<SchemaObject>>; 4] = [const { OnceLock::new() }; 4];
-    let cell = &CELLS[usize::from(kind == FileKind::Library) + 2 * usize::from(edition == Edition::Current)];
+    static CELLS: [OnceLock<Vec<SchemaObject>>; 6] = [const { OnceLock::new() }; 6];
+    let cell = &CELLS[usize::from(kind == FileKind::Library) + 2 * edition as usize];
     let version = match edition {
         Edition::V1 => crate::migrations::catalog_since(kind),
+        Edition::V2 => crate::migrations::catalog_since(kind) + 1,
         Edition::Current => crate::migrations::latest_version(kind),
     };
     if let Some(v) = cell.get() {

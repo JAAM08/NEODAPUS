@@ -437,6 +437,7 @@ impl ScreenshotScript {
             Step { name: "55_ficha_costo_horario_sin_costo", size: None, setup: m123::hourly },
             Step { name: "56_ficha_matriz_sin_precio", size: None, setup: m123::price_removed },
             Step { name: "57_ficha_herramienta_por_pieza", size: None, setup: m123::priced_tool },
+            Step { name: "58_ficha_mano_de_obra_salario_base", size: None, setup: m123::labor_price },
         ];
         Self {
             dir,
@@ -1138,6 +1139,11 @@ mod m123 {
 
     pub fn form_price(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
         check(c, "Ficha › Precio", open_form(app, ResourceKind::Material, "MAT-009", FormTab::Price));
+    }
+
+    /// El costo final de una categoría sale del salario base, y la ficha lo dice.
+    pub fn labor_price(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+        check(c, "Mano de obra › Precio", open_form(app, ResourceKind::Labor, "MO-001", FormTab::Price));
     }
 
     pub fn form_formulas(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {

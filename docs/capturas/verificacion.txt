@@ -85,5 +85,6 @@ Verificación automática de la interfaz M1.2
 [OK] Matriz: se le quita el precio
 [OK] Matriz sin precio: su historial lo dice
 [OK] Herramienta estándar por pieza: se acepta
+[OK] Mano de obra › Precio
 
-85 de 85 comprobaciones correctas.
+86 de 86 comprobaciones correctas.
