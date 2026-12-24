@@ -1,21 +1,18 @@
 # NEODAPUS · Diseño de M1.2: Catálogos de recursos
 
 > Documento de análisis funcional y especificación técnica. **No es una entrega
-> de código.** Al escribirlo no se modificó código, esquema, migraciones,
-> pruebas, dependencias ni datos. M1.2 no ha empezado: este documento se
-> revisa y aprueba antes de programar M1.2.1.
+> de código.** Aprobado el 22/12/2026 (revisión 2.4), antes de programar M1.2.1. M1.2 está en
+> curso: M1.2.1 y M1.2.2 cerradas y M1.2.3 abierta (`ROADMAP_M1.md`). Esquema vigente: obra 7 y
+> biblioteca 3 (§8.5).
 >
-> Revisión 2.9 (protección del historial con todos los decimales y pendientes con su etapa)
-> · 24/12/2026. La 2.8 definió los costos en 0.00 heredados de M1.1, Año y Ubicación actual, y
+> Revisión 2.10 (coherencia del documento, sin cambiar ninguna regla) · 24/12/2026. La 2.9 es la
+> de la protección del historial con todos los decimales y los pendientes con su etapa. La 2.8 definió los costos en 0.00 heredados de M1.1, Año y Ubicación actual, y
 > la ficha de matriz hasta M1.3. La 2.7 precisó que el mismo importe con otra fecha es
 > otro precio. La 2.6 comprobó las citas en el PDF original y precisó el costo
 > cero y las unidades porcentuales. La 2.5 es la de las correcciones de la
-> auditoría de M1.2.3. Las cinco son del 24/12/2026.
-> La revisión 2.4, aprobada para programar, es del 22/12/2026 · Base del
-> repositorio: `main` en `89ad60d` (revisión 2.3 de este documento) sobre el
-> cierre de M1.1 (`e7ff9b7`, bitácora D-050) · Esquema de obra vigente: versión 4.
-> M1.2.1 no está autorizada: esta revisión queda lista para una nueva auditoría
-> y aprobación de Antonio.
+> auditoría de M1.2.3. Las seis son del 24/12/2026.
+> El análisis partió de `main` en `89ad60d`, sobre el cierre de M1.1 (`e7ff9b7`, bitácora D-050),
+> con la obra en esquema 4. Donde el texto dice «hoy» sin otra fecha, habla de ese momento.
 
 ## Registro de revisiones
 
@@ -32,6 +29,7 @@
 | 2.7 | 24/12/2026 | Antonio decide que el mismo importe con otra fecha cuenta como otro precio (RN‑44, bitácora D‑090); el programa ya lo cumplía. §3.3 agrega qué contradice exactamente el texto de la pág. 82 a su figura y qué decisión falta sobre la matriz, cuya ficha **no cambia**. §1 deja de decir que no queda ninguna decisión pendiente: las abiertas están en `ENTREGA_M1.2.3.md` §11.3 |
 | 2.8 | 24/12/2026 | Antonio define las tres decisiones que quedaban de M1.2.3 (bitácora D‑093 a D‑095). Los costos en 0.00 de obras de M1.1 se muestran $0.00 y se conservan (RN‑08b). Año del equipo pasa a M1.5 y Ubicación actual queda fuera del alcance (Anexo B). La ficha de matriz no cambia hasta M1.3; falta como evidencia una captura de OPUS (§3.3). La cantidad por expresión de la pág. 72 se asigna a M1.3 (§2.2, D‑096) |
 | 2.9 | 24/12/2026 | El trigger `resource_protect_delete` compara los costos con todos sus decimales, igual que el dominio (§8.4.5, D‑097). Obra 6 → 7 y biblioteca 2 → 3, con las migraciones publicadas intactas (§8.5); Antonio decidió conservar esta segunda migración (D‑100). Los hallazgos de la auditoría que se atienden después tienen etapa, evidencia y criterio en `ROADMAP_M1.md` (§2.2, §10, D‑099). La ficha de matriz **no cambia** |
+| 2.10 | 24/12/2026 | Coherencia, sin cambiar reglas: el encabezado dice el estado y el esquema vigentes; §1 y DP‑15 dicen que protege haber tenido más de un precio, como RN‑44; los avisos de §7.7 hablan de usted, como el programa; y las notas de la revisión 2.6 en el Anexo C pasan de C30 a C33 a C34 a C37, porque la bitácora ya usaba C30 a C32 para tres correcciones de M1.2.1 |
 
 ## Índice
 
@@ -54,7 +52,7 @@
 
 Anexo A. Estado actual del código que toca M1.2
 Anexo B. Campos de la ficha por tipo
-Anexo C. Contradicciones encontradas en las revisiones 1 a 2.1 y cómo se resolvieron
+Anexo C. Contradicciones encontradas en las revisiones y cómo se resolvieron
 
 ---
 
@@ -194,7 +192,7 @@ usa y adjuntar archivo [D p. 116–121].
    moneda, particulares por recurso, índices 1–3 y 4–6, motor seguro.
 6. **Cotizaciones con o sin IVA**, con la tasa capturada (nunca supuesta) y
    comparación sobre una base sin IVA.
-7. **La eliminación protege la historia**: un recurso con historial,
+7. **La eliminación protege la historia**: un recurso que ha tenido más de un precio (RN‑44), con
    cotizaciones, adjuntos o que aparezca en cualquier registro de homologación
    (aunque esté revertida) se desactiva; con usos se bloquea; homologado se
    conserva. SQLite lo garantiza también. No hay purga en M1.2.
@@ -1638,14 +1636,14 @@ Aceptar y nuevo (Ctrl+Enter). Errores junto al campo y en lenguaje claro
 
 ### 7.7 Mensajes, estados vacíos, carga y errores
 
-- Vacío: «El catálogo de Materiales está vacío. Agrega un recurso (Insert),
-  pégalo desde Excel (Ctrl+V) o tráelo de una biblioteca (F5).»
+- Vacío: «El catálogo de Materiales está vacío. Agregue un recurso (Insert),
+  péguelo desde Excel (Ctrl+V) o tráigalo de una biblioteca (F5).»
 - Vacío por filtro: «Ningún recurso cumple los filtros. Quitar filtros.»
 - Biblioteca no encontrada: aviso no bloqueante con «Buscar archivo…»; las
   ligas siguen y se marcan «biblioteca no disponible»; la obra funciona igual.
 - Biblioteca de una versión futura: se abre solo en lectura con aviso.
 - Archivo del tipo equivocado: «Este archivo es una biblioteca de NEODAPUS.
-  Ábrela desde Insumos › Biblioteca.» (y al revés).
+  Ábrala desde Insumos › Biblioteca.» (y al revés).
 - Error de fórmula: celda «Error» con el motivo en la información emergente y
   en el panel de validación.
 - Carga: la búsqueda en una fuente grande muestra avance, se cancela con Esc y
@@ -3208,7 +3206,7 @@ impresa (PDF = impresa + 2, comprobado en el PDF original).
 | DP‑12 | IVA en cotizaciones | **Aprobada con cambios: ambas modalidades**, tasa indicada por el usuario, original conservado, comparación sin IVA | RN‑35 a RN‑42, §8.3 |
 | DP‑13 | Datos reales | **Aprobada con cambios:** catálogo real sin mínimo, fuera del repositorio, sintéticos para lo que falte, rendimiento aparte con 50 000 | §11.3 |
 | DP‑14 | Activo/inactivo | **Aprobada** | §4.5, RN‑45, RN‑49, §6.4 |
-| DP‑15 | Recurso con historial, cotizaciones o adjuntos | **Cambiada: se protege la historia**; con información relacionada se desactiva; sin purga en M1.2 | RN‑43 a RN‑49, §8.7 |
+| DP‑15 | Recurso con historial, cotizaciones o adjuntos | **Cambiada: se protege la historia**; con información relacionada se desactiva; sin purga en M1.2. Desde la revisión 2.5, del historial protege haber tenido más de un precio (RN‑44) | RN‑43 a RN‑49, §8.7 |
 | DP‑16 | Revisión contra el PDF original | **Aprobada y realizada** (revisión visual de Antonio; PDF = impresa + 2) | §0.2, §12 |
 
 ### 14.2 Decisiones nuevas (aprobadas)
@@ -3337,14 +3335,14 @@ matriz, M1.3); «origen/destino, capacidad y distancia» de fletes no está en l
 ficha [D p. 83–84] y queda para campos personalizados. Ese documento se
 actualiza en M1.2.9.
 
-## Anexo C. Contradicciones encontradas en las revisiones 1 a 2.1 y cómo se resolvieron
+## Anexo C. Contradicciones encontradas en las revisiones y cómo se resolvieron
 
 | # | Contradicción o error | Resolución |
 |---|---|---|
 | C1 | Clave única en toda la obra (RN‑03 anterior), con ejemplos y pruebas que la suponían | Única por naturaleza en reglas, flujo de alta, F5, homologación, esquema, índices, migración, pruebas y matriz (DP‑4) |
 | C2 | Sin índice único en la base «porque las obras viejas pueden tener repetidos»: la base no protegía nada | Índice único parcial con marca de repetición heredada y doble pasada en el guardado (revisión 2; completado en la 2.2 por C18 y C20) |
 | C3 | Costo base = principal + secundaria × tipo de cambio | `B = C_N/TC_N + C_E/TC_E` con la dirección de OPUS [D p. 48] (DP‑10) |
-| C4 | Fórmulas de costo fuera de M1.2 e índices 1–6 sustituidos por campos personalizados | Fórmulas e índices en M1.2 (DP‑11). La revisión 1 decía que los índices 4–6 «devuelven la cantidad»; las págs. 72, 238 y 239 los asignan a la moneda extranjera (véanse C24 y C30) |
+| C4 | Fórmulas de costo fuera de M1.2 e índices 1–6 sustituidos por campos personalizados | Fórmulas e índices en M1.2 (DP‑11). La revisión 1 decía que los índices 4–6 «devuelven la cantidad»; las págs. 72, 238 y 239 los asignan a la moneda extranjera (véanse C24 y C34) |
 | C5 | Cotizaciones solo sin IVA | Ambas modalidades con tasa indicada (DP‑12) |
 | C6 | Eliminar un recurso borraba su historial, cotizaciones y adjuntos; existía una depuración del historial y de los homologados | Se desactiva si tiene información relacionada; sin purga en M1.2 (DP‑15) |
 | C7 | Si cualquier registro de historial impidiera eliminar, ningún recurso con precio se podría eliminar (todos tienen registro inicial) | El registro inicial no cuenta como información relacionada (RN‑44) |
@@ -3381,11 +3379,12 @@ Revisión 2.3 (segunda auditoría de Antonio) y 2.4:
 | C28 | `attachment.owner_id` sin llave foránea: RN‑34 permitía eliminar un proveedor con adjuntos y RN‑42 eliminaba una cotización «con sus adjuntos» sin orden ni garantía en SQLite | Una llave foránea RESTRICT por dueño con `CHECK` de un solo dueño; proveedor con adjuntos se desactiva; cotización: adjuntos, renglones y cotización en ese orden y en una transacción; los bytes solo caen con su adjunto (RN‑34, RN‑42, RN‑56, RN‑62, §8.7) |
 | C29 | §8.4.3 dejaba `recursive_triggers` desactivado y nada impedía `INSERT OR REPLACE` / `UPDATE OR REPLACE`: SQLite borra la fila que choca sin disparar los triggers de borrado, y así se podía sustituir historial, homologaciones, bytes de adjuntos o recursos desde una conexión de NEODAPUS | Triggers contra colisiones en las once tablas protegidas, `recursive_triggers = ON` en cada conexión, prohibición de `REPLACE` y `ON CONFLICT` en esas tablas comprobada por una prueba, y pruebas de conflicto con el pragma activado y desactivado (§8.4.3, §8.4.5, §8.4.6) |
 
-Revisión 2.6 (comparación de las citas con el PDF original):
+Revisión 2.6 (comparación de las citas con el PDF original). C30 a C32 son de la bitácora
+(D‑058, D‑060 y D‑062) y no están aquí:
 
 | # | Contradicción o error | Resolución |
 |---|---|---|
-| C30 | C24 daba por ambigua la pág. 72 porque se leyó el texto extraído, que mezcla dos columnas: la frase sobre la «cantidad» no habla de los índices sino de «Edición de cantidad en base a expresión» | La página se lee completa en el PDF. Los índices 4 a 6 son de la fórmula extranjera y nada más; se retira la ambigüedad (§3.3, §3.5, T17) |
-| C31 | §3.5 decía que las pantallas no muestran el orden del cálculo | El diagrama de la pág. 237 sí lo muestra y coincide con RN‑15 |
-| C32 | «Nunca [D p. 75]» para la herramienta compuesta, subtipo obligatorio como [D] y proveedor en Trabajos con cita del manual | Son reglas de NEODAPUS [P]; el manual dice «(Sin efecto)» (pág. 75), no dice que el subtipo sea obligatorio y no pone proveedor en Trabajos (págs. 85 y 86) |
-| C33 | Citas que apuntaban a otra página: alta por clave (54 por 55), parámetros y resultados de F5 (64 por 65), decimales (44 por 45), definiciones de costos y fórmulas (238 por 239), costo final (71 por 72), nombre de las monedas (240 por 241) | Corregidas en todo el documento |
+| C34 | C24 daba por ambigua la pág. 72 porque se leyó el texto extraído, que mezcla dos columnas: la frase sobre la «cantidad» no habla de los índices sino de «Edición de cantidad en base a expresión» | La página se lee completa en el PDF. Los índices 4 a 6 son de la fórmula extranjera y nada más; se retira la ambigüedad (§3.3, §3.5, T17) |
+| C35 | §3.5 decía que las pantallas no muestran el orden del cálculo | El diagrama de la pág. 237 sí lo muestra y coincide con RN‑15 |
+| C36 | «Nunca [D p. 75]» para la herramienta compuesta, subtipo obligatorio como [D] y proveedor en Trabajos con cita del manual | Son reglas de NEODAPUS [P]; el manual dice «(Sin efecto)» (pág. 75), no dice que el subtipo sea obligatorio y no pone proveedor en Trabajos (págs. 85 y 86) |
+| C37 | Citas que apuntaban a otra página: alta por clave (54 por 55), parámetros y resultados de F5 (64 por 65), decimales (44 por 45), definiciones de costos y fórmulas (238 por 239), costo final (71 por 72), nombre de las monedas (240 por 241) | Corregidas en todo el documento |

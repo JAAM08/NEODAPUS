@@ -796,4 +796,4 @@ Capturas 40 a 44 en `docs/capturas`.
 | Activar o desactivar | Ctrl+Mayús+D |
 | Eliminar o desactivar | Supr |
 
-Capturas 46 a 57 en `docs/capturas`.
+Capturas 46 a 58 en `docs/capturas`.

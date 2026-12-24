@@ -207,7 +207,7 @@ propio está en §11.3:
 |---|---|---|
 | 1 | Aprobado | El equipo de costo horario se da de alta sin costo (D-079) |
 | 2 | Aprobado | Fecha del recurso y fecha del precio son dos datos. Una fecha de precio sin costo se rechaza con su motivo (D-078) |
-| 3 | No autorizado todavía | Ninguno. Lo que dice el manual está en el diseño, §3.3 (D-084) |
+| 3 | No autorizado todavía; después, sin cambios hasta M1.3 (D-095) | Ninguno. Lo que dice el manual está en el diseño, §3.3 (D-084) |
 | 4 | Aprobado como decisión propia | Se documenta y la ficha lo dice junto a la unidad (D-081) |
 | 5 | Agregar lo que tenga respaldo | Factor «Estándar» (pág. 76) y «Propietario» (pág. 78). Año y Ubicación actual no se agregan (D-083) |
 | 6 | Aprobado | Quitar un precio deja un registro `eliminacion` con el precio que tenía (D-080) |
@@ -259,7 +259,7 @@ formato del archivo, ningún cálculo, la regla para eliminar ni la ficha de mat
 |---|---|---|
 | P-01 | En equipo, auxiliares y matrices, un costo capturado en 0 se veía «por analizar» en las listas. El dato guardado estaba bien | Se ve $0.00. «Por analizar» y «—» son solo para lo que no tiene costo (RN‑08a, D-087) |
 | P-02 | `%`, `(%)mat` o `3%mo` se guardaban como unidad ordinaria | No se aceptan y la ficha dice cuáles son las cuatro. `%mo` o `( % ) MO` se siguen guardando como `(%)mo` (RN‑11, D-088) |
-| P-03 | Citas a otra página, frases mal leídas del texto extraído y reglas propias marcadas como de OPUS | Todas comparadas con el PDF original del manual (diseño, revisión 2.6, §0.2 y Anexo C, C30 a C33; D-089) |
+| P-03 | Citas a otra página, frases mal leídas del texto extraído y reglas propias marcadas como de OPUS | Todas comparadas con el PDF original del manual (diseño, revisión 2.6, §0.2 y Anexo C, C34 a C37; D-089) |
 | Desactivados | La ficha solo enseñaba los últimos ocho registros del historial | Enseña todos. Las cuatro condiciones están en RN‑49 (D-086) |
 
 ### 10.2 Pruebas nuevas
@@ -554,8 +554,6 @@ El cálculo no cambió.
 
 ### 12.6 Hallazgos nuevos
 
-| Id | Hallazgo | Severidad | Etapa propuesta |
+| Id | Hallazgo | Severidad | Estado |
 |---|---|---|---|
-| N-01 | En el explorador de vistas, la ayuda de los catálogos dice «En M1.0 solo consulta, filtro y orden», que ya no es cierto (`app/views.rs`) | Menor, solo texto | M1.2.4 |
-
-No se corrigió, porque está fuera de lo pedido.
+| N-01 | En el explorador de vistas, la ayuda de los catálogos dice «En M1.0 solo consulta, filtro y orden», que ya no es cierto (`app/views.rs`) | Menor, solo texto | Corregido en la auditoría final (D-101) |

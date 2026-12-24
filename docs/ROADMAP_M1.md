@@ -31,9 +31,8 @@ errores ni advertencias; la aplicación abre; navegación, paneles, vistas,
 tablas y controles funcionan (recorrido automático `--screenshot`); probada
 en 1600×900, 1366×768, 1280×720 y 1024×640.
 
-**Falta para aprobar:** revisión de Antonio en Windows (ver README) y
-revisión de la paleta, el logo y los íconos provisionales. El nombre quedó
-decidido: NEODAPUS, técnico `neodapus`, extensión `.neodapus`.
+**APROBADA (19/12/2026).** La paleta, el logo y los íconos siguen siendo
+provisionales. El nombre quedó decidido: NEODAPUS, técnico `neodapus`, extensión `.neodapus`.
 
 ## M1.1 · Obra y hoja de presupuesto
 - Hoja: arrastrar y soltar, edición masiva (por %, sustituir texto),
@@ -95,6 +94,7 @@ ficha solo permite elegir los que la obra ya traiga.
 Hallazgos de la auditoría que se atienden en otra etapa (D‑099). Ninguno está resuelto. La
 etapa de H-15, H-16 y H-17 ya estaba en el plan; la de H-10, H-12, H-13 y H-19 la confirmó
 Antonio el 24/12/2026. Los criterios los propuso esta entrega y se revisan al iniciar cada etapa.
+Cada uno dice por qué no es de M1.2.3, cuyo alcance es el del diseño, §10.
 
 | Id | Pendiente | Etapa | Depende de |
 |---|---|---|---|
@@ -121,6 +121,8 @@ decisión propia de NEODAPUS.
   nunca lo es. Se puede ordenar y filtrar por ella.
   Una prueba comprueba que mostrarla, ordenar y filtrar no cambia naturaleza, costo ni costo
   directo, y que coincide con la ficha en las ocho naturalezas.
+- *Por qué no en M1.2.3:* las columnas y los filtros de las listas son de M1.2.4 (diseño §10). El
+  dato ya se captura, se guarda y se ve en la ficha.
 
 **H-12 · Unidad porcentual desde la celda (M1.2.4)**
 - *Hoy:* en la celda sí se cambia entre las cuatro porcentuales. Pasar de `pza` a `(%)mo` pide
@@ -133,6 +135,8 @@ decisión propia de NEODAPUS.
   Las reglas de las unidades porcentuales no cambian y el historial anota el precio que se
   quitó. Un renglón pegado trae unidad y costo juntos y se revisa como la ficha. Prueba en los
   dos sentidos, con cancelar y deshacer.
+- *Por qué no en M1.2.3:* el cambio ya se puede hacer en la ficha, y la celda lo rechaza sin perder
+  datos. El atajo comparte la regla del pegado desde Excel, que es de M1.2.4 (diseño §10).
 
 **H-13 · Peso donde no aplica (M1.3)**
 - *Hoy:* la ficha captura el peso en las ocho naturalezas, sin aviso. No entra en ningún
@@ -146,6 +150,8 @@ decisión propia de NEODAPUS.
   aplica. Un peso que ya traiga el archivo se conserva, se ve y se puede quitar; no se borra
   solo. El peso total de la explosión no lo suma. Pegar o importar sigue la misma regla. Las
   otras seis naturalezas no cambian.
+- *Por qué no en M1.2.3:* hoy el peso no entra en ningún cálculo. El doble conteo solo puede
+  aparecer con el peso total de la explosión, que es de M1.3 (diseño §2.2).
 
 **H-15 · Salario real y FASAR (M1.4)**
 - *Hoy:* el costo final de mano de obra es el salario base con sus fórmulas. Desde `a5e5820` lo
@@ -156,6 +162,8 @@ decisión propia de NEODAPUS.
   y 88); el salario en moneda extranjera no se afecta (pág. 88); la fórmula, con el artículo 191
   (pág. 87); los compuestos no entran en ese cálculo (pág. 94).
 - *Aceptación:* la de M1.4, abajo.
+- *Por qué no en M1.2.3:* el salario real sale del motor de FASAR, que es de M1.4 (diseño §2.2). Aquí
+  solo se avisa.
 
 **H-16 · Familias (M1.2.4) y proveedores (M1.2.5)**
 - *Hoy:* las listas de la ficha solo permiten elegir. En una obra nueva salen vacías y la ficha
@@ -165,6 +173,7 @@ decisión propia de NEODAPUS.
   proveedores es de NEODAPUS (DP‑12).
 - *Aceptación:* la de cada entrega en el diseño §10. Además, con una lista vacía la ficha dice
   cómo crear el primero. Mientras no pase, ningún documento da estos catálogos por completos.
+- *Por qué no en M1.2.3:* cada catálogo tiene su propia entrega en el diseño aprobado, §10.
 
 **H-17 · Cantidad por expresión (M1.3)**
 - *Hoy:* no existe ni se implementó nada.
@@ -173,6 +182,8 @@ decisión propia de NEODAPUS.
 - *Aceptación:* en un desglose, la cantidad de un material sale de una expresión con variables
   del generador; se recalcula al cambiar la variable; un error se muestra y no deja una
   cantidad vieja como buena; la expresión se conserva al cerrar y abrir.
+- *Por qué no en M1.2.3:* la cantidad de un recurso solo existe dentro del desglose de una matriz, que
+  es de M1.3 (D‑096).
 
 **H-19 · Unidad sugerida (M1.2.4)**
 - *Hoy:* la unidad de un alta empieza vacía; hay una lista de unidades usuales, igual para todas
@@ -183,6 +194,8 @@ decisión propia de NEODAPUS.
   naturalezas el manual no da una y no se sugiere nada. Se ve como sugerencia y el usuario la
   acepta o escribe otra; nunca se guarda sola, no sustituye lo escrito y no aparece al modificar
   ni al convertir. Aceptar sin unidad se sigue rechazando.
+- *Por qué no en M1.2.3:* ningún criterio del diseño la pide y sin ella la captura es completa.
+  Sugerir `(%)mo` en la celda necesita antes H-12.
 
 **D-095 · Ficha de matriz (M1.3)**
 - *Hoy:* la ficha no cambia, ni su estructura ni sus campos.
@@ -193,6 +206,8 @@ decisión propia de NEODAPUS.
   una respuesta.
 - *Aceptación:* con la captura, Antonio decide qué se captura en la ficha antes de que M1.3 la
   modifique.
+- *Por qué no en M1.2.3:* falta esa evidencia, y lo que cambiaría depende de la composición, que es de
+  M1.3.
 
 ## M1.3 · Matrices y análisis de precios unitarios
 Motor `calc::matrix`: matrices por concepto y compartidas, básicos y
@@ -255,7 +270,7 @@ y fechas, matrices paramétricas, análisis gráfico y de rendimientos,
 importación/exportación (`calamine`).
 
 ## Cierre de M1
-Presupuesto real completo del Mini Súper (44 conceptos) al centavo, con
+Presupuesto real completo del Mini Súper (47 conceptos) al centavo, con
 reportes; auditoría de sala limpia (bitácora); decisión sobre el servidor
 MCP (crate `neodapus-mcp`, SDK `rmcp`).
 
