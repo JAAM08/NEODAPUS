@@ -12,7 +12,7 @@ use neodapus_app::{APP_DISPLAY_NAME, APP_TECHNICAL_NAME, DEVELOPMENT_STAGE, PROJ
 use neodapus_domain::ProjectInfo;
 
 use crate::app::NeoApp;
-use crate::drafts::{DraftsAnswer, DraftsPrompt};
+use crate::drafts::{DraftScope, DraftsAnswer, DraftsPrompt};
 
 pub use currency::CurrencyDialog;
 pub use open::OpenDialog;
@@ -436,7 +436,8 @@ fn drafts(app: &mut NeoApp, ctx: &egui::Context) {
     let ready = takes_clicks(ctx, "borradores", app.dialogs.drafts.is_some());
     let Some(prompt) = &app.dialogs.drafts else { return };
     let pal = app.palette;
-    let names: Vec<String> = app.drafts().iter().map(|d| app.draft_label(d)).collect();
+    let names: Vec<String> = app.drafts_in(prompt.scope).iter().map(|d| app.draft_label(d)).collect();
+    let stay = if prompt.scope == DraftScope::All { "Cancelar" } else { "Seguir escribiendo" };
     let mut answer = None;
     egui::Modal::new(egui::Id::unique("drafts_prompt")).show(ctx, |ui| {
         ui.set_width(440.0);
@@ -454,7 +455,7 @@ fn drafts(app: &mut NeoApp, ctx: &egui::Context) {
             for (label, key, a) in [
                 ("Aplicar", "borradores.aplicar", DraftsAnswer::Apply),
                 ("Descartar", "borradores.descartar", DraftsAnswer::Discard),
-                ("Cancelar", "borradores.cancelar", DraftsAnswer::Cancel),
+                (stay, "borradores.cancelar", DraftsAnswer::Cancel),
             ] {
                 if answer_button(ui, label, key, ready) {
                     answer = Some(a);

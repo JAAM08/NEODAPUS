@@ -379,8 +379,8 @@ fn form(app: &mut NeoApp, ctx: &egui::Context) {
         }
         // Enter acepta desde cualquier renglón de texto; sobre un botón o una lista
         // hace lo suyo, y en un texto de varios renglones agrega uno.
-        let (enter, command, esc) =
-            ui.input(|i| (i.key_pressed(Key::Enter), i.modifiers.command, i.key_pressed(Key::Escape)));
+        let (enter, esc) = ui.input(|i| (enter_pressed(&i.events), i.key_pressed(Key::Escape)));
+        let (enter, command) = (enter.is_some(), enter.is_some_and(|m| m.command));
         let free = ui.ctx().memory(|m| m.focused().is_none()) && !egui::Popup::is_any_open(ui.ctx());
         if enter && !merged && !dlg.discarding && ((command && dlg.form.is_new()) || (free && !multiline_focus)) {
             answer = Some(Answer::Accept { another: command && dlg.form.is_new() });
@@ -409,6 +409,15 @@ fn form(app: &mut NeoApp, ctx: &egui::Context) {
         }
         Some(Answer::Accept { another }) => accept(app, dlg, another),
     }
+}
+
+/// Las teclas modificadoras con que se pulsó Enter en este cuadro. Van en el evento: el
+/// estado general ya no tiene Ctrl si se soltó en el mismo cuadro (N-05).
+fn enter_pressed(events: &[egui::Event]) -> Option<egui::Modifiers> {
+    events.iter().find_map(|e| match e {
+        egui::Event::Key { key: Key::Enter, pressed: true, modifiers, .. } => Some(*modifiers),
+        _ => None,
+    })
 }
 
 fn accept(app: &mut NeoApp, mut dlg: FormDialog, another: bool) {
@@ -1154,6 +1163,26 @@ fn undo_code(app: &mut NeoApp, ctx: &egui::Context) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// N-05: el estado general ya puede no tener Ctrl si se soltó en el mismo cuadro.
+    #[test]
+    fn enter_takes_ctrl_from_its_own_event() {
+        let enter = |modifiers| egui::Event::Key {
+            key: Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        };
+        let events = [
+            egui::Event::ModifiersChanged(egui::Modifiers::COMMAND),
+            enter(egui::Modifiers::COMMAND),
+            egui::Event::ModifiersChanged(egui::Modifiers::NONE),
+        ];
+        assert_eq!(enter_pressed(&events), Some(egui::Modifiers::COMMAND));
+        assert_eq!(enter_pressed(&[enter(egui::Modifiers::NONE)]), Some(egui::Modifiers::NONE));
+        assert_eq!(enter_pressed(&events[..1]), None);
+    }
 
     #[test]
     fn a_new_form_complains_about_what_is_missing_only_after_trying() {

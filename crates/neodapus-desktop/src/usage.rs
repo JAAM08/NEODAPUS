@@ -15,6 +15,7 @@
 //! En la CI corre con el ejecutable de Windows. Escribe `verificacion.txt` y
 //! una captura por paso; termina con código 1 si algo falla.
 
+use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
@@ -28,6 +29,7 @@ use rust_decimal_macros::dec;
 
 use crate::actions::Action;
 use crate::app::NeoApp;
+use crate::drafts::DraftScope;
 use crate::screenshot::{Setup, Step, check};
 use crate::script::Injected;
 use crate::state::ContextTab;
@@ -240,6 +242,14 @@ pub fn steps() -> (Vec<Step>, Vec<Option<Setup>>) {
         ("u122_doble_clic_en_descartar", twice::<0>, twice_check::<0>),
         ("u123_doble_clic_en_aplicar", twice::<1>, twice_check::<1>),
         ("u124_panel_sin_observaciones", panel_empty, panel_empty_check),
+        ("u125_nota_al_pasar_a_otro_renglon", note_left, note_left_check),
+        ("u126_nota_seguir_y_aplicar", note_kept_applied, note_kept_applied_check),
+        ("u127_nota_con_el_teclado_y_descartar", note_dropped, note_dropped_check),
+        ("u128_nota_sin_cambios", note_untouched, note_untouched_check),
+        ("u129_formula_al_abrir_otra", formula_left, formula_left_check),
+        ("u130_formula_invalida_al_abrir_otra", formula_wrong, formula_wrong_check),
+        ("u131_formula_cerrar", formula_closed, formula_closed_check),
+        ("u132_aviso_largo_en_mensajes", long_message, long_message_check),
     ];
     let mut steps = Vec::new();
     let mut verifies = Vec::new();
@@ -3147,4 +3157,227 @@ fn panel_empty_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
         "N-10: después de cada recorrido Notas muestra su botón y la nota se aplica con el ratón",
         n.len() == ORDERS.len() && n.iter().all(|ok| *ok),
     );
+}
+
+// ------------------------------ 125 a 131. pasar a otro renglón o a otra fórmula (N-06)
+
+/// Los dos primeros conceptos: identificador y nota.
+fn two_notes(app: &NeoApp) -> [(neodapus_domain::NodeId, String); 2] {
+    let list = app.session.as_ref().map(|s| s.doc().budget.concepts()).unwrap_or_default();
+    [0, 1].map(|n| (list[n].id, list[n].notes.clone()))
+}
+
+fn click_concept(app: &mut NeoApp, n: usize) {
+    let key = format!("hoja.{}", two_notes(app)[n].0.0);
+    click(app, &key);
+    idle(app, 5);
+}
+
+/// Lo que se ve en Notas: de qué renglón es y qué dice.
+fn shown_note(app: &NeoApp) -> Option<(neodapus_domain::NodeId, String)> {
+    app.views.notes.as_ref().map(|n| (n.id, n.text.clone()))
+}
+
+fn asks_only(app: &NeoApp, scope: DraftScope, name: &str) -> bool {
+    let names: Vec<_> = app.drafts_in(scope).iter().map(|d| app.draft_label(d)).collect();
+    app.dialogs.drafts.as_ref().is_some_and(|p| p.scope == scope && p.error.is_none()) && names == [name]
+}
+
+/// Una condición anotada a mitad de un paso.
+static MIDWAY: Mutex<Vec<bool>> = Mutex::new(Vec::new());
+
+type Condition = fn(&NeoApp) -> bool;
+
+fn note_midway(app: &mut NeoApp, f: Condition) {
+    static CHECKS: Mutex<VecDeque<Condition>> = Mutex::new(VecDeque::new());
+    CHECKS.lock().expect("estado de la prueba").push_back(f);
+    app.injected.push_back(Injected::Call(|app, _| {
+        let f = CHECKS.lock().expect("estado de la prueba").pop_front().expect("anotada antes");
+        MIDWAY.lock().expect("estado de la prueba").push(f(app));
+    }));
+}
+
+/// Todas las anotadas desde la última vez.
+fn midway() -> bool {
+    let list = std::mem::take(&mut *MIDWAY.lock().expect("estado de la prueba"));
+    !list.is_empty() && list.iter().all(|ok| *ok)
+}
+
+fn note_left(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    low_screen(ctx);
+    app.session = None;
+    reopen_resources(app, ctx);
+    app.prefs.show_context = true;
+    write_draft(app, ctx, 0, "Nota al pasar a otro renglón");
+    click_concept(app, 1);
+}
+
+fn note_left_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let [first, _] = two_notes(app);
+    check(
+        c,
+        "N-06: con una nota sin aplicar, el clic en otro renglón pregunta y no la sustituye",
+        asks_only(app, DraftScope::Note, DRAFTS[0])
+            && shown_note(app) == Some((first.0, "Nota al pasar a otro renglón".into()))
+            && first.1 != "Nota al pasar a otro renglón",
+    );
+}
+
+fn note_kept_applied(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    low_screen(ctx);
+    click(app, "borradores.cancelar");
+    idle(app, 5);
+    note_midway(app, |app| {
+        let [first, _] = two_notes(app);
+        app.dialogs.drafts.is_none()
+            && app.views.budget.active == Some(first.0)
+            && shown_note(app) == Some((first.0, "Nota al pasar a otro renglón".into()))
+    });
+    click_concept(app, 1);
+    click(app, "borradores.aplicar");
+    idle(app, 5);
+}
+
+fn note_kept_applied_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "N-06: «Seguir escribiendo» regresa a su renglón con lo escrito", midway());
+    let [first, second] = two_notes(app);
+    check(
+        c,
+        "N-06: «Aplicar» la deja en su renglón y muestra la del otro",
+        first.1 == "Nota al pasar a otro renglón"
+            && app.views.budget.active == Some(second.0)
+            && shown_note(app) == Some((second.0, second.1.clone()))
+            && second.1 != first.1,
+    );
+}
+
+/// Con el teclado: salir del cuadro, bajar un renglón, Esc para quedarse; después, descartar.
+fn note_dropped(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    low_screen(ctx);
+    write_draft(app, ctx, 0, "Nota que se descarta al pasar");
+    push(app, key(Key::Escape, Modifiers::NONE));
+    push(app, key(Key::ArrowDown, Modifiers::NONE));
+    idle(app, 5);
+    note_midway(app, |app| asks_only(app, DraftScope::Note, DRAFTS[0]));
+    push(app, key(Key::Escape, Modifiers::NONE));
+    idle(app, 5);
+    note_midway(app, |app| app.dialogs.drafts.is_none() && app.views.budget.active == Some(two_notes(app)[0].0));
+    click_concept(app, 1);
+    click(app, "borradores.descartar");
+    idle(app, 5);
+}
+
+fn note_dropped_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "N-06: con el teclado también pregunta, y Esc se queda en su renglón", midway());
+    let [first, second] = two_notes(app);
+    check(
+        c,
+        "N-06: «Descartar» conserva la nota que tenía y muestra la del otro renglón",
+        first.1 == "Nota al pasar a otro renglón" && shown_note(app) == Some((second.0, second.1)),
+    );
+}
+
+fn note_untouched(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    low_screen(ctx);
+    click_concept(app, 0);
+    click(app, "notas.texto");
+    click_concept(app, 1);
+}
+
+fn note_untouched_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let [_, second] = two_notes(app);
+    check(
+        c,
+        "N-06: sin nada escrito, pasar a otro renglón no pregunta",
+        app.dialogs.drafts.is_none() && shown_note(app) == Some((second.0, second.1)),
+    );
+}
+
+const NATIONAL: (ResourceKind, CostPart) = (ResourceKind::Material, CostPart::National);
+const FOREIGN: (ResourceKind, CostPart) = (ResourceKind::Material, CostPart::Foreign);
+
+fn formula_left(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    // Sin el panel inferior, la tabla de fórmulas y su editor se ven a la vez.
+    app.prefs.show_context = false;
+    write_draft(app, ctx, 1, "costo * 6");
+    click(app, "formulas.material.extranjera");
+    note_midway(app, |app| {
+        asks_only(app, DraftScope::Formula, DRAFTS[1]) && app.views.cost_formulas.editing == Some(NATIONAL)
+    });
+    click(app, "borradores.cancelar");
+    note_midway(app, |app| {
+        let st = &app.views.cost_formulas;
+        app.dialogs.drafts.is_none() && st.editing == Some(NATIONAL) && st.text == "costo * 6"
+    });
+    click(app, "formulas.material.extranjera");
+    click(app, "borradores.aplicar");
+    idle(app, 5);
+}
+
+fn formula_left_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "N-06: con una fórmula sin guardar, abrir otra pregunta, y se puede seguir escribiendo", midway());
+    let st = &app.views.cost_formulas;
+    check(
+        c,
+        "N-06: «Aplicar» guarda la fórmula y abre la otra",
+        applied_now(app, 1) == "costo * 6" && st.editing == Some(FOREIGN) && st.text.is_empty(),
+    );
+}
+
+fn formula_wrong(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    // Sin el panel inferior, la tabla de fórmulas y su editor se ven a la vez.
+    app.prefs.show_context = false;
+    write_draft(app, ctx, 1, "costo * indice4");
+    click(app, "formulas.material.extranjera");
+    click(app, "borradores.aplicar");
+    note_midway(app, |app| {
+        prompt_error(app).starts_with(&format!("No se aplicó nada. {}", DRAFTS[1]))
+            && app.views.cost_formulas.editing == Some(NATIONAL)
+            && applied_now(app, 1) == "costo * 6"
+    });
+    click(app, "borradores.descartar");
+    idle(app, 5);
+}
+
+fn formula_wrong_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "N-06: una fórmula inválida no se aplica, no se pierde y dice por qué", midway());
+    check(
+        c,
+        "N-06: «Descartar» conserva la fórmula que tenía y abre la otra",
+        applied_now(app, 1) == "costo * 6" && app.views.cost_formulas.editing == Some(FOREIGN),
+    );
+}
+
+fn formula_closed(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    // Sin el panel inferior, la tabla de fórmulas y su editor se ven a la vez.
+    app.prefs.show_context = false;
+    write_draft(app, ctx, 1, "costo * 7");
+    click(app, "formulas.cerrar");
+    note_midway(app, |app| asks_only(app, DraftScope::Formula, DRAFTS[1]));
+    click(app, "borradores.descartar");
+    idle(app, 5);
+}
+
+fn formula_closed_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let closed = app.views.cost_formulas.editing.is_none() && applied_now(app, 1) == "costo * 6";
+    check(c, "N-06: «Cerrar» con una fórmula escrita también pregunta", midway() && closed);
+}
+
+// ------------------------------ 132. un aviso largo se lee completo (F-08)
+
+fn long_message(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    low_screen(ctx);
+    app.prefs.show_context = true;
+    app.prefs.context_tab = ContextTab::Messages;
+    app.log.clear();
+    app.log.warn("Guardado: otra sesión modificó este archivo y esta sesión no conoce esos cambios. ".repeat(6));
+    idle(app, 20);
+}
+
+fn long_message_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    let fits = in_view(ctx, "mensajes.ultimo")
+        && crate::script::last_rect(ctx, "mensajes.ultimo").is_some_and(|r| r.height() > 30.0);
+    check(c, "F-08: a 1366 × 768 un aviso largo ocupa varios renglones y se lee completo", fits);
+    app.log.clear();
+    app.prefs.context_tab = ContextTab::Breakdown;
 }

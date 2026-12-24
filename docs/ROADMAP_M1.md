@@ -106,7 +106,7 @@ Cada uno dice por qué no es de M1.2.3, cuyo alcance es el del diseño, §10.
 | H-17 | Cantidad por expresión | M1.3 (D‑096) | Desglose de matrices y generadores |
 | H-19 | Sugerir la unidad habitual | M1.2.4 | H-12, por la unidad porcentual |
 | D-095 | Ficha de matriz: contradicción de la pág. 82 | M1.3 | Captura de OPUS que falta |
-| N-06 | Nota o fórmula que se pierde al pasar a otra sin aplicarla | Inicio de M1.2.4 (D‑111) | — |
+| N-06 | Nota o fórmula que se pierde al pasar a otra sin aplicarla | Resuelto en M1.2.4 (D‑115) | — |
 | A-01 | Índices 1 a 6 en las listas | M1.2.4 (D‑110) | Columnas configurables |
 | A-02 | Editar la nota del historial y ver sus parámetros | M1.2.5 (D‑110) | Historial visible en ficha y panel |
 

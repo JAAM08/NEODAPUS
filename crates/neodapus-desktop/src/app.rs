@@ -13,6 +13,7 @@ use neodapus_store::SqliteStore;
 
 use crate::actions::Action;
 use crate::dialogs::Dialogs;
+use crate::drafts::DraftScope;
 use crate::screenshot::ScreenshotScript;
 use crate::state::{CatalogViewState, ContextTab, Prefs, ViewStates};
 use crate::theme::{self, Palette};
@@ -902,6 +903,20 @@ impl NeoApp {
             Action::ShowValidation => {
                 self.prefs.show_context = true;
                 self.prefs.context_tab = ContextTab::Validation;
+            }
+            // El panel toma la del renglón activo cuando no hay otra.
+            Action::LeaveNote => self.views.notes = None,
+            Action::EditFormula(target) => {
+                let same = target.is_some() && target == self.views.cost_formulas.editing;
+                if !same && !self.asks_before_replacing(DraftScope::Formula, Action::EditFormula(target)) {
+                    let st = &mut self.views.cost_formulas;
+                    match (target, self.session.as_ref()) {
+                        (Some((kind, part)), Some(s)) => {
+                            crate::views::cost_formulas::edit(st, s.doc(), kind, part);
+                        }
+                        _ => st.editing = None,
+                    }
+                }
             }
             Action::SelectNode(id) => {
                 self.open_view(ViewId::BudgetSheet);

@@ -771,6 +771,9 @@ fn table(app: &mut NeoApp, ui: &mut egui::Ui, rows: &[VisibleRow]) {
                             }
                         }
                     });
+                    if c.key == ColumnKey::Builtin(BudgetColumn::Description) {
+                        crate::script::mark(&resp.ctx, format!("hoja.{}", r.id.0), resp.rect);
+                    }
                     if resp.double_clicked() {
                         double = Some((r.id, c.key));
                     } else if resp.clicked() {

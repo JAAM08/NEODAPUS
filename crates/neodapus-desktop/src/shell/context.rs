@@ -7,7 +7,7 @@ use neodapus_domain::{NodeField, NodeValue};
 
 use crate::actions::Action;
 use crate::app::NeoApp;
-use crate::drafts::NoteDraft;
+use crate::drafts::{DraftScope, NoteDraft};
 use crate::state::ContextTab;
 use crate::widgets::stage_badge;
 
@@ -151,7 +151,11 @@ fn detail(app: &mut NeoApp, ui: &mut egui::Ui) {
 
 fn notes(app: &mut NeoApp, ui: &mut egui::Ui) {
     let pal = app.palette;
-    let Some(id) = app.views.budget.active else {
+    // Con una nota escrita y sin aplicar, se pregunta antes de mostrar la de otro renglón
+    // (N-06). Mientras tanto se sigue viendo la que se escribió.
+    let written = app.views.notes.as_ref().map(|n| n.id).filter(|id| app.views.budget.active != Some(*id));
+    let waiting = written.filter(|_| app.asks_before_replacing(DraftScope::Note, Action::LeaveNote));
+    let Some(id) = waiting.or(app.views.budget.active) else {
         ui.label(RichText::new("Seleccione un renglón para capturar sus notas.").color(pal.text_muted));
         return;
     };
@@ -253,10 +257,12 @@ fn messages(app: &mut NeoApp, ui: &mut egui::Ui) {
                 MessageLevel::Success => pal.ok,
                 MessageLevel::Info => pal.text,
             };
-            ui.horizontal(|ui| {
+            // Un aviso largo, como el de otra sesión, ocupa los renglones que necesite (F-08).
+            ui.horizontal_top(|ui| {
                 ui.label(RichText::new(m.at.format("%H:%M:%S").to_string()).monospace().color(pal.text_muted));
                 ui.label(RichText::new(m.level.label()).small().color(c));
-                ui.label(RichText::new(&m.text).color(c));
+                let r = ui.add(egui::Label::new(RichText::new(&m.text).color(c)).wrap());
+                crate::script::mark(ui.ctx(), "mensajes.ultimo", r.rect);
             });
         }
     });

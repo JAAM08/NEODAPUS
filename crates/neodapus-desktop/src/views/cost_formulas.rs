@@ -10,6 +10,7 @@ use neodapus_calc::{CostSteps, cost_words, parse_cost_formula};
 use neodapus_domain::{CapturedPrice, CostPart, Currency, Money, PriceSnapshot, Quantity, ResourceKind};
 use rust_decimal::Decimal;
 
+use crate::actions::Action;
 use crate::app::NeoApp;
 use crate::script::mark;
 use crate::state::CostFormulasState;
@@ -53,6 +54,7 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
     let doc = session.doc();
     let st = &mut app.views.cost_formulas;
     let mut command: Option<(Command, String)> = None;
+    let mut go = None;
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         ui.label(
             RichText::new(
@@ -64,13 +66,17 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
             .color(pal.text_muted),
         );
         ui.add_space(6.0);
-        table(ui, &pal, doc, session.costs(), st);
+        go = table(ui, &pal, doc, session.costs(), st).map(Some);
         if let Some((kind, part)) = st.editing {
             ui.add_space(8.0);
             ui.separator();
-            command = editor(ui, &pal, doc, st, kind, part);
+            command = editor(ui, &pal, doc, st, kind, part, &mut go);
         }
     });
+    // La aplicación pregunta antes si hay una fórmula escrita sin guardar (N-06).
+    if let Some(target) = go {
+        app.queue.push(Action::EditFormula(target));
+    }
     if let Some((cmd, done)) = command
         && app.execute(cmd).is_some()
     {
@@ -84,8 +90,8 @@ fn table(
     pal: &Palette,
     doc: &ProjectDocument,
     costs: &neodapus_calc::CostTable,
-    st: &mut CostFormulasState,
-) {
+    st: &CostFormulasState,
+) -> Option<(ResourceKind, CostPart)> {
     let c = &doc.catalog;
     let mut open = None;
     egui::Grid::new("cost_formulas").num_columns(5).striped(true).spacing([14.0, 5.0]).show(ui, |ui| {
@@ -131,12 +137,11 @@ fn table(
             ui.end_row();
         }
     });
-    if let Some((kind, part)) = open {
-        edit(st, doc, kind, part);
-    }
+    open
 }
 
-/// Editor de una fórmula. Devuelve el comando y el mensaje si se guarda.
+/// Editor de una fórmula. Devuelve el comando y el mensaje si se guarda. «Cerrar» se pide
+/// en `go`; Esc descarta lo escrito, como en una celda.
 fn editor(
     ui: &mut egui::Ui,
     pal: &Palette,
@@ -144,6 +149,7 @@ fn editor(
     st: &mut CostFormulasState,
     kind: ResourceKind,
     part: CostPart,
+    go: &mut Option<Option<(ResourceKind, CostPart)>>,
 ) -> Option<(Command, String)> {
     let mut out = None;
     let current = doc.catalog.formulas.get(kind, part).unwrap_or_default().to_string();
@@ -220,8 +226,11 @@ fn editor(
             out = Some((cmd, format!("{} de {} quitada.", part_label(part), kind.catalog_label())));
         }
         let cancel = ui.button("Cerrar");
-        let escape = field.inner.lost_focus() && ui.input(|i| i.key_pressed(Key::Escape));
-        if cancel.clicked() || escape {
+        mark(ui.ctx(), "formulas.cerrar", cancel.rect);
+        if cancel.clicked() {
+            *go = Some(None);
+        }
+        if field.inner.lost_focus() && ui.input(|i| i.key_pressed(Key::Escape)) {
             st.editing = None;
         }
     });

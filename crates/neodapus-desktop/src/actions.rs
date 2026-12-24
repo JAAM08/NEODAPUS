@@ -68,6 +68,10 @@ pub enum Action {
     Recalculate,
     ShowValidation,
     SelectNode(NodeId),
+    /// Mostrar la nota del renglón activo en lugar de la que se escribía (N-06).
+    LeaveNote,
+    /// Abrir una fórmula general en el editor, o cerrarlo.
+    EditFormula(Option<(neodapus_domain::ResourceKind, neodapus_domain::CostPart)>),
     // Hoja (M1.1)
     /// Cortar la selección: al pegar dentro de la hoja se mueve.
     Cut,
