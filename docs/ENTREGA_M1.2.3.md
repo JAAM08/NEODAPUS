@@ -181,6 +181,7 @@ propio está en §11.3:
 - Capturar campos personalizados y adjuntos en la ficha: M1.2.8. Sus pestañas salen
   apagadas.
 - Pegar recursos desde Excel: M1.2.4.
+- Dar la cantidad de un material por expresión (manual, pág. 72): M1.3.
 - Ver los usos reales de un recurso: M1.3, cuando existan las matrices. Aquí el bloqueo
   se prueba con usos simulados.
 - Los porcentuales no muestran importe hasta que se usen en una matriz (M1.3).
@@ -341,6 +342,10 @@ para incorporarlos. Las incorporaciones llegan en M1.2.6, M1.2.7 y M1.3.
 **No queda ninguna de esas decisiones abierta.** Con la de los ceros, Antonio dio las tres
 por definidas.
 
+**Hallazgo H-17, asignado a M1.3** (Antonio, 24/12/2026, 04:57; D-096). La cantidad por
+expresión, que el manual describe en la pág. 72 («Edición de cantidad en base a expresión»),
+se atenderá en M1.3. No se implementa ahora y el alcance de M1.2.3 no cambia.
+
 **Hallazgos de la auditoría sin autorización para corregirse.** Siguen como estaban:
 
 | Hallazgo | Qué pasa hoy |
@@ -350,7 +355,6 @@ por definidas.
 | H-13 | El peso se captura en mano de obra y flete sin avisar que ahí no aplica |
 | H-15 | La fórmula de mano de obra usa el salario base, porque el real llega en M1.4. La lista lo advierte y la pestaña Precio no |
 | H-16 | Familia y proveedor salen vacíos en una obra nueva, sin explicar que se crean en M1.2.4 y M1.2.5 |
-| H-17 | «Edición de cantidad en base a expresión» (pág. 72) no tiene etapa asignada en el plan |
 | H-19 | La ficha no propone la unidad habitual de cada naturaleza |
 
 **Criterio propio, aplicado y sin confirmación expresa de Antonio.** No son preguntas
