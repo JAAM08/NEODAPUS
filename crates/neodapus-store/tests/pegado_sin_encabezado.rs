@@ -349,7 +349,19 @@ fn r15_only_the_chosen_cost_cell_says_its_currency() {
         if s.doubt() == Some(Doubt::Start) {
             s.set_start(if text.contains("MAT-") { Start::Code } else { Start::Clicked });
         }
-        let column = s.unnamed()[0].0;
+        // «Cemento» es también una clave de la obra: además se pregunta qué es cada columna (R‑16).
+        if text.contains("MAT-") {
+            let from = short.len() - s.columns.len();
+            for (i, c) in short[from..].iter().enumerate().filter(|(_, c)| **c != C::NationalCost) {
+                s.columns[i] = match c {
+                    C::Code => Target::Cell(CellField::Code),
+                    C::Description => Target::Cell(CellField::Description),
+                    C::Unit => Target::Cell(CellField::Unit),
+                    _ => Target::Ignore,
+                };
+            }
+        }
+        let column = s.columns.len() - 1;
         s.set_currency(column, CostPart::Foreign);
         assert_eq!(costs(&doc, &s)[0], "100 / 11", "{text:?} {at:?} {:?} {:?}", s.check(), s.columns);
     }

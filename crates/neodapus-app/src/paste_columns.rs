@@ -679,11 +679,9 @@ impl Order<'_> {
     }
 
     /// Claves de la obra en una columna que no es la primera, y la primera no las explica.
-    fn elsewhere(&self, i: usize, keyed: bool) -> bool {
+    fn elsewhere(&self, i: usize) -> bool {
         let at = |v: &[bool], i: usize| v.get(i) == Some(&true);
-        // Con la clave ya en su columna, un texto igual a otra clave es eso: «Cemento».
-        let text = keyed && shape_of(self.rows, i) == Shape::Text;
-        !text && (at(self.codes, i) || (at(self.traces, i) && !at(self.traces, 0)))
+        at(self.codes, i) || (at(self.traces, i) && !at(self.traces, 0))
     }
 
     fn only_keys(&self) -> bool {
@@ -698,11 +696,11 @@ impl Order<'_> {
 
     /// Si la columna `i` de lo pegado trae lo que lleva esa columna de la vista. Un número
     /// en la descripción solo se acepta si fue la celda elegida: ahí suele ser un precio.
-    fn fits(&self, i: usize, c: C, chosen: bool, keyed: bool) -> bool {
+    fn fits(&self, i: usize, c: C, chosen: bool) -> bool {
         let is = shape_of(self.rows, i);
         match c {
             // Las claves de la obra en otro lugar: los renglones son de esos recursos.
-            c if i > 0 && c != C::Code && self.elsewhere(i, keyed) => false,
+            c if i > 0 && c != C::Code && self.elsewhere(i) => false,
             // Puras claves, y varias, pegadas en un dato que no es la clave.
             c if self.width == 1 && c != C::Code && self.only_keys() => false,
             _ if is == Shape::Any => true,
@@ -723,8 +721,6 @@ impl Order<'_> {
     /// cada una: quedan sin decir, y no se les busca otro lugar (§2.D del encargo; D‑132).
     fn from(&self, view: &[C], at: usize, chosen: Option<C>) -> Placed {
         let mut p = Placed { columns: Vec::new(), exact: true };
-        let code = view.iter().position(|c| *c == C::Code).and_then(|k| k.checked_sub(at));
-        let keyed = code.is_some_and(|k| self.codes.get(k) == Some(&true));
         for i in 0..self.width {
             if self.currency.contains(&i) {
                 p.columns.push(Target::Currency);
@@ -736,13 +732,11 @@ impl Order<'_> {
             p.columns.push(match view.get(at + i) {
                 _ if !self.data(i) => view.get(at + i).map_or(Target::Ignore, |c| Target::of_column(self.list, *c)),
                 // Lo que no cabe también se revisa: si son las claves, los renglones son de ellas.
-                None if !lost && !self.elsewhere(i, keyed) => {
+                None if !lost && !self.elsewhere(i) => {
                     p.exact = false;
                     Target::Ignore
                 }
-                Some(c) if !lost && self.fits(i, *c, i == 0 && chosen == Some(*c), keyed) => {
-                    Target::of_column(self.list, *c)
-                }
+                Some(c) if !lost && self.fits(i, *c, i == 0 && chosen == Some(*c)) => Target::of_column(self.list, *c),
                 _ => {
                     p.exact = false;
                     Target::Unset
