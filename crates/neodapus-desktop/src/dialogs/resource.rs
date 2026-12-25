@@ -275,6 +275,10 @@ pub fn capitalized(s: &str) -> String {
 }
 
 fn form(app: &mut NeoApp, ctx: &egui::Context) {
+    // Mientras se captura un proveedor desde aquí, la ficha espera con lo que tiene.
+    if app.views.purchasing.supplier.is_some() {
+        return;
+    }
     let Some(mut dlg) = app.dialogs.resource.form.take() else { return };
     let pal = app.palette;
     let session = app.session.as_ref().expect("verificado en show");
@@ -289,6 +293,7 @@ fn form(app: &mut NeoApp, ctx: &egui::Context) {
     let merged = current.is_some_and(|r| r.status == ResourceStatus::Merged);
     let mut answer = None;
     let mut multiline_focus = false;
+    let mut add_supplier = false;
     let screen = ctx.content_rect();
     egui::Modal::new(egui::Id::unique("ficha_de_recurso")).show(ctx, |ui| {
         ui.set_width(660.0_f32.min(screen.width() - 40.0));
@@ -327,7 +332,7 @@ fn form(app: &mut NeoApp, ctx: &egui::Context) {
             egui::ScrollArea::vertical().id_salt("ficha_datos").auto_shrink([false, false]).show(ui, |ui| {
                 ui.add_enabled_ui(!merged, |ui| match dlg.tab {
                     FormTab::General => general(ui, doc, &mut dlg, &notes, &mut multiline_focus),
-                    FormTab::Price => price(ui, session, &mut dlg.form, &notes),
+                    FormTab::Price => add_supplier = price(ui, session, &mut dlg.form, &notes),
                     FormTab::Formulas => formulas(ui, doc, &mut dlg.form, &notes),
                     FormTab::Kind => kind_data(ui, &mut dlg.form, &notes, &mut multiline_focus),
                     FormTab::More => more(ui, &mut dlg.form, &notes, &mut multiline_focus),
@@ -405,7 +410,13 @@ fn form(app: &mut NeoApp, ctx: &egui::Context) {
         return;
     }
     match answer {
-        None => app.dialogs.resource.form = Some(dlg),
+        None => {
+            app.dialogs.resource.form = Some(dlg);
+            if add_supplier {
+                use crate::views::purchasing::suppliers::{Origin, open};
+                open(app, None, Origin::Resource);
+            }
+        }
         Some(Answer::Cancel) => {
             if dlg.form.is_touched(now) && !dlg.discarding && !merged {
                 dlg.discarding = true;
@@ -418,7 +429,7 @@ fn form(app: &mut NeoApp, ctx: &egui::Context) {
 
 /// Las teclas modificadoras con que se pulsó Enter en este cuadro. Van en el evento: el
 /// estado general ya no tiene Ctrl si se soltó en el mismo cuadro (N-05).
-fn enter_pressed(events: &[egui::Event]) -> Option<egui::Modifiers> {
+pub fn enter_pressed(events: &[egui::Event]) -> Option<egui::Modifiers> {
     events.iter().find_map(|e| match e {
         egui::Event::Key { key: Key::Enter, pressed: true, modifiers, .. } => Some(*modifiers),
         _ => None,
@@ -601,10 +612,12 @@ fn general(ui: &mut egui::Ui, doc: &ProjectDocument, dlg: &mut FormDialog, n: &N
     });
 }
 
-fn price(ui: &mut egui::Ui, session: &Session, f: &mut ResourceForm, n: &Notes<'_>) {
+/// Devuelve `true` si se pidió agregar un proveedor.
+fn price(ui: &mut egui::Ui, session: &Session, f: &mut ResourceForm, n: &Notes<'_>) -> bool {
     use FormField as F;
     let doc = session.doc();
     let set = &doc.catalog.currencies;
+    let mut add_supplier = false;
     let labor = f.kind() == ResourceKind::Labor;
     grid(ui, "ficha_precio", |ui| {
         let what = if labor { "Salario base" } else { "Costo" };
@@ -635,8 +648,14 @@ fn price(ui: &mut egui::Ui, session: &Session, f: &mut ResourceForm, n: &Notes<'
         if takes_supplier(f.kind()) {
             ui.label("Proveedor por omisión");
             ui.vertical(|ui| {
-                let list: Vec<_> = doc.catalog.suppliers.all().iter().map(|s| (s.id, s.name.clone())).collect();
-                pick(ui, "proveedor", &mut f.supplier, "Sin proveedor", &list);
+                add_supplier = crate::views::purchasing::suppliers::picker(
+                    ui,
+                    n.pal,
+                    &doc.catalog,
+                    "ficha.proveedor",
+                    &mut f.supplier,
+                    "Sin proveedor",
+                );
                 n.show(ui, F::Supplier);
             });
             ui.end_row();
@@ -708,6 +727,7 @@ fn price(ui: &mut egui::Ui, session: &Session, f: &mut ResourceForm, n: &Notes<'
         let text = "Los parámetros con que se calculó cada registro y la edición de sus notas llegan en M1.2.5.";
         ui.label(RichText::new(text).small().color(n.pal.text_muted));
     }
+    add_supplier
 }
 
 fn origin_label(o: neodapus_domain::PriceChange) -> &'static str {

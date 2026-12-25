@@ -1,0 +1,601 @@
+//! Pasos de M1.2.5 de la prueba de uso: proveedores, cotizaciones, aplicar un precio y
+//! comparativo, con ratón y teclado, sobre la obra de demostración.
+
+use std::sync::Mutex;
+
+use egui::{Key, Modifiers};
+use neodapus_app::quotes::exact_money;
+use neodapus_app::{Command, ProjectStore, ViewId};
+use neodapus_domain::{
+    CapturedPrice, CostPart, Money, PriceChange, Quote, Resource, ResourceKind, ResourceStatus, TaxMode,
+};
+use rust_decimal::Decimal;
+
+use super::lists::{fits, note, noted, undo_once};
+use super::*;
+use crate::state::ListPlace;
+use crate::views::purchasing::Dialog;
+
+pub(super) const STEPS: [(&str, Setup, Setup); 20] = [
+    ("u192_proveedor_con_el_teclado", supplier_add, supplier_add_check),
+    ("u193_proveedor_repetido_y_rfc", supplier_wrong, supplier_wrong_check),
+    ("u194_cotizacion_lo_que_falta", quote_missing, quote_missing_check),
+    ("u195_cotizacion_tasa_chica", quote_rate, quote_rate_check),
+    ("u196_cotizacion_buscar_recursos", quote_search, quote_search_check),
+    ("u197_renglones_con_el_teclado", lines_typed, lines_typed_check),
+    ("u198_renglones_guardados", lines_saved, lines_saved_check),
+    ("u199_aplicar_vista_previa", apply_preview, apply_preview_check),
+    ("u200_aplicar_quitando_la_otra_moneda", apply_done, apply_done_check),
+    ("u201_lo_aplicado_no_cambia", locked, locked_check),
+    ("u202_copiar_a_otro_proveedor", copy, copy_check),
+    ("u203_comparativo", compare, compare_check),
+    ("u204_comparativo_elegir_y_aplicar", choose, choose_check),
+    ("u205_anular_conserva_el_precio", void, void_check),
+    ("u206_proveedor_se_desactiva", deactivate, deactivate_check),
+    ("u207_proveedor_desde_la_ficha", from_form, from_form_check),
+    ("u208_esc_pregunta_antes_de_perder", discard, discard_check),
+    ("u209_guardar_y_abrir", saved, saved_check),
+    ("u210_compras_a_1366x768", small, small_check),
+    ("u211_diez_mil_renglones", many, many_check),
+];
+
+static PRICES: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+fn path() -> PathBuf {
+    paths().0.join(ext("Compras"))
+}
+
+fn catalog(app: &NeoApp) -> Option<&neodapus_domain::Catalog> {
+    app.session.as_ref().map(|s| &s.doc().catalog)
+}
+
+fn enter(app: &mut NeoApp) {
+    push(app, key(Key::Enter, Modifiers::NONE));
+    idle(app, 5);
+}
+
+fn tab(app: &mut NeoApp) {
+    push(app, key(Key::Tab, Modifiers::NONE));
+    idle(app, 2);
+}
+
+/// Escribe en el cuadro que tiene el cursor.
+fn type_here(app: &mut NeoApp, text: &str) {
+    type_cell(app, text);
+    idle(app, 2);
+}
+
+fn price(app: &NeoApp, code: &str) -> Option<CapturedPrice> {
+    material(app, code)?.price
+}
+
+fn quote(app: &NeoApp, folio: &str) -> Option<Quote> {
+    catalog(app)?.quotes.all().iter().find(|q| q.folio == folio).cloned()
+}
+
+/// Precio comparable del renglón de un recurso en la cotización con ese folio.
+fn comparable(app: &NeoApp, folio: &str, code: &str) -> Option<Decimal> {
+    let (q, r) = (quote(app, folio)?, material(app, code)?);
+    let l = catalog(app)?.lines_of(q.id).into_iter().find(|l| l.resource == r.id)?;
+    l.comparable_price.map(|m| m.0)
+}
+
+fn supplier_add(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    app.dispatch(ctx, Action::Save);
+    app.dispatch(ctx, Action::CloseProject);
+    app.store.save(&path(), &neodapus_app::demo::demo_document()).expect("obra de la prueba");
+    app.dispatch(ctx, Action::OpenPath(path()));
+    app.prefs.show_context = false;
+    app.dispatch(ctx, Action::OpenView(ListPlace::Catalog(ResourceKind::Material).view()));
+    idle(app, 5);
+    click(app, "cinta.Proveedores");
+    push(app, key(Key::Insert, Modifiers::NONE));
+    idle(app, 5);
+    type_here(app, "Eléctrica del Bajío");
+    tab(app);
+    type_here(app, "ebj 010203-ab1");
+    enter(app);
+    push(app, key(Key::Insert, Modifiers::NONE));
+    idle(app, 5);
+    type_here(app, "Conductores Salamanca");
+    enter(app);
+}
+
+fn supplier_add_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let found: Vec<_> = catalog(app)
+        .map(|c| c.suppliers.all().iter().map(|s| (s.name.clone(), s.rfc.clone())).collect())
+        .unwrap_or_default();
+    let want = [
+        ("Eléctrica del Bajío".to_string(), "EBJ010203AB1".to_string()),
+        ("Conductores Salamanca".into(), String::new()),
+    ];
+    check(c, "Proveedores: Insert, escribir e Intro agregan dos sin usar el ratón", found == want);
+    check(c, "Proveedores: el diálogo se cierra y no hay pregunta pendiente", !app.views.purchasing.is_open());
+}
+
+fn supplier_wrong(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    push(app, key(Key::Insert, Modifiers::NONE));
+    idle(app, 5);
+    type_here(app, "ELÉCTRICA  DEL BAJIO");
+    tab(app);
+    type_here(app, "123");
+    enter(app);
+}
+
+fn supplier_wrong_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let two = catalog(app).is_some_and(|c| c.suppliers.all().len() == 2);
+    check(c, "Proveedores: un nombre repetido y un RFC mal escrito no se guardan", two);
+    let list = app.views.purchasing.supplier.as_ref().and_then(|d| Some(d.form.problems(catalog(app)?).len()));
+    check(c, "Proveedores: dice los dos motivos y conserva lo escrito", list == Some(2));
+}
+
+fn quote_missing(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    click(app, "proveedor.cancelar");
+    click(app, "proveedor.descartar");
+    click(app, "cinta.Cotizaciones");
+    push(app, key(Key::Insert, Modifiers::NONE));
+    idle(app, 5);
+    click(app, "cotizacion.aceptar");
+}
+
+fn quote_missing_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let Some(Dialog::Quote(d)) = &app.views.purchasing.dialog else {
+        return check(c, "Cotización: sigue abierta", false);
+    };
+    check(
+        c,
+        "Cotización: proveedor, moneda e IVA empiezan sin marcar",
+        d.form.supplier.is_none() && d.form.tax.is_none() && d.form.currency.is_none(),
+    );
+    let missing = catalog(app).and_then(|c| d.form.read(c).err()).unwrap_or_default();
+    check(c, "Cotización: no se guarda y dice los tres datos que faltan", missing.len() == 3);
+    check(c, "Cotización: nada entró a la obra", catalog(app).is_some_and(|c| c.quotes.all().is_empty()));
+}
+
+fn quote_rate(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    click(app, "cotizacion.proveedor");
+    click(app, "cotizacion.proveedor.Eléctrica del Bajío");
+    type_field(app, "cotizacion.folio", "EB-1");
+    click(app, "cotizacion.moneda.nacional");
+    click(app, "cotizacion.con_iva");
+    type_field(app, "cotizacion.tasa", "0.16");
+}
+
+fn quote_rate_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    let why = match &app.views.purchasing.dialog {
+        Some(Dialog::Quote(d)) => catalog(app).and_then(|c| d.form.read(c).err()).unwrap_or_default(),
+        _ => Vec::new(),
+    };
+    let asked = why.len() == 1 && why[0].contains("escriba 16");
+    let drawn = crate::script::was_drawn(ctx, "cotizacion.tasa_chica");
+    check(c, "Cotización: una tasa de 0.16 se pregunta y propone 16", asked && drawn);
+}
+
+fn quote_search(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    click(app, "cotizacion.tasa_de_la_obra");
+    click(app, "cotizacion.aceptar");
+    // El buscador se abre solo: se marcan los tres eléctricos.
+    enter(app);
+    click(app, "buscador.naturaleza");
+    click(app, "buscador.naturaleza.material");
+    for code in ["MAT-006", "MAT-007", "MAT-009"] {
+        click(app, &format!("buscador.marca.{code}"));
+    }
+}
+
+fn quote_search_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let q = quote(app, "EB-1");
+    let ok = q.as_ref().is_some_and(|q| {
+        (q.currency, q.default_tax_mode, q.default_tax_rate) == (CostPart::National, TaxMode::Included, Some(dec!(16)))
+    });
+    check(c, "Cotización: queda guardada con la tasa de la obra, 16 %", ok);
+    check(
+        c,
+        "Cotización: al aceptarla se abre el buscador para sus renglones",
+        app.dialogs.search.as_ref().is_some_and(|d| d.for_quote && d.marked.len() == 3),
+    );
+}
+
+fn lines_typed(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    click(app, "buscador.ir");
+    // MAT-006, tubo por tramo de 3 m; MAT-007, cable por caja de 100 m; MAT-009, igual.
+    type_here(app, "69.60");
+    tab(app);
+    type_here(app, "tramo");
+    tab(app);
+    type_here(app, "3");
+    enter(app);
+    type_here(app, "1160");
+    tab(app);
+    type_here(app, "caja");
+    tab(app);
+    type_here(app, "100");
+    enter(app);
+    type_here(app, "1,044.00");
+}
+
+fn lines_typed_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    let open = matches!(app.views.purchasing.dialog, Some(Dialog::Lines(_)));
+    let drawn = crate::script::was_drawn(ctx, "renglones.resumen");
+    check(c, "Renglones: se capturan con Tab e Intro y abajo dice cómo se entendió", open && drawn);
+}
+
+fn lines_saved(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    push(app, key(Key::Enter, ctrl()));
+    idle(app, 5);
+}
+
+fn lines_saved_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "Renglones: Ctrl+Intro los guarda", app.views.purchasing.dialog.is_none());
+    check(
+        c,
+        "Renglones: tramo de 3 m a $69.60 con IVA = $20.00 por m",
+        comparable(app, "EB-1", "MAT-006") == Some(dec!(20)),
+    );
+    check(
+        c,
+        "Renglones: caja de 100 m a $1,160 con IVA = $10.00 por m",
+        comparable(app, "EB-1", "MAT-007") == Some(dec!(10)),
+    );
+    check(
+        c,
+        "Renglones: la misma unidad a $1,044 con IVA = $900.00",
+        comparable(app, "EB-1", "MAT-009") == Some(dec!(900)),
+    );
+    let same = price(app, "MAT-007").and_then(|p| p.national) == Some(Money(dec!(9.10)));
+    check(c, "Renglones: capturarlos no cambia ningún precio del catálogo", same);
+}
+
+fn apply_preview(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    click(app, "cotizaciones.aplicar");
+}
+
+fn apply_preview_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    let drawn = |k: &str| crate::script::was_drawn(ctx, k);
+    check(
+        c,
+        "Aplicar: solo pregunta por la otra moneda en el que ya la tiene",
+        drawn("aplicar.queda.MAT-009") && !drawn("aplicar.queda.MAT-007"),
+    );
+    // Sin contestar no se puede aceptar, ni con el ratón ni con el teclado.
+    click(app, "aplicar.aceptar");
+    push(app, key(Key::Enter, ctrl()));
+    idle(app, 3);
+    app.injected.push_back(Injected::Call(|app, _| {
+        note(
+            matches!(app.views.purchasing.dialog, Some(Dialog::Apply(_)))
+                && price(app, "MAT-009").is_some_and(|p| p.foreign.is_some()),
+        );
+    }));
+}
+
+fn apply_done(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    click(app, "aplicar.quita.MAT-009");
+    // 35 MXN contra 900: más de diez veces, hay que aceptarlo.
+    click(app, "aplicar.acepta.MAT-009");
+    click(app, "aplicar.aceptar");
+}
+
+fn apply_done_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "Aplicar: mientras no se conteste, no se aplica nada", noted());
+    let p = price(app, "MAT-009");
+    check(
+        c,
+        "Aplicar: MAT-009 queda en $900 y sin parte en dólares, no en cero",
+        p.is_some_and(|p| p.national == Some(Money(dec!(900))) && p.foreign.is_none()),
+    );
+    let record = material(app, "MAT-007").and_then(|r| {
+        let x = catalog(app)?.prices.of(r.id)?.last()?.clone();
+        Some((x.origin, x.quote_line.is_some(), x.note.contains("EB-1") && x.note.contains("sin IVA")))
+    });
+    check(c, "Aplicar: el historial dice que vino de esa cotización", record == Some((PriceChange::Quote, true, true)));
+    undo_once(app);
+    app.injected.push_back(Injected::Call(|app, _| {
+        let back = |code, m| price(app, code).and_then(|p| p.national) == Some(Money(m));
+        note(back("MAT-009", dec!(35)) && back("MAT-007", dec!(9.10)) && back("MAT-006", dec!(18.30)));
+    }));
+    push(app, key(Key::Y, ctrl()));
+    idle(app, 5);
+}
+
+fn locked(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "Aplicar: un solo Ctrl+Z regresa los tres precios", noted());
+    // El encabezado de la aplicada: solo folio, vigencia y notas.
+    click(app, "cotizaciones.renglon.Eléctrica del Bajío.EB-1");
+    push(app, key(Key::F2, Modifiers::SHIFT));
+    idle(app, 5);
+    click(app, "cotizacion.sin_iva");
+    app.injected.push_back(Injected::Call(|app, _| {
+        note(matches!(&app.views.purchasing.dialog, Some(Dialog::Quote(d)) if d.form.tax == Some(TaxMode::Included)));
+    }));
+    type_field(app, "cotizacion.folio", "EB-1 bis");
+    enter(app);
+}
+
+fn locked_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "Candado: una cotización aplicada no deja cambiar su IVA", noted());
+    check(c, "Candado: el folio sí se corrige", quote(app, "EB-1 bis").is_some());
+    let unit = material(app, "MAT-007").map(|r| Resource { unit: "km".into(), ..r.clone() });
+    let refused = unit.is_some_and(|r| {
+        app.execute(Command::SetResource {
+            resource: Box::new(r),
+            at: chrono::Utc::now(),
+            origin: PriceChange::Captured,
+        })
+        .is_none()
+    });
+    let unit = material(app, "MAT-007").map(|r| r.unit.clone());
+    check(c, "Candado: la unidad de un recurso cotizado no cambia", refused && unit.as_deref() == Some("m"));
+}
+
+fn copy(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    click(app, "cotizaciones.copiar");
+    click(app, "cotizacion.proveedor");
+    click(app, "cotizacion.proveedor.Conductores Salamanca");
+    type_field(app, "cotizacion.folio", "CS-7");
+    enter(app);
+    type_field(app, "renglones.precio.1", "928");
+    push(app, key(Key::Enter, ctrl()));
+    idle(app, 5);
+}
+
+fn copy_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let n = catalog(app).zip(quote(app, "CS-7")).map(|(c, q)| c.lines_of(q.id).len());
+    check(c, "Copiar: la de otro proveedor lleva los tres renglones y el precio corregido", n == Some(3));
+    check(c, "Copiar: caja de 100 m a $928 con IVA = $8.00 por m", comparable(app, "CS-7", "MAT-007") == Some(dec!(8)));
+    check(c, "Copiar: la original no cambia", comparable(app, "EB-1 bis", "MAT-007") == Some(dec!(10)));
+}
+
+fn compare(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    click(app, "cotizaciones.comparar");
+    click(app, "comparativo.renglon.MAT-007");
+}
+
+fn compare_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    let cells = ["Eléctrica del Bajío", "Conductores Salamanca"]
+        .iter()
+        .all(|s| crate::script::was_drawn(ctx, &format!("comparativo.precio.MAT-007.{s}")));
+    check(c, "Comparativo: un renglón por recurso y una columna por proveedor", cells);
+    check(c, "Comparativo: ver no elige nada", app.views.purchasing.comparison.picks.is_empty());
+}
+
+fn choose(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    // Elige el más bajo de los tres; dos empatan y se quedan sin elegir.
+    click(app, "comparativo.mas_bajos");
+    app.injected.push_back(Injected::Call(|app, _| note(app.views.purchasing.comparison.picks.len() == 1)));
+    click(app, "comparativo.aplicar");
+    click(app, "aplicar.aceptar");
+}
+
+fn choose_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "Comparativo: «Elegir los más bajos» no decide los empates", noted());
+    let p = price(app, "MAT-007").and_then(|p| p.national);
+    check(c, "Comparativo: aplica $8.00 a MAT-007", p == Some(Money(dec!(8))));
+    let direct = material(app, "MAT-006").and_then(|r| r.price).and_then(|p| p.national);
+    check(c, "Comparativo: los demás conservan su precio", direct == Some(Money(dec!(20))));
+}
+
+fn void(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    app.dispatch(ctx, Action::OpenView(ViewId::Quotes));
+    idle(app, 5);
+    click(app, "cotizaciones.renglon.Conductores Salamanca.CS-7");
+    // Eliminarla no se puede: el historial la cita.
+    click(app, "cotizaciones.eliminar");
+    click(app, "cotizaciones.terminar.aceptar");
+    app.injected.push_back(Injected::Call(|app, _| note(quote(app, "CS-7").is_some_and(|q| !q.voided))));
+    click(app, "cotizaciones.terminar.cancelar");
+    click(app, "cotizaciones.anular");
+    click(app, "cotizaciones.terminar.aceptar");
+}
+
+fn void_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "Eliminar: una cotización aplicada no se elimina", noted());
+    check(c, "Anular: queda anulada", quote(app, "CS-7").is_some_and(|q| q.voided));
+    let p = price(app, "MAT-007").and_then(|p| p.national);
+    check(c, "Anular: el recurso conserva su precio de $8.00", p == Some(Money(dec!(8))));
+}
+
+fn deactivate(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    app.dispatch(ctx, Action::OpenView(ViewId::Suppliers));
+    idle(app, 5);
+    click(app, "proveedores.renglon.Conductores Salamanca");
+    push(app, key(Key::Delete, Modifiers::NONE));
+    idle(app, 5);
+    click(app, "proveedores.quitar.aceptar");
+}
+
+fn deactivate_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    let s = catalog(app).and_then(|c| c.suppliers.all().iter().find(|s| s.name == "Conductores Salamanca"));
+    check(c, "Proveedores: uno con cotizaciones se desactiva, no se elimina", s.is_some_and(|s| !s.active));
+    let hidden = !crate::script::was_drawn(ctx, "proveedores.renglon.Conductores Salamanca");
+    check(c, "Proveedores: deja de salir en la lista hasta marcar «Ver inactivos»", hidden);
+}
+
+fn from_form(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    app.dispatch(ctx, Action::OpenView(ListPlace::Catalog(ResourceKind::Material).view()));
+    idle(app, 5);
+    click(app, "celda.MAT-008.Code");
+    push(app, key(Key::F2, Modifiers::SHIFT));
+    idle(app, 5);
+    click(app, "ficha.pestana.Precio");
+    type_field(app, "ficha.nacional", "88.50");
+    click(app, "ficha.proveedor.agregar");
+    type_here(app, "Pinturas del Centro");
+    enter(app);
+    app.injected.push_back(Injected::Call(|app, _| {
+        let f = app.dialogs.resource.form.as_ref().map(|f| (f.form.national.clone(), f.form.supplier.is_some()));
+        note(f == Some(("88.50".into(), true)));
+    }));
+    click(app, "ficha.aceptar");
+}
+
+fn from_form_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "Ficha: agregar un proveedor desde ella no pierde lo escrito y lo deja elegido", noted());
+    let r = material(app, "MAT-008");
+    let name = r.and_then(|r| catalog(app)?.suppliers.get(r.supplier?)).map(|s| s.name.clone());
+    check(c, "Ficha: el recurso queda con ese proveedor", name.as_deref() == Some("Pinturas del Centro"));
+}
+
+fn discard(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    app.dispatch(ctx, Action::OpenView(ViewId::Quotes));
+    idle(app, 5);
+    click(app, "cotizaciones.renglon.Eléctrica del Bajío.EB-1 bis");
+    click(app, "cotizaciones.copiar");
+    type_field(app, "cotizacion.folio", "SIN GUARDAR");
+    push(app, key(Key::Escape, Modifiers::NONE));
+    idle(app, 4);
+    app.injected.push_back(Injected::CloseWindow);
+    idle(app, 8);
+}
+
+fn discard_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let kept =
+        matches!(&app.views.purchasing.dialog, Some(Dialog::Quote(d)) if d.discarding && d.form.folio == "SIN GUARDAR");
+    check(c, "Esc y la X de la ventana preguntan antes de perder una cotización a medias", kept);
+}
+
+/// Todo lo de compras y los precios, para comparar antes y después de guardar.
+fn picture(app: &NeoApp) -> Vec<String> {
+    let Some(c) = catalog(app) else { return Vec::new() };
+    let rounding = app.session.as_ref().expect("obra").doc().info.rounding.strategy;
+    let mut out: Vec<String> = c.suppliers.all().iter().map(|s| format!("{s:?}")).collect();
+    out.extend(c.quotes.all().iter().map(|q| format!("{q:?}")));
+    out.extend(c.quote_lines.all().iter().map(|l| format!("{l:?}")));
+    out.extend(c.resources.all().iter().map(|r| {
+        let cost = r.price.and_then(|p| p.national).map(|m| exact_money(m, rounding));
+        let n = c.prices.of(r.id).map_or(0, |h| h.records().len());
+        format!("{} {cost:?} {n} {:?}", r.code, r.status == ResourceStatus::Active)
+    }));
+    out
+}
+
+fn saved(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    app.views.purchasing.dialog = None;
+    *PRICES.lock().expect("estado de la prueba") = picture(app);
+    app.dispatch(ctx, Action::Save);
+    app.dispatch(ctx, Action::CloseProject);
+    app.dispatch(ctx, Action::OpenPath(path()));
+    idle(app, 5);
+}
+
+fn saved_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let now = picture(app);
+    let same = !now.is_empty() && now == *PRICES.lock().expect("estado de la prueba");
+    check(c, "Guardar y abrir: proveedores, cotizaciones y precios quedan idénticos", same);
+}
+
+fn small(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    low_screen(ctx);
+    app.prefs.show_context = true;
+    app.dispatch(ctx, Action::OpenView(ViewId::Suppliers));
+    idle(app, 20);
+    app.injected.push_back(Injected::Call(|app, ctx| {
+        note(fits(ctx, &["proveedores.agregar", "proveedores.inactivos", "proveedores.renglon.Eléctrica del Bajío"]));
+        app.dispatch(ctx, Action::OpenView(ViewId::QuoteComparison));
+    }));
+    idle(app, 8);
+    app.injected.push_back(Injected::Call(|app, ctx| {
+        note(noted() && fits(ctx, &["comparativo.mas_bajos", "comparativo.renglon.MAT-009", "comparativo.elegir.0"]));
+        app.dispatch(ctx, Action::OpenView(ViewId::Quotes));
+    }));
+    idle(app, 5);
+    click(app, "cotizaciones.renglon.Eléctrica del Bajío.EB-1 bis");
+    click(app, "cotizaciones.copiar");
+    click(app, "cotizacion.aceptar");
+    idle(app, 5);
+}
+
+fn small_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    check(c, "A 1366 × 768 los proveedores y el comparativo enseñan sus botones y sus datos", noted());
+    let ok = fits(ctx, &["renglones.agregar", "renglones.precio.0", "renglones.descripcion.2", "renglones.aceptar"]);
+    check(c, "A 1366 × 768 la captura de renglones cabe con sus botones", ok);
+    app.views.purchasing.dialog = None;
+}
+
+static STARTED: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+
+/// Mil recursos, veinte proveedores y cien cotizaciones de cien renglones.
+fn many(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    let mut doc = neodapus_app::demo::demo_document();
+    let costing = neodapus_calc::costing(doc.info.rounding.strategy);
+    let date = chrono::NaiveDate::from_ymd_opt(2026, 12, 1).expect("fecha");
+    let cat = &mut doc.catalog;
+    let ids: Vec<_> = (0..1000)
+        .map(|i| {
+            let uid = format!("00000000-0000-4000-9000-{i:012x}");
+            let mut r = Resource::new(uid, ResourceKind::Material, format!("Z-{i:04}"), format!("Material {i}"), "pza");
+            r.price = Some(CapturedPrice { national: Some(Money(Decimal::from(i + 1))), foreign: None, date });
+            cat.create_resource(r, chrono::Utc::now(), costing).expect("material")
+        })
+        .collect();
+    let suppliers: Vec<_> = (0..20)
+        .map(|i| cat.add_supplier(neodapus_domain::Supplier::new(format!("Proveedor {i:02}"))).expect("proveedor"))
+        .collect();
+    for i in 0..100_usize {
+        let q = Quote {
+            id: 0,
+            supplier: suppliers[i % 20],
+            date,
+            valid_until: None,
+            folio: format!("F-{i}"),
+            currency: CostPart::National,
+            default_tax_mode: TaxMode::Without,
+            default_tax_rate: None,
+            voided: false,
+            notes: String::new(),
+        };
+        let lines = (0..100)
+            .map(|k| {
+                let price = Money(Decimal::from((i * 31 + k * 17) % 977 + 1));
+                neodapus_domain::QuoteLine {
+                    id: 0,
+                    quote: 0,
+                    resource: ids[(i * 37 + k * 7) % 1000],
+                    sort_index: 0,
+                    supplier_description: String::new(),
+                    quoted_unit: "pza".into(),
+                    original_price: price,
+                    tax_mode: TaxMode::Without,
+                    tax_rate: None,
+                    unit_factor: Decimal::ONE,
+                    net_price: Some(price),
+                    comparable_price: Some(price),
+                }
+            })
+            .collect();
+        cat.add_quote(q, lines).expect("cotización");
+    }
+    app.dispatch(ctx, Action::Save);
+    app.dispatch(ctx, Action::CloseProject);
+    let file = paths().0.join(ext("Muchas cotizaciones"));
+    app.store.save(&file, &doc).expect("obra de la prueba");
+    app.dispatch(ctx, Action::OpenPath(file));
+    app.dispatch(ctx, Action::OpenView(ViewId::Suppliers));
+    idle(app, 5);
+    for view in [ViewId::Suppliers, ViewId::Quotes, ViewId::QuoteComparison] {
+        app.injected.push_back(Injected::Call(match view {
+            ViewId::Suppliers => |app, ctx| app.dispatch(ctx, Action::OpenView(ViewId::Suppliers)),
+            ViewId::Quotes => |app, ctx| app.dispatch(ctx, Action::OpenView(ViewId::Quotes)),
+            _ => |app, ctx| app.dispatch(ctx, Action::OpenView(ViewId::QuoteComparison)),
+        }));
+        idle(app, 5);
+        app.injected.push_back(Injected::Call(|_, _| {
+            *STARTED.lock().expect("estado de la prueba") = Some(std::time::Instant::now());
+        }));
+        for _ in 0..5 {
+            push(app, key(Key::ArrowDown, Modifiers::NONE));
+        }
+        app.injected.push_back(Injected::Call(|app, _| {
+            let took = STARTED.lock().expect("estado de la prueba").expect("empezó").elapsed();
+            let view = app.active_view().map(|v| v.title()).unwrap_or_default();
+            tracing::info!("diez mil renglones, {view}: 25 cuadros en {} ms", took.as_millis());
+        }));
+    }
+}
+
+fn many_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let p = &app.views.purchasing;
+    let (moved, builds) = (p.suppliers.selected.is_some() && p.quotes.selected.is_some(), p.comparison.builds);
+    check(c, "Con 10 000 renglones las flechas recorren las tres listas", moved && p.comparison.active.is_some());
+    check(c, "Con 10 000 renglones el comparativo se calcula una vez y no en cada cuadro", builds == 1);
+}

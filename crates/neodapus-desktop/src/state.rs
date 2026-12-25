@@ -456,6 +456,8 @@ pub struct ViewStates {
     pub library: LibraryViewState,
     pub fields: FieldsViewState,
     pub cost_formulas: CostFormulasState,
+    /// Proveedores, cotizaciones y comparativo.
+    pub purchasing: crate::views::purchasing::PurchasingState,
 }
 
 impl ViewStates {

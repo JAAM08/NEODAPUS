@@ -83,11 +83,10 @@ orden, cada una con la revisión de Antonio antes de la siguiente:
 | M1.2.2 Tres monedas y fórmulas de costo | **APROBADA Y CERRADA** (23/12/2026), `89bf675` (`ENTREGA_M1.2.2.md`) |
 | M1.2.3 Ficha, alta, edición, estados y eliminación segura | **APROBADA Y CERRADA** (24/12/2026), `1f034e7` (`ENTREGA_M1.2.3.md`, `CIERRE_M1.2.3.md`) |
 | M1.2.4 Familias, vista Todos, buscador, filtros y pegado | **APROBADA Y CERRADA** (25/12/2026), `30bddce` (`ENTREGA_M1.2.4.md`, `CIERRE_M1.2.4.md`). Queda pendiente la prueba con Excel abierto en Windows |
-| M1.2.5 Historial de precios, proveedores y cotizaciones | Sin iniciar; empieza por su plan. Atiende los proveedores de H-16 |
+| M1.2.5 Historial de precios, proveedores y cotizaciones | **En construcción** desde el 25/12/2026, con su plan aprobado (D-137). Hechos: proveedores, cotizaciones, aplicar un precio y comparativo. Faltan: notas y parámetros del historial, y proveedor y «precio reciente» en las listas |
 | M1.2.6 a M1.2.9 | Sin iniciar |
 
-El catálogo de **proveedores está incompleto** hasta M1.2.5: hoy la ficha solo permite elegir los
-que la obra ya traiga.
+El catálogo de **proveedores** ya se captura en Insumos › Proveedores y desde la ficha del recurso.
 
 ### Qué queda pendiente de M1.2.4
 
@@ -97,7 +96,6 @@ riesgos conocidos del pegado están en `CIERRE_M1.2.4.md`, §5.
 | Qué | Quién |
 |---|---|
 | Copiar y pegar con Excel abierto en Windows, sobre una copia de una obra | Antonio |
-| Decidir la versión que se anota en los archivos (F-13), en el plan de M1.2.5 | Antonio |
 | Tres mejoras del pegado, sin etapa (`CIERRE_M1.2.4.md`, §6) | Por decidir |
 
 ### Lo que se dejó para otra etapa
@@ -114,13 +112,13 @@ Ninguno es de M1.2.4. Los de la segunda tabla solo tienen etapa propuesta.
 | H-13, H-17 y D-095 | Peso donde no aplica, cantidad por expresión y ficha de matriz | M1.3 |
 | H-15 | Salario real con FASAR | M1.4 |
 | F-19 | El costo horario se puede capturar, y en el manual aparece en gris | M1.5 |
+| S-02 | «Factor de demanda» y «Salario tabulado» en mano de obra (pág. 10) | M1.4 (D-137) |
+| S-03 | Editar en la lista de equipo las variables del costo horario (pág. 10) | M1.5 (D-137) |
+| S-06 | Vínculo vivo con una celda de Excel (págs. 122 a 125) | Fuera de alcance (D-137) |
 | Liga Office | Importar un archivo de Excel: renglón de inicio y de fin, una celda por columna y «confirmar actualización» (págs. 127 y 128). El pegado no la sustituye | M1.9 (`DISEÑO_M1.2.md`, §2) |
 
 | Id | Qué es | Etapa propuesta; decide Antonio |
 |---|---|---|
-| S-02 | «Factor de demanda» y «Salario tabulado» en mano de obra (pág. 10) | M1.4 |
-| S-03 | Editar en la lista de equipo las variables del costo horario (pág. 10) | M1.5 |
-| S-06 | Vínculo vivo con una celda de Excel (págs. 122 a 125) | M1.9 o fuera de alcance |
 | S-04 y S-05 | El resto del formato de columnas y los grupos de condiciones (D‑114) | Revisión de la interfaz |
 | F-22 y O-1 | Orden de los botones; un doble clic lento al cerrar | Revisión de la interfaz |
 | F-13 | La versión que se anota en los archivos, hoy `0.1.0-m1.1` | En el plan de M1.2.5 |

@@ -47,6 +47,9 @@ impl TabViewer for Viewer<'_> {
             ViewId::ConceptBreakdown(id) if app.session.is_some() => crate::views::breakdown::show(app, ui, id),
             ViewId::CustomFields if app.session.is_some() => crate::views::fields::show(app, ui),
             ViewId::CostFormulas if app.session.is_some() => crate::views::cost_formulas::show(app, ui),
+            ViewId::Suppliers if app.session.is_some() => crate::views::purchasing::suppliers::show(app, ui),
+            ViewId::Quotes if app.session.is_some() => crate::views::purchasing::quotes::show(app, ui),
+            ViewId::QuoteComparison if app.session.is_some() => crate::views::purchasing::comparison::show(app, ui),
             ViewId::ProjectLibrary => crate::views::library::show(app, ui),
             v if v.needs_project() && app.session.is_none() => {
                 ui.label(RichText::new("Abra una obra para usar esta vista.").color(app.palette.text_muted));

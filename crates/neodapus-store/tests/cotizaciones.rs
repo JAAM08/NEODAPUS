@@ -582,6 +582,7 @@ fn an_applied_line_and_its_quote_do_not_change() {
         Quote { supplier: s2, ..header.clone() },
         Quote { currency: EXT, ..header.clone() },
         Quote { voided: true, ..header.clone() },
+        Quote { default_tax_mode: TaxMode::Included, ..header.clone() },
     ];
     let before = w.s.doc().clone();
     for x in &bad_lines {

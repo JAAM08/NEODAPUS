@@ -119,6 +119,8 @@ pub enum Action {
     /// Ajustar al contenido una columna de la lista abierta, o todas.
     FitResourceColumns(Option<neodapus_domain::ResourceColumn>),
     HideResourceColumn(neodapus_domain::ResourceColumn),
+    /// Proveedores, cotizaciones y comparativo (M1.2.5).
+    Purchasing(crate::views::purchasing::Ask),
     /// Ir a un recurso en su catálogo.
     SelectResource(neodapus_domain::ResourceId),
     // Navegación y entorno

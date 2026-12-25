@@ -124,6 +124,10 @@ pub enum ViewId {
     Families,
     /// Fórmulas generales de costo por naturaleza y moneda.
     CostFormulas,
+    Suppliers,
+    Quotes,
+    /// Comparativo de cotizaciones.
+    QuoteComparison,
     ResourceExplosion,
     ResourceLoad,
     MatrixEditor,
@@ -223,6 +227,9 @@ impl ViewId {
         v.extend([
             ViewId::Families,
             ViewId::CostFormulas,
+            ViewId::Suppliers,
+            ViewId::Quotes,
+            ViewId::QuoteComparison,
             // Análisis
             ViewId::MatrixEditor,
             ViewId::LaborFactor,
@@ -396,6 +403,27 @@ impl ViewId {
                 Stage::M1_2,
                 "Fórmula general de cada naturaleza para la parte nacional y la extranjera del costo, con prueba sobre un recurso.",
             ),
+            ViewId::Suppliers => i(
+                "Proveedores",
+                T::Resources,
+                Some(G::Resources),
+                Stage::M1_2,
+                "Los proveedores de la obra, con sus datos, cuántas cotizaciones tienen y en cuántos recursos son el proveedor por omisión.",
+            ),
+            ViewId::Quotes => i(
+                "Cotizaciones",
+                T::Resources,
+                Some(G::Resources),
+                Stage::M1_2,
+                "Lo que cotizó cada proveedor: moneda, IVA, vigencia y precio de cada recurso en su unidad. Desde aquí se copian, se anulan y se aplican sus precios al catálogo.",
+            ),
+            ViewId::QuoteComparison => i(
+                "Comparativo de cotizaciones",
+                T::Resources,
+                Some(G::Resources),
+                Stage::M1_2,
+                "El precio de cada proveedor para cada recurso, sin IVA y en la moneda de la obra. Señala el más bajo y aplica el que se elija.",
+            ),
             ViewId::MatrixEditor => i(
                 "Matriz de precio unitario",
                 T::Analysis,
@@ -553,6 +581,9 @@ impl ViewId {
                 | ViewId::ProjectLibrary
                 | ViewId::CustomFields
                 | ViewId::CostFormulas
+                | ViewId::Suppliers
+                | ViewId::Quotes
+                | ViewId::QuoteComparison
         )
     }
 
@@ -610,8 +641,16 @@ mod tests {
     fn only_available_views_claim_to_work() {
         for v in ViewId::all() {
             // Las de M1.2 que ya tienen contenido parcial; su etapa sigue en curso.
-            let partial =
-                matches!(v, ViewId::Catalog(_) | ViewId::AllResources | ViewId::Families | ViewId::CostFormulas);
+            let partial = matches!(
+                v,
+                ViewId::Catalog(_)
+                    | ViewId::AllResources
+                    | ViewId::Families
+                    | ViewId::CostFormulas
+                    | ViewId::Suppliers
+                    | ViewId::Quotes
+                    | ViewId::QuoteComparison
+            );
             if v.has_working_content() && !partial {
                 assert!(v.info().stage.is_available(), "{v:?}");
             }

@@ -110,7 +110,8 @@ impl Catalog {
         };
         let same = |f: fn(&Supplier) -> &str| old.is_some_and(|o| f(o) == f(s));
         test(same(|s| &s.name), check_line("nombre del proveedor", &s.name, 1, 200));
-        let texts: [(&'static str, fn(&Supplier) -> &str); 4] = [
+        type Text = fn(&Supplier) -> &str;
+        let texts: [(&'static str, Text); 4] = [
             ("contacto", |s| &s.contact),
             ("teléfono", |s| &s.phone),
             ("correo", |s| &s.email),
@@ -341,10 +342,9 @@ impl Catalog {
                 "la cotización está anulada; solo se corrigen su folio, su vigencia y sus notas".into(),
             ));
         }
-        let fixed = (free.date, free.supplier, free.currency) != (old.date, old.supplier, old.currency);
-        if fixed && self.quote_is_applied(free.id) {
+        if what(free.clone()) && self.quote_is_applied(free.id) {
             return Err(DomainError::Protected(
-                "ya se aplicó un precio de esta cotización: su fecha, proveedor y moneda no cambian; anúlela y capture otra a partir de una copia"
+                "ya se aplicó un precio de esta cotización: solo se corrigen su folio, su vigencia y sus notas; para lo demás anúlela y capture otra a partir de una copia"
                     .into(),
             ));
         }

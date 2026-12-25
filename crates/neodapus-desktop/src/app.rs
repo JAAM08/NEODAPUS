@@ -1033,6 +1033,7 @@ impl NeoApp {
                 self.views.budget.select_only(id);
                 self.views.budget.scroll_to = Some(id);
             }
+            Action::Purchasing(ask) => crate::views::purchasing::run(self, ask),
             Action::OpenView(v) => self.open_view(v),
             Action::FocusSearch => self.focus_search = true,
             Action::ToggleExplorer => self.prefs.show_explorer = !self.prefs.show_explorer,
@@ -1288,6 +1289,7 @@ impl NeoApp {
         // Con una ficha o su diálogo abiertos, las teclas son suyas.
         if self.dialogs.covers_lists()
             || crate::views::families::is_open(self)
+            || self.views.purchasing.is_open()
             || self.dialogs.currency.is_some()
             || self.dialogs.drafts.is_some()
         {
@@ -1329,6 +1331,9 @@ impl NeoApp {
                 fire(K::new(M::NONE, Key::F2), Action::EditResourceCell, &mut q);
                 fire(K::new(M::NONE, Key::Insert), Action::AddResource, &mut q);
                 fire(K::new(M::NONE, Key::Delete), Action::RemoveResources, &mut q);
+            }
+            for (m, k, ask) in crate::views::purchasing::shortcuts(self.active_view()) {
+                fire(K::new(m, k), Action::Purchasing(ask), &mut q);
             }
             if self.active_view_is_budget() {
                 fire(K::new(M::COMMAND | M::SHIFT, Key::Insert), Action::InsertGroup, &mut q);
@@ -1381,7 +1386,8 @@ impl eframe::App for NeoApp {
 
         // Cierre de ventana con cambios pendientes.
         if ctx.input(|i| i.viewport().close_requested()) && !self.allow_close {
-            let form = self.dialogs.resource.form.as_mut().is_some_and(|f| f.ask_before_losing());
+            let form = self.dialogs.resource.form.as_mut().is_some_and(|f| f.ask_before_losing())
+                | self.views.purchasing.ask_before_losing();
             if form {
                 // La ficha hace su propia pregunta; al contestarla se puede cerrar.
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);

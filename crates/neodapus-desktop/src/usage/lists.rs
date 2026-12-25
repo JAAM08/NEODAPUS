@@ -118,7 +118,7 @@ fn drag(app: &mut NeoApp, from: &str, to: &str) {
     idle(app, 8);
 }
 
-fn undo_once(app: &mut NeoApp) {
+pub(super) fn undo_once(app: &mut NeoApp) {
     push(app, key(Key::Z, ctrl()));
     idle(app, 5);
 }
@@ -333,11 +333,11 @@ fn columns_saved_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
 
 static NOTED: Mutex<bool> = Mutex::new(false);
 
-fn note(ok: bool) {
+pub(super) fn note(ok: bool) {
     *NOTED.lock().expect("estado de la prueba") = ok;
 }
 
-fn noted() -> bool {
+pub(super) fn noted() -> bool {
     std::mem::take(&mut *NOTED.lock().expect("estado de la prueba"))
 }
 
@@ -922,7 +922,7 @@ fn small_list_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
 }
 
 /// Los controles se ven completos en la ventana.
-fn fits(ctx: &egui::Context, keys: &[&str]) -> bool {
+pub(super) fn fits(ctx: &egui::Context, keys: &[&str]) -> bool {
     let screen = ctx.content_rect();
     screen.width() <= 1366.0
         && screen.height() <= 768.0

@@ -40,6 +40,8 @@ pub struct ResourceSearchDraft {
     pub active: Option<ResourceId>,
     pub marked: BTreeSet<ResourceId>,
     pub sort: Vec<(C, bool)>,
+    /// Lo elegido va a los renglones de una cotización, no a su catálogo.
+    pub for_quote: bool,
     request_focus: bool,
     scroll: bool,
 }
@@ -53,9 +55,15 @@ impl ResourceSearchDraft {
             active: None,
             marked: BTreeSet::new(),
             sort: vec![(C::Code, true)],
+            for_quote: false,
             request_focus: true,
             scroll: false,
         }
+    }
+
+    /// Para agregar renglones a la cotización que se captura.
+    pub fn for_quote() -> Self {
+        Self { for_quote: true, ..Self::new(None) }
     }
 
     fn run(&mut self, app: &NeoApp) {
@@ -90,7 +98,8 @@ pub fn show(app: &mut NeoApp, ctx: &egui::Context) {
     keyboard(ctx, &mut d, field, &mut run, &mut go);
     let before = d.query.clone();
     let doc = app.session.as_ref().expect("verificado").doc();
-    let esc = modal(ctx, "buscador_de_recursos", "Buscar en los catálogos de la obra", 860.0, |ui| {
+    let title = if d.for_quote { "Agregar recursos a la cotización" } else { "Buscar en los catálogos de la obra" };
+    let esc = modal(ctx, "buscador_de_recursos", title, 860.0, |ui| {
         ui.horizontal(|ui| {
             egui::ComboBox::from_id_salt("campo").selected_text(d.query.field.label()).width(150.0).show_ui(ui, |ui| {
                 for (i, f) in SearchField::ALL.into_iter().enumerate() {
@@ -129,10 +138,19 @@ pub fn show(app: &mut NeoApp, ctx: &egui::Context) {
             let r = ui.label(RichText::new(text).small().color(pal.text_muted));
             mark(ui.ctx(), "buscador.cuenta", r.rect);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let label = if d.marked.len() > 1 { "Ir a los recursos" } else { "Ir al recurso" };
+                let label = match (d.for_quote, d.marked.len()) {
+                    (true, 0 | 1) => "Agregar renglón".to_string(),
+                    (true, n) => format!("Agregar {n} renglones"),
+                    (_, 0 | 1) => "Ir al recurso".into(),
+                    _ => "Ir a los recursos".into(),
+                };
                 let r = ui.add_enabled(!d.chosen().is_empty(), egui::Button::new(RichText::new(label).strong()));
                 mark(ui.ctx(), "buscador.ir", r.rect);
-                go |= r.on_hover_text("Lo muestra y lo selecciona en su catálogo (Intro)").clicked();
+                let tip = match d.for_quote {
+                    true => "A la cotización que está capturando (Intro)",
+                    false => "Lo muestra y lo selecciona en su catálogo (Intro)",
+                };
+                go |= r.on_hover_text(tip).clicked();
                 let r = ui.button("Cerrar");
                 mark(ui.ctx(), "buscador.cerrar", r.rect);
                 close = r.clicked();
@@ -149,6 +167,10 @@ pub fn show(app: &mut NeoApp, ctx: &egui::Context) {
         }
     }
     if go && !d.chosen().is_empty() {
+        if d.for_quote {
+            crate::views::purchasing::lines::add(app, &d.chosen());
+            return;
+        }
         app.queue.push(Action::ShowResources(d.chosen()));
         return;
     }

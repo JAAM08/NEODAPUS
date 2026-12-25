@@ -10,6 +10,7 @@ pub mod fields;
 pub mod grouped;
 pub mod library;
 pub mod messages;
+pub mod purchasing;
 pub mod resource_list;
 pub mod start;
 pub mod versions;

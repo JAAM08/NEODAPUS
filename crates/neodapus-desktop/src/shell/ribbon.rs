@@ -57,6 +57,8 @@ pub enum ViewKind {
     Catalog,
     Explosion,
     Analysis,
+    /// Proveedores, cotizaciones y comparativo.
+    Purchasing,
     Other,
 }
 
@@ -65,6 +67,7 @@ impl ViewKind {
         match view {
             Some(ViewId::BudgetSheet) => Self::Budget,
             Some(ViewId::Catalog(_) | ViewId::AllResources | ViewId::Families | ViewId::CostFormulas) => Self::Catalog,
+            v if crate::views::purchasing::is_view(v) => Self::Purchasing,
             Some(ViewId::ResourceExplosion) => Self::Explosion,
             Some(ViewId::BudgetAnalysis) => Self::Analysis,
             _ => Self::Other,
@@ -77,6 +80,7 @@ impl ViewKind {
             Self::Catalog => "Menú del catálogo",
             Self::Explosion => "Menú de la explosión",
             Self::Analysis => "Menú del análisis",
+            Self::Purchasing => "Menú de compras",
             Self::Other => "Menú de la vista",
         }
     }
@@ -689,6 +693,19 @@ fn principal(c: &mut Ctx<'_>, ui: &mut egui::Ui, kind: ViewKind, wrap: bool, gro
                 c.future(ui, Icon::Broom, "Depurar", Stage::M1_2, "Eliminar recursos sin uso");
                 c.future(ui, Icon::Equal, "Homologar", Stage::M1_2, "Homologar claves repetidas");
             });
+            purchases(c, ui);
+        }
+        ViewKind::Purchasing => {
+            purchases(c, ui);
+            ribbon_group(ui, &pal, "Editar", |ui| {
+                c.act(ui, Icon::Undo, "Deshacer", Action::Undo, true, "Deshacer el último cambio (Ctrl+Z)");
+                c.act(ui, Icon::Redo, "Rehacer", Action::Redo, true, "Rehacer (Ctrl+Y)");
+            });
+            ribbon_group(ui, &pal, "Recursos", |ui| {
+                c.view(ui, Icon::Family, "Todos los\nrecursos", ViewId::AllResources);
+                let tip = "Buscar recursos en los catálogos de la obra";
+                c.act(ui, Icon::Search, "En catálogos", Action::SearchResources, true, tip);
+            });
         }
         ViewKind::Explosion => {
             ribbon_group(ui, &pal, "Explosión", |ui| {
@@ -720,6 +737,18 @@ fn principal(c: &mut Ctx<'_>, ui: &mut egui::Ui, kind: ViewKind, wrap: bool, gro
             });
         }
     }
+}
+
+/// Proveedores, cotizaciones y comparativo.
+fn purchases(c: &mut Ctx<'_>, ui: &mut egui::Ui) {
+    let pal = c.pal;
+    ribbon_group(ui, &pal, "Compras", |ui| {
+        c.view(ui, Icon::Truck, "Proveedores", ViewId::Suppliers);
+        c.view(ui, Icon::Report, "Cotizaciones", ViewId::Quotes);
+        let tip = "Comparar lo cotizado para los recursos seleccionados, o para todos los que tienen cotización";
+        let ask = Action::Purchasing(crate::views::purchasing::Ask::Compare);
+        c.act(ui, Icon::Balance, "Comparativo", ask, true, tip);
+    });
 }
 
 fn tools(c: &mut Ctx<'_>, ui: &mut egui::Ui, _kind: ViewKind) {

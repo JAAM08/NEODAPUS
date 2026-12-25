@@ -16,6 +16,7 @@
 //! una captura por paso; termina con código 1 si algo falla.
 
 mod lists;
+mod purchases;
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -266,6 +267,7 @@ pub fn steps() -> (Vec<Step>, Vec<Option<Setup>>) {
         ("u132_aviso_largo_en_mensajes", long_message, long_message_check),
     ];
     list.extend(lists::STEPS);
+    list.extend(purchases::STEPS);
     // Para trabajar en un paso sin esperar los demás: el primero prepara las rutas. La CI no lo usa.
     if let Ok(from) = std::env::var("NEODAPUS_PASOS_DESDE") {
         let from = list.iter().position(|(n, ..)| n.starts_with(&from)).expect("paso de la prueba");

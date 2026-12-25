@@ -470,7 +470,7 @@ impl LineForm {
         priced(catalog, l, rounding).map_err(|e| vec![(F::Factor, e.to_string())])
     }
 
-    /// «$1,160.00 por caja, IVA incluido de 16 % → $10.00 por m»: cómo se entendió.
+    /// «$1,160.00 por caja, IVA incluido de 16 %: queda en $10.00 por m»: cómo se entendió.
     pub fn summary(&self, catalog: &Catalog, rounding: RoundingStrategy) -> Option<String> {
         let l = self.read(catalog, rounding).ok()?;
         let r = catalog.resources.get(l.resource)?;
@@ -510,7 +510,7 @@ pub fn line_summary(l: &QuoteLine, unit: &str, rounding: RoundingStrategy) -> St
         )
     };
     match line_state(l) {
-        LineState::Ready(p) => format!("{left}{trae} → {} por {unit} sin IVA", exact_money(p, rounding)),
+        LineState::Ready(p) => format!("{left}{trae}: queda en {} por {unit} sin IVA", exact_money(p, rounding)),
         s => format!("{left}{trae}: {}", s.why_not().unwrap_or_default()),
     }
 }
@@ -868,6 +868,9 @@ fn applied_note(catalog: &Catalog, l: &QuoteLine, q: &Quote, unit: &str, roundin
     format!("Precio comparable sin IVA. Cotización de {}. {}", catalog.quote_label(q), line_summary(l, unit, rounding))
 }
 
+/// Cómo se deshace lo aplicado, los recursos que cambiaron y lo que hay que decir.
+pub(crate) type Applied = (Vec<Command>, Vec<ResourceId>, Vec<String>);
+
 /// Pasa los precios al catálogo, todos o ninguno. Vuelve a hacer la cuenta de la vista
 /// previa: si algo cambió desde que se vio, no aplica nada y lo dice.
 pub(crate) fn apply(
@@ -875,7 +878,7 @@ pub(crate) fn apply(
     items: Vec<QuoteApply>,
     today: NaiveDate,
     at: DateTime<Utc>,
-) -> Result<(Vec<Command>, Vec<ResourceId>, Vec<String>), AppError> {
+) -> Result<Applied, AppError> {
     let invalid = |m: String| AppError::Invalid(m);
     if items.is_empty() {
         return Err(invalid("no hay precios que aplicar".into()));

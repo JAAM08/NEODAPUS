@@ -150,6 +150,7 @@ pub fn show(app: &mut NeoApp, ctx: &egui::Context) {
     resource_search::show(app, ctx);
     resource_paste::show(app, ctx);
     crate::views::families::dialogs(app, ctx);
+    crate::views::purchasing::dialogs(app, ctx);
     drafts(app, ctx);
     confirm(app, ctx);
     confirm_delete(app, ctx);
