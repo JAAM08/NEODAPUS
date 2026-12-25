@@ -150,8 +150,8 @@ impl Entity for Quote {
     }
 }
 
-/// Renglón de una cotización (RN‑36). `net_price` y `comparable_price` los
-/// calcula M1.2.5; aquí solo se guardan.
+/// Renglón de una cotización (RN‑36). `net_price` y `comparable_price` los calcula
+/// `neodapus-calc` (`quote`); aquí solo se guardan.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QuoteLine {
     pub id: u64,
@@ -164,7 +164,8 @@ pub struct QuoteLine {
     pub original_price: Money,
     pub tax_mode: TaxMode,
     pub tax_rate: Option<Decimal>,
-    /// Unidades cotizadas por unidad del recurso.
+    /// Unidades del recurso que trae una unidad cotizada: 100 si la caja trae 100 m. El
+    /// precio se **divide** entre él (RN‑37).
     pub unit_factor: Decimal,
     pub net_price: Option<Money>,
     pub comparable_price: Option<Money>,

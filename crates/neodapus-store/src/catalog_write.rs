@@ -738,7 +738,7 @@ fn check_append_only(base: &Catalog, doc: &Catalog) -> Result<(), SaveError> {
             ));
         }
     }
-    Ok(())
+    neodapus_app::quotes::check_saved(base, doc).map_err(SaveError::Rule)
 }
 
 /// Guarda en sitio las diferencias entre `base` y `doc`, dentro de la transacción

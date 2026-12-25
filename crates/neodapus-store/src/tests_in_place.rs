@@ -60,10 +60,14 @@ impl File {
     }
 }
 
-/// Tablas sin lo que distingue a un archivo de otro.
+/// Tablas sin lo que distingue a un archivo de otro: su identidad y la versión del
+/// programa que lo creó, que se conserva al guardar (lo comprueba
+/// `a_file_remembers_the_version_that_created_it`).
 fn content(path: &Path) -> Dump {
     let mut d = dump_file(path);
-    let own = |row: &String| ["file_uid", "save_token"].iter().any(|k| row.starts_with(&format!("key=«{k}»")));
+    let own = |row: &String| {
+        ["file_uid", "save_token", "created_with"].iter().any(|k| row.starts_with(&format!("key=«{k}»")))
+    };
     d.get_mut("app_meta").unwrap().retain(|row| !own(row));
     d
 }
@@ -167,6 +171,21 @@ fn keys_of_a_legacy_duplicate_and_of_an_anchor_change() {
     assert_eq!(f.base.doc.catalog.resources.legacy_duplicates(), c.resources.legacy_duplicates());
 }
 
+/// La versión que se anota es la que creó el archivo: guardar con otra no la cambia, y un
+/// archivo nuevo lleva la de esta compilación (F‑13).
+#[test]
+fn a_file_remembers_the_version_that_created_it() {
+    let created = |path: &Path| -> String {
+        conn(path).query_row("SELECT value FROM app_meta WHERE key = 'created_with'", [], |r| r.get(0)).unwrap()
+    };
+    let mut f = File::new(&rich_catalog(FileKind::Project));
+    assert_eq!(created(&f.path), format!("neodapus {}", env!("CARGO_PKG_VERSION")));
+    assert!(created(&f.path).ends_with("m1.2.5"), "la versión se mueve en cada entrega");
+    conn(&f.path).execute("UPDATE app_meta SET value = 'neodapus 0.1.0-m1.1' WHERE key = 'created_with'", []).unwrap();
+    f.edit(|c| drop(c.suppliers.add(Supplier::new("Uno más")).unwrap()));
+    assert_eq!(created(&f.path), "neodapus 0.1.0-m1.1");
+}
+
 #[test]
 fn resources_with_history_quotes_files_and_merges_are_updated_in_place() {
     let c = rich_catalog(FileKind::Project);
@@ -176,7 +195,8 @@ fn resources_with_history_quotes_files_and_merges_are_updated_in_place() {
     f.edit(|c| {
         reprice(c, m("R-COTIZADO"), price("120"), PriceChange::Captured, None);
         edit(c, m("R-COTIZADO"), |r| r.description = "Descripción nueva".into());
-        let l = c.quote_lines.get(1).unwrap().clone();
+        // El renglón 1 ya se aplicó y no cambia (RN‑42); el 2, sí.
+        let l = c.quote_lines.get(2).unwrap().clone();
         c.quote_lines.replace(QuoteLine { quoted_unit: "saco".into(), ..l }).unwrap();
         c.prices.set_note(m("R-COTIZADO"), c.prices.of(m("R-COTIZADO")).unwrap().records()[0].id, "Nota").unwrap();
     });

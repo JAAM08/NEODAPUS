@@ -335,6 +335,9 @@ impl Catalog {
         for p in self.link_problems(r) {
             keep(p, &links);
         }
+        if let Some(why) = self.unit_block(r.id, &r.unit) {
+            out.push(FormProblem { field: FormField::Unit, reason: why });
+        }
         // Una clave ocupada nunca se hereda: la marca la lleva el catálogo.
         if let Some(x) = self.resources.occupant(r) {
             out.push(FormProblem {

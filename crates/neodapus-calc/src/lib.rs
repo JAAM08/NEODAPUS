@@ -16,6 +16,10 @@
 //! costo ([`resource_cost`]). El motor de [`formula`] es el mismo de la hoja, con
 //! otro vocabulario.
 //!
+//! ## M1.2.5
+//!
+//! Precio sin IVA y precio comparable de las cotizaciones ([`quote`]).
+//!
 //! **No** contiene todavía análisis de precios unitarios, salario real (FSR),
 //! costo horario, sobrecostos ni programación. Cada uno se incorporará como
 //! módulo propio de este crate en su etapa (ver `docs/ROADMAP_M1.md`), y cada
@@ -24,9 +28,11 @@
 pub mod amounts;
 pub mod custom;
 pub mod formula;
+pub mod quote;
 pub mod resource_cost;
 
 pub use amounts::{BudgetTotals, concept_amount};
 pub use custom::{CustomValues, check_formula, formula_problems};
 pub use formula::{Formula, FormulaError};
+pub use quote::{QuoteError, QuotedCost, line_matches, quoted_cost};
 pub use resource_cost::{CostSteps, CostTable, DerivedCost, cost_steps, cost_words, costing, parse_cost_formula};

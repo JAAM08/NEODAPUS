@@ -422,12 +422,12 @@ pub(crate) fn rich_catalog(kind: FileKind) -> Catalog {
         sort_index: 0,
         supplier_description: "Descripción del proveedor".into(),
         quoted_unit: "caja".into(),
-        original_price: money("116.00"),
+        original_price: money("0.000000001160"),
         tax_mode: TaxMode::Included,
         tax_rate: Some(16.into()),
         unit_factor: "0.000000000001".parse().unwrap(),
-        net_price: Some(money("100.00")),
-        comparable_price: Some(money("100")),
+        net_price: Some(money("0.000000001000")),
+        comparable_price: Some(money("1000")),
     };
     let l1 = c.quote_lines.add(line.clone()).unwrap();
     c.quote_lines

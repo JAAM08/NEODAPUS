@@ -680,7 +680,13 @@ impl Catalog {
         let plan = if !exists && gone {
             Plan::Append(records.iter().map(restored).collect())
         } else if (kept || gone) && r.price != current {
-            let meta = PriceMeta::new(PriceChange::Undo, at, costing);
+            // Si el precio que regresa salió de una cotización, su registro lo sigue
+            // diciendo: rehacer no puede perder de dónde salió (RN‑41).
+            let source = records.last().filter(|x| r.price.is_some() && x.captured() == r.price).and_then(|x| {
+                x.quote_line.filter(|l| self.quote_lines.get(*l).is_some()).map(|l| (l, x.note.as_str()))
+            });
+            let (quote_line, note) = source.map_or((None, ""), |(l, note)| (Some(l), note));
+            let meta = PriceMeta { quote_line, note, ..PriceMeta::new(PriceChange::Undo, at, costing) };
             Plan::Append(vec![self.record(&r, r.price, current, meta)?])
         } else if kept || gone {
             Plan::Append(Vec::new())
@@ -930,8 +936,17 @@ impl Catalog {
                 return missing("recursos", id.0);
             }
             for l in h.records().iter().filter_map(|r| r.quote_line) {
-                if self.quote_lines.get(l).is_none() {
-                    return missing(QuoteLine::WHAT, l);
+                match self.quote_lines.get(l) {
+                    None => return missing(QuoteLine::WHAT, l),
+                    Some(x) if x.resource != *id => {
+                        return Err(DomainError::InvalidValue {
+                            field: "historial de precios",
+                            reason: format!(
+                                "un precio del recurso {id} dice que salió del renglón {l}, que es de otro"
+                            ),
+                        });
+                    }
+                    Some(_) => {}
                 }
             }
         }

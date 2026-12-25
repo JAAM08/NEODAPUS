@@ -211,6 +211,7 @@ impl Session {
         self.costs = CostTable::compute(&self.doc.catalog, self.doc.info.rounding.strategy);
         self.issues = validate(&self.doc);
         self.issues.extend(crate::resources::resource_issues(&self.doc.catalog));
+        self.issues.extend(crate::quotes::quote_issues(&self.doc.catalog));
         self.issues.extend(crate::cost_ops::cost_issues(&self.doc, &self.costs));
         self.issues.extend(self.notices.iter().map(|n| crate::validation::Issue {
             severity: crate::validation::Severity::Warning,

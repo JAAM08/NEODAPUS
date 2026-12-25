@@ -31,12 +31,14 @@ pub mod messages;
 pub mod params;
 pub mod paste_columns;
 pub mod ports;
+pub mod quotes;
 pub mod resource_list;
 pub mod resource_paste;
 pub mod resource_search;
 pub mod resources;
 pub mod search;
 pub mod session;
+pub mod suppliers;
 pub mod usage;
 pub mod validation;
 pub mod versions;
@@ -64,4 +66,4 @@ pub const LIBRARY_FILE_EXTENSION: &str = "neodapuslib";
 /// Dónde se capturan las monedas de la obra, como lo dicen los menús.
 pub const CURRENCIES_PATH: &str = "Proyecto › Parámetros del proyecto › Configuración › Monedas";
 /// Etapa de desarrollo de esta compilación.
-pub const DEVELOPMENT_STAGE: &str = "M1.2.4";
+pub const DEVELOPMENT_STAGE: &str = "M1.2.5";

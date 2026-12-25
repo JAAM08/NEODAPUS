@@ -5,18 +5,19 @@
 
 use std::collections::BTreeMap;
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use neodapus_domain::{
     Budget, BudgetNode, BudgetVersion, ColumnSpec, CostPart, CurrencySet, CustomField, DomainError, Family, FieldId,
-    FieldValue, NodeField, NodeId, NodeValue, PriceChange, PriceMeta, ProjectInfo, RemovedSubtree, Resource,
-    ResourceColumnSpec, ResourceFamily, ResourceId, ResourceKind, ResourceList, ResourceState, ResourceStatus,
-    ResourceSubkind, Returned, SheetSettings, VersionId,
+    FieldValue, NodeField, NodeId, NodeValue, PriceChange, PriceMeta, ProjectInfo, Quote, QuoteLine, QuoteState,
+    RemovedSubtree, Resource, ResourceColumnSpec, ResourceFamily, ResourceId, ResourceKind, ResourceList,
+    ResourceState, ResourceStatus, ResourceSubkind, Returned, SheetSettings, Supplier, VersionId,
 };
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 use crate::document::ProjectDocument;
 use crate::error::AppError;
+use crate::quotes::QuoteApply;
 
 /// Fórmulas particulares e índices de un recurso (RN‑16, RN‑22).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -134,6 +135,33 @@ pub enum Command {
     RedoFamily(Box<Family>),
     /// Cambia la familia de varios recursos. Su inverso es él mismo.
     SetFamilies { items: Vec<ResourceFamily> },
+    /// Agrega un proveedor (RN‑34).
+    AddSupplier(Box<Supplier>),
+    /// Cambia los datos de un proveedor, o lo activa o desactiva.
+    SetSupplier(Box<Supplier>),
+    /// Elimina un proveedor sin cotizaciones, recursos ni documentos.
+    RemoveSupplier { id: u64 },
+    /// Inverso de los tres anteriores. `None` = no existía. Si algo guardado todavía lo
+    /// usa, se queda inactivo y deshacer sigue adelante.
+    ReturnSupplier { id: u64, state: Option<Box<Supplier>> },
+    /// Agrega una cotización con sus renglones (RN‑35, RN‑36). Los precios neto y
+    /// comparable los calcula el comando, no quien lo pide.
+    AddQuote { quote: Box<Quote>, lines: Vec<QuoteLine> },
+    /// Cambia el encabezado de una cotización. Los importes no se convierten: cambiar su
+    /// moneda con renglones solo se acepta con `keep_amounts`.
+    SetQuote { quote: Box<Quote>, keep_amounts: bool },
+    /// Agrega renglones (`id` 0) o cambia los que ya están.
+    PutQuoteLines { quote: u64, lines: Vec<QuoteLine> },
+    /// Quita renglones que no se han aplicado.
+    RemoveQuoteLines { quote: u64, ids: Vec<u64> },
+    /// Anula una cotización: queda a la vista y ya no cambia (RN‑42).
+    VoidQuote { id: u64 },
+    /// Elimina una cotización sin renglones aplicados, con sus renglones y documentos.
+    RemoveQuote { id: u64 },
+    /// Inverso de los seis anteriores. Lo que el historial guardado cita se queda.
+    ReturnQuote(Box<QuoteState>),
+    /// Pasa precios cotizados al catálogo (RN‑41), todos o ninguno.
+    ApplyQuotes { items: Vec<QuoteApply>, today: NaiveDate, at: DateTime<Utc> },
     /// Inverso de los anteriores: regresa un recurso a como estaba. Si el archivo ya
     /// guarda el cambio, deja constancia en lugar de borrarla (RN‑20, §8.7).
     ReturnResource(Box<ResourceState>),
@@ -148,6 +176,9 @@ pub struct Effect {
     pub removed: Vec<NodeId>,
     /// Recursos agregados, cambiados o restaurados que siguen en el catálogo.
     pub resources: Vec<ResourceId>,
+    /// Proveedor y cotización que se agregaron o cambiaron, para dejarlos a la vista.
+    pub supplier: Option<u64>,
+    pub quote: Option<u64>,
     /// Lo que conviene decirle al usuario además del resultado.
     pub notices: Vec<String>,
 }
@@ -155,6 +186,8 @@ pub struct Effect {
 impl Effect {
     fn merge(&mut self, other: Effect) {
         self.resources.extend(other.resources);
+        self.supplier = other.supplier.or(self.supplier);
+        self.quote = other.quote.or(self.quote);
         self.notices.extend(other.notices);
         self.created.extend(other.created);
         self.removed.extend(other.removed);
@@ -231,6 +264,22 @@ impl Command {
             Command::RemoveFamily { .. } => "Eliminar familia".into(),
             Command::ReturnFamily(_) | Command::RedoFamily(_) => "Restaurar familia".into(),
             Command::UndoFamily { .. } => "Quitar familia".into(),
+            Command::AddSupplier(s) => format!("Agregar proveedor «{}»", s.name),
+            Command::SetSupplier(s) => format!("Cambiar proveedor «{}»", s.name),
+            Command::RemoveSupplier { .. } => "Eliminar proveedor".into(),
+            Command::ReturnSupplier { .. } => "Restaurar proveedor".into(),
+            Command::AddQuote { .. } => "Agregar cotización".into(),
+            Command::SetQuote { .. } => "Cambiar cotización".into(),
+            Command::PutQuoteLines { lines, .. } => match lines.iter().filter(|l| l.id == 0).count() {
+                0 => format!("Cambiar {} renglón(es) de cotización", lines.len()),
+                n if n == lines.len() => format!("Agregar {n} renglón(es) de cotización"),
+                _ => format!("Agregar o cambiar {} renglón(es) de cotización", lines.len()),
+            },
+            Command::RemoveQuoteLines { ids, .. } => format!("Quitar {} renglón(es) de cotización", ids.len()),
+            Command::VoidQuote { .. } => "Anular cotización".into(),
+            Command::RemoveQuote { .. } => "Eliminar cotización".into(),
+            Command::ReturnQuote(_) => "Restaurar cotización".into(),
+            Command::ApplyQuotes { items, .. } => format!("Aplicar {} precio(s) cotizado(s)", items.len()),
             Command::SetFamilies { items } => format!("Cambiar la familia de {} recurso(s)", items.len()),
         }
     }
@@ -488,6 +537,12 @@ impl Command {
                 (Command::RestoreCurrencies(Box::new(old)), Effect::default())
             }
             Command::RestoreCurrencies(new) => {
+                // Lo que ya está guardado en una moneda no puede pasar a leerse en otra.
+                if let Some(why) = doc.catalog.currencies_stay(&new) {
+                    let now = doc.catalog.currencies.clone();
+                    let effect = Effect { notices: vec![why], ..Effect::default() };
+                    return Ok((Command::RestoreCurrencies(Box::new(now)), effect));
+                }
                 let old = doc.catalog.restore_currencies(*new);
                 (Command::RestoreCurrencies(Box::new(old)), Effect::default())
             }
@@ -578,16 +633,89 @@ impl Command {
                 let items = doc.catalog.set_families(items)?;
                 (Command::SetFamilies { items }, Effect::default())
             }
+            Command::AddSupplier(s) => {
+                let id = doc.catalog.add_supplier(*s)?;
+                (Command::ReturnSupplier { id, state: None }, Effect { supplier: Some(id), ..Effect::default() })
+            }
+            Command::SetSupplier(s) => {
+                let id = s.id;
+                let old = doc.catalog.set_supplier(*s)?;
+                (
+                    Command::ReturnSupplier { id, state: Some(Box::new(old)) },
+                    Effect { supplier: Some(id), ..Effect::default() },
+                )
+            }
+            Command::RemoveSupplier { id } => {
+                let old = doc.catalog.remove_supplier(id)?;
+                (Command::ReturnSupplier { id, state: Some(Box::new(old)) }, Effect::default())
+            }
+            Command::ReturnSupplier { id, state } => {
+                let now = doc.catalog.suppliers.get(id).cloned().map(Box::new);
+                let notice = doc.catalog.return_supplier(id, state.map(|s| *s))?;
+                let supplier = doc.catalog.suppliers.get(id).map(|s| s.id);
+                let effect = Effect { supplier, notices: notice.into_iter().collect(), ..Effect::default() };
+                (Command::ReturnSupplier { id, state: now }, effect)
+            }
+            Command::AddQuote { quote, lines } => {
+                let lines = priced_lines(doc, lines)?;
+                let id = doc.catalog.add_quote(*quote, lines)?;
+                let none = QuoteState { id, quote: None, lines: Vec::new(), attachments: Vec::new() };
+                (Command::ReturnQuote(Box::new(none)), Effect { quote: Some(id), ..Effect::default() })
+            }
+            Command::SetQuote { quote, keep_amounts } => {
+                change_quote(doc, quote.id, |c| c.set_quote(*quote, keep_amounts))?
+            }
+            Command::PutQuoteLines { quote, lines } => {
+                let lines = priced_lines(doc, lines)?;
+                change_quote(doc, quote, |c| c.put_quote_lines(quote, lines).map(drop))?
+            }
+            Command::RemoveQuoteLines { quote, ids } => {
+                change_quote(doc, quote, |c| c.remove_quote_lines(quote, &ids))?
+            }
+            Command::VoidQuote { id } => {
+                let priced: Vec<String> = crate::quotes::still_priced_by(&doc.catalog, id)
+                    .into_iter()
+                    .filter_map(|r| doc.catalog.resources.get(r).map(|r| format!("«{}»", r.code)))
+                    .collect();
+                let (inverse, mut effect) = change_quote(doc, id, |c| c.void_quote(id))?;
+                if !priced.is_empty() {
+                    let more = if priced.len() > 5 { "…" } else { "" };
+                    let list = priced.iter().take(5).cloned().collect::<Vec<_>>().join(", ");
+                    effect.notices.push(format!(
+                        "{} recurso(s) conservan el precio que salió de esta cotización: {list}{more}.",
+                        priced.len()
+                    ));
+                }
+                (inverse, effect)
+            }
+            Command::RemoveQuote { id } => {
+                let (inverse, _) = change_quote(doc, id, |c| c.remove_quote(id))?;
+                (inverse, Effect::default())
+            }
+            Command::ReturnQuote(state) => {
+                let id = state.id;
+                let now = doc.catalog.quote_state(id);
+                let notice = doc.catalog.return_quote(*state)?;
+                let quote = doc.catalog.quotes.get(id).map(|q| q.id);
+                let effect = Effect { quote, notices: notice.into_iter().collect(), ..Effect::default() };
+                (Command::ReturnQuote(Box::new(now)), effect)
+            }
+            Command::ApplyQuotes { items, today, at } => {
+                let label = format!("Aplicar {} precio(s) cotizado(s)", items.len());
+                let (commands, resources, notices) = crate::quotes::apply(doc, items, today, at)?;
+                (Command::Batch { label, commands }, Effect { resources, notices, ..Effect::default() })
+            }
             Command::RemoveResource { id } => {
                 let before = doc.catalog.state_of(id);
                 doc.catalog.remove_resource(id)?;
                 (Command::ReturnResource(Box::new(before)), Effect::default())
             }
-            Command::ReturnResource(state) => {
+            Command::ReturnResource(mut state) => {
                 let costing = neodapus_calc::costing(doc.info.rounding.strategy);
                 let (id, before) = (state.id, doc.catalog.state_of(state.id));
+                let kept = doc.catalog.keep_quoted_unit(&mut state);
                 let returned = doc.catalog.return_to(*state, Utc::now(), costing)?;
-                let mut effect = Effect::default();
+                let mut effect = Effect { notices: kept.into_iter().collect(), ..Effect::default() };
                 if let Some(r) = doc.catalog.resources.get(id) {
                     effect.resources.push(id);
                     if let Returned::Deactivated(why) = returned {
@@ -623,12 +751,42 @@ fn set_resource(
     origin: PriceChange,
     at: DateTime<Utc>,
 ) -> Result<(Command, Effect), AppError> {
-    check_new_formulas(doc, &r)?;
     let id = r.id;
-    let before = doc.catalog.state_of(id);
-    let meta = PriceMeta::new(origin, at, neodapus_calc::costing(doc.info.rounding.strategy));
-    doc.catalog.update_resource(r, meta)?;
-    Ok((Command::ReturnResource(Box::new(before)), Effect { resources: vec![id], ..Effect::default() }))
+    let inverse = set_resource_from(doc, r, origin, at, None, "")?;
+    Ok((inverse, Effect { resources: vec![id], ..Effect::default() }))
+}
+
+/// Cambia una ficha diciendo, si su precio cambia, de qué renglón de cotización salió.
+pub(crate) fn set_resource_from(
+    doc: &mut ProjectDocument,
+    r: Resource,
+    origin: PriceChange,
+    at: DateTime<Utc>,
+    quote_line: Option<u64>,
+    note: &str,
+) -> Result<Command, AppError> {
+    check_new_formulas(doc, &r)?;
+    let before = doc.catalog.state_of(r.id);
+    let costing = neodapus_calc::costing(doc.info.rounding.strategy);
+    doc.catalog.update_resource(r, PriceMeta { quote_line, note, ..PriceMeta::new(origin, at, costing) })?;
+    Ok(Command::ReturnResource(Box::new(before)))
+}
+
+/// Renglones con su precio neto y su comparable recién calculados.
+fn priced_lines(doc: &ProjectDocument, lines: Vec<QuoteLine>) -> Result<Vec<QuoteLine>, AppError> {
+    let rounding = doc.info.rounding.strategy;
+    lines.into_iter().map(|l| crate::quotes::priced(&doc.catalog, l, rounding)).collect()
+}
+
+/// Hace un cambio en una cotización y devuelve cómo regresarla entera.
+fn change_quote(
+    doc: &mut ProjectDocument,
+    id: u64,
+    f: impl FnOnce(&mut neodapus_domain::Catalog) -> Result<(), DomainError>,
+) -> Result<(Command, Effect), AppError> {
+    let before = doc.catalog.quote_state(id);
+    f(&mut doc.catalog)?;
+    Ok((Command::ReturnQuote(Box::new(before)), Effect { quote: Some(id), ..Effect::default() }))
 }
 
 /// Valida una configuración de hoja completa (estructura y fórmulas).
