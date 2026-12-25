@@ -82,7 +82,7 @@ orden, cada una con la revisión de Antonio antes de la siguiente:
 | M1.2.1 Modelo de datos, migraciones y tipos de archivo | **APROBADA Y CERRADA** (23/12/2026), `c494625` (`ENTREGA_M1.2.1.md`) |
 | M1.2.2 Tres monedas y fórmulas de costo | **APROBADA Y CERRADA** (23/12/2026), `89bf675` (`ENTREGA_M1.2.2.md`) |
 | M1.2.3 Ficha, alta, edición, estados y eliminación segura | **APROBADA Y CERRADA** (24/12/2026), `1f034e7` (`ENTREGA_M1.2.3.md`, `CIERRE_M1.2.3.md`) |
-| M1.2.4 Familias, vista Todos, buscador, filtros y pegado | **ABIERTA, EN REVISIÓN.** La auditoría encontró 22 defectos, 4 críticos, y las verificaciones siguientes 12 más, 6 críticos; están corregidos en `main` (`auditorias/CORRECCIONES_M1.2.4.md`). Faltan revisar por separado lo último, la prueba con Excel y el dictamen de Antonio |
+| M1.2.4 Familias, vista Todos, buscador, filtros y pegado | **ABIERTA, EN REVISIÓN.** La auditoría encontró 22 defectos, 4 críticos, y las verificaciones siguientes 16 más, 7 críticos; están corregidos en `main` (`auditorias/CORRECCIONES_M1.2.4.md`). Faltan revisar por separado lo último, la prueba con Excel y el dictamen de Antonio |
 | M1.2.5 Historial de precios, proveedores y cotizaciones | Sin iniciar: espera el cierre de M1.2.4. Atiende los proveedores de H-16 |
 | M1.2.6 a M1.2.9 | Sin iniciar |
 
