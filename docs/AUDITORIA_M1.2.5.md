@@ -9,7 +9,7 @@
 
 | Qué | Valor |
 |---|---|
-| Entrega que probó Antonio en su hoja | `bfc5318` |
+| Entrega de la hoja anterior de Windows | `bfc5318`; Antonio todavía no la prueba |
 | Punto de partida, `main` | `39ef395`: agrega a `bfc5318` solo `docs/PROPUESTA_TIPO_DE_CAMBIO.md` |
 | Correcciones | Los commits de la rama: `git log 39ef395..revision/m1.2.5-auditoria` |
 | Formato de los archivos | Sin cambio: obra 8 y biblioteca 3 |
@@ -35,8 +35,8 @@ Dos sesiones distintas hicieron el trabajo: una corrigió y la otra buscó defec
 
 Las reglas de cotizaciones y del comparativo que tocan estos hallazgos son todas [P]. El manual del módulo 1 de OPUS trae
 el proveedor como campo de la ficha [D, págs. 72 y 78] y agrupar una lista por una columna [D, págs. 66 y 67]. El de
-Compras, versión 16, trae el IVA en la cotización y en el comparativo [D, secciones 5.2.1 y 5.3.3]; no dice que elija
-solo el más barato.
+Compras, versión 16, trae el IVA en la cotización y en el comparativo [D, secciones 5.2.1 y 5.3.3]; no se
+encontró que elija solo el más barato. Ese manual se leyó del texto extraído, sin sus figuras ni sus últimas páginas.
 
 ### Q-21 · Una nota escrita a mano podía sacar una cotización del comparativo
 
