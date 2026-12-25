@@ -633,6 +633,34 @@ pub fn line_change(doc: &ProjectDocument, q: &Quote, l: &QuoteLine, state: LineS
     change(base_today(doc, r), in_project(&doc.catalog, p, q.currency))
 }
 
+/// Por qué una oferta que sí cuenta no se elige sola: decide el usuario (RN‑40b).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Doubt {
+    /// El mismo proveedor tiene una más nueva que no cuenta: su fecha y el motivo.
+    Newer(NaiveDate, &'static str),
+    /// El mismo proveedor tiene otra de la misma fecha para este recurso.
+    SameDay,
+}
+
+impl Doubt {
+    /// Lo que cabe junto al precio.
+    pub fn short(&self) -> String {
+        match self {
+            Self::Newer(_, why) => format!("hay una más nueva: {why}"),
+            Self::SameDay => "hay otra del mismo día".into(),
+        }
+    }
+
+    pub fn text(&self) -> String {
+        match self {
+            Self::Newer(date, why) => {
+                format!("Este proveedor tiene una más nueva, del {}, que no cuenta: {why}", date.format("%d/%m/%Y"))
+            }
+            Self::SameDay => "Este proveedor tiene otra cotización de la misma fecha para este recurso".into(),
+        }
+    }
+}
+
 /// Lo que ofrece un renglón para un recurso.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Offer {
@@ -647,6 +675,8 @@ pub struct Offer {
     pub in_project: Option<Decimal>,
     /// Hay una más nueva del mismo proveedor que también cuenta.
     pub superseded: bool,
+    /// Cuenta, pero no se elige sola.
+    pub doubt: Option<Doubt>,
 }
 
 impl Offer {
@@ -688,8 +718,11 @@ pub struct CompareRow {
     /// Por proveedor, la mejor primero: las que cuentan de menor a mayor y luego las
     /// demás, de la más nueva a la más vieja.
     pub offers: Vec<Offer>,
-    /// Renglones con el precio más bajo. Más de uno es un empate.
+    /// Renglones con el precio más bajo. Más de uno es un empate. Vacío si alguno de
+    /// ellos tiene una duda: entonces están en `to_decide`.
     pub lowest: Vec<u64>,
+    /// Los del precio más bajo, si no se puede señalar sin que decida el usuario (RN‑40b).
+    pub to_decide: Vec<u64>,
     /// Las ofertas están en monedas distintas (RN‑39).
     pub mixed: bool,
 }
@@ -706,6 +739,20 @@ pub struct Comparison {
     /// Proveedores con alguna oferta, por nombre.
     pub suppliers: Vec<u64>,
     pub rows: Vec<CompareRow>,
+}
+
+/// Lo que hace dudar de una oferta que cuenta, entre las demás del mismo recurso. Las
+/// anuladas no están aquí: anular la que sobra quita la duda.
+fn doubt(o: &Offer, offers: &[Offer]) -> Option<Doubt> {
+    let others = || offers.iter().filter(|x| x.supplier == o.supplier && x.line != o.line);
+    if !o.counts() {
+        return None;
+    }
+    let newer = others().filter(|x| x.date > o.date).max_by_key(|x| (x.date, x.line));
+    match newer.and_then(|x| Some((x.date, x.why_not()?))) {
+        Some((date, why)) => Some(Doubt::Newer(date, why)),
+        None => others().any(|x| x.date == o.date).then_some(Doubt::SameDay),
+    }
 }
 
 /// Compara lo que cotizó cada proveedor para esos recursos. Los que no tienen ninguna
@@ -732,6 +779,7 @@ pub fn compare(doc: &ProjectDocument, ids: &[ResourceId], today: NaiveDate) -> C
             state,
             in_project,
             superseded: false,
+            doubt: None,
         });
     }
     let mut suppliers = BTreeSet::new();
@@ -750,14 +798,23 @@ pub fn compare(doc: &ProjectDocument, ids: &[ResourceId], today: NaiveDate) -> C
                 o.superseded = o.is_live() && last.get(&o.supplier).is_some_and(|d| *d > o.date);
                 suppliers.insert(o.supplier);
             }
+            let doubts: Vec<_> = offers.iter().map(|o| doubt(o, &offers)).collect();
+            for (o, d) in offers.iter_mut().zip(doubts) {
+                o.doubt = d;
+            }
             offers.sort_by(|a, b| {
                 let key = |o: &Offer| (!o.counts(), o.counts().then_some(o.in_project).flatten());
                 key(a).cmp(&key(b)).then(b.date.cmp(&a.date)).then(b.line.cmp(&a.line))
             });
             let min = offers.iter().filter(|o| o.counts()).filter_map(|o| o.in_project).min();
-            let lowest = offers.iter().filter(|o| o.counts() && o.in_project == min).map(|o| o.line).collect();
+            let best = || offers.iter().filter(|o| o.counts() && o.in_project == min);
+            let sure = best().all(|o| o.doubt.is_none());
+            let (lowest, to_decide) = match best().map(|o| o.line).collect() {
+                lines if sure => (lines, Vec::new()),
+                lines => (Vec::new(), lines),
+            };
             let live: BTreeSet<_> = offers.iter().filter(|o| o.counts()).map(|o| o.currency.key()).collect();
-            CompareRow { resource: r.id, current: base_today(doc, r), offers, lowest, mixed: live.len() > 1 }
+            CompareRow { resource: r.id, current: base_today(doc, r), offers, lowest, to_decide, mixed: live.len() > 1 }
         })
         .collect();
     let mut suppliers: Vec<u64> = suppliers.into_iter().collect();

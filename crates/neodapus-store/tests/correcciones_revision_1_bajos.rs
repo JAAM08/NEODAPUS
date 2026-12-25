@@ -137,7 +137,7 @@ fn an_expired_quote_does_not_replace_the_current_one() {
     let x = Quote { valid_until: Some(f(25)), ..o.c().quotes.get(new).unwrap().clone() };
     o.haz(Command::SetQuote { quote: Box::new(x), keep_amounts: false }).unwrap();
     let row = compare(o.s.doc(), &[r], hoy()).rows.remove(0);
-    assert_eq!(row.lowest, vec![o.renglon1(old)]);
+    assert_eq!((row.lowest, row.to_decide), (vec![], vec![o.renglon1(old)]), "sigue a la vista, pero no se elige sola");
     let of = |q| row.offers.iter().find(|x| x.quote == q).unwrap();
     assert!(!of(old).superseded && of(old).counts());
     assert_eq!((of(new).superseded, of(new).why_not()), (false, Some("vencida")));
@@ -222,4 +222,82 @@ fn a_net_price_that_does_not_match_is_noticed() {
     let l = o.c().quote_lines.get(o.renglon1(q)).unwrap().clone();
     assert_eq!(l.net_price, Some(Money(d("1000"))));
     assert_eq!(line_state(&QuoteLine { net_price: Some(Money(d("999"))), ..l }), LineState::Mismatch);
+}
+
+// ------------------------------------------------ Q‑07 y Q‑08: decide el usuario (RN‑40b)
+
+/// Una cotización más nueva que no cuenta, por lo que sea, no deja que la anterior gane
+/// sola. Se dice por qué, y se puede elegir y aplicar a mano.
+#[test]
+fn an_older_quote_never_wins_alone_if_the_newer_one_does_not_count() {
+    for why in ["vencida", "incompleta: falta la tasa de IVA", "precio en cero", "su fecha todavía no llega"] {
+        let mut o = Obra::nueva(false);
+        let r = o.recurso("A", "m", Some("9"), None);
+        let (p, z) = (o.proveedor("P"), o.proveedor("Z"));
+        let old = o.cotiza(p, f(1), NAT, vec![renglon(r, "8", "m", "1", None)]);
+        o.cotiza(z, f(2), NAT, vec![renglon(r, "8.50", "m", "1", None)]);
+        let mut l = renglon(r, if why == "precio en cero" { "0" } else { "12" }, "m", "1", None);
+        if why.starts_with("incompleta") {
+            l.tax_mode = TaxMode::Included;
+        }
+        let date = if why.starts_with("su fecha") { hoy() + chrono::Days::new(1) } else { f(20) };
+        let new = o.cotiza(p, date, NAT, vec![l]);
+        if why == "vencida" {
+            let x = Quote { valid_until: Some(f(25)), ..o.c().quotes.get(new).unwrap().clone() };
+            o.haz(Command::SetQuote { quote: Box::new(x), keep_amounts: false }).unwrap();
+        }
+        let line = o.renglon1(old);
+        let row = compare(o.s.doc(), &[r], hoy()).rows.remove(0);
+        assert_eq!((&row.lowest, &row.to_decide), (&vec![], &vec![line]), "{why}");
+        let offer = row.offers.iter().find(|x| x.line == line).unwrap();
+        assert!(offer.counts(), "{why}: se sigue mostrando");
+        assert_eq!(offer.doubt, Some(Doubt::Newer(date, why)));
+        assert!(row.offers.iter().filter(|x| x.line != line).all(|x| x.doubt.is_none()), "{why}: solo ella");
+        // A mano sí.
+        o.aplica(line, None).unwrap();
+        assert_eq!(o.precio(r).0, Some(d("8")), "{why}");
+        // Anular la que no sirve quita la duda.
+        o.haz(Command::VoidQuote { id: new }).unwrap();
+        let row = compare(o.s.doc(), &[r], hoy()).rows.remove(0);
+        assert_eq!((row.lowest, row.to_decide), (vec![line], vec![]), "{why}: anulada");
+    }
+}
+
+/// Si la que tiene la duda no es la más baja, la más baja de otro proveedor se señala igual.
+#[test]
+fn a_doubt_in_a_dearer_offer_does_not_stop_the_lowest() {
+    let mut o = Obra::nueva(false);
+    let r = o.recurso("A", "m", Some("9"), None);
+    let (p, z) = (o.proveedor("P"), o.proveedor("Z"));
+    for price in ["8", "9"] {
+        o.cotiza(p, f(5), NAT, vec![renglon(r, price, "m", "1", None)]);
+    }
+    let low = o.cotiza(z, f(2), NAT, vec![renglon(r, "7", "m", "1", None)]);
+    let row = compare(o.s.doc(), &[r], hoy()).rows.remove(0);
+    assert_eq!((row.lowest, row.to_decide), (vec![o.renglon1(low)], vec![]));
+    // Con el mismo precio que una con duda, tampoco se señala sola.
+    o.cotiza(z, f(3), NAT, vec![renglon(r, "8", "m", "1", None)]);
+    let row = compare(o.s.doc(), &[r], hoy()).rows.remove(0);
+    assert_eq!((row.lowest.len(), row.to_decide.len()), (0, 2));
+}
+
+/// Dos del mismo proveedor y la misma fecha: se marcan las dos y no se elige ninguna.
+#[test]
+fn two_quotes_of_the_same_day_are_both_marked_and_none_is_chosen() {
+    let mut o = Obra::nueva(false);
+    let r = o.recurso("A", "m", Some("9"), None);
+    let p = o.proveedor("P");
+    let wrong = o.cotiza(p, f(5), NAT, vec![renglon(r, "0.90", "m", "1", None)]);
+    let right = o.cotiza(p, f(5), NAT, vec![renglon(r, "9.10", "m", "1", None)]);
+    let row = compare(o.s.doc(), &[r], hoy()).rows.remove(0);
+    assert!(row.offers.iter().all(|x| x.counts() && x.doubt == Some(Doubt::SameDay)));
+    assert_eq!((row.offers.len(), row.lowest, row.to_decide), (2, vec![], vec![o.renglon1(wrong)]));
+    // A mano, la que el usuario diga.
+    o.aplica(o.renglon1(right), None).unwrap();
+    assert_eq!(o.precio(r).0, Some(d("9.10")));
+    // Una más nueva que sí cuenta sustituye a las dos y ya no hay duda.
+    let last = o.cotiza(p, f(9), NAT, vec![renglon(r, "9.50", "m", "1", None)]);
+    let row = compare(o.s.doc(), &[r], hoy()).rows.remove(0);
+    assert_eq!((row.lowest, row.to_decide), (vec![o.renglon1(last)], vec![]));
+    assert!(row.offers.iter().all(|x| x.doubt.is_none()));
 }

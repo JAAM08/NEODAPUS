@@ -7,7 +7,7 @@ Este documento define **todas** las pantallas de M1, aunque la mayoría se
 implemente en etapas posteriores (ver `ROADMAP_M1.md`). Cada pantalla indica su
 etapa con una insignia `[M1.x]`. Las capturas reales de lo ya construido están
 en `docs/capturas/`: salen del programa, con la obra de demostración o de la prueba de uso, y
-sus datos son ficticios. Hasta la 87 son de M1.2.4 y de la 88 a la 96, de M1.2.5, salvo la 39, 40, 41, 44, 45, 46, 47, 52, 58
+sus datos son ficticios. Hasta la 87 son de M1.2.4 y de la 88 a la 97, de M1.2.5, salvo la 39, 40, 41, 44, 45, 46, 47, 52, 58
 y 59, que se conservan como quedaron en las entregas ya cerradas que las citan. Las de
 `docs/capturas/prueba-de-uso` son de M1.1 a M1.2.3.
 
@@ -1030,6 +1030,11 @@ Entran todos los precios o ninguno. Un Ctrl+Z los regresa.
 
 Un renglón por recurso y una columna por proveedor, sin IVA y en la misma unidad. El precio más bajo va en verde y
 un empate se dice. Abajo está de dónde sale cada precio. Se elige y luego se aplica con la misma vista previa.
+
+Si la cotización más nueva de un proveedor venció o está incompleta, la anterior se ve con un aviso. Si hay dos del
+mismo proveedor y del mismo día, se marcan las dos. «Elegir los más bajos» no toma esos precios: se eligen a mano.
+
+![Dos del mismo día](capturas/97_comparativo_con_aviso.png)
 
 ![Comparativo](capturas/91_comparativo_de_cotizaciones.png)
 

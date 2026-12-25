@@ -17,7 +17,7 @@ use super::*;
 use crate::state::ListPlace;
 use crate::views::purchasing::Dialog;
 
-pub(super) const STEPS: [(&str, Setup, Setup); 26] = [
+pub(super) const STEPS: [(&str, Setup, Setup); 28] = [
     ("u192_proveedor_con_el_teclado", supplier_add, supplier_add_check),
     ("u193_proveedor_repetido_y_rfc", supplier_wrong, supplier_wrong_check),
     ("u194_cotizacion_lo_que_falta", quote_missing, quote_missing_check),
@@ -42,8 +42,10 @@ pub(super) const STEPS: [(&str, Setup, Setup); 26] = [
     ("u213_panel_cotizaciones_y_aplicar", panel_quotes, panel_quotes_check),
     ("u214_lista_por_proveedor", list_supplier, list_supplier_check),
     ("u215_sin_precio_reciente", old_prices, old_prices_check),
-    ("u216_compras_a_1366x768", small, small_check),
-    ("u217_diez_mil_renglones", many, many_check),
+    ("u216_dos_cotizaciones_del_mismo_dia", same_day, same_day_check),
+    ("u217_compras_a_1366x768", small, small_check),
+    ("u218_diez_mil_renglones", many, many_check),
+    ("u219_deshacer_dice_lo_que_se_queda", undo_kept, undo_kept_check),
 ];
 
 static PRICES: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -727,6 +729,76 @@ fn old_prices_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
     check(c, "Precio reciente: Intro cierra el cuadro y la barra dice el filtro", closed);
 }
 
+/// Una cotización de un renglón, sin IVA y en la unidad del recurso.
+fn one_line(
+    supplier: u64,
+    date: chrono::NaiveDate,
+    folio: &str,
+    resource: neodapus_domain::ResourceId,
+    price: i64,
+    unit: &str,
+) -> Command {
+    let quote = Quote {
+        id: 0,
+        supplier,
+        date,
+        valid_until: None,
+        folio: folio.into(),
+        currency: CostPart::National,
+        default_tax_mode: TaxMode::Without,
+        default_tax_rate: None,
+        voided: false,
+        notes: String::new(),
+    };
+    let line = neodapus_domain::QuoteLine {
+        id: 0,
+        quote: 0,
+        resource,
+        sort_index: 0,
+        supplier_description: String::new(),
+        quoted_unit: unit.into(),
+        original_price: Money(Decimal::from(price)),
+        tax_mode: TaxMode::Without,
+        tax_rate: None,
+        unit_factor: Decimal::ONE,
+        net_price: None,
+        comparable_price: None,
+    };
+    Command::AddQuote { quote: Box::new(quote), lines: vec![line] }
+}
+
+/// Otra del mismo proveedor y del mismo día, con un precio mal capturado: ninguna de las
+/// dos se elige sola.
+fn same_day(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    let first = quote(app, "EB-1 bis").map(|q| (q.supplier, q.date));
+    if let (Some((supplier, date)), Some(id)) = (first, material(app, "MAT-007").map(|r| r.id)) {
+        app.execute(one_line(supplier, date, "EB-2", id, 1, "m"));
+    }
+    app.views.purchasing.comparison.ids = None;
+    app.dispatch(ctx, Action::OpenView(ViewId::QuoteComparison));
+    idle(app, 5);
+    app.injected.push_back(Injected::Call(|app, _| app.views.purchasing.comparison.picks.clear()));
+    click(app, "comparativo.mas_bajos");
+    app.injected.push_back(Injected::Call(|app, _| {
+        let said = app.log.last().is_some_and(|m| m.text.contains("sin elegir"));
+        let id = material(app, "MAT-007").map(|r| r.id);
+        let picks = &mut app.views.purchasing.comparison.picks;
+        // Los otros dos no tienen duda y sí se eligen.
+        note(said && picks.len() == 2 && id.is_some_and(|id| !picks.contains_key(&id)));
+        picks.clear();
+    }));
+    click(app, "comparativo.renglon.MAT-007");
+    click(app, "comparativo.elegir.1");
+}
+
+fn same_day_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "Comparativo: dos del mismo proveedor y del mismo día no se eligen solas, y se dice", noted());
+    let picks = &app.views.purchasing.comparison.picks;
+    let mine = material(app, "MAT-007").is_some_and(|r| picks.contains_key(&r.id));
+    check(c, "Comparativo: a mano se elige la que el usuario diga", mine && picks.len() == 1);
+    app.views.purchasing.comparison.picks.clear();
+}
+
 fn small(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
     low_screen(ctx);
     app.prefs.show_context = true;
@@ -850,4 +922,39 @@ fn many_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
     let (moved, builds) = (p.suppliers.selected.is_some() && p.quotes.selected.is_some(), p.comparison.builds);
     check(c, "Con 10 000 renglones las flechas recorren las tres listas", moved && p.comparison.active.is_some());
     check(c, "Con 10 000 renglones el comparativo se calcula una vez y no en cada cuadro", builds == 1);
+}
+
+/// Un precio aplicado y guardado después de cambiar la unidad ya no se quita con Ctrl+Z:
+/// la barra de estado tiene que decirlo, no solo «Deshacer».
+fn undo_kept(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    let today = chrono::Local::now().date_naive();
+    let (at, code) = (chrono::Utc::now(), "MAT-001");
+    let Some(id) = material(app, code).map(|r| r.id) else { return note(false) };
+    let unit = catalog(app).and_then(|c| {
+        neodapus_app::resources::set_cell(c, id, neodapus_app::resources::CellField::Unit, "saco", at, today).ok()?
+    });
+    let supplier = catalog(app).and_then(|c| c.suppliers.all().first().map(|s| s.id));
+    let (Some(unit), Some(supplier)) = (unit, supplier) else { return note(false) };
+    let done = app.try_execute(unit).and_then(|_| app.try_execute(one_line(supplier, today, "S-1", id, 210, "saco")));
+    let Some(line) = done.ok().and_then(|e| Some(catalog(app)?.lines_of(e.quote?).first()?.id)) else {
+        return note(false);
+    };
+    let Some(doc) = app.session.as_ref().map(|s| s.doc()) else { return note(false) };
+    let rows = neodapus_app::quotes::preview_apply(doc, &[(line, None)], today);
+    let items = rows.iter().filter_map(|r| r.item(true)).collect();
+    let applied = app.try_execute(Command::ApplyQuotes { items, today, at }).is_ok();
+    note(applied && price(app, code).and_then(|p| p.national) == Some(Money(Decimal::from(210))));
+    app.dispatch(ctx, Action::OpenView(ListPlace::Catalog(ResourceKind::Material).view()));
+    app.dispatch(ctx, Action::Save);
+    idle(app, 5);
+    undo_once(app);
+}
+
+fn undo_kept_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    let kept = price(app, "MAT-001").and_then(|p| p.national) == Some(Money(Decimal::from(210)));
+    let said = app.log.last().is_some_and(|m| {
+        m.level == neodapus_app::MessageLevel::Warning && m.text.contains("conserva su precio de hoy")
+    });
+    check(c, "Deshacer: si un precio guardado se queda, la barra de estado lo dice", noted() && kept && said);
+    app.dispatch(ctx, Action::Save);
 }

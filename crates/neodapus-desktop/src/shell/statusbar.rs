@@ -122,7 +122,7 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
                     }
                     if let Some((text, color)) = &last {
                         let r = ui.add(egui::Label::new(RichText::new(text).color(*color).size(11.0)).truncate().sense(egui::Sense::click()));
-                        if r.on_hover_text("Clic para ver todos los mensajes").clicked() {
+                        if r.on_hover_text(format!("{text}\nClic para ver todos los mensajes")).clicked() {
                             show_messages = true;
                         }
                     }

@@ -147,12 +147,20 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
             mark(ui.ctx(), format!("comparativo.{key}"), r.rect);
             r.clicked() && on
         };
-        let tip = "Elige el precio más bajo de cada recurso. Un empate se deja para que usted decida";
+        let tip = "Elige el precio más bajo de cada recurso. Los empates y los que tienen un aviso los decide usted";
         if button(ui, Icon::Check, "mas_bajos", "Elegir los más bajos", !rows.is_empty(), tip) {
             for r in &rows {
                 if let [one] = r.lowest[..] {
                     st.picks.insert(r.resource, one);
                 }
+            }
+            let left = |r: &&&neodapus_app::quotes::CompareRow| {
+                (r.lowest.len() > 1 || !r.to_decide.is_empty()) && !st.picks.contains_key(&r.resource)
+            };
+            let left = rows.iter().filter(left).count();
+            if left > 0 {
+                let text = count(left, "recurso queda", "recursos quedan");
+                app.log.warn(format!("{text} sin elegir: los empates y los avisos los decide usted."));
             }
         }
         if button(ui, Icon::Close, "ninguno", "Quitar lo elegido", !st.picks.is_empty(), "No elegir ninguno") {
@@ -329,17 +337,21 @@ fn offer(
             }
             ui.add(egui::Label::new(t).truncate());
         });
+        let note = if o.doubt.is_some() { pal.warn } else { pal.text_muted };
         let mut under = o.date.format("%d/%m/%Y").to_string();
         if lowest {
             under += if tie { " · empate" } else { " · el más bajo" };
         } else if let Some(why) = o.why_not() {
             under = format!("{under} · {why}");
+        } else if let Some(d) = &o.doubt {
+            // La fecha se lee abajo; aquí importa que se alcance a leer el aviso.
+            under = d.short();
         }
         if o.currency == neodapus_domain::CostPart::Foreign {
             under += &format!(" · en {}", code_of(doc, o.currency));
         }
-        let r = ui.add(egui::Label::new(RichText::new(&under).small().color(pal.text_muted)).truncate());
-        r.on_hover_text(under);
+        let r = ui.add(egui::Label::new(RichText::new(&under).small().color(note)).truncate());
+        r.on_hover_text(o.doubt.map_or(under, |d| d.text()));
     });
 }
 
@@ -369,6 +381,10 @@ fn detail(
                 "{} empatan con el precio más bajo: elija uno.",
                 count(x.lowest.len(), "cotización", "cotizaciones")
             );
+            ui.label(RichText::new(text).small().color(pal.warn));
+        }
+        if !x.to_decide.is_empty() {
+            let text = "El precio más bajo tiene un aviso: revíselo y elija usted. Si una cotización sobra, anúlela.";
             ui.label(RichText::new(text).small().color(pal.warn));
         }
         offers(ui, doc, x, chosen, pal, "comparativo.elegir", pick);
@@ -417,7 +433,13 @@ pub fn offers(
             if let Some(why) = o.why_not() {
                 how = format!("{how}. No cuenta: {}", capitalized(why).trim_end_matches('.').to_lowercase());
             }
-            ui.add(egui::Label::new(RichText::new(how).small().color(pal.text_muted)));
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 1.0;
+                if let Some(d) = &o.doubt {
+                    ui.label(RichText::new(d.text()).small().color(pal.warn));
+                }
+                ui.add(egui::Label::new(RichText::new(how).small().color(pal.text_muted)));
+            });
             ui.end_row();
         }
     });

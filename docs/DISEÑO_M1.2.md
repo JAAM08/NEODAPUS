@@ -37,7 +37,7 @@
 | 2.14 | 24/12/2026 | Correcciones de la auditoría de M1.2.4 (bitácora D‑127 a D‑135): reglas del pegado de recursos (RN‑07a a RN‑07e), qué enseñan «distinto de» y «no contiene» (§7.2), y qué pasa al abrir una obra con las columnas dañadas (§8.5). Ninguna regla de costos cambia |
 | 2.15 | 25/12/2026 | Decisiones del plan de M1.2.5 (bitácora D‑137) y lo que se precisó al construir cotizaciones (D‑138). Aplicar pregunta qué pasa con la otra parte del costo y, si se quita, queda vacía (RN‑41, antes «en cero»). Lo aplicado no cambia (RN‑42a) y la unidad de un recurso cotizado tampoco (RN‑42b). Qué cuenta para el precio más bajo (RN‑40a). Los archivos siguen en obra 8 y biblioteca 3 |
 | 2.16 | 25/12/2026 | Corrección de la revisión aparte de M1.2.5 (bitácora D‑140). RN‑42b dice qué pasa al deshacer si la unidad o la moneda se quedan, y qué se hace con lo que ya no corresponde. Ninguna regla aprobada cambia. Los archivos siguen en obra 8 y biblioteca 3 |
-| 2.17 | 25/12/2026 | Lo que se precisó al terminar M1.2.5 (bitácora D‑141 a D‑143): qué enseña cada registro del historial (§7.3), y en qué listas hay proveedor y cómo se pide «sin precio reciente» (§7.2). Ninguna regla cambia. Los archivos siguen en obra 8 y biblioteca 3 |
+| 2.17 | 25/12/2026 | Lo que se precisó al terminar M1.2.5 (bitácora D‑141 a D‑145): qué enseña cada registro del historial (§7.3), y en qué listas hay proveedor y cómo se pide «sin precio reciente» (§7.2). Decisión de Antonio: con una cotización más nueva que no cuenta, o dos del mismo día, el más bajo lo elige el usuario (RN‑40b, D‑144). Los archivos siguen en obra 8 y biblioteca 3 |
 
 ## Índice
 
@@ -1185,6 +1185,10 @@ Todas [P] salvo marca distinta. Las que vienen de un dictamen llevan [A].
   de fecha futura, las incompletas ni las de precio cero; se ven con el motivo.
   Un empate se dice y no se decide solo. Ver el comparativo no elige ni aplica
   nada (revisión 2.15, D‑138).
+- **RN‑40b** El precio más bajo **no se señala ni se elige solo** cuando es de una
+  cotización con duda: el mismo proveedor tiene una más nueva que no cuenta, o
+  tiene otra de la misma fecha para ese recurso. Se ve con su aviso y la elige
+  el usuario; anular la que sobra quita la duda [P] (revisión 2.17, D‑144).
 - **RN‑41** **Aplicar como vigente** pone el precio comparable en la parte del
   costo de la moneda de la cotización (`C_N` o `C_E`) con la fecha de la
   cotización. Si el recurso ya tiene costo en la otra moneda, la vista previa

@@ -306,8 +306,7 @@ impl NeoApp {
         let Some(result) = self.session.as_mut().map(|s| s.undo_with(&codes)) else { return };
         match result {
             Ok((label, effect)) => {
-                self.after_change(&effect);
-                self.log.info(format!("Deshacer: {label}"));
+                self.after_step("Deshacer", &label, &effect);
             }
             Err(AppError::Domain(e @ DomainError::CodeTaken { .. })) => {
                 let message = e.to_string();
@@ -317,6 +316,16 @@ impl NeoApp {
             }
             Err(e @ AppError::NothingToUndo) => self.log.info(e.to_string()),
             Err(e) => self.log.error(format!("Deshacer: {e}")),
+        }
+    }
+
+    /// Después de deshacer o rehacer. La barra de estado enseña el último mensaje, así que
+    /// lo que no pudo regresar se dice al final.
+    fn after_step(&mut self, what: &str, label: &str, effect: &Effect) {
+        self.log.info(format!("{what}: {label}"));
+        self.after_change(effect);
+        if effect.notices.len() > 1 {
+            self.log.warn(format!("{what} dejó {} avisos: vea Mensajes", effect.notices.len()));
         }
     }
 
@@ -704,8 +713,7 @@ impl NeoApp {
                 let r = self.session.as_mut().map(Session::redo);
                 match r {
                     Some(Ok((label, effect))) => {
-                        self.after_change(&effect);
-                        self.log.info(format!("Rehacer: {label}"));
+                        self.after_step("Rehacer", &label, &effect);
                     }
                     Some(Err(e)) => self.log.info(e.to_string()),
                     None => {}
