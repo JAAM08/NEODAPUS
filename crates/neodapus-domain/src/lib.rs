@@ -41,7 +41,7 @@ pub use catalog::{
 };
 pub use columns::{
     MIN_RESOURCE_COLUMN, ResourceColumn, ResourceColumnSpec, ResourceColumns, ResourceList, check_columns,
-    compound_sign,
+    compound_sign, with_new_columns,
 };
 pub use currency::{
     CostFormulaSet, CostPart, Currency, CurrencyRole, CurrencySet, initial_currency_code, is_currency_code,

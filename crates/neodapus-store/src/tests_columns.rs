@@ -75,7 +75,7 @@ fn columns_are_kept_when_saving_closing_and_opening() {
     let back = Session::open(&SqliteStore, &path).unwrap();
     assert_eq!(back.doc(), s.doc());
     assert_eq!(back.doc().resource_columns.of(MATERIALS), arranged(MATERIALS));
-    assert_eq!(back.doc().resource_columns.of(ResourceList::Kind(ResourceKind::Tool)).len(), 19);
+    assert_eq!(back.doc().resource_columns.of(ResourceList::Kind(ResourceKind::Tool)).len(), 20);
     assert_eq!(back.totals().direct_cost, costs, "el costo directo no se mueve");
     check_file(&path, s.doc());
 
@@ -244,4 +244,35 @@ fn another_sessions_columns_and_families_are_not_overwritten() {
         assert_eq!(std::fs::read(&path).unwrap(), bytes, "el archivo no cambia");
         assert_eq!((a.doc(), a.is_dirty()), (&kept, true), "lo propio sigue en la sesión");
     }
+}
+
+/// Una obra que acomodó sus columnas en M1.2.4 no trae la del proveedor: abre sin aviso,
+/// con su acomodo de siempre y la columna nueva oculta al final. Que falte otra sigue
+/// siendo un daño.
+#[test]
+fn columns_arranged_before_the_supplier_column_stay_as_they_were() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("m124.neodapus");
+    let mut doc = neodapus_app::demo::demo_document();
+    doc.resource_columns.set(MATERIALS, arranged(MATERIALS)).unwrap();
+    SqliteStore.save(&path, &doc).unwrap();
+    external(&path).execute_batch("DELETE FROM resource_column WHERE key = 'proveedor'").unwrap();
+    let bytes = std::fs::read(&path).unwrap();
+    let mut s = Session::open(&SqliteStore, &path).unwrap();
+    assert!(s.notices().is_empty() && !s.is_dirty(), "{:?}", s.notices());
+    let mut expected = arranged(MATERIALS);
+    expected.retain(|c| c.column != ResourceColumn::Supplier);
+    let got = s.doc().resource_columns.of(MATERIALS);
+    assert_eq!(got[..got.len() - 1], expected);
+    let last = ResourceColumnSpec { column: ResourceColumn::Supplier, visible: false, width: None };
+    assert_eq!(got.last(), Some(&last));
+    assert_eq!(std::fs::read(&path).unwrap(), bytes, "abrir no escribe");
+    // Guardar otra cosa no choca con lo que leyó, y mostrar la columna se conserva.
+    let mut columns = got.clone();
+    columns.last_mut().unwrap().visible = true;
+    s.execute(Command::SetResourceColumns { list: MATERIALS, columns: columns.clone() }).unwrap();
+    s.save(&SqliteStore).unwrap();
+    assert_eq!(SqliteStore.load(&path).unwrap().resource_columns.of(MATERIALS), columns);
+    external(&path).execute_batch("DELETE FROM resource_column WHERE key IN ('proveedor', 'unidad')").unwrap();
+    assert!(SqliteStore.load(&path).unwrap_err().0.contains("falta la columna «Unidad»"));
 }

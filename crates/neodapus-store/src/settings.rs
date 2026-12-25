@@ -9,7 +9,7 @@ use neodapus_app::StoreFailure;
 use neodapus_domain::{
     BudgetVersion, ColumnKey, ColumnSpec, CustomField, CustomFieldKind, Division, FieldId, ImageFormat, LevelStyle,
     Logo, ProjectInfo, ResourceColumn, ResourceColumnSpec, ResourceColumns, ResourceList, RoundingPolicy,
-    RoundingStrategy, SheetSettings, VERSION_DATE_FORMAT, VersionId, VersionKind, VersionList,
+    RoundingStrategy, SheetSettings, VERSION_DATE_FORMAT, VersionId, VersionKind, VersionList, with_new_columns,
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
@@ -291,6 +291,7 @@ pub fn read_resource_columns(conn: &Connection) -> Result<ResourceColumns, Store
     }
     let mut out = ResourceColumns::default();
     for (list, columns) in lists {
+        let columns = with_new_columns(list, columns);
         out.set(list, columns).map_err(|e| StoreFailure(format!("columnas de {}: {e}", list.label())))?;
     }
     Ok(out)

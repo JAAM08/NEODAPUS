@@ -21,8 +21,8 @@ use crate::command::Command;
 use crate::filters::CellValue;
 use crate::paste_columns::{
     CompoundMark, Heading, Layout, Order, Signal, amount_with_currency, currency_columns, is_currency_heading,
-    is_number, layout, mentioned, odd_rows, only_currency, read_compound, read_heading, signals, speaks_of_money,
-    stray_title, titles, words_of,
+    is_number, is_supplier_heading, layout, mentioned, odd_rows, only_currency, read_compound, read_heading, signals,
+    speaks_of_money, stray_title, titles, words_of,
 };
 pub use crate::paste_columns::{Doubt, Start, Target};
 use crate::resource_list::cell_value;
@@ -365,7 +365,9 @@ impl Setup {
                     self.columns.push(Target::Unset);
                     continue;
                 }
-                if data {
+                if data && is_supplier_heading(&title) {
+                    self.notes.push(format!("{name} no se usa: pegar no cambia el proveedor"));
+                } else if data {
                     self.notes.push(format!("{name} no se reconoce y no se usa"));
                 }
                 self.columns.push(Target::Ignore);
@@ -431,6 +433,15 @@ impl Setup {
         }
         if !asked.is_empty() {
             notes.push("Si copia con encabezados, esta pregunta no hace falta".into());
+        }
+        // Empezando en la clave, lo que cae en el proveedor tampoco se usa, y se dice.
+        let supplier = |c: C| self.visible.iter().position(|v| *v == c);
+        if let (Start::Code, Some(code), Some(own)) = (begin, supplier(C::Code), supplier(C::Supplier))
+            && let Some(i) = own.checked_sub(code)
+            && columns.get(i) == Some(&Target::Ignore)
+            && order.rows.iter().any(|(_, r)| r.get(i).is_some_and(|c| !c.is_empty()))
+        {
+            notes.push("La columna «Proveedor» no se usa: pegar no cambia el proveedor".into());
         }
         let at = self.clicked.and_then(|c| self.visible.iter().position(|v| *v == c));
         for (i, t) in columns.iter().enumerate() {

@@ -6,7 +6,10 @@ use std::rc::Rc;
 
 use egui::{Align, Layout, Rect, RichText, Sense, vec2};
 use egui_extras::{Column, TableBuilder};
-use neodapus_app::resource_list::{FamilyFilter, GroupBy, ListQuery, ListRow, ListView, StatusFilter, family_names};
+use neodapus_app::resource_list::{
+    FamilyFilter, GroupBy, ListQuery, ListRow, ListView, OldPrices, StatusFilter, SupplierFilter, family_names,
+    supplier_name,
+};
 use neodapus_app::resources::CellField;
 use neodapus_app::{Command, ProjectDocument};
 use neodapus_calc::CostTable;
@@ -81,6 +84,7 @@ fn column_help(list: ResourceList, c: C) -> &'static str {
         }
         C::FinalCost => "Costo base con sus fórmulas de costo",
         C::PriceDate => "De cuándo es el costo capturado",
+        C::Supplier => "El de la ficha del recurso",
         C::Date => "De creación o actualización del recurso",
         C::Index(_) => "Se usa en las fórmulas de costo",
         _ => "",
@@ -243,6 +247,8 @@ fn filters_bar(
             combo(ui, "subfamilia", &mut q.family, &shown, &options);
         }
     }
+    supplier_filter(ui, doc, q);
+    old_prices_filter(ui, pal, q);
     let options = StatusFilter::ALL.map(|s| (s, s.label().to_string()));
     let shown = q.status.label();
     combo(ui, "estado", &mut q.status, shown, &options);
@@ -258,6 +264,81 @@ fn filters_bar(
     if r.clicked() {
         queue.push(Action::FilterResources(None));
     }
+}
+
+/// Los proveedores de la obra. Si no hay ninguno, no ocupa lugar en la barra.
+fn supplier_filter(ui: &mut egui::Ui, doc: &ProjectDocument, q: &mut ListQuery) {
+    let all = &doc.catalog.suppliers;
+    // Un proveedor que ya no existe no se queda filtrando.
+    if matches!(q.supplier, SupplierFilter::One(id) if all.get(id).is_none()) {
+        q.supplier = SupplierFilter::All;
+    }
+    if all.all().is_empty() && q.supplier == SupplierFilter::All {
+        return;
+    }
+    let mut options = vec![
+        (SupplierFilter::All, "Todos los proveedores".to_string()),
+        (SupplierFilter::None, "Sin proveedor".into()),
+    ];
+    let mut names: Vec<_> = all.all().iter().collect();
+    names.sort_by(|a, b| neodapus_domain::text::natural_cmp(&a.name, &b.name));
+    options.extend(names.iter().map(|s| {
+        let name = if s.active { s.name.clone() } else { format!("{} (inactivo)", s.name) };
+        (SupplierFilter::One(s.id), name)
+    }));
+    let shown = options.iter().find(|(o, _)| *o == q.supplier).map_or("", |(_, l)| l).to_string();
+    combo(ui, "proveedor", &mut q.supplier, &shown, &options);
+}
+
+/// «Sin precio reciente» (§6.4): se escribe de cuántos días y la lista cambia al escribirlo.
+fn old_prices_filter(ui: &mut egui::Ui, pal: &Palette, q: &mut ListQuery) {
+    let today = crate::dialogs::resource::today();
+    // La medianoche no deja la lista con la fecha de ayer.
+    if let Some(o) = &mut q.old_prices {
+        o.today = today;
+    }
+    let (text, fill) = match q.old_prices {
+        Some(o) => (o.label(), Some(pal.accent_soft)),
+        None => ("Precio reciente…".to_string(), None),
+    };
+    let button = egui::Button::new(text);
+    let r = ui.add(fill.into_iter().fold(button, |b, c| b.fill(c)));
+    mark(ui.ctx(), "lista.precio_viejo", r.rect);
+    let key = ui.scope_id().with("precio_viejo");
+    let close = egui::PopupCloseBehavior::CloseOnClickOutside;
+    let popup = egui::Popup::menu(&r).close_behavior(close).show(|ui| {
+        ui.set_min_width(300.0);
+        // Lo que se está escribiendo; al abrir, los días con que se filtra.
+        let kept: Option<String> = ui.data(|d| d.get_temp(key));
+        let opening = kept.is_none();
+        let mut days = kept.unwrap_or_else(|| q.old_prices.map_or(String::new(), |o| o.days.to_string()));
+        ui.horizontal(|ui| {
+            ui.label("Precio de más de");
+            let edit = ui.add(egui::TextEdit::singleline(&mut days).desired_width(56.0));
+            mark(ui.ctx(), "lista.precio_viejo.dias", edit.rect);
+            if opening {
+                edit.request_focus();
+            }
+            ui.label("días");
+        });
+        match OldPrices::read(&days, today) {
+            Ok(o) => q.old_prices = o,
+            Err(e) => {
+                ui.colored_label(pal.error, e);
+            }
+        }
+        let hint = "Los recursos sin precio salen aparte. Vacío, no filtra.";
+        ui.label(RichText::new(hint).small().color(pal.text_muted));
+        let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
+        ui.data_mut(|d| d.insert_temp(key, days));
+        if enter {
+            ui.close();
+        }
+    });
+    if popup.is_none() {
+        ui.data_mut(|d| d.remove_temp::<String>(key));
+    }
+    r.on_hover_text("Para ver los recursos cuyo precio ya tiene muchos días, y los que no tienen");
 }
 
 /// Área de agrupar (manual, págs. 66 y 67): se arrastra ahí el título de una columna, se
@@ -687,6 +768,7 @@ fn cell(
         C::Kind => text(ui, r.kind.label()),
         C::Family => text(ui, family_names(&doc.catalog, r.family).0),
         C::Subfamily => text(ui, family_names(&doc.catalog, r.family).1),
+        C::Supplier => text(ui, supplier_name(&doc.catalog, r.supplier)),
         C::Date | C::PriceDate => {
             let d = if c == C::Date { r.date } else { r.cost_date() };
             text(ui, &d.map(|d| d.format("%d/%m/%Y").to_string()).unwrap_or_default());
@@ -732,7 +814,10 @@ fn overlay(
                 let icon = if *collapsed { Icon::ChevronRight } else { Icon::ChevronDown };
                 icons::paint(&painter, at, icon, pal.text_muted);
                 let font = egui::FontId::proportional(12.5);
-                let name = format!("{}: {label}", by.label());
+                let name = match by {
+                    GroupBy::OldPrices => label.clone(),
+                    _ => format!("{}: {label}", by.label()),
+                };
                 let p = egui::pos2(x + 16.0, y);
                 let r = painter.text(p, egui::Align2::LEFT_CENTER, name, font.clone(), pal.text);
                 let n = format!("· {count} {}", if *count == 1 { "recurso" } else { "recursos" });
@@ -908,6 +993,7 @@ pub fn shown_text(doc: &ProjectDocument, costs: &CostTable, r: &Resource, c: C) 
         C::Kind => r.kind.label().to_string(),
         C::Family => family_names(&doc.catalog, r.family).0.to_string(),
         C::Subfamily => family_names(&doc.catalog, r.family).1.to_string(),
+        C::Supplier => supplier_name(&doc.catalog, r.supplier).to_string(),
         C::Date => date(r.date),
         C::PriceDate => date(r.cost_date()),
         C::Index(n) => r.indices.get(usize::from(n) - 1).copied().flatten().map(|v| v.to_string()).unwrap_or_default(),

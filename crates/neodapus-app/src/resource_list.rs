@@ -69,6 +69,61 @@ impl FamilyFilter {
     }
 }
 
+/// De qué proveedor se ven los recursos: el de su ficha.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum SupplierFilter {
+    #[default]
+    All,
+    /// Los que no tienen proveedor.
+    None,
+    One(u64),
+}
+
+impl SupplierFilter {
+    pub fn accepts(self, supplier: Option<u64>) -> bool {
+        match self {
+            Self::All => true,
+            Self::None => supplier.is_none(),
+            Self::One(id) => supplier == Some(id),
+        }
+    }
+}
+
+/// «Sin precio reciente» (§6.4): los precios de más de `days` días el día `today`. Los
+/// recursos sin precio también se ven, aparte: no se sabe de cuándo son.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OldPrices {
+    pub days: u32,
+    pub today: NaiveDate,
+}
+
+impl OldPrices {
+    /// `true` si el precio tiene más días; `None` si no hay precio. Uno con fecha de
+    /// mañana es reciente.
+    pub fn is_old(self, date: Option<NaiveDate>) -> Option<bool> {
+        date.map(|d| (self.today - d).num_days() > i64::from(self.days))
+    }
+
+    /// Lee los días que se escriben. Vacío quita el filtro.
+    pub fn read(text: &str, today: NaiveDate) -> Result<Option<Self>, String> {
+        let text = text.trim();
+        if text.is_empty() {
+            return Ok(None);
+        }
+        match text.parse::<u32>() {
+            Ok(days) if days <= MAX_DAYS => Ok(Some(Self { days, today })),
+            _ => Err(format!("Escriba los días con un número entero, de 0 a {MAX_DAYS}")),
+        }
+    }
+
+    pub fn label(self) -> String {
+        format!("Precio de más de {} {}", self.days, if self.days == 1 { "día" } else { "días" })
+    }
+}
+
+/// Cien años.
+const MAX_DAYS: u32 = 36_500;
+
 /// Búsqueda en la vista (manual, pág. 66): en todas las columnas de texto o en una, y al
 /// inicio o en cualquier lugar.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -78,22 +133,29 @@ pub struct ViewSearch {
     pub at_start: bool,
 }
 
-/// Por qué se agrupa (manual, págs. 66 y 67). Por proveedor llega en M1.2.5.
+/// Por qué se agrupa (manual, págs. 66 y 67).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum GroupBy {
     Kind,
     Family,
     Subfamily,
+    Supplier,
+    /// Aparta los que no tienen precio al buscar precios viejos. No se elige: va con ese
+    /// filtro.
+    OldPrices,
 }
 
 impl GroupBy {
-    pub const ALL: [GroupBy; 3] = [Self::Kind, Self::Family, Self::Subfamily];
+    /// Por lo que se puede agrupar.
+    pub const ALL: [GroupBy; 4] = [Self::Kind, Self::Family, Self::Subfamily, Self::Supplier];
 
     pub fn column(self) -> ResourceColumn {
         match self {
             Self::Kind => ResourceColumn::Kind,
             Self::Family => ResourceColumn::Family,
             Self::Subfamily => ResourceColumn::Subfamily,
+            Self::Supplier => ResourceColumn::Supplier,
+            Self::OldPrices => ResourceColumn::PriceDate,
         }
     }
     pub fn from_column(c: ResourceColumn) -> Option<Self> {
@@ -116,6 +178,9 @@ pub struct ListQuery {
     /// Naturaleza (solo en listas con varias).
     pub kind: Option<ResourceKind>,
     pub family: FamilyFilter,
+    pub supplier: SupplierFilter,
+    /// Solo los que no tienen un precio reciente.
+    pub old_prices: Option<OldPrices>,
     pub filters: Vec<ListFilter>,
     /// `true` si basta con cumplir uno de los filtros por columna (O).
     pub any: bool,
@@ -133,6 +198,8 @@ impl Default for ListQuery {
             status: StatusFilter::All,
             kind: None,
             family: FamilyFilter::All,
+            supplier: SupplierFilter::All,
+            old_prices: None,
             filters: Vec::new(),
             any: false,
             sort: vec![(ResourceColumn::Code, true)],
@@ -155,6 +222,8 @@ impl ListQuery {
             || self.status != StatusFilter::All
             || self.kind.is_some()
             || self.family != FamilyFilter::All
+            || self.supplier != SupplierFilter::All
+            || self.old_prices.is_some()
             || !self.filters.is_empty()
     }
 
@@ -164,6 +233,8 @@ impl ListQuery {
         self.status = StatusFilter::All;
         self.kind = None;
         self.family = FamilyFilter::All;
+        self.supplier = SupplierFilter::All;
+        self.old_prices = None;
         self.filters.clear();
         self.any = false;
     }
@@ -223,9 +294,15 @@ pub fn cell_value(catalog: &Catalog, costs: &CostTable, r: &Resource, column: Re
         ResourceColumn::BaseCost => number(derived(false).map(|m| m.0)),
         ResourceColumn::FinalCost => number(derived(true).map(|m| m.0)),
         ResourceColumn::PriceDate => date(r.cost_date()),
+        ResourceColumn::Supplier => text(supplier_name(catalog, r.supplier)),
         ResourceColumn::Date => date(r.date),
         ResourceColumn::Index(n) => number(r.indices.get(usize::from(n).wrapping_sub(1)).copied().flatten()),
     }
+}
+
+/// Nombre del proveedor de un recurso; vacío si no tiene.
+pub fn supplier_name(catalog: &Catalog, id: Option<u64>) -> &str {
+    id.and_then(|id| catalog.suppliers.get(id)).map_or("", |s| &s.name)
 }
 
 /// Nombre de la familia y de la subfamilia de un recurso; vacíos si no tiene.
@@ -253,7 +330,8 @@ fn search_accepts(catalog: &Catalog, costs: &CostTable, r: &Resource, s: &ViewSe
         return if s.at_start { starts(&shown) } else { fold(&shown).contains(&fold(wanted)) };
     }
     let (family, subfamily) = family_names(catalog, r.family);
-    let fields = [&r.code, &r.user_code, &r.description, &r.unit, family, subfamily];
+    let supplier = supplier_name(catalog, r.supplier);
+    let fields = [&r.code, &r.user_code, &r.description, &r.unit, family, subfamily, supplier];
     if s.at_start { fields.iter().any(|t| starts(t)) } else { matches(wanted, &fields.join(" ")) }
 }
 
@@ -299,7 +377,7 @@ pub fn sort(catalog: &Catalog, costs: &CostTable, v: &mut [&Resource], by: &[(Re
 }
 
 /// Nombre del grupo de un recurso y si es de los que no tienen el dato.
-fn group_of(catalog: &Catalog, r: &Resource, by: GroupBy, with_family: bool) -> (bool, String) {
+fn group_of(catalog: &Catalog, q: &ListQuery, r: &Resource, by: GroupBy, with_family: bool) -> (bool, String) {
     let (family, sub) = family_names(catalog, r.family);
     match by {
         GroupBy::Kind => (false, r.kind.catalog_label().to_string()),
@@ -309,6 +387,16 @@ fn group_of(catalog: &Catalog, r: &Resource, by: GroupBy, with_family: bool) -> 
         // Si no se agrupa también por familia, se dice de cuál es: puede haber dos iguales.
         GroupBy::Subfamily if with_family => (false, sub.to_string()),
         GroupBy::Subfamily => (false, format!("{family} › {sub}")),
+        GroupBy::Supplier => match supplier_name(catalog, r.supplier) {
+            "" => (true, "Sin proveedor".into()),
+            name => (false, name.to_string()),
+        },
+        GroupBy::OldPrices => match q.old_prices.and_then(|o| o.is_old(r.cost_date()).map(|old| (o, old))) {
+            Some((o, true)) => (false, o.label()),
+            // El que se está editando se queda a la vista aunque ya tenga precio.
+            Some((_, false)) => (false, "Precio reciente".into()),
+            None => (true, "Sin precio".into()),
+        },
     }
 }
 
@@ -331,13 +419,17 @@ pub fn build(
         q.status.accepts(r.status)
             && q.kind.is_none_or(|k| r.kind == k)
             && q.family.accepts(catalog, r.family)
+            && q.supplier.accepts(r.supplier)
+            && q.old_prices.is_none_or(|o| o.is_old(r.cost_date()) != Some(false))
             && search_accepts(catalog, costs, r, &q.search)
             && (q.filters.is_empty() || if q.any { q.filters.iter().any(one) } else { q.filters.iter().all(one) })
     };
     let mut v: Vec<&Resource> = items.into_iter().filter(|r| Some(r.id) == keep || passes(r)).collect();
     sort(catalog, costs, &mut v, &q.sort);
     let mut out = ListView { matching: v.len(), total, ..ListView::default() };
-    let group: Vec<GroupBy> = q.group.iter().copied().filter(|g| g.applies_to(list)).collect();
+    // Los que no tienen precio, siempre aparte de los que lo tienen viejo.
+    let mut group: Vec<GroupBy> = q.old_prices.map(|_| GroupBy::OldPrices).into_iter().collect();
+    group.extend(q.group.iter().copied().filter(|g| g.applies_to(list)));
     push_groups(catalog, q, &group, 0, "", v, &mut out);
     out
 }
@@ -360,7 +452,7 @@ fn push_groups(
     // Se ordenan por nombre; las naturalezas, en su orden de siempre; lo que no tiene, al final.
     let mut groups: BTreeMap<(bool, Option<ResourceKind>, NaturalText), Vec<&Resource>> = BTreeMap::new();
     for r in items {
-        let (missing, name) = group_of(catalog, r, *by, with_family);
+        let (missing, name) = group_of(catalog, q, r, *by, with_family);
         let kind = (*by == GroupBy::Kind).then_some(r.kind);
         groups.entry((missing, kind, NaturalText(name))).or_default().push(r);
     }

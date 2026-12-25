@@ -5,9 +5,10 @@ use std::sync::Mutex;
 
 use egui::{Key, Modifiers};
 use neodapus_app::quotes::exact_money;
+use neodapus_app::resource_list::ListRow;
 use neodapus_app::{Command, ProjectStore, ViewId};
 use neodapus_domain::{
-    CapturedPrice, CostPart, Money, PriceChange, Quote, Resource, ResourceKind, ResourceStatus, TaxMode,
+    CapturedPrice, CostPart, Money, PriceChange, Quote, Resource, ResourceColumn, ResourceKind, ResourceStatus, TaxMode,
 };
 use rust_decimal::Decimal;
 
@@ -16,7 +17,7 @@ use super::*;
 use crate::state::ListPlace;
 use crate::views::purchasing::Dialog;
 
-pub(super) const STEPS: [(&str, Setup, Setup); 23] = [
+pub(super) const STEPS: [(&str, Setup, Setup); 25] = [
     ("u192_proveedor_con_el_teclado", supplier_add, supplier_add_check),
     ("u193_proveedor_repetido_y_rfc", supplier_wrong, supplier_wrong_check),
     ("u194_cotizacion_lo_que_falta", quote_missing, quote_missing_check),
@@ -38,8 +39,10 @@ pub(super) const STEPS: [(&str, Setup, Setup); 23] = [
     ("u210_historial_nota_desde_el_panel", history_note, history_note_check),
     ("u211_historial_desde_la_ficha", history_form, history_form_check),
     ("u212_panel_cotizaciones_y_aplicar", panel_quotes, panel_quotes_check),
-    ("u213_compras_a_1366x768", small, small_check),
-    ("u214_diez_mil_renglones", many, many_check),
+    ("u213_lista_por_proveedor", list_supplier, list_supplier_check),
+    ("u214_sin_precio_reciente", old_prices, old_prices_check),
+    ("u215_compras_a_1366x768", small, small_check),
+    ("u216_diez_mil_renglones", many, many_check),
 ];
 
 static PRICES: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -562,6 +565,123 @@ fn panel_quotes_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
     check(c, "Panel: una cotización anulada no sale", !crate::script::was_drawn(ctx, "panel.cotizado.1"));
 }
 
+const MATERIALS: ListPlace = ListPlace::Catalog(ResourceKind::Material);
+
+/// Los materiales a la vista, con su título de grupo, y si el proveedor y el precio de cada
+/// uno son los que dice ese título.
+fn listed(app: &mut NeoApp) -> Vec<(String, neodapus_domain::ResourceId)> {
+    let Some(session) = app.session.as_ref() else { return Vec::new() };
+    let view = app.views.lists.get_mut(&MATERIALS).expect("lista").view(session, MATERIALS.list());
+    let mut title = String::new();
+    let mut out = Vec::new();
+    for r in &view.rows {
+        match r {
+            ListRow::Group { label, .. } => title = label.clone(),
+            ListRow::Item(id) => out.push((title.clone(), *id)),
+        }
+    }
+    out
+}
+
+fn list_supplier(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    app.dispatch(ctx, Action::OpenView(MATERIALS.view()));
+    idle(app, 5);
+    // La columna se enciende y se agrupa por ella; el filtro deja un solo proveedor.
+    app.injected.push_back(Injected::Call(|app, _| {
+        let session = app.session.as_mut().expect("obra");
+        let mut columns = session.doc().resource_columns.of(MATERIALS.list());
+        for c in columns.iter_mut().filter(|c| c.column == ResourceColumn::Supplier) {
+            c.visible = true;
+        }
+        session.execute(Command::SetResourceColumns { list: MATERIALS.list(), columns }).expect("columnas");
+    }));
+    idle(app, 5);
+    click(app, "agrupar.elegir");
+    click(app, "agrupar.proveedor");
+    app.injected.push_back(Injected::Call(|app, _| {
+        let rows = listed(app);
+        let all = catalog(app).expect("obra");
+        let own = |id| {
+            let r: &Resource = all.resources.get(id).expect("material");
+            r.supplier.and_then(|s| all.suppliers.get(s)).map_or("Sin proveedor", |s| s.name.as_str())
+        };
+        let right = rows.iter().all(|(title, id)| title == own(*id));
+        note(right && rows.len() == all.resources.of_kind(ResourceKind::Material).count() && rows.len() > 5);
+    }));
+    click(app, "lista.proveedor");
+    // El segundo de la lista son los que no tienen; el proveedor de MAT-008 va por nombre.
+    app.injected.push_back(Injected::Call(|app, _| {
+        let mut names: Vec<&str> = catalog(app).expect("obra").suppliers.all().iter().map(|s| &*s.name).collect();
+        names.sort_by(|a, b| neodapus_domain::text::natural_cmp(a, b));
+        let at = names.iter().position(|n| *n == "Pinturas del Centro").expect("proveedor");
+        click(app, &format!("lista.proveedor.{}", at + 2));
+        idle(app, 5);
+    }));
+    idle(app, 8);
+}
+
+fn list_supplier_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    check(c, "Materiales: agrupados por proveedor, cada uno bajo el suyo y al final los que no tienen", noted());
+    let one = listed(app);
+    let id = material(app, "MAT-008").map(|r| r.id);
+    check(c, "Materiales: el filtro deja solo los de ese proveedor", one.len() == 1 && Some(one[0].1) == id);
+    let head = crate::script::last_rect(ctx, "encabezado.proveedor").is_some();
+    check(c, "Materiales: la columna Proveedor se ve al encenderla", head);
+}
+
+fn old_prices(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    click(app, "lista.quitar_filtros");
+    click(app, "grupo.proveedor.quitar");
+    // Un precio de hace mucho y uno sin precio, para que la lista tenga de los dos.
+    app.injected.push_back(Injected::Call(|app, _| {
+        let mut r = material(app, "MAT-005").expect("MAT-005").clone();
+        let date = chrono::NaiveDate::from_ymd_opt(2020, 1, 15).expect("fecha");
+        r.price = Some(CapturedPrice { national: Some(Money(Decimal::from(77))), foreign: None, date });
+        let (at, origin) = (chrono::Utc::now(), PriceChange::Captured);
+        app.execute(Command::SetResource { resource: Box::new(r), at, origin });
+    }));
+    click(app, "lista.precio_viejo");
+    idle(app, 3);
+    type_here(app, "abc");
+    app.injected.push_back(Injected::Call(|app, _| {
+        note(app.views.lists[&MATERIALS].query.old_prices.is_none());
+    }));
+    for _ in 0..3 {
+        push(app, key(Key::Backspace, Modifiers::NONE));
+    }
+    type_here(app, "30");
+    enter(app);
+}
+
+fn old_prices_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    check(c, "Precio reciente: un texto que no es un número no filtra", noted());
+    let today = crate::dialogs::resource::today();
+    let rows = listed(app);
+    let all = catalog(app).expect("obra");
+    let mut expected: Vec<(String, neodapus_domain::ResourceId)> = Vec::new();
+    for r in all.resources.of_kind(ResourceKind::Material) {
+        match r.price {
+            None => expected.push(("Sin precio".into(), r.id)),
+            Some(p) if p.date + chrono::Days::new(30) < today => {
+                expected.push(("Precio de más de 30 días".into(), r.id));
+            }
+            Some(_) => {}
+        }
+    }
+    let sorted = |mut v: Vec<(String, neodapus_domain::ResourceId)>| {
+        v.sort();
+        v
+    };
+    let old = rows.iter().any(|(t, id)| t.starts_with("Precio") && Some(*id) == material(app, "MAT-005").map(|r| r.id));
+    check(
+        c,
+        "Precio reciente: se ven los de más de 30 días y, aparte, los que no tienen",
+        sorted(rows) == sorted(expected) && old,
+    );
+    let closed = !egui::Popup::is_any_open(ctx);
+    check(c, "Precio reciente: Intro cierra el cuadro y la barra dice el filtro", closed);
+}
+
 fn small(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
     low_screen(ctx);
     app.prefs.show_context = true;
@@ -577,6 +697,15 @@ fn small(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
         app.dispatch(ctx, Action::OpenView(ViewId::Quotes));
     }));
     idle(app, 5);
+    // La lista de materiales, con sus filtros en la barra.
+    app.injected.push_back(Injected::Call(|app, ctx| app.dispatch(ctx, Action::OpenView(MATERIALS.view()))));
+    idle(app, 5);
+    app.injected.push_back(Injected::Call(|app, ctx| {
+        let bar = ["lista.proveedor", "lista.precio_viejo", "lista.por_columna", "lista.quitar_filtros"];
+        note(noted() && fits(ctx, &bar) && fits(ctx, &["agrupar.elegir"]));
+        app.dispatch(ctx, Action::OpenView(ViewId::Quotes));
+    }));
+    idle(app, 5);
     click(app, "cotizaciones.renglon.Eléctrica del Bajío.EB-1 bis");
     click(app, "cotizaciones.copiar");
     click(app, "cotizacion.aceptar");
@@ -584,7 +713,7 @@ fn small(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
 }
 
 fn small_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
-    check(c, "A 1366 × 768 los proveedores y el comparativo enseñan sus botones y sus datos", noted());
+    check(c, "A 1366 × 768 los proveedores y el comparativo y la lista enseñan sus botones y sus datos", noted());
     let ok = fits(ctx, &["renglones.agregar", "renglones.precio.0", "renglones.descripcion.2", "renglones.aceptar"]);
     check(c, "A 1366 × 768 la captura de renglones cabe con sus botones", ok);
     app.views.purchasing.dialog = None;

@@ -415,6 +415,11 @@ pub(crate) fn is_currency_heading(text: &str) -> bool {
         || ["moneda de precio", "currency", "moneda costo", "moneda precio"].contains(&name.as_str())
 }
 
+/// El título de la columna del proveedor: pegar no lo cambia y se dice (D‑140).
+pub(crate) fn is_supplier_heading(text: &str) -> bool {
+    words_of(text).join(" ") == fold(C::Supplier.label())
+}
+
 /// Lee un encabezado con nombres exactos: el de la columna, su título corto y los comunes
 /// en una hoja. `None` si no se reconoce.
 pub fn read_heading(text: &str, set: &CurrencySet) -> Option<Heading> {
@@ -427,7 +432,9 @@ pub fn read_heading(text: &str, set: &CurrencySet) -> Option<Heading> {
     let sure = |target| Some(Heading::sure(target));
     let plain = |t: &str| fold(t).replace('.', "");
     let known = C::ALL.into_iter().find(|c| plain(c.label()) == name || plain(c.title()) == name);
-    if let Some(c) = known.filter(|c| !matches!(c, C::NationalCost | C::ForeignCost)) {
+    // «Proveedor» no cuenta como encabezado conocido: también se escribe arriba de la tabla,
+    // con el nombre de la empresa. Pegar no lo usa ([`is_supplier_heading`]).
+    if let Some(c) = known.filter(|c| !matches!(c, C::NationalCost | C::ForeignCost | C::Supplier)) {
         return sure(Target::of_column(ResourceList::All, c));
     }
     match name.as_str() {

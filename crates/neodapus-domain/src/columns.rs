@@ -36,12 +36,15 @@ pub enum ResourceColumn {
     PriceDate,
     /// Fecha del recurso.
     Date,
+    /// Proveedor de la ficha del recurso (H‑16). Va después de las fechas: entre las dos
+    /// separaría columnas que se pegan juntas.
+    Supplier,
     /// Índice 1 a 6 (A‑01).
     Index(u8),
 }
 
 impl ResourceColumn {
-    pub const ALL: [ResourceColumn; 21] = [
+    pub const ALL: [ResourceColumn; 22] = [
         Self::Status,
         Self::Compound,
         Self::Code,
@@ -57,6 +60,7 @@ impl ResourceColumn {
         Self::FinalCost,
         Self::PriceDate,
         Self::Date,
+        Self::Supplier,
         Self::Index(1),
         Self::Index(2),
         Self::Index(3),
@@ -82,6 +86,7 @@ impl ResourceColumn {
             Self::BaseCost => "Costo base",
             Self::FinalCost => "Costo final",
             Self::PriceDate => "Fecha del precio",
+            Self::Supplier => "Proveedor",
             Self::Date => "Fecha",
             Self::Index(1) => "Índice 1",
             Self::Index(2) => "Índice 2",
@@ -118,6 +123,7 @@ impl ResourceColumn {
             Self::BaseCost => "costo_base",
             Self::FinalCost => "costo_final",
             Self::PriceDate => "fecha_precio",
+            Self::Supplier => "proveedor",
             Self::Date => "fecha",
             Self::Index(1) => "indice1",
             Self::Index(2) => "indice2",
@@ -148,6 +154,7 @@ impl ResourceColumn {
             Self::Unit => 56,
             Self::Kind => 96,
             Self::Family | Self::Subfamily => 104,
+            Self::Supplier => 150,
             Self::NationalCost | Self::ForeignCost => 124,
             Self::BaseCost | Self::FinalCost => 110,
             Self::PriceDate => 108,
@@ -166,8 +173,10 @@ impl ResourceColumn {
         }
     }
 
+    /// El proveedor empieza oculto: a la vista correría de lugar las columnas de quien ya
+    /// pega renglones sin encabezado (bitácora D‑140).
     fn starts_visible(self) -> bool {
-        !matches!(self, Self::UserCode | Self::Index(_))
+        !matches!(self, Self::UserCode | Self::Supplier | Self::Index(_))
     }
 }
 
@@ -252,6 +261,16 @@ impl ResourceColumns {
         }
         Ok(old)
     }
+}
+
+/// Las columnas guardadas antes de que existiera la del proveedor (M1.2.4), con ella al
+/// final y oculta. Lo demás que falte sigue siendo un daño y se avisa.
+pub fn with_new_columns(list: ResourceList, mut columns: Vec<ResourceColumnSpec>) -> Vec<ResourceColumnSpec> {
+    let column = ResourceColumn::Supplier;
+    if column.applies_to(list) && columns.iter().all(|c| c.column != column) {
+        columns.push(ResourceColumnSpec { column, visible: false, width: None });
+    }
+    columns
 }
 
 /// Comprueba las columnas de una lista: cada una, una vez; la clave y la descripción, a
