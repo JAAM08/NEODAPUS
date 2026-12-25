@@ -376,7 +376,7 @@ fn applying_leaves_a_record_that_explains_the_price() {
     let p = x.price.as_ref().unwrap();
     assert_eq!((p.base_cost.0, p.final_cost.clone().unwrap().0), (dec!(10), dec!(11)));
     assert_eq!((x.snapshot.formula_national.as_str(), x.snapshot.factor_national), ("costo * 1.1", dec!(1)));
-    for part in ["sin IVA", "Eléctrica", "20/12/2026", "F-1", "$1,160.00 por caja", "16 %", "1 caja trae 100 m"] {
+    for part in ["sin IVA", "Eléctrica", "20/12/2026", "F-1", "$1,160.00 MXN por caja", "16 %", "1 caja trae 100 m"] {
         assert!(x.note.contains(part), "«{part}» en la nota: {}", x.note);
     }
     // Lo demás no se movió: ni el gemelo con la misma descripción ni las cotizaciones.

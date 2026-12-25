@@ -1,13 +1,13 @@
 # Diseño de interfaz y experiencia de usuario: M1 (Presupuesto programable)
 
-Versión del documento: M1.2.4, cerrada · 25 de diciembre de 2026 · producto NEODAPUS (antes neoøpus).
+Versión del documento: M1.2.5, en revisión · 25 de diciembre de 2026 · producto NEODAPUS (antes neoøpus).
 Primera versión: M1.0, 18 de diciembre de 2026.
 
 Este documento define **todas** las pantallas de M1, aunque la mayoría se
 implemente en etapas posteriores (ver `ROADMAP_M1.md`). Cada pantalla indica su
 etapa con una insignia `[M1.x]`. Las capturas reales de lo ya construido están
 en `docs/capturas/`: salen del programa, con la obra de demostración o de la prueba de uso, y
-sus datos son ficticios. Son de lo que hay en `main` (`aaa1398`), salvo la 39, 40, 41, 44, 45, 46, 47, 52, 58
+sus datos son ficticios. Hasta la 87 son de M1.2.4 y de la 88 a la 96, de M1.2.5, salvo la 39, 40, 41, 44, 45, 46, 47, 52, 58
 y 59, que se conservan como quedaron en las entregas ya cerradas que las citan. Las de
 `docs/capturas/prueba-de-uso` son de M1.1 a M1.2.3.
 
@@ -462,7 +462,7 @@ entre conceptos semejantes.
 > El plan original de esta sección, de M1.0. **Lo construido hasta hoy está en §18 y §19.** Donde
 > difieren, vale lo construido y `DISEÑO_M1.2.md`.
 
-### 7.1 Vista de catálogo (los 8 tipos) [M1.0 a M1.2.4 ✓; precios y proveedores, M1.2.5]
+### 7.1 Vista de catálogo (los 8 tipos) [M1.0 a M1.2.4 ✓; precios y proveedores, M1.2.5 ✓]
 ```
 ┌ Materiales [M1.2] [Filtrar por clave, descripción, unidad o familia] ─── Consulta… ┐
 │ Clave (asc.) │ Descripción                      │Unidad│ Familia     │    Costo │ Fecha     │
@@ -638,7 +638,7 @@ definir con Antonio.
 
 ## 12. Atajos de teclado
 
-Vigentes en `main`. Los de los catálogos están en §18 y §19; la lista completa del programa se abre con F1.
+Vigentes en `main`. Los de los catálogos están en §18 y §19, y los de cotizaciones en §20; la lista completa del programa se abre con F1.
 
 | Atajo | Acción |
 |-------|--------|
@@ -987,3 +987,80 @@ Pasar a otro renglón o a otra fórmula con algo escrito pregunta: aplicar, desc
 | Ordenar por varias columnas | Mayús+clic en el encabezado |
 
 Capturas 60 a 80 en `docs/capturas`.
+
+## 20. Lo que agregó M1.2.5 (en revisión)
+
+Proveedores, cotizaciones y comparativo están en Insumos, en el explorador, y en el grupo Compras de la
+cinta. Todos los datos de las capturas son ficticios.
+
+### 20.1 Proveedores
+
+Una lista con su ficha: nombre, RFC, ciudad y contacto. Dice cuántas cotizaciones tiene cada uno, la última y
+en cuántos recursos está asignado. No hay dos con el mismo nombre. Uno en uso se desactiva; uno libre se elimina.
+Desde la ficha de un recurso también se agrega.
+
+![Proveedores](capturas/88_proveedores.png)
+
+### 20.2 Cotizaciones
+
+Arriba las cotizaciones y abajo los renglones de la elegida. Cada una lleva proveedor, fecha, vigencia, folio,
+moneda y si sus precios incluyen IVA. El IVA empieza sin marcar: hay que decirlo.
+
+En los renglones se escribe el precio como viene en la cotización. Si se vende por caja, rollo o tramo, se dice
+cuánto trae: «1 caja trae 100 m». A la derecha se ve en cuánto queda, sin IVA y por la unidad del recurso.
+
+![Renglones de una cotización](capturas/89_renglones_de_una_cotizacion.png)
+
+Lo que falta se dice en el renglón, y así no se compara ni se aplica. Una tasa como 0.16 se pregunta. Lo ya
+aplicado se ve, pero no se cambia: se anula la cotización y se captura otra a partir de una copia.
+
+![Cotizaciones a 1366 × 768](capturas/96_cotizaciones_1366x768.png)
+
+### 20.3 Aplicar precios
+
+Antes de tocar el catálogo se ve, por recurso, el precio de hoy y el que queda. Si el recurso ya tiene costo en
+la otra moneda, pregunta si esa parte se queda o se quita. Pide aceptar aparte lo dudoso: una cotización vencida,
+una más vieja que el precio de hoy, un precio en cero o uno diez veces mayor o menor.
+
+![Vista previa al aplicar](capturas/90_aplicar_precios_vista_previa.png)
+
+Entran todos los precios o ninguno. Un Ctrl+Z los regresa.
+
+### 20.4 Comparativo
+
+Un renglón por recurso y una columna por proveedor, sin IVA y en la misma unidad. El precio más bajo va en verde y
+un empate se dice. Abajo está de dónde sale cada precio. Se elige y luego se aplica con la misma vista previa.
+
+![Comparativo](capturas/91_comparativo_de_cotizaciones.png)
+
+### 20.5 Historial
+
+La pestaña Precios del panel enseña el historial del recurso elegido, y «Ver» abre un registro completo: tipo de
+cambio, fórmulas, índices y redondeo de ese día, y la cuenta repetida con ellos. Solo la nota se puede cambiar.
+
+![Un registro del historial](capturas/92_historial_un_registro.png)
+
+La pestaña Cotizaciones enseña lo que se ha cotizado de ese recurso y permite aplicarlo desde ahí.
+
+![Cotizaciones de un recurso](capturas/93_cotizaciones_en_el_panel.png)
+
+### 20.6 En las listas
+
+En Todos, Materiales, Equipo y Trabajos se filtra y se agrupa por proveedor. Su columna empieza oculta; se
+enseña desde Columnas.
+
+![Agrupado por proveedor](capturas/94_lista_agrupada_por_proveedor.png)
+
+En «Precio reciente…» se escribe de cuántos días. Quedan los recursos con un precio más viejo, y los que no
+tienen precio salen aparte.
+
+![Sin precio reciente](capturas/95_sin_precio_reciente.png)
+
+### 20.7 Atajos nuevos
+
+| Acción | Atajo |
+|---|---|
+| Pasar al dato siguiente de un renglón | Tab |
+| Pasar al precio del renglón de abajo | Intro |
+| Aceptar una ventana de cotizaciones | Ctrl+Intro |
+| Cerrar una lista abierta sin cerrar la ventana | Esc |

@@ -1,0 +1,105 @@
+# Entrega M1.2.5 · Historial de precios, proveedores y cotizaciones
+
+> **Estado: EN REVISIÓN.** Está construida y probada en Linux; falta la prueba de Antonio, y solo él la cierra. Diseño:
+> `DISEÑO_M1.2.md`, revisión 2.17, §10. Plan aprobado el 25/12/2026 (bitácora D-137). Decisiones: D-137 a D-143.
+>
+> Las páginas son las impresas del manual de OPUS. [D] lo dice el manual, [R] se deduce de él y [P] es
+> regla propia de NEODAPUS.
+
+## 1. Resultado
+
+- **Proveedores:** nombre, RFC, ciudad y contacto. Se agregan también desde la ficha de un recurso. Uno en uso se desactiva.
+- **Cotizaciones:** proveedor, fecha, vigencia, folio, moneda e IVA. Cada renglón guarda el precio como lo dio el
+  proveedor y dice en cuánto queda, sin IVA y por la unidad del recurso.
+- **Comparativo:** el mismo recurso con cada proveedor, y cuál es el más bajo.
+- **Aplicar:** pasa los precios elegidos al catálogo, con una vista previa. Un solo Ctrl+Z los regresa.
+- **Historial:** cada precio dice de qué cotización salió y con qué tipo de cambio, fórmulas e índices se calculó. Su
+  nota se puede cambiar.
+- **Listas:** se filtran y agrupan por proveedor, y se ven los precios de más de los días que se pidan.
+
+![Renglones de una cotización](capturas/89_renglones_de_una_cotizacion.png)
+![Comparativo](capturas/91_comparativo_de_cotizaciones.png)
+![Vista previa al aplicar](capturas/90_aplicar_precios_vista_previa.png)
+
+El formato de los archivos no cambia: obra 8 y biblioteca 3. La versión que se anota en ellos pasa a `0.1.0-m1.2.5`.
+
+## 2. Criterios de aceptación, prueba y resultado
+
+Salvo que diga otra cosa, las pruebas son de `crates/neodapus-store/tests`; las `u` son pasos de la prueba de uso, con
+ratón y teclado.
+
+| Criterio | Prueba | Resultado |
+|---|---|---|
+| Tres proveedores y diez recursos con unidades distintas, sin IVA, al 16 % y al 8 %: neto, comparable y mínimos al centavo | `three_suppliers_and_ten_resources_to_the_cent` | Pasa |
+| Un renglón con IVA y sin tasa queda incompleto: no se compara ni se aplica, y el programa no pone una tasa | `a_line_without_its_rate_is_never_used`; u194 | Pasa |
+| Aplicar deja un registro con los parámetros de ese momento y la nota | `applying_leaves_a_record_that_explains_the_price`; u212 | Pasa |
+| Deshacer antes de guardar quita el registro; después de guardar agrega uno `deshacer` | `applying_leaves_a_record_that_explains_the_price` y `redo_after_saving_still_says_where_the_price_came_from` | Pasa |
+| Una cotización aplicada no se elimina, se anula | `an_applied_line_and_its_quote_do_not_change` y `a_voided_quote_stays_as_it_was_and_keeps_its_prices`; u201 y u205 | Pasa |
+| Una sin renglones aplicados se elimina con sus renglones y adjuntos, completa | `an_unapplied_quote_is_removed_with_its_files_and_returns_whole`; `a_save_that_fails_halfway_leaves_quotes_and_prices_as_they_were` (`src/tests_quotes.rs`) | Pasa |
+| Un proveedor con cotizaciones o adjuntos se desactiva, no se elimina | `a_supplier_in_use_is_deactivated_and_a_free_one_removed`; u206 | Pasa |
+| Si el recurso ya tiene costo en la otra moneda, se pregunta; si se quita, queda vacío | `the_other_part_of_the_cost_is_asked_and_removed_empty`; u199 y u200 | Pasa |
+| Lo aplicado y la unidad de un recurso cotizado no cambian | `an_applied_line_and_its_quote_do_not_change` y `the_unit_of_a_quoted_resource_does_not_change`; u201 | Pasa |
+| El precio llega al recurso del renglón, aunque haya otro con la misma descripción | `the_price_reaches_the_resource_of_the_line` | Pasa |
+| Si algo cambió con la vista previa abierta, no se aplica nada | `a_preview_that_is_no_longer_true_applies_nothing` y `whatever_the_preview_showed_must_still_be_true_when_accepting` | Pasa |
+| Deshacer, rehacer, guardar y abrir en cualquier orden nunca se atora ni cambia lo que un precio quiere decir | `undoing_everything_after_saving_never_gets_stuck`; `significado.rs` y `significado_al_azar.rs` | Pasa |
+| Dos cálculos hechos aparte dan lo mismo | `thousands_of_random_lines_match_the_second_calculation`, 30 000 renglones | Pasa |
+| De cada registro se llega a su costo final con sus propios datos; solo cambia la nota (A-02) | `every_record_keeps_what_is_needed_to_reach_its_cost` y `only_the_note_of_a_record_changes_and_it_is_kept`; u211 y u212 | Pasa |
+| Dos precios que difieren en más decimales se ven distintos (F-09) | u211 y u212 | Pasa |
+| Con la lista de proveedores vacía, la ficha dice cómo agregar el primero (H-16) | u207 | Pasa |
+| Filtrar y agrupar por proveedor y por días del precio da lo mismo que una consulta aparte | `supplier_and_old_prices_match_a_separate_query`, 600 consultas al azar; u214 y u215 | Pasa |
+| Pegar no cambia el proveedor | `pasting_with_the_supplier_column_in_sight_never_changes_it` | Pasa |
+| Dos sesiones no pierden lo que capturó la otra | `two_sessions_with_quotes_do_not_lose_each_others_work` (`src/tests_quotes.rs`) | Pasa |
+| A 1366 × 768 las ventanas enseñan todos sus botones | u216 | Pasa |
+| Con 10 000 renglones la captura y el comparativo responden | u217 | Pasa |
+
+## 3. Contra el manual
+
+| Función | Qué dice el manual | Qué hace NEODAPUS |
+|---|---|---|
+| Proveedor de un material, pág. 72, y del equipo, pág. 78 | Son campos de la ficha | Igual [D], elegido de un catálogo [P] |
+| Agrupar una lista por una columna, págs. 66 y 67 | Con cualquier columna | Igual [D]. Que proveedor sea una de ellas es [P] |
+| Cotizaciones y comparativo | El manual de OPUS 16 no los trae en este módulo. El folleto de OPUS 27 los presenta en Compras (pág. 26) | Son [P], con las reglas RN‑34 a RN‑43 |
+| Historial de precios | No lo describe | Es [P] (RN‑18) |
+
+## 4. Diferencias con el diseño
+
+- **RN‑41 cambió con la aprobación del plan:** la otra parte del costo, si se quita, queda vacía y no en cero.
+- **El proveedor es columna solo donde existe:** Todos, Materiales, Equipo y Trabajos. Empieza oculta.
+- **«Precio reciente» no propone un número de días.** Lo escribe quien consulta.
+
+## 5. Verificación
+
+| Grupo | Resultado en el equipo de desarrollo, Linux |
+|---|---|
+| Formato y Clippy con `-D warnings` | Sin avisos |
+| Suite automática (`cargo test --workspace --locked`) | @SUITE@ |
+| Recorrido de la interfaz (`--screenshot`) | **87 de 87** |
+| Prueba de uso (`--prueba-de-uso`) | **437 de 437** |
+| Mini Súper | Cuadra al centavo |
+| Obras al azar que revisan que ningún precio cambie de unidad ni de moneda | @AZAR@ |
+| Errores puestos a propósito | @MUT@ |
+
+La corrida completa en Linux y Windows se hace en GitHub sobre el commit que se sube.
+
+### Revisión aparte
+
+Otra sesión, que no construyó, revisó la primera mitad y encontró 18 puntos, 4 de ellos críticos: al deshacer después
+de guardar, un precio podía quedar escrito en otra unidad o en otra moneda. Quedaron corregidos Q-01 a Q-06 y Q-09 a
+Q-18, cada uno con su prueba (D-140 y D-143). **Q-07 y Q-08 cambian una regla aprobada (RN‑40a) y esperan la decisión de
+Antonio:**
+
+| Id | Qué pasa hoy |
+|---|---|
+| Q-07 | Si la última cotización de un proveedor venció o está incompleta, cuenta la anterior que siga vigente |
+| Q-08 | Con dos cotizaciones del mismo proveedor y la misma fecha, cuentan las dos y puede ganar una capturada por error |
+
+## 6. Lo que queda pendiente
+
+| Quién | Qué |
+|---|---|
+| Antonio | Decidir Q-07 y Q-08 |
+| Antonio | Probar la entrega en Windows y cerrarla |
+| Antonio | La prueba de M1.2.4 con Excel abierto en Windows |
+
+Queda fuera, como dice el plan: agregar o abrir documentos adjuntos (M1.2.8), la biblioteca y F5 (M1.2.6), actualizar
+precios por porcentaje o desde Excel (M1.9), y pegar desde Excel los renglones de una cotización (sin etapa).

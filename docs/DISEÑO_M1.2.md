@@ -5,7 +5,7 @@
 > curso: M1.2.1 a M1.2.4 cerradas (`ROADMAP_M1.md`). Esquema vigente: obra 8 y
 > biblioteca 3 (§8.5).
 >
-> Revisión 2.16 (corrección de la revisión aparte de M1.2.5) · 25/12/2026. La 2.15 fue la de las decisiones de su plan. La 2.14 fue la de las correcciones de la auditoría de M1.2.4 y la 2.13, la de lo que se precisó al construirla. La 2.12 asignó dos detalles a su entrega. La 2.11 corrigió la cita de la clave única. La 2.10 fue de coherencia del documento. Ninguna
+> Revisión 2.17 (lo que se precisó al terminar M1.2.5) · 25/12/2026. La 2.16 fue la de la corrección de su revisión aparte. La 2.15 fue la de las decisiones de su plan. La 2.14 fue la de las correcciones de la auditoría de M1.2.4 y la 2.13, la de lo que se precisó al construirla. La 2.12 asignó dos detalles a su entrega. La 2.11 corrigió la cita de la clave única. La 2.10 fue de coherencia del documento. Ninguna
 > de esas tres cambia una regla. La 2.9 es la
 > de la protección del historial con todos los decimales y los pendientes con su etapa. La 2.8 definió los costos en 0.00 heredados de M1.1, Año y Ubicación actual, y
 > la ficha de matriz hasta M1.3. La 2.7 precisó que el mismo importe con otra fecha es
@@ -37,6 +37,7 @@
 | 2.14 | 24/12/2026 | Correcciones de la auditoría de M1.2.4 (bitácora D‑127 a D‑135): reglas del pegado de recursos (RN‑07a a RN‑07e), qué enseñan «distinto de» y «no contiene» (§7.2), y qué pasa al abrir una obra con las columnas dañadas (§8.5). Ninguna regla de costos cambia |
 | 2.15 | 25/12/2026 | Decisiones del plan de M1.2.5 (bitácora D‑137) y lo que se precisó al construir cotizaciones (D‑138). Aplicar pregunta qué pasa con la otra parte del costo y, si se quita, queda vacía (RN‑41, antes «en cero»). Lo aplicado no cambia (RN‑42a) y la unidad de un recurso cotizado tampoco (RN‑42b). Qué cuenta para el precio más bajo (RN‑40a). Los archivos siguen en obra 8 y biblioteca 3 |
 | 2.16 | 25/12/2026 | Corrección de la revisión aparte de M1.2.5 (bitácora D‑140). RN‑42b dice qué pasa al deshacer si la unidad o la moneda se quedan, y qué se hace con lo que ya no corresponde. Ninguna regla aprobada cambia. Los archivos siguen en obra 8 y biblioteca 3 |
+| 2.17 | 25/12/2026 | Lo que se precisó al terminar M1.2.5 (bitácora D‑141 a D‑143): qué enseña cada registro del historial (§7.3), y en qué listas hay proveedor y cómo se pide «sin precio reciente» (§7.2). Ninguna regla cambia. Los archivos siguen en obra 8 y biblioteca 3 |
 
 ## Índice
 
@@ -1637,8 +1638,10 @@ flowchart LR
   naturaleza o proveedor [D p. 66–70]; columnas configurables por catálogo;
   selección múltiple; edición en celda.
 - Las columnas, su orden y su ancho se guardan con la obra; el orden de los renglones, los
-  filtros y los grupos, no (D‑117 y D‑118). «Sin precio reciente», dibujado arriba, llega con
-  los precios en M1.2.5.
+  filtros y los grupos, no (D‑117 y D‑118). En «Precio reciente» se escribe
+  de cuántos días y quedan los recursos con un precio más viejo; los que no tienen precio salen aparte (D‑142).
+- El proveedor es columna, filtro y grupo en Todos, Materiales, Equipo y Trabajos. La columna empieza
+  oculta. Pegar no cambia el proveedor (D‑142).
 - «Distinto de» y «no contiene» enseñan también los recursos que no tienen el dato, en todas las
   columnas (decisión de Antonio, D‑128). «Está vacío» es sin capturar: un costo en cero no lo es.
 
@@ -1652,7 +1655,8 @@ Una sola ventana para agregar y modificar [D p. 62], con pestañas:
 2. **Precio**: datos capturados (`C_N`, `C_E`, fecha del precio), proveedor por omisión;
    partes convertidas, costo base y final calculados con su desglose (§6.5);
    historial (solo lectura, cada registro con la fotografía de sus parámetros y
-   sus resultados de ese momento; solo la nota se puede editar).
+   sus resultados de ese momento; solo la nota se puede editar). «Ver» abre el registro
+   completo y repite la cuenta con esos parámetros (D‑141).
 3. **Fórmulas e índices**: fórmula particular nacional y extranjera (vacía =
    usa la general, que se muestra), índices 1–3 y 4–6, prueba en vivo.
 4. **Datos del tipo**: los del Anexo B.

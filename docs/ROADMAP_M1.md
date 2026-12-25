@@ -83,7 +83,7 @@ orden, cada una con la revisión de Antonio antes de la siguiente:
 | M1.2.2 Tres monedas y fórmulas de costo | **APROBADA Y CERRADA** (23/12/2026), `89bf675` (`ENTREGA_M1.2.2.md`) |
 | M1.2.3 Ficha, alta, edición, estados y eliminación segura | **APROBADA Y CERRADA** (24/12/2026), `1f034e7` (`ENTREGA_M1.2.3.md`, `CIERRE_M1.2.3.md`) |
 | M1.2.4 Familias, vista Todos, buscador, filtros y pegado | **APROBADA Y CERRADA** (25/12/2026), `30bddce` (`ENTREGA_M1.2.4.md`, `CIERRE_M1.2.4.md`). Queda pendiente la prueba con Excel abierto en Windows |
-| M1.2.5 Historial de precios, proveedores y cotizaciones | **En construcción** desde el 25/12/2026, con su plan aprobado (D-137). Hechos: proveedores, cotizaciones, aplicar un precio y comparativo. Faltan: notas y parámetros del historial, y proveedor y «precio reciente» en las listas |
+| M1.2.5 Historial de precios, proveedores y cotizaciones | **En construcción** desde el 25/12/2026, con su plan aprobado (D-137). Todo su alcance está construido (`ENTREGA_M1.2.5.md`); falta que Antonio la pruebe y la cierre |
 | M1.2.6 a M1.2.9 | Sin iniciar |
 
 El catálogo de **proveedores** ya se captura en Insumos › Proveedores y desde la ficha del recurso.
@@ -104,9 +104,9 @@ Ninguno es de M1.2.4. Los de la segunda tabla solo tienen etapa propuesta.
 
 | Id | Qué es | Etapa |
 |---|---|---|
-| F-09 | El historial muestra igual dos precios que difieren en más decimales | M1.2.5 |
-| A-02 | Editar la nota del historial y ver sus parámetros | M1.2.5 |
-| H-16 | Catálogo de proveedores; agrupar por proveedor y filtro «precio reciente» | M1.2.5 |
+| F-09 | El historial muestra igual dos precios que difieren en más decimales | Construido en M1.2.5 (D‑141) |
+| A-02 | Editar la nota del historial y ver sus parámetros | Construido en M1.2.5 (D‑141) |
+| H-16 | Catálogo de proveedores; agrupar por proveedor y filtro «precio reciente» | Construido en M1.2.5 (D‑138 y D‑142) |
 | F5 | Que F5 abra el buscador en los catálogos, con la biblioteca y otras obras | M1.2.6 |
 | F-23 | Recursos inactivos en la explosión de insumos | M1.3 |
 | H-13, H-17 y D-095 | Peso donde no aplica, cantidad por expresión y ficha de matriz | M1.3 |
@@ -121,7 +121,7 @@ Ninguno es de M1.2.4. Los de la segunda tabla solo tienen etapa propuesta.
 |---|---|---|
 | S-04 y S-05 | El resto del formato de columnas y los grupos de condiciones (D‑114) | Revisión de la interfaz |
 | F-22 y O-1 | Orden de los botones; un doble clic lento al cerrar | Revisión de la interfaz |
-| F-13 | La versión que se anota en los archivos, hoy `0.1.0-m1.1` | En el plan de M1.2.5 |
+| F-13 | La versión que se anota en los archivos | Construido en M1.2.5: `0.1.0-m1.2.5` (D‑137) |
 | Sin id | Cancelar en Parámetros descarta lo capturado sin preguntar | Sin etapa |
 
 ### Pendientes registrados en M1.2.3
@@ -138,13 +138,13 @@ Cada uno dice por qué no es de M1.2.3, cuyo alcance es el del diseño, §10.
 | H-12 | Pasar de unidad ordinaria a porcentual, o al revés, desde la celda | Construido en M1.2.4 (D‑123) | — |
 | H-13 | Peso en mano de obra y en fletes | M1.3 | Explosión de insumos con peso total |
 | H-15 | Mano de obra calculada con el salario base | M1.4 | Motor de FASAR |
-| H-16 | Catálogos de familias y de proveedores | Familias, construido en M1.2.4 (D‑119); proveedores, M1.2.5 | Vista propia |
+| H-16 | Catálogos de familias y de proveedores | Familias, construido en M1.2.4 (D‑119); proveedores, construido en M1.2.5 (D‑138 y D‑142) | Vista propia |
 | H-17 | Cantidad por expresión | M1.3 (D‑096) | Desglose de matrices y generadores |
 | H-19 | Sugerir la unidad habitual | Construido en M1.2.4 (D‑123) | — |
 | D-095 | Ficha de matriz: contradicción de la pág. 82 | M1.3 | Captura de OPUS que falta |
 | N-06 | Nota o fórmula que se pierde al pasar a otra sin aplicarla | Construido en M1.2.4 (D‑115) | — |
 | A-01 | Índices 1 a 6 en las listas | Construido en M1.2.4 (D‑118) | — |
-| A-02 | Editar la nota del historial y ver sus parámetros | M1.2.5 (D‑110) | Historial visible en ficha y panel |
+| A-02 | Editar la nota del historial y ver sus parámetros | Construido en M1.2.5 (D‑141) | Historial visible en ficha y panel |
 
 Las páginas son las impresas del manual. [D] está en el manual, [R] se deduce y [P] es
 decisión propia de NEODAPUS.
