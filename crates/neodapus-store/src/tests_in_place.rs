@@ -182,7 +182,9 @@ fn a_file_remembers_the_version_that_created_it() {
     assert_eq!(created(&f.path), format!("neodapus {}", env!("CARGO_PKG_VERSION")));
     assert!(created(&f.path).ends_with("m1.2.5"), "la versión se mueve en cada entrega");
     conn(&f.path).execute("UPDATE app_meta SET value = 'neodapus 0.1.0-m1.1' WHERE key = 'created_with'", []).unwrap();
-    f.edit(|c| drop(c.suppliers.add(Supplier::new("Uno más")).unwrap()));
+    f.edit(|c| {
+        c.suppliers.add(Supplier::new("Uno más")).unwrap();
+    });
     assert_eq!(created(&f.path), "neodapus 0.1.0-m1.1");
 }
 

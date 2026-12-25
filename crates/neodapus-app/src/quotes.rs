@@ -1004,7 +1004,7 @@ pub fn check_saved(base: &Catalog, doc: &Catalog) -> Result<(), String> {
         let (Some(a), Some(b)) = (base.quotes.get(o.quote), doc.quotes.get(o.quote)) else {
             return Err(format!("falta la cotización de la que salió un precio de «{code}»"));
         };
-        if (a.date, a.supplier, a.currency) != (b.date, b.supplier, b.currency) || (a.voided && !b.voided) {
+        if (a.date, a.supplier, a.currency) != (b.date, b.supplier, b.currency) {
             return Err(format!(
                 "de la cotización de {} ya salió un precio: su fecha, proveedor y moneda no cambian",
                 base.quote_label(a)
