@@ -199,6 +199,15 @@ struct Footer<'a> {
     enter: bool,
 }
 
+/// Cierra una lista desplegada en cuanto se elige algo de ella: con el teclado no se cierra
+/// sola. Devuelve si se eligió, para regresar el cursor a su cuadro.
+fn close_after(ui: &egui::Ui, chosen: bool) -> bool {
+    if chosen {
+        ui.close();
+    }
+    chosen
+}
+
 /// Botones, Intro y Esc. Con algo escrito, Esc y Cancelar preguntan antes de perderlo.
 /// `Some(true)` = aceptar, `Some(false)` = cerrar.
 fn footer(ui: &mut egui::Ui, pal: &Palette, f: Footer<'_>, discarding: &mut bool) -> Option<bool> {
@@ -239,10 +248,18 @@ fn footer(ui: &mut egui::Ui, pal: &Palette, f: Footer<'_>, discarding: &mut bool
             }
         });
     }
-    if egui::Popup::is_any_open(ui.ctx()) {
+    // La tecla que cierra una lista desplegada es de la lista: Esc no pregunta además por
+    // descartar. Ctrl+Intro sobre una lista cerrada acepta en lugar de abrirla.
+    let open = egui::Popup::is_any_open(ui.ctx());
+    let was_open = ui.data(|d| d.get_temp::<bool>(egui::Id::unique("lista_abierta"))).unwrap_or_default();
+    ui.data_mut(|d| d.insert_temp(egui::Id::unique("lista_abierta"), open));
+    let (enter, esc) = ui.input(|i| (enter_pressed(&i.events), i.key_pressed(Key::Escape)));
+    if was_open || (open && !enter.is_some_and(|m| m.command)) {
         return answer;
     }
-    let (enter, esc) = ui.input(|i| (enter_pressed(&i.events), i.key_pressed(Key::Escape)));
+    if open {
+        egui::Popup::close_all(ui.ctx());
+    }
     let free = ui.ctx().memory(|m| m.focused().is_none());
     if let Some(m) = enter
         && !*discarding

@@ -355,8 +355,8 @@ pub fn removal(app: &mut NeoApp, ctx: &egui::Context, id: u64) -> Option<Dialog>
     }
 }
 
-/// Selector de proveedor con un botón para agregar uno sin salir de la captura. Devuelve
-/// `true` si se pulsó.
+/// Selector de proveedor con un botón para agregar uno sin salir de la captura. Con
+/// `focus` recibe el cursor. Devuelve `true` si se pulsó el botón.
 pub fn picker(
     ui: &mut egui::Ui,
     pal: &crate::theme::Palette,
@@ -364,6 +364,7 @@ pub fn picker(
     key: &str,
     value: &mut Option<u64>,
     none: &str,
+    focus: bool,
 ) -> bool {
     let list = neodapus_app::suppliers::choices(catalog, *value);
     let mut add = false;
@@ -378,13 +379,19 @@ pub fn picker(
             |ui| {
                 let r = ui.selectable_value(value, None, none);
                 mark(ui.ctx(), format!("{key}.ninguno"), r.rect);
+                let mut chosen = r.clicked();
                 for s in &list {
                     let r = ui.selectable_value(value, Some(s.id), &s.name);
                     mark(ui.ctx(), format!("{key}.{}", s.name), r.rect);
+                    chosen |= r.clicked();
                 }
+                super::close_after(ui, chosen)
             },
         );
         mark(ui.ctx(), key, r.response.rect);
+        if focus || r.inner == Some(true) {
+            r.response.request_focus();
+        }
         let r = ui.button("Agregar…").on_hover_text("Capturar un proveedor nuevo y dejarlo elegido aquí");
         mark(ui.ctx(), format!("{key}.agregar"), r.rect);
         add = r.clicked();

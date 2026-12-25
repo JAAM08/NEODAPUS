@@ -656,6 +656,7 @@ fn price(ui: &mut egui::Ui, session: &Session, f: &mut ResourceForm, n: &Notes<'
                     "ficha.proveedor",
                     &mut f.supplier,
                     "Sin proveedor",
+                    false,
                 );
                 n.show(ui, F::Supplier);
             });

@@ -164,9 +164,9 @@ impl GroupBy {
     pub fn label(self) -> &'static str {
         self.column().label()
     }
-    /// En un catálogo la naturaleza es siempre la misma.
+    /// En un catálogo la naturaleza es siempre la misma, y no todos llevan proveedor.
     pub fn applies_to(self, list: ResourceList) -> bool {
-        self != Self::Kind || list == ResourceList::All
+        self.column().applies_to(list)
     }
 }
 

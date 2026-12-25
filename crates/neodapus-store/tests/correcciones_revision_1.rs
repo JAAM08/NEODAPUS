@@ -95,16 +95,6 @@ fn a_rate_written_as_a_fraction_or_a_factor_is_asked() {
 
 // ------------------------------------------------ Q‑09: lo que ya no corresponde
 
-/// Una conexión ajena al programa, con la función que usan sus índices.
-fn outside(p: &std::path::Path) -> rusqlite::Connection {
-    let db = rusqlite::Connection::open(p).unwrap();
-    db.create_scalar_function("neodapus_norm", 1, rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC, |c| {
-        Ok(norm_v1(&c.get::<String>(0)?))
-    })
-    .unwrap();
-    db
-}
-
 fn issues(o: &Obra) -> Vec<String> {
     quote_issues(o.c()).into_iter().map(|i| i.message).collect()
 }

@@ -30,7 +30,7 @@ fn deshacer_no_deja_una_cotizacion_por_metro_en_un_recurso_por_rollo() {
         let guardar = o.guarda();
         println!("unidad {:?}, renglón {:?}, guardar {guardar:?}\n{dicho:#?}", o.u(r), regreso);
         if let Some(l) = regreso {
-            println!("resumen: {}", line_summary(&l, &o.u(r), RoundingStrategy::default()));
+            println!("resumen: {}", line_summary(&l, &o.u(r), "MXN", RoundingStrategy::default()));
             assert!(same_unit(&o.u(r), "m"), "misma cotización {misma}: $10 por metro se lee por «{}»", o.u(r));
         }
     }
@@ -123,7 +123,7 @@ fn el_renglon_que_regresa_mal_no_se_puede_aplicar() {
     let Some(l) = o.c().quote_lines.get(viejo) else { return };
     println!(
         "{}; precio de hoy {:?} por {}",
-        line_summary(l, &o.u(r), RoundingStrategy::default()),
+        line_summary(l, &o.u(r), "MXN", RoundingStrategy::default()),
         o.precio(r).0,
         o.u(r)
     );

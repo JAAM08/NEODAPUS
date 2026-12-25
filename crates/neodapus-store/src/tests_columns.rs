@@ -75,7 +75,7 @@ fn columns_are_kept_when_saving_closing_and_opening() {
     let back = Session::open(&SqliteStore, &path).unwrap();
     assert_eq!(back.doc(), s.doc());
     assert_eq!(back.doc().resource_columns.of(MATERIALS), arranged(MATERIALS));
-    assert_eq!(back.doc().resource_columns.of(ResourceList::Kind(ResourceKind::Tool)).len(), 20);
+    assert_eq!(back.doc().resource_columns.of(ResourceList::Kind(ResourceKind::Tool)).len(), 19);
     assert_eq!(back.totals().direct_cost, costs, "el costo directo no se mueve");
     check_file(&path, s.doc());
 

@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, HashSet};
 use serde::{Deserialize, Serialize};
 
 use crate::error::DomainError;
+use crate::form::takes_supplier;
 use crate::resource::{Resource, ResourceKind, ResourceSubkind};
 use crate::sheet::MAX_COLUMN_WIDTH;
 
@@ -163,12 +164,16 @@ impl ResourceColumn {
         }
     }
 
-    /// Si esa lista tiene la columna: la naturaleza solo sirve en «Todos», y la
-    /// herramienta nunca es compuesta (RN‑08).
+    /// Si esa lista tiene la columna: la naturaleza solo sirve en «Todos», la herramienta
+    /// nunca es compuesta (RN‑08) y no todas las naturalezas llevan proveedor.
     pub fn applies_to(self, list: ResourceList) -> bool {
         match self {
             Self::Kind => list == ResourceList::All,
             Self::Compound => list != ResourceList::Kind(ResourceKind::Tool),
+            Self::Supplier => match list {
+                ResourceList::All => true,
+                ResourceList::Kind(k) => takes_supplier(k),
+            },
             _ => true,
         }
     }

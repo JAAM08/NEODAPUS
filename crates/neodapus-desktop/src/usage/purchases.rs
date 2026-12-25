@@ -17,7 +17,7 @@ use super::*;
 use crate::state::ListPlace;
 use crate::views::purchasing::Dialog;
 
-pub(super) const STEPS: [(&str, Setup, Setup); 25] = [
+pub(super) const STEPS: [(&str, Setup, Setup); 26] = [
     ("u192_proveedor_con_el_teclado", supplier_add, supplier_add_check),
     ("u193_proveedor_repetido_y_rfc", supplier_wrong, supplier_wrong_check),
     ("u194_cotizacion_lo_que_falta", quote_missing, quote_missing_check),
@@ -34,15 +34,16 @@ pub(super) const STEPS: [(&str, Setup, Setup); 25] = [
     ("u205_anular_conserva_el_precio", void, void_check),
     ("u206_proveedor_se_desactiva", deactivate, deactivate_check),
     ("u207_proveedor_desde_la_ficha", from_form, from_form_check),
-    ("u208_esc_pregunta_antes_de_perder", discard, discard_check),
-    ("u209_guardar_y_abrir", saved, saved_check),
-    ("u210_historial_nota_desde_el_panel", history_note, history_note_check),
-    ("u211_historial_desde_la_ficha", history_form, history_form_check),
-    ("u212_panel_cotizaciones_y_aplicar", panel_quotes, panel_quotes_check),
-    ("u213_lista_por_proveedor", list_supplier, list_supplier_check),
-    ("u214_sin_precio_reciente", old_prices, old_prices_check),
-    ("u215_compras_a_1366x768", small, small_check),
-    ("u216_diez_mil_renglones", many, many_check),
+    ("u208_listas_con_el_teclado", keyboard_lists, keyboard_lists_check),
+    ("u209_esc_pregunta_antes_de_perder", discard, discard_check),
+    ("u210_guardar_y_abrir", saved, saved_check),
+    ("u211_historial_nota_desde_el_panel", history_note, history_note_check),
+    ("u212_historial_desde_la_ficha", history_form, history_form_check),
+    ("u213_panel_cotizaciones_y_aplicar", panel_quotes, panel_quotes_check),
+    ("u214_lista_por_proveedor", list_supplier, list_supplier_check),
+    ("u215_sin_precio_reciente", old_prices, old_prices_check),
+    ("u216_compras_a_1366x768", small, small_check),
+    ("u217_diez_mil_renglones", many, many_check),
 ];
 
 static PRICES: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -440,6 +441,50 @@ fn from_form_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
     let r = material(app, "MAT-008");
     let name = r.and_then(|r| catalog(app)?.suppliers.get(r.supplier?)).map(|s| s.name.clone());
     check(c, "Ficha: el recurso queda con ese proveedor", name.as_deref() == Some("Pinturas del Centro"));
+}
+
+/// El encabezado que se captura: con quién, si pregunta por descartar y si ya se quiso
+/// aceptar.
+fn heading(app: &NeoApp) -> Option<(bool, bool, bool)> {
+    match &app.views.purchasing.dialog {
+        Some(Dialog::Quote(d)) => Some((d.form.supplier.is_some(), d.discarding, d.attempted)),
+        _ => None,
+    }
+}
+
+fn keyboard_lists(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    app.dispatch(ctx, Action::OpenView(ViewId::Quotes));
+    idle(app, 5);
+    push(app, key(Key::Insert, Modifiers::NONE));
+    idle(app, 5);
+    // El cursor empieza en Proveedor: Intro despliega la lista, y otro elige.
+    enter(app);
+    app.injected.push_back(Injected::Call(|_, ctx| note(egui::Popup::is_any_open(ctx))));
+    for _ in 0..2 {
+        push(app, key(Key::ArrowDown, Modifiers::NONE));
+        idle(app, 2);
+    }
+    enter(app);
+    app.injected.push_back(Injected::Call(|app, ctx| {
+        note(noted() && !egui::Popup::is_any_open(ctx) && heading(app) == Some((true, false, false)));
+    }));
+    // Desplegada otra vez, Esc solo la cierra.
+    enter(app);
+    push(app, key(Key::Escape, Modifiers::NONE));
+    idle(app, 5);
+    app.injected.push_back(Injected::Call(|app, ctx| {
+        note(noted() && !egui::Popup::is_any_open(ctx) && heading(app) == Some((true, false, false)));
+    }));
+    // Con el cursor en la lista cerrada, Ctrl+Intro acepta.
+    push(app, key(Key::Enter, ctrl()));
+    idle(app, 5);
+}
+
+fn keyboard_lists_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    check(c, "Cotización: el proveedor se elige con el teclado y Esc solo cierra la lista", noted());
+    let tried = heading(app) == Some((true, false, true)) && !egui::Popup::is_any_open(ctx);
+    check(c, "Cotización: Ctrl+Intro sobre una lista cerrada acepta en lugar de abrirla", tried);
+    app.views.purchasing.dialog = None;
 }
 
 fn discard(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {

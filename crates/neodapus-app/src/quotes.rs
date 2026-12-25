@@ -538,11 +538,11 @@ impl LineForm {
         priced(catalog, l, rounding).map_err(|e| vec![(F::Factor, e.to_string())])
     }
 
-    /// «$1,160.00 por caja, IVA incluido de 16 %: queda en $10.00 por m»: cómo se entendió.
-    pub fn summary(&self, catalog: &Catalog, rounding: RoundingStrategy) -> Option<String> {
+    /// Cómo se entendió lo escrito, con los precios de esa moneda.
+    pub fn summary(&self, catalog: &Catalog, currency: CostPart, rounding: RoundingStrategy) -> Option<String> {
         let l = self.read(catalog, rounding).ok()?;
         let r = catalog.resources.get(l.resource)?;
-        Some(line_summary(&l, &r.unit, rounding))
+        Some(line_summary(&l, &r.unit, &quote_code(catalog, currency), rounding))
     }
 }
 
@@ -566,9 +566,11 @@ pub fn tax_label(mode: TaxMode, rate: Option<Decimal>) -> String {
 const QUEDA: &str = ": queda en ";
 const WITHOUT_TAX: &str = " sin IVA";
 
-pub fn line_summary(l: &QuoteLine, unit: &str, rounding: RoundingStrategy) -> String {
+/// «$1,160.00 USD por caja (IVA incluido, 16 %), 1 caja trae 100 m: queda en $10.00 USD por
+/// m sin IVA». `code` es la moneda de su cotización.
+pub fn line_summary(l: &QuoteLine, unit: &str, code: &str, rounding: RoundingStrategy) -> String {
     let left = format!(
-        "{} por {} ({})",
+        "{} {code} por {} ({})",
         exact_money(l.original_price, rounding),
         l.quoted_unit,
         tax_label(l.tax_mode, l.tax_rate)
@@ -583,12 +585,53 @@ pub fn line_summary(l: &QuoteLine, unit: &str, rounding: RoundingStrategy) -> St
         )
     };
     match line_state(l) {
-        LineState::Ready(p) => format!("{left}{trae}{QUEDA}{} por {unit}{WITHOUT_TAX}", exact_money(p, rounding)),
+        LineState::Ready(p) => {
+            format!("{left}{trae}{QUEDA}{} {code} por {unit}{WITHOUT_TAX}", exact_money(p, rounding))
+        }
         s => format!("{left}{trae}: {}", s.why_not().unwrap_or_default()),
     }
 }
 
 // ---------------------------------------------------------------- comparativo
+
+/// El código de la moneda en que está una cotización.
+pub fn quote_code(catalog: &Catalog, currency: CostPart) -> String {
+    let (national, foreign) = catalog.currency_codes();
+    match currency {
+        CostPart::National => national,
+        CostPart::Foreign => foreign.unwrap_or_default(),
+    }
+}
+
+/// Un precio comparable en la moneda de la obra, con los tipos de cambio de hoy y sin
+/// redondear.
+fn in_project(catalog: &Catalog, p: Money, currency: CostPart) -> Option<Decimal> {
+    let set = &catalog.currencies;
+    let factor = match currency {
+        CostPart::National => Some(set.national.factor),
+        CostPart::Foreign => set.foreign.as_ref().map(|f| f.factor),
+    };
+    factor.and_then(|f| p.0.checked_div(f))
+}
+
+/// Diferencia de un precio contra el costo de hoy, en puntos porcentuales.
+fn change(now: Option<Money>, price: Option<Decimal>) -> Option<Decimal> {
+    let now = now.filter(|m| !m.is_zero())?.0;
+    price?.checked_sub(now)?.checked_div(now)?.checked_mul(Decimal::ONE_HUNDRED)
+}
+
+fn base_today(doc: &ProjectDocument, r: &Resource) -> Option<Money> {
+    let snapshot = doc.catalog.price_snapshot(r, doc.info.rounding.strategy);
+    r.price.and_then(|p| snapshot.base_cost(&p).ok())
+}
+
+/// Diferencia de un renglón contra el costo de hoy de su recurso (§7.5), como en el
+/// comparativo. `None` si no hay contra qué comparar.
+pub fn line_change(doc: &ProjectDocument, q: &Quote, l: &QuoteLine, state: LineState) -> Option<Decimal> {
+    let LineState::Ready(p) = state else { return None };
+    let r = doc.catalog.resources.get(l.resource)?;
+    change(base_today(doc, r), in_project(&doc.catalog, p, q.currency))
+}
 
 /// Lo que ofrece un renglón para un recurso.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -654,8 +697,7 @@ pub struct CompareRow {
 impl CompareRow {
     /// Diferencia de una oferta contra el costo de hoy, en puntos porcentuales.
     pub fn change(&self, o: &Offer) -> Option<Decimal> {
-        let now = self.current.filter(|m| !m.is_zero())?.0;
-        o.in_project?.checked_sub(now)?.checked_div(now)?.checked_mul(Decimal::ONE_HUNDRED)
+        change(self.current, o.in_project)
     }
 }
 
@@ -676,12 +718,8 @@ pub fn compare(doc: &ProjectDocument, ids: &[ResourceId], today: NaiveDate) -> C
     for l in c.quote_lines.all().iter().filter(|l| wanted.contains(&l.resource)) {
         let Some(q) = c.quotes.get(l.quote).filter(|q| !q.voided) else { continue };
         let state = state_in(l, &outdated);
-        let factor = match q.currency {
-            CostPart::National => Some(c.currencies.national.factor),
-            CostPart::Foreign => c.currencies.foreign.as_ref().map(|f| f.factor),
-        };
         let in_project = match state {
-            LineState::Ready(p) => factor.and_then(|f| p.0.checked_div(f)),
+            LineState::Ready(p) => in_project(c, p, q.currency),
             _ => None,
         };
         by_resource.entry(l.resource).or_default().push(Offer {
@@ -719,14 +757,7 @@ pub fn compare(doc: &ProjectDocument, ids: &[ResourceId], today: NaiveDate) -> C
             let min = offers.iter().filter(|o| o.counts()).filter_map(|o| o.in_project).min();
             let lowest = offers.iter().filter(|o| o.counts() && o.in_project == min).map(|o| o.line).collect();
             let live: BTreeSet<_> = offers.iter().filter(|o| o.counts()).map(|o| o.currency.key()).collect();
-            let snapshot = c.price_snapshot(r, doc.info.rounding.strategy);
-            CompareRow {
-                resource: r.id,
-                current: r.price.and_then(|p| snapshot.base_cost(&p).ok()),
-                offers,
-                lowest,
-                mixed: live.len() > 1,
-            }
+            CompareRow { resource: r.id, current: base_today(doc, r), offers, lowest, mixed: live.len() > 1 }
         })
         .collect();
     let mut suppliers: Vec<u64> = suppliers.into_iter().collect();
@@ -758,6 +789,8 @@ pub struct QuoteApply {
     pub after: CapturedPrice,
     /// Se aceptaron los avisos (vencida, más vieja que el precio actual, en cero…).
     pub accepted: bool,
+    /// Lo demás que decía la vista previa ([`ApplyRow::seen`]).
+    pub seen: String,
 }
 
 /// Vista previa de aplicar un renglón.
@@ -766,6 +799,8 @@ pub struct ApplyRow {
     pub line: u64,
     pub resource: ResourceId,
     pub quote: u64,
+    /// Proveedor, fecha y folio de la cotización.
+    pub source: String,
     pub currency: CostPart,
     pub before: Option<CapturedPrice>,
     /// `None` mientras haya algo que lo impida o por contestar.
@@ -792,7 +827,19 @@ impl ApplyRow {
 
     pub fn item(&self, accepted: bool) -> Option<QuoteApply> {
         let after = self.after.filter(|_| self.problem.is_none())?;
-        Some(QuoteApply { line: self.line, other: self.choice, before: self.before, after, accepted })
+        let seen = self.seen();
+        Some(QuoteApply { line: self.line, other: self.choice, before: self.before, after, accepted, seen })
+    }
+
+    /// De quién es el precio, el costo final que daría y los avisos. Si al aceptar ya no es
+    /// lo mismo (cambió el tipo de cambio, el proveedor o la vigencia), no se aplica.
+    pub fn seen(&self) -> String {
+        let cost = match &self.final_after {
+            None => "-".into(),
+            Some(Ok(m)) => m.0.normalize().to_string(),
+            Some(Err(e)) => e.clone(),
+        };
+        format!("{} | {cost} | {}", self.source, self.warnings.join("; "))
     }
 }
 
@@ -845,6 +892,7 @@ fn apply_row(
         line: l.id,
         resource: r.id,
         quote: q.id,
+        source: c.quote_label(q),
         currency: q.currency,
         before: r.price,
         after: None,
@@ -941,7 +989,11 @@ fn apply_row(
 
 /// La nota que queda en el historial: que es el precio sin IVA y de dónde salió (RN‑41).
 fn applied_note(catalog: &Catalog, l: &QuoteLine, q: &Quote, unit: &str, rounding: RoundingStrategy) -> String {
-    format!("Precio comparable sin IVA. Cotización de {}. {}", catalog.quote_label(q), line_summary(l, unit, rounding))
+    format!(
+        "Precio comparable sin IVA. Cotización de {}. {}",
+        catalog.quote_label(q),
+        line_summary(l, unit, &quote_code(catalog, q.currency), rounding)
+    )
 }
 
 /// La unidad del recurso que dice la nota de [`applied_note`], si no es `unit`. `None`
@@ -985,9 +1037,9 @@ pub(crate) fn apply(
         if row.asks() {
             return Err(invalid(format!("«{code}» ya tiene costo en la otra moneda: diga si se queda o se quita")));
         }
-        if (row.before, row.after) != (item.before, Some(item.after)) {
+        if (row.before, row.after) != (item.before, Some(item.after)) || row.seen() != item.seen {
             return Err(invalid(format!(
-                "«{code}» o su cotización cambiaron desde que se abrió la vista previa; revísela otra vez"
+                "«{code}», su cotización o los tipos de cambio cambiaron desde que se abrió la vista previa; revísela otra vez"
             )));
         }
         if !row.warnings.is_empty() && !item.accepted {
@@ -1127,7 +1179,9 @@ pub fn check_saved(base: &Catalog, doc: &Catalog) -> Result<(), String> {
             return Err(format!("el precio comparable de «{code}» no corresponde a los datos de su renglón"));
         }
     }
-    for q in doc.quotes.all().iter().filter(|q| base.quotes.get(q.id) != Some(q)) {
+    // La que ya venía mal en el archivo se avisa, pero no impide guardar lo demás.
+    let dates = |q: &Quote| (q.date, q.valid_until);
+    for q in doc.quotes.all().iter().filter(|q| base.quotes.get(q.id).is_none_or(|o| dates(o) != dates(q))) {
         check_validity(q).map_err(|e| format!("cotización de {}: {e}", doc.quote_label(q)))?;
     }
     Ok(())

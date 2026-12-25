@@ -290,6 +290,7 @@ fn a_line_without_its_rate_is_never_used() {
         before: w.c().resources.get(r).unwrap().price,
         after: CapturedPrice { national: Some(Money(dec!(1))), foreign: None, date: day(2026, 12, 1) },
         accepted: true,
+        seen: String::new(),
     };
     assert!(w.run(Command::ApplyQuotes { items: vec![item], today: today(), at: now() }).is_err());
     assert_eq!(w.price(r).0, Some(dec!(50)));
@@ -420,7 +421,7 @@ fn the_other_part_of_the_cost_is_asked_and_removed_empty() {
     // Ni saltándose la pantalla.
     let after =
         CapturedPrice { national: Some(Money(dec!(100))), foreign: Some(Money(dec!(5))), date: day(2026, 12, 1) };
-    let item = QuoteApply { line: l, other: None, before: row.before, after, accepted: true };
+    let item = QuoteApply { line: l, other: None, before: row.before, after, accepted: true, seen: row.seen() };
     let e = w.run(Command::ApplyQuotes { items: vec![item], today: today(), at: now() }).unwrap_err();
     assert!(e.contains("diga si se queda o se quita"), "{e}");
     // Se queda: 100 + 5 (fórmula) + 5 × 20 = 205.

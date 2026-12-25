@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use egui::{Align, Layout, RichText, Sense};
 use egui_extras::{Column, TableBuilder};
-use neodapus_app::quotes::{Comparison, Offer, compare, exact_money, line_summary};
+use neodapus_app::quotes::{Comparison, Offer, compare, exact_money, line_summary, quote_code};
 use neodapus_app::{ProjectDocument, ViewId};
 use neodapus_domain::{Money, ResourceId, RoundingStrategy, norm_v1};
 
@@ -412,16 +412,8 @@ pub fn offers(
             let lowest = x.lowest.contains(&o.line);
             let t = RichText::new(amount(o, rounding)).color(if lowest { pal.ok } else { pal.text });
             ui.label(if lowest { t.strong() } else { t });
-            let change = x.change(o).map(|v| {
-                let v = v.round_dp(2).normalize();
-                if v.is_zero() {
-                    "Igual".into()
-                } else {
-                    format!("{}{v} %", if v.is_sign_positive() { "+" } else { "" })
-                }
-            });
-            ui.label(change.unwrap_or_else(|| "—".into()));
-            let mut how = line_summary(l, &r.unit, rounding);
+            ui.label(change_text(x.change(o)));
+            let mut how = line_summary(l, &r.unit, &quote_code(c, o.currency), rounding);
             if let Some(why) = o.why_not() {
                 how = format!("{how}. No cuenta: {}", capitalized(why).trim_end_matches('.').to_lowercase());
             }
@@ -429,4 +421,13 @@ pub fn offers(
             ui.end_row();
         }
     });
+}
+
+/// «+12.5 %», «Igual», o «—» si no hay contra qué comparar.
+pub fn change_text(v: Option<rust_decimal::Decimal>) -> String {
+    let Some(v) = v.map(|v| v.round_dp(2).normalize()) else { return "—".into() };
+    match v.is_zero() {
+        true => "Igual".into(),
+        false => format!("{}{v} %", if v.is_sign_positive() { "+" } else { "" }),
+    }
 }

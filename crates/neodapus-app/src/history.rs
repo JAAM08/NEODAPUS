@@ -33,6 +33,10 @@ impl History {
     pub fn execute(&mut self, cmd: Command, doc: &mut ProjectDocument) -> Result<Effect, AppError> {
         let label = cmd.label();
         let (inverse, effect) = cmd.apply(doc)?;
+        // Sin cambios no se gasta un paso ni se pierde lo que se podía rehacer.
+        if effect.unchanged {
+            return Ok(effect);
+        }
         if let Some(depth) = self.saved_depth
             && depth > self.undo.len()
         {

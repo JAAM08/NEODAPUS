@@ -115,7 +115,8 @@ pub fn dialog(app: &mut NeoApp, ctx: &egui::Context, mut d: Box<LinesDialog>) ->
     let rounding = doc.info.rounding.strategy;
     let q = c.quotes.get(d.quote)?;
     let read: Vec<_> = d.rows.iter().map(|r| r.form.read(c, rounding)).collect();
-    let fixed = c.lines_of(d.quote).iter().filter(|l| c.applied_lines().contains(&l.id)).count();
+    let applied = c.applied_lines();
+    let fixed = c.lines_of(d.quote).iter().filter(|l| applied.contains(&l.id)).count();
     let screen = ctx.content_rect();
     let width = 1120.0_f32.min(screen.width() - 40.0);
     let (mut answer, mut search, mut drop_row) = (None, false, None);
@@ -262,9 +263,15 @@ pub fn dialog(app: &mut NeoApp, ctx: &egui::Context, mut d: Box<LinesDialog>) ->
                                 .show_ui(ui, |ui| {
                                     let r = ui.selectable_value(&mut f.tax, Some(TaxMode::Without), "Sin IVA");
                                     mark(ui.ctx(), format!("renglones.iva.{i}.sin"), r.rect);
+                                    let mut chosen = r.clicked();
                                     let r = ui.selectable_value(&mut f.tax, Some(TaxMode::Included), "Incluido");
                                     mark(ui.ctx(), format!("renglones.iva.{i}.con"), r.rect);
+                                    chosen |= r.clicked();
+                                    super::close_after(ui, chosen)
                                 });
+                            if resp.inner == Some(true) {
+                                resp.response.request_focus();
+                            }
                             mark(ui.ctx(), format!("renglones.iva.{i}"), resp.response.rect);
                             here |= resp.response.has_focus() || before != f.tax;
                         });
@@ -401,6 +408,7 @@ fn detail(
     pal: &crate::theme::Palette,
 ) {
     let i = d.active.min(d.rows.len() - 1);
+    let Some(q) = c.quotes.get(d.quote) else { return };
     let row = &mut d.rows[i];
     let code = c.resources.get(row.form.resource).map(|r| r.code.clone()).unwrap_or_default();
     let area = ui.available_width();
@@ -410,7 +418,9 @@ fn detail(
         ui.label(RichText::new(code).small().strong().color(pal.text_muted));
         match &read[i] {
             Ok(_) => {
-                let r = ui.label(RichText::new(row.form.summary(c, rounding).unwrap_or_default()).color(pal.text));
+                let r = ui.label(
+                    RichText::new(row.form.summary(c, q.currency, rounding).unwrap_or_default()).color(pal.text),
+                );
                 mark(ui.ctx(), "renglones.resumen", r.rect);
             }
             Err(list) => {

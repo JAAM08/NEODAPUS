@@ -151,3 +151,13 @@ pub fn renglon(r: ResourceId, precio: &str, unidad: &str, trae: &str, iva: Optio
         comparable_price: None,
     }
 }
+
+/// Una conexión ajena al programa, con la función que usan sus índices.
+pub fn outside(p: &std::path::Path) -> rusqlite::Connection {
+    let db = rusqlite::Connection::open(p).unwrap();
+    db.create_scalar_function("neodapus_norm", 1, rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC, |c| {
+        Ok(norm_v1(&c.get::<String>(0)?))
+    })
+    .unwrap();
+    db
+}

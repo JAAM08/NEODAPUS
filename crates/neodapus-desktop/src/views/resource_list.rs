@@ -247,7 +247,9 @@ fn filters_bar(
             combo(ui, "subfamilia", &mut q.family, &shown, &options);
         }
     }
-    supplier_filter(ui, doc, q);
+    if C::Supplier.applies_to(place.list()) {
+        supplier_filter(ui, doc, q);
+    }
     old_prices_filter(ui, pal, q);
     let options = StatusFilter::ALL.map(|s| (s, s.label().to_string()));
     let shown = q.status.label();

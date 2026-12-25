@@ -6,12 +6,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use egui::{Align, Layout, RichText, Sense};
 use egui_extras::{Column, TableBuilder};
 use neodapus_app::quotes::{
-    LineState, QuoteForm, QuoteStatus, copied_lines, exact_money, is_small_rate, outdated_lines, quote_status,
-    state_in, still_priced_by, tax_label,
+    LineState, QuoteForm, QuoteStatus, copied_lines, exact_money, is_small_rate, line_change, outdated_lines,
+    quote_status, state_in, still_priced_by, tax_label,
 };
 use neodapus_app::{Command, ProjectDocument, ViewId};
 use neodapus_domain::{CostPart, Quantity, Quote, QuoteLine, TaxMode, norm_v1, same_unit};
 
+use super::comparison::change_text;
 use super::{Ask, Dialog, Footer, about, arrows, cell, count, footer, header, note, number, others};
 use crate::actions::Action;
 use crate::app::NeoApp;
@@ -59,7 +60,7 @@ pub struct QuoteDialog {
     /// Aceptó que los importes se lean en la otra moneda.
     keep_amounts: bool,
     pub discarding: bool,
-    attempted: bool,
+    pub attempted: bool,
     focus: bool,
     error: Option<String>,
     serial: u64,
@@ -416,14 +417,16 @@ fn lines_table(
             .auto_shrink([false, false])
             .min_scrolled_height(60.0)
             .column(Column::exact(24.0))
+            .column(Column::initial(84.0).clip(true).resizable(true))
+            .column(Column::remainder().at_least(110.0).clip(true))
             .column(Column::initial(96.0).clip(true).resizable(true))
-            .column(Column::remainder().at_least(150.0).clip(true))
-            .column(Column::initial(110.0).clip(true).resizable(true))
-            .column(Column::initial(70.0).clip(true).resizable(true))
-            .column(Column::initial(120.0).clip(true).resizable(true))
-            .column(Column::initial(140.0).clip(true).resizable(true))
-            .column(Column::initial(130.0).clip(true).resizable(true))
-            .column(Column::exact(130.0).clip(true))
+            .column(Column::initial(56.0).clip(true).resizable(true))
+            .column(Column::initial(104.0).clip(true).resizable(true))
+            .column(Column::initial(118.0).clip(true).resizable(true))
+            .column(Column::initial(90.0).clip(true).resizable(true))
+            .column(Column::initial(124.0).clip(true).resizable(true))
+            .column(Column::initial(74.0).clip(true).resizable(true))
+            .column(Column::exact(112.0).clip(true))
             .header(20.0, |mut h| {
                 h.col(|ui| {
                     let mut all = marked.len() == lines.len();
@@ -434,8 +437,18 @@ fn lines_table(
                     }
                 });
                 let price = format!(">Precio {code}");
-                let titles =
-                    ["Clave", "Descripción", &price, "Por", "Equivalencia", "IVA", ">Comparable sin IVA", "Situación"];
+                let titles = [
+                    "Clave",
+                    "Descripción",
+                    &price,
+                    "Por",
+                    "Equivalencia",
+                    "IVA",
+                    ">Neto sin IVA",
+                    ">Comparable sin IVA",
+                    ">Contra hoy",
+                    "Situación",
+                ];
                 header(&mut h, pal, &titles);
             })
             .body(|body| {
@@ -473,17 +486,20 @@ fn lines_table(
                         _ => ("—".into(), color),
                     };
                     let (status, s_color) = match state {
+                        LineState::Outdated => ("Ya no corresponde", pal.error),
                         _ if applied.contains(&l.id) => ("Aplicado", pal.ok),
                         LineState::Ready(_) => ("Sin aplicar", pal.text_muted),
                         LineState::Incomplete => ("Falta la tasa", pal.warn),
                         LineState::Mismatch => ("No cuadra", pal.error),
-                        LineState::Outdated => ("Ya no corresponde", pal.error),
                     };
                     row.col(|ui| number(ui, exact_money(l.original_price, rounding), color));
                     row.col(|ui| cell(ui, l.quoted_unit.as_str(), color));
                     row.col(|ui| cell(ui, eq, color));
                     row.col(|ui| cell(ui, capital(&tax_label(l.tax_mode, l.tax_rate)), color));
+                    let net = l.net_price.map_or("—".into(), |m| exact_money(m, rounding));
+                    row.col(|ui| number(ui, net, color));
                     row.col(|ui| number(ui, comparable, tone));
+                    row.col(|ui| number(ui, change_text(line_change(doc, q, l, state)), color));
                     row.col(|ui| {
                         let r = ui.scope(|ui| cell(ui, status, s_color)).response;
                         if let Some(why) = state.why_not() {
@@ -552,11 +568,20 @@ pub fn dialog(app: &mut NeoApp, ctx: &egui::Context, mut d: Box<QuoteDialog>) ->
                     }
                 };
                 let focus = std::mem::take(&mut d.focus);
+                // Empieza en lo primero que falta.
+                let first = focus && !locked && f.supplier.is_none();
                 ui.label("Proveedor");
                 ui.vertical(|ui| {
                     ui.add_enabled_ui(!locked, |ui| {
-                        add_supplier =
-                            super::suppliers::picker(ui, &pal, c, "cotizacion.proveedor", &mut f.supplier, "Elija uno");
+                        add_supplier = super::suppliers::picker(
+                            ui,
+                            &pal,
+                            c,
+                            "cotizacion.proveedor",
+                            &mut f.supplier,
+                            "Elija uno",
+                            first,
+                        );
                     });
                     notes(ui, &["proveedor"]);
                 });
@@ -576,7 +601,7 @@ pub fn dialog(app: &mut NeoApp, ctx: &egui::Context, mut d: Box<QuoteDialog>) ->
                     r
                 };
                 let r = text(ui, "Fecha", "fecha", &mut f.date, !locked, 110.0, "fecha", "dd/mm/aaaa");
-                if focus && !locked {
+                if focus && !locked && !first {
                     r.request_focus();
                 }
                 let r =

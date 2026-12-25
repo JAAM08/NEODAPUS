@@ -35,15 +35,15 @@ pub fn open(app: &mut NeoApp, lines: Vec<u64>) {
     app.views.purchasing.dialog = Some(Dialog::Apply(ApplyDialog { picks, accepted: BTreeMap::new(), error: None }));
 }
 
-/// «MXN 12.50 + USD 3.00», o «Sin precio».
-fn price_text(doc: &ProjectDocument, p: Option<CapturedPrice>, rounding: RoundingStrategy) -> String {
+/// «$12.50 MXN + $3.00 USD por m», o «Sin precio».
+fn price_text(doc: &ProjectDocument, p: Option<CapturedPrice>, unit: &str, rounding: RoundingStrategy) -> String {
     let Some(p) = p else { return "Sin precio".into() };
     let part = |m: Option<neodapus_domain::Money>, c: CostPart| {
         m.map(|m| format!("{} {}", exact_money(m, rounding), code_of(doc, c)))
     };
     let parts: Vec<_> =
         [part(p.national, CostPart::National), part(p.foreign, CostPart::Foreign)].into_iter().flatten().collect();
-    if parts.is_empty() { "Sin precio".into() } else { parts.join(" + ") }
+    if parts.is_empty() { "Sin precio".into() } else { format!("{} por {unit}", parts.join(" + ")) }
 }
 
 pub fn dialog(app: &mut NeoApp, ctx: &egui::Context, mut d: ApplyDialog) -> Option<Dialog> {
@@ -110,10 +110,10 @@ pub fn dialog(app: &mut NeoApp, ctx: &egui::Context, mut d: ApplyDialog) -> Opti
                 .auto_shrink([false, true])
                 .min_scrolled_height(height)
                 .max_scroll_height(height)
-                .column(Column::exact(178.0).clip(true))
                 .column(Column::exact(150.0).clip(true))
-                .column(Column::exact(150.0).clip(true))
-                .column(Column::exact(170.0).clip(true))
+                .column(Column::exact(205.0).clip(true))
+                .column(Column::exact(205.0).clip(true))
+                .column(Column::exact(146.0).clip(true))
                 .column(Column::remainder().at_least(180.0).clip(true))
                 .column(Column::exact(28.0))
                 .header(20.0, |mut h| {
@@ -143,7 +143,7 @@ pub fn dialog(app: &mut NeoApp, ctx: &egui::Context, mut d: ApplyDialog) -> Opti
                         });
                         row.col(|ui| {
                             ui.vertical(|ui| {
-                                cell(ui, price_text(doc, r.before, rounding.strategy), pal.text);
+                                cell(ui, price_text(doc, r.before, &x.unit, rounding.strategy), pal.text);
                                 let date = r.before.map(|p| p.date.format("%d/%m/%Y").to_string());
                                 small(ui, format!("{}{}", date.map(|d| d + " · ").unwrap_or_default(), cost(&r.final_before)));
                             });
@@ -151,7 +151,7 @@ pub fn dialog(app: &mut NeoApp, ctx: &egui::Context, mut d: ApplyDialog) -> Opti
                         row.col(|ui| {
                             ui.vertical(|ui| match r.after {
                                 Some(p) => {
-                                    ui.label(RichText::new(price_text(doc, Some(p), rounding.strategy)).strong());
+                                    ui.label(RichText::new(price_text(doc, Some(p), &x.unit, rounding.strategy)).strong());
                                     small(ui, format!("{} · {}", p.date.format("%d/%m/%Y"), cost(&r.final_after)));
                                 }
                                 None if r.asks() => cell(ui, "Falta contestar", pal.warn),

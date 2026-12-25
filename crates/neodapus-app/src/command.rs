@@ -188,6 +188,8 @@ pub struct Effect {
     pub quote: Option<u64>,
     /// Lo que conviene decirle al usuario además del resultado.
     pub notices: Vec<String>,
+    /// No cambió nada: no hay qué deshacer.
+    pub unchanged: bool,
 }
 
 impl Effect {
@@ -728,7 +730,8 @@ impl Command {
             Command::ApplyQuotes { items, today, at } => {
                 let label = format!("Aplicar {} precio(s) cotizado(s)", items.len());
                 let (commands, resources, notices) = crate::quotes::apply(doc, items, today, at)?;
-                (Command::Batch { label, commands }, Effect { resources, notices, ..Effect::default() })
+                let unchanged = commands.is_empty();
+                (Command::Batch { label, commands }, Effect { resources, notices, unchanged, ..Effect::default() })
             }
             Command::RemoveResource { id } => {
                 let before = doc.catalog.state_of(id);
