@@ -165,7 +165,7 @@ avisar en el comparativo y al aplicar, o que no se elija solo. No se cambia sin 
 
 `crates/neodapus-store/tests/diez_pasos_windows.rs` hace los diez pasos de la hoja con la obra de demostración y
 comprueba cada resultado que promete. Eso verifica la hoja; **no es la prueba en Windows**, que sigue pendiente de
-Antonio. Cambiaron tres pasos: el 6 y el 8 comprueban Q-24, Q-25 y Q-21, y el 10 ya no pide una obra real.
+Antonio. Cambiaron cuatro: el 3 dice los dos importes, el 6 comprueba Q-24 y el 8, Q-21, y el 10 ya no pide una obra real.
 
 ## 5. Riesgos y límites
 
