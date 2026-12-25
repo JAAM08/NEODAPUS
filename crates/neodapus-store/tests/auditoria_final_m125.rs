@@ -40,6 +40,8 @@ fn a_note_written_by_hand_never_changes_what_a_quote_says() {
         format!("{generada}. El otro: queda en $8.00 MXN por kg sin IVA"),
         format!("{generada} Revisado con Juan"),
         generada.replace("por m sin IVA", "por kg sin IVA"),
+        // Un resumen completo, copiado para otra unidad, sin ser la nota del programa.
+        "Comparar. $8.00 MXN por m (sin IVA), 1 m trae 1 kg: queda en $8.00 MXN por kg sin IVA".into(),
         String::new(),
     ] {
         anota(&mut o, r, &nota);

@@ -1,7 +1,8 @@
 # Entrega M1.2.5 · Historial de precios, proveedores y cotizaciones
 
 > **Estado: EN REVISIÓN.** Está construida y probada en Linux; falta la prueba de Antonio, y solo él la cierra. Diseño:
-> `DISEÑO_M1.2.md`, revisión 2.17, §10. Plan aprobado el 25/12/2026 (bitácora D-137). Decisiones: D-137 a D-146.
+> `DISEÑO_M1.2.md`, revisión 2.18, §10. Plan aprobado el 25/12/2026 (bitácora D-137). Decisiones: D-137 a D-147.
+> Auditoría final, con las correcciones posteriores a `bfc5318`: `AUDITORIA_M1.2.5.md`.
 >
 > Las páginas son las impresas del manual de OPUS. [D] lo dice el manual, [R] se deduce de él y [P] es
 > regla propia de NEODAPUS.
@@ -73,7 +74,7 @@ ratón y teclado.
 - **El proveedor es columna solo donde existe:** Todos, Materiales, Equipo y Trabajos. Empieza oculta.
 - **«Precio reciente» no propone un número de días.** Lo escribe quien consulta.
 - **Columnas y M1.2.4:** si se acomodan columnas en M1.2.5 y la obra se abre después con M1.2.4, esa versión avisa que
-  el acomodo está dañado y usa el inicial. No toca datos ni precios (Q-23).
+  el acomodo está dañado y usa el inicial. No toca datos ni precios (Q-23); alternativas en la auditoría.
 
 ## 5. Verificación
 
@@ -95,7 +96,7 @@ La corrida completa en Linux y Windows se hace en GitHub sobre el commit que se 
 
 Otra sesión, que no construyó, revisó la primera mitad y encontró 18 puntos, 4 de ellos críticos: al deshacer después
 de guardar, un precio podía quedar escrito en otra unidad o en otra moneda. Al revisar la corrección encontró dos más,
-Q-19 y Q-20. En la segunda mitad encontró tres: Q-22 y Q-23, ya atendidos, y Q-21, que queda pendiente (§6). Los demás
+Q-19 y Q-20. En la segunda mitad encontró tres: Q-21, Q-22 y Q-23. Los demás
 están corregidos, cada uno con su prueba (D-140 y D-143 a D-146). Q-07 y Q-08 cambiaban una regla
 aprobada y los decidió Antonio.
 
@@ -105,10 +106,9 @@ aprobada y los decidió Antonio.
 |---|---|
 | Antonio | Probar la entrega en Windows y cerrarla |
 | Antonio | La prueba de M1.2.4 con Excel abierto en Windows |
+| Antonio | Decidir Q-29: si un proveedor desactivado debe avisar o dejar de contar en el comparativo |
 
-**Pendiente conocida, Q-21, menor.** Si a mano se escribe en la nota de un precio aplicado una frase como la que pone el
-programa, «queda en $8.00 por kg sin IVA», con otra unidad, el renglón pasa a «Ya no corresponde»: deja de contar en el
-comparativo y Validación lo dice. No cambia ningún precio y se quita corrigiendo la nota.
+Q-21 y Q-24 quedaron corregidas en la auditoría final, junto con otras seis que ella encontró.
 
 Queda fuera, como dice el plan: agregar o abrir documentos adjuntos (M1.2.8), la biblioteca y F5 (M1.2.6), actualizar
 precios por porcentaje o desde Excel (M1.9), y pegar desde Excel los renglones de una cotización (sin etapa).

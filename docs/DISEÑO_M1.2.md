@@ -38,6 +38,7 @@
 | 2.15 | 25/12/2026 | Decisiones del plan de M1.2.5 (bitácora D‑137) y lo que se precisó al construir cotizaciones (D‑138). Aplicar pregunta qué pasa con la otra parte del costo y, si se quita, queda vacía (RN‑41, antes «en cero»). Lo aplicado no cambia (RN‑42a) y la unidad de un recurso cotizado tampoco (RN‑42b). Qué cuenta para el precio más bajo (RN‑40a). Los archivos siguen en obra 8 y biblioteca 3 |
 | 2.16 | 25/12/2026 | Corrección de la revisión aparte de M1.2.5 (bitácora D‑140). RN‑42b dice qué pasa al deshacer si la unidad o la moneda se quedan, y qué se hace con lo que ya no corresponde. Ninguna regla aprobada cambia. Los archivos siguen en obra 8 y biblioteca 3 |
 | 2.17 | 25/12/2026 | Lo que se precisó al terminar M1.2.5 (bitácora D‑141 a D‑146): qué enseña cada registro del historial (§7.3), y en qué listas hay proveedor y cómo se pide «sin precio reciente» (§7.2). Decisión de Antonio: con una cotización más nueva que no cuenta, o dos del mismo día, el más bajo lo elige el usuario (RN‑40b, D‑144). Los archivos siguen en obra 8 y biblioteca 3 |
+| 2.18 | 25/12/2026 | Lo que se precisó en la auditoría final de M1.2.5 (bitácora D‑147). Dos precios que se ven iguales en el comparativo empatan (RN‑40a). El aviso de un salto de diez veces compara también el costo completo en la moneda de la obra, y se avisa si la fórmula del recurso no admite el precio (RN‑41). Una nota del historial es texto y no cambia si una cotización cuenta (RN‑42b). Todo es [P]. Los archivos siguen en obra 8 y biblioteca 3 |
 
 ## Índice
 
@@ -1183,8 +1184,9 @@ Todas [P] salvo marca distinta. Las que vienen de un dictamen llevan [A].
 - **RN‑40a** Para el precio más bajo cuenta la **última cotización vigente de
   cada proveedor** para ese recurso. No cuentan las anuladas, las vencidas, las
   de fecha futura, las incompletas ni las de precio cero; se ven con el motivo.
-  Un empate se dice y no se decide solo. Ver el comparativo no elige ni aplica
-  nada (revisión 2.15, D‑138).
+  Un empate se dice y no se decide solo. Dos precios que se ven iguales, con
+  cuatro decimales en la moneda de la obra, son un empate (revisión 2.18,
+  D‑147). Ver el comparativo no elige ni aplica nada (revisión 2.15, D‑138).
 - **RN‑40b** El precio más bajo **no se señala ni se elige solo** cuando es de una
   cotización con duda: el mismo proveedor tiene una más nueva que no cuenta, o
   tiene otra de la misma fecha para ese recurso. Se ve con su aviso y la elige
@@ -1198,7 +1200,10 @@ Todas [P] salvo marca distinta. Las que vienen de un dictamen llevan [A].
   quita queda **vacía**, no en cero (revisión 2.15, D‑137). Se confirma aparte
   una cotización vencida o de fecha futura, una más vieja que el precio actual,
   un precio en cero, uno diez veces mayor o menor que el actual y un recurso
-  inactivo. Varios precios se aplican juntos, todos o ninguno, y un recurso
+  inactivo. El salto se mide contra la misma parte del costo y, si ahí no lo
+  hay, contra el costo completo en la moneda de la obra. También se confirma un
+  precio con el que la fórmula del recurso da error (revisión 2.18, D‑147).
+  Varios precios se aplican juntos, todos o ninguno, y un recurso
   recibe uno solo; si algo cambió desde que se vio la vista previa, no se aplica
   nada. Deja un registro
   de historial con origen `cotizacion`, ligado al renglón, y una nota que dice
@@ -1230,7 +1235,8 @@ Todas [P] salvo marca distinta. Las que vienen de un dictamen llevan [A].
   guardado las cita, tampoco regresa lo que se escribió para la anterior:
   renglones, cotizaciones ni precios. Lo que un archivo cambiado con otro programa
   ya no deja corresponder se señala y no se compara ni se aplica (revisión 2.16,
-  D‑140).
+  D‑140). La nota de un registro es texto: una escrita o cambiada a mano nunca
+  descalifica un renglón (revisión 2.18, D‑147).
 
 ### 5.7 Uso, información relacionada, baja y depuración [A DP‑15]
 

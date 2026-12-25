@@ -1021,16 +1021,20 @@ aplicado se ve, pero no se cambia: se anula la cotización y se captura otra a p
 Antes de tocar el catálogo se ve, por recurso, el precio de hoy y el que queda. Si el recurso ya tiene costo en
 la otra moneda, pregunta si esa parte se queda o se quita. Pide aceptar aparte lo dudoso: una cotización vencida,
 una más vieja que el precio de hoy, una que tiene otra más nueva o del mismo día del mismo proveedor, un precio en
-cero o uno diez veces mayor o menor.
+cero, uno diez veces mayor o menor, también si cambia de moneda, o uno con el que la fórmula del recurso da error.
 
 ![Vista previa al aplicar](capturas/90_aplicar_precios_vista_previa.png)
+
+Cada aviso se lee completo, en los renglones que ocupe. En una pantalla chica ceden las demás columnas.
+
+![El aviso completo a 1366 × 768](capturas/98_aviso_completo_1366x768.png)
 
 Entran todos los precios o ninguno. Un Ctrl+Z los regresa.
 
 ### 20.4 Comparativo
 
 Un renglón por recurso y una columna por proveedor, sin IVA y en la misma unidad. El precio más bajo va en verde y
-un empate se dice. Abajo está de dónde sale cada precio. Se elige y luego se aplica con la misma vista previa.
+un empate se dice; dos precios que se ven iguales empatan. Abajo está de dónde sale cada precio. Se elige y luego se aplica con la misma vista previa.
 
 Si la cotización más nueva de un proveedor venció o está incompleta, la anterior se ve con un aviso. Si hay dos del
 mismo proveedor y del mismo día, se marcan las dos. «Elegir los más bajos» no toma esos precios: se eligen a mano. Si

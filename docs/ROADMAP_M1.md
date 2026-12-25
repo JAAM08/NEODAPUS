@@ -83,7 +83,7 @@ orden, cada una con la revisión de Antonio antes de la siguiente:
 | M1.2.2 Tres monedas y fórmulas de costo | **APROBADA Y CERRADA** (23/12/2026), `89bf675` (`ENTREGA_M1.2.2.md`) |
 | M1.2.3 Ficha, alta, edición, estados y eliminación segura | **APROBADA Y CERRADA** (24/12/2026), `1f034e7` (`ENTREGA_M1.2.3.md`, `CIERRE_M1.2.3.md`) |
 | M1.2.4 Familias, vista Todos, buscador, filtros y pegado | **APROBADA Y CERRADA** (25/12/2026), `30bddce` (`ENTREGA_M1.2.4.md`, `CIERRE_M1.2.4.md`). Queda pendiente la prueba con Excel abierto en Windows |
-| M1.2.5 Historial de precios, proveedores y cotizaciones | **En construcción** desde el 25/12/2026, con su plan aprobado (D-137). Todo su alcance está construido (`ENTREGA_M1.2.5.md`); falta que Antonio la pruebe y la cierre |
+| M1.2.5 Historial de precios, proveedores y cotizaciones | **En construcción** desde el 25/12/2026, con su plan aprobado (D-137). Todo su alcance está construido (`ENTREGA_M1.2.5.md`) y auditado (`AUDITORIA_M1.2.5.md`); falta que Antonio la pruebe y la cierre |
 | M1.2.6 a M1.2.9 | Sin iniciar |
 
 El catálogo de **proveedores** ya se captura en Insumos › Proveedores y desde la ficha del recurso.
