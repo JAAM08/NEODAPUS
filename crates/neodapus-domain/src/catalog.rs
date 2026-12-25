@@ -240,6 +240,13 @@ impl PriceBook {
         self.in_file = now;
     }
 
+    /// Si un registro que ya está en el archivo cita este renglón. Lo que se aplicó sin
+    /// guardar todavía se puede quitar al deshacer; esto ya no.
+    pub(crate) fn saved_from(&self, resource: ResourceId, line: u64) -> bool {
+        let cites = |x: &PriceRecord| x.quote_line == Some(line) && self.in_file.contains(&x.id);
+        self.of(resource).is_some_and(|h| h.records().iter().any(cites))
+    }
+
     /// Unidad para la que se capturó el precio de un recurso, si no es la suya de hoy.
     pub(crate) fn written_for(&self, id: ResourceId) -> Option<String> {
         self.written_for.get(&id).cloned()

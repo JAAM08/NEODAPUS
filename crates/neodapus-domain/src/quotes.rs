@@ -633,12 +633,12 @@ impl Catalog {
             ));
         };
         let unit_stays = self.unit_block(id, &r.unit).is_some();
-        // Ya no podrá regresar a la unidad de ese precio: hay un renglón que no se quita.
+        // Ya no podrá regresar a la unidad de ese precio: hay un renglón que no se quita,
+        // porque el historial guardado lo cita. Lo aplicado sin guardar sí se quita.
         let written_for = state.written_for.as_ref().unwrap_or(&r.unit);
-        let other_unit = r.price.is_some() && !same_unit(written_for, &now.unit) && {
-            let applied = self.applied_lines();
-            self.quote_lines.all().iter().any(|l| l.resource == id && applied.contains(&l.id))
-        };
+        let other_unit = r.price.is_some()
+            && !same_unit(written_for, &now.unit)
+            && self.quote_lines.all().iter().any(|l| l.resource == id && self.prices.saved_from(id, l.id));
         if !unit_stays && !other_unit && other_money.is_none() {
             return None;
         }
