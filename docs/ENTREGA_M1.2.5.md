@@ -18,7 +18,7 @@
 - **Listas:** se filtran y agrupan por proveedor, y se ven los precios de más de los días que se pidan.
 
 ![Renglones de una cotización](capturas/89_renglones_de_una_cotizacion.png)
-![Comparativo](capturas/91_comparativo_de_cotizaciones.png)
+![Comparativo con aviso](capturas/97_comparativo_con_aviso.png)
 ![Vista previa al aplicar](capturas/90_aplicar_precios_vista_previa.png)
 
 El formato de los archivos no cambia: obra 8 y biblioteca 3. La versión que se anota en ellos pasa a `0.1.0-m1.2.5`.
@@ -76,14 +76,16 @@ ratón y teclado.
 | Grupo | Resultado en el equipo de desarrollo, Linux |
 |---|---|
 | Formato y Clippy con `-D warnings` | Sin avisos |
-| Suite automática (`cargo test --workspace --locked`) | @SUITE@ |
+| Suite automática (`cargo test --workspace --locked`) | **644 pasan, 0 fallan** y 3 que solo corren si se piden |
 | Recorrido de la interfaz (`--screenshot`) | **87 de 87** |
-| Prueba de uso (`--prueba-de-uso`) | @USO@ |
+| Prueba de uso (`--prueba-de-uso`) | **440 de 440** |
 | Mini Súper | Cuadra al centavo |
-| Obras al azar que revisan que ningún precio cambie de unidad ni de moneda | @AZAR@ |
-| Errores puestos a propósito | @MUT@ |
+| Obras al azar que revisan que ningún precio cambie de unidad ni de moneda | 3 000 más 1 000, sin fallas; otras 1 000 regresan exactamente igual con Ctrl+Z y Ctrl+Y sin guardar, y 1 000 guardando a ratos |
+| Errores puestos a propósito | 27 y 12 durante la construcción, todos detectados. De los 32 que puso la revisión aparte más 7 nuevos se detectan 37; los otros dos no cambian ningún resultado |
 
-La corrida completa en Linux y Windows se hace en GitHub sobre el commit que se sube.
+La corrida completa en Linux y Windows se hace en GitHub sobre el commit que se sube. La primera mitad, `e229db1`, pasó
+5 de 5 trabajos: 621 pruebas en cada sistema, prueba de uso 419 de 419 y recorrido 87 de 87, también con el `.exe`
+([corrida 51753757655](https://github.com/JAAM08/NEODAPUS/actions/runs/51753757655)).
 
 ### Revisión aparte
 
