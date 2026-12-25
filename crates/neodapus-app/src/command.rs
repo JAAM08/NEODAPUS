@@ -136,6 +136,12 @@ pub enum Command {
     RedoFamily(Box<Family>),
     /// Cambia la familia de varios recursos. Su inverso es él mismo.
     SetFamilies { items: Vec<ResourceFamily> },
+    /// Nota de un registro del historial, lo único que se puede cambiar de él (RN‑20).
+    /// `record` es su lugar en el historial del recurso: un registro que se rehace tiene
+    /// otro identificador, pero el mismo lugar.
+    SetPriceNote { resource: ResourceId, record: usize, note: String },
+    /// Regresa la nota que tenía, sin revisarla.
+    ReturnPriceNote { resource: ResourceId, record: usize, note: String },
     /// Agrega un proveedor (RN‑34).
     AddSupplier(Box<Supplier>),
     /// Cambia los datos de un proveedor, o lo activa o desactiva.
@@ -265,6 +271,7 @@ impl Command {
             Command::RemoveFamily { .. } => "Eliminar familia".into(),
             Command::ReturnFamily(_) | Command::RedoFamily(_) => "Restaurar familia".into(),
             Command::UndoFamily { .. } => "Quitar familia".into(),
+            Command::SetPriceNote { .. } | Command::ReturnPriceNote { .. } => "Cambiar una nota del historial".into(),
             Command::AddSupplier(s) => format!("Agregar proveedor «{}»", s.name),
             Command::SetSupplier(s) => format!("Cambiar proveedor «{}»", s.name),
             Command::RemoveSupplier { .. } => "Eliminar proveedor".into(),
@@ -636,6 +643,15 @@ impl Command {
                 let items = doc.catalog.set_families(items)?;
                 (Command::SetFamilies { items }, Effect::default())
             }
+            Command::SetPriceNote { resource, record, note } => {
+                neodapus_domain::check_price_note(&note)?;
+                return Command::ReturnPriceNote { resource, record, note: note.trim_end().to_string() }.apply(doc);
+            }
+            Command::ReturnPriceNote { resource, record, note } => {
+                let note = set_price_note(doc, resource, record, note)?;
+                let effect = Effect { resources: vec![resource], ..Effect::default() };
+                (Command::ReturnPriceNote { resource, record, note }, effect)
+            }
             Command::AddSupplier(s) => {
                 let id = doc.catalog.add_supplier(*s)?;
                 (Command::ReturnSupplier { id, state: None }, Effect { supplier: Some(id), ..Effect::default() })
@@ -902,6 +918,20 @@ fn clear_children(node: BudgetNode) -> BudgetNode {
     fresh.notes = node.notes;
     fresh.extra = node.extra;
     fresh
+}
+
+/// Cambia la nota de un registro y devuelve la que tenía.
+fn set_price_note(
+    doc: &mut ProjectDocument,
+    resource: ResourceId,
+    record: usize,
+    note: String,
+) -> Result<String, AppError> {
+    let missing = DomainError::NotFound { what: "historial de precios", id: resource.0 };
+    let old = doc.catalog.prices.of(resource).and_then(|h| h.records().get(record)).ok_or(missing)?;
+    let (id, old) = (old.id, old.note.clone());
+    doc.catalog.prices.set_note(resource, id, &note)?;
+    Ok(old)
 }
 
 #[cfg(test)]

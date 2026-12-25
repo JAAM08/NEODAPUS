@@ -4,6 +4,7 @@
 
 pub mod apply;
 pub mod comparison;
+pub mod history;
 pub mod lines;
 pub mod quotes;
 pub mod suppliers;
@@ -39,6 +40,10 @@ pub enum Ask {
     Compare,
     /// Aplicar lo elegido en el comparativo.
     ApplyChosen,
+    /// Aplicar ese renglón de cotización.
+    ApplyLine(u64),
+    /// Ver un registro del historial de un recurso.
+    Record(neodapus_domain::ResourceId, usize),
 }
 
 /// Estado de las tres vistas y de su diálogo.
@@ -73,6 +78,7 @@ pub enum Dialog {
         error: Option<String>,
     },
     Apply(apply::ApplyDialog),
+    History(Box<history::HistoryDialog>),
 }
 
 impl PurchasingState {
@@ -100,6 +106,10 @@ impl PurchasingState {
                 d.discarding
             }
             Some(Dialog::Lines(d)) => {
+                d.discarding |= d.is_touched();
+                d.discarding
+            }
+            Some(Dialog::History(d)) => {
                 d.discarding |= d.is_touched();
                 d.discarding
             }
@@ -135,6 +145,7 @@ pub fn dialogs(app: &mut NeoApp, ctx: &egui::Context) {
         Dialog::EndQuote { id, void, error } => quotes::end_dialog(app, ctx, id, void, error),
         Dialog::RemoveLines { quote, ids, error } => quotes::remove_lines_dialog(app, ctx, quote, ids, error),
         Dialog::Apply(d) => apply::dialog(app, ctx, d),
+        Dialog::History(d) => history::dialog(app, ctx, d),
     };
     // Al aceptar una cotización nueva se abren sus renglones: eso no se pisa.
     if back.is_some() {
@@ -148,6 +159,8 @@ pub fn run(app: &mut NeoApp, ask: Ask) {
         Ask::AddSupplier | Ask::EditSupplier | Ask::RemoveSupplier | Ask::QuotesOfSupplier => suppliers::run(app, ask),
         Ask::Compare => comparison::open(app),
         Ask::ApplyChosen => comparison::apply_chosen(app),
+        Ask::ApplyLine(line) => apply::open(app, vec![line]),
+        Ask::Record(id, i) => history::open(app, id, i),
         ask => quotes::run(app, ask),
     }
 }
@@ -253,6 +266,14 @@ fn footer(ui: &mut egui::Ui, pal: &Palette, f: Footer<'_>, discarding: &mut bool
 /// Una observación bajo su dato: por qué no se acepta, o qué conviene saber.
 fn note(ui: &mut egui::Ui, color: egui::Color32, text: &str) {
     ui.label(RichText::new(crate::dialogs::resource::capitalized(text)).small().color(color));
+}
+
+/// El motivo de un error de captura.
+fn reason_of(e: &neodapus_domain::DomainError) -> String {
+    match e {
+        neodapus_domain::DomainError::InvalidValue { reason, .. } => reason.clone(),
+        e => e.to_string(),
+    }
 }
 
 /// Las observaciones de un dato: las que empiezan con su nombre y dos puntos.

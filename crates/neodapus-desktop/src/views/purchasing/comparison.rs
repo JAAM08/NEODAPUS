@@ -353,7 +353,6 @@ fn detail(
     pick: &mut Option<(ResourceId, u64)>,
 ) {
     let c = &doc.catalog;
-    let rounding = doc.info.rounding.strategy;
     let Some(r) = c.resources.get(x.resource) else { return };
     egui::ScrollArea::vertical().id_salt("comparativo_detalle").auto_shrink([false, false]).show(ui, |ui| {
         ui.add(egui::Label::new(RichText::new(format!("{} · {}", r.code, r.description)).strong()).truncate());
@@ -372,41 +371,62 @@ fn detail(
             );
             ui.label(RichText::new(text).small().color(pal.warn));
         }
-        egui::Grid::new(("detalle", x.resource)).num_columns(5).spacing([14.0, 4.0]).striped(true).show(ui, |ui| {
-            for h in ["", "Cotización", "En la obra", "Contra el costo de hoy", "Cómo se calculó"] {
-                ui.label(RichText::new(h).small().strong().color(pal.text_muted));
+        offers(ui, doc, x, chosen, pal, "comparativo.elegir", pick);
+    });
+}
+
+/// La tabla de lo cotizado para un recurso. En el comparativo cada precio se elige; en el
+/// panel inferior, donde `chosen` no aplica, se abre su vista previa.
+pub fn offers(
+    ui: &mut egui::Ui,
+    doc: &ProjectDocument,
+    x: &neodapus_app::quotes::CompareRow,
+    chosen: Option<u64>,
+    pal: &Palette,
+    key: &str,
+    pick: &mut Option<(ResourceId, u64)>,
+) {
+    let c = &doc.catalog;
+    let rounding = doc.info.rounding.strategy;
+    let Some(r) = c.resources.get(x.resource) else { return };
+    egui::Grid::new((key.to_string(), x.resource)).num_columns(5).spacing([14.0, 4.0]).striped(true).show(ui, |ui| {
+        for h in ["", "Cotización", "En la obra", "Contra el costo de hoy", "Cómo se calculó"] {
+            ui.label(RichText::new(h).small().strong().color(pal.text_muted));
+        }
+        ui.end_row();
+        for (i, o) in x.offers.iter().enumerate() {
+            let (Some(q), Some(l)) = (c.quotes.get(o.quote), c.quote_lines.get(o.line)) else { continue };
+            let ready = o.state.why_not().is_none();
+            let on = chosen == Some(o.line);
+            let label = match key {
+                "comparativo.elegir" if on => "Elegido",
+                "comparativo.elegir" => "Elegir",
+                _ => "Aplicar…",
+            };
+            let b = ui.add_enabled(ready, egui::Button::new(label).small().selected(on));
+            mark(ui.ctx(), format!("{key}.{i}"), b.rect);
+            if b.clicked() {
+                *pick = Some((x.resource, o.line));
             }
+            ui.label(c.quote_label(q));
+            let lowest = x.lowest.contains(&o.line);
+            let t = RichText::new(amount(o, rounding)).color(if lowest { pal.ok } else { pal.text });
+            ui.label(if lowest { t.strong() } else { t });
+            let change = x.change(o).map(|v| {
+                let v = v.round_dp(2).normalize();
+                if v.is_zero() {
+                    "Igual".into()
+                } else {
+                    format!("{}{v} %", if v.is_sign_positive() { "+" } else { "" })
+                }
+            });
+            ui.label(change.unwrap_or_else(|| "—".into()));
+            let mut how = line_summary(l, &r.unit, rounding);
+            if let Some(why) = o.why_not() {
+                how = format!("{how}. No cuenta: {}", capitalized(why).trim_end_matches('.').to_lowercase());
+            }
+            ui.add(egui::Label::new(RichText::new(how).small().color(pal.text_muted)));
             ui.end_row();
-            for (i, o) in x.offers.iter().enumerate() {
-                let (Some(q), Some(l)) = (c.quotes.get(o.quote), c.quote_lines.get(o.line)) else { continue };
-                let ready = o.state.why_not().is_none();
-                let on = chosen == Some(o.line);
-                let b = ui
-                    .add_enabled(ready, egui::Button::new(if on { "Elegido" } else { "Elegir" }).small().selected(on));
-                mark(ui.ctx(), format!("comparativo.elegir.{i}"), b.rect);
-                if b.clicked() {
-                    *pick = Some((x.resource, o.line));
-                }
-                ui.label(c.quote_label(q));
-                let lowest = x.lowest.contains(&o.line);
-                let t = RichText::new(amount(o, rounding)).color(if lowest { pal.ok } else { pal.text });
-                ui.label(if lowest { t.strong() } else { t });
-                let change = x.change(o).map(|v| {
-                    let v = v.round_dp(2).normalize();
-                    if v.is_zero() {
-                        "Igual".into()
-                    } else {
-                        format!("{}{v} %", if v.is_sign_positive() { "+" } else { "" })
-                    }
-                });
-                ui.label(change.unwrap_or_else(|| "—".into()));
-                let mut how = line_summary(l, &r.unit, rounding);
-                if let Some(why) = o.why_not() {
-                    how = format!("{how}. No cuenta: {}", capitalized(why).trim_end_matches('.').to_lowercase());
-                }
-                ui.add(egui::Label::new(RichText::new(how).small().color(pal.text_muted)));
-                ui.end_row();
-            }
-        });
+        }
     });
 }

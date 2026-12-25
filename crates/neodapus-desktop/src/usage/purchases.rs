@@ -16,7 +16,7 @@ use super::*;
 use crate::state::ListPlace;
 use crate::views::purchasing::Dialog;
 
-pub(super) const STEPS: [(&str, Setup, Setup); 20] = [
+pub(super) const STEPS: [(&str, Setup, Setup); 23] = [
     ("u192_proveedor_con_el_teclado", supplier_add, supplier_add_check),
     ("u193_proveedor_repetido_y_rfc", supplier_wrong, supplier_wrong_check),
     ("u194_cotizacion_lo_que_falta", quote_missing, quote_missing_check),
@@ -35,8 +35,11 @@ pub(super) const STEPS: [(&str, Setup, Setup); 20] = [
     ("u207_proveedor_desde_la_ficha", from_form, from_form_check),
     ("u208_esc_pregunta_antes_de_perder", discard, discard_check),
     ("u209_guardar_y_abrir", saved, saved_check),
-    ("u210_compras_a_1366x768", small, small_check),
-    ("u211_diez_mil_renglones", many, many_check),
+    ("u210_historial_nota_desde_el_panel", history_note, history_note_check),
+    ("u211_historial_desde_la_ficha", history_form, history_form_check),
+    ("u212_panel_cotizaciones_y_aplicar", panel_quotes, panel_quotes_check),
+    ("u213_compras_a_1366x768", small, small_check),
+    ("u214_diez_mil_renglones", many, many_check),
 ];
 
 static PRICES: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -482,6 +485,81 @@ fn saved_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
     let now = picture(app);
     let same = !now.is_empty() && now == *PRICES.lock().expect("estado de la prueba");
     check(c, "Guardar y abrir: proveedores, cotizaciones y precios quedan idénticos", same);
+}
+
+/// Origen y nota de cada registro de un recurso.
+fn records(app: &NeoApp, code: &str) -> Vec<(PriceChange, String)> {
+    let h = material(app, code).and_then(|r| catalog(app)?.prices.of(r.id));
+    h.map(|h| h.records().iter().map(|r| (r.origin, r.note.clone())).collect()).unwrap_or_default()
+}
+
+fn history_note(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    app.prefs.show_context = true;
+    app.dispatch(ctx, Action::OpenView(ListPlace::Catalog(ResourceKind::Material).view()));
+    idle(app, 5);
+    click(app, "celda.MAT-007.Code");
+    click(app, "panel.Precios");
+    click(app, "panel.historial.ver.0");
+    type_field(app, "registro.nota", "Precio de lista de diciembre");
+    // Intro agrega un renglón a la nota; Ctrl+Intro la guarda.
+    push(app, key(Key::Enter, ctrl()));
+    idle(app, 5);
+}
+
+fn history_note_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    let r = records(app, "MAT-007");
+    let first = r.first().is_some_and(|(_, n)| n == "Precio de lista de diciembre");
+    check(c, "Historial: la nota de un registro viejo se cambia desde el panel", first && r.len() >= 3);
+    let p = price(app, "MAT-007").and_then(|p| p.national);
+    check(c, "Historial: cambiar la nota no mueve el precio", p == Some(Money(dec!(8))));
+    check(c, "Historial: el panel enseña cada registro", crate::script::was_drawn(ctx, "panel.historial.2"));
+}
+
+fn history_form(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    undo_once(app);
+    app.injected.push_back(Injected::Call(|app, _| {
+        note(records(app, "MAT-007").first().is_some_and(|(_, n)| n.is_empty()));
+    }));
+    push(app, key(Key::Y, ctrl()));
+    idle(app, 3);
+    push(app, key(Key::F2, Modifiers::SHIFT));
+    idle(app, 5);
+    click(app, "ficha.pestana.Precio");
+    type_field(app, "ficha.fecha_precio", "24/12/2026");
+    click(app, "ficha.historial.ver.2");
+}
+
+fn history_form_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    check(c, "Historial: Ctrl+Z regresa la nota anterior", noted());
+    let drawn = |k: &str| crate::script::was_drawn(ctx, k);
+    check(
+        c,
+        "Historial: el registro dice de qué cotización salió, su tipo de cambio, su fórmula y su costo",
+        ["registro.cotizacion", "registro.cambio", "registro.formula_nacional", "registro.final"]
+            .iter()
+            .all(|k| drawn(k)),
+    );
+    check(c, "Historial: con esos datos la cuenta vuelve a dar lo mismo", drawn("registro.cuadra"));
+    let kept = app.dialogs.resource.form.as_ref().is_some_and(|f| f.form.price_date == "24/12/2026");
+    check(c, "Historial: verlo desde la ficha no pierde lo escrito en ella", kept);
+}
+
+fn panel_quotes(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    click(app, "registro.cancelar");
+    click(app, "ficha.cancelar");
+    click(app, "ficha.descartar");
+    click(app, "panel.Cotizaciones");
+    // La vigente es la de Eléctrica del Bajío, a $10.00; la otra está anulada y no sale.
+    click(app, "panel.cotizado.0");
+    click(app, "aplicar.aceptar");
+}
+
+fn panel_quotes_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    let p = price(app, "MAT-007").and_then(|p| p.national);
+    check(c, "Panel: desde Cotizaciones se aplica un precio con su vista previa", p == Some(Money(dec!(10))));
+    let last = records(app, "MAT-007").last().map(|(o, _)| *o);
+    check(c, "Panel: el historial suma el precio aplicado", last == Some(PriceChange::Quote));
+    check(c, "Panel: una cotización anulada no sale", !crate::script::was_drawn(ctx, "panel.cotizado.1"));
 }
 
 fn small(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {

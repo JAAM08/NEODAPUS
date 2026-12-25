@@ -53,19 +53,33 @@ pub enum ContextTab {
     Takeoff,
     Notes,
     Detail,
+    /// Historial de precios del recurso elegido.
+    Prices,
+    /// Lo que se ha cotizado del recurso elegido.
+    Quotes,
     Validation,
     Messages,
 }
 
 impl ContextTab {
-    pub const ALL: [ContextTab; 6] =
-        [Self::Breakdown, Self::Takeoff, Self::Notes, Self::Detail, Self::Validation, Self::Messages];
+    pub const ALL: [ContextTab; 8] = [
+        Self::Breakdown,
+        Self::Takeoff,
+        Self::Notes,
+        Self::Detail,
+        Self::Prices,
+        Self::Quotes,
+        Self::Validation,
+        Self::Messages,
+    ];
     pub fn label(self) -> &'static str {
         match self {
             Self::Breakdown => "Desglose",
             Self::Detail => "Detalle",
             Self::Takeoff => "Generadores",
             Self::Notes => "Notas",
+            Self::Prices => "Precios",
+            Self::Quotes => "Cotizaciones",
             Self::Validation => "Validación",
             Self::Messages => "Mensajes",
         }

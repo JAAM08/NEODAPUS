@@ -275,8 +275,8 @@ pub fn capitalized(s: &str) -> String {
 }
 
 fn form(app: &mut NeoApp, ctx: &egui::Context) {
-    // Mientras se captura un proveedor desde aquí, la ficha espera con lo que tiene.
-    if app.views.purchasing.supplier.is_some() {
+    // Mientras se captura un proveedor o se ve un registro desde aquí, la ficha espera.
+    if app.views.purchasing.is_open() {
         return;
     }
     let Some(mut dlg) = app.dialogs.resource.form.take() else { return };
@@ -293,7 +293,7 @@ fn form(app: &mut NeoApp, ctx: &egui::Context) {
     let merged = current.is_some_and(|r| r.status == ResourceStatus::Merged);
     let mut answer = None;
     let mut multiline_focus = false;
-    let mut add_supplier = false;
+    let mut ask = None;
     let screen = ctx.content_rect();
     egui::Modal::new(egui::Id::unique("ficha_de_recurso")).show(ctx, |ui| {
         ui.set_width(660.0_f32.min(screen.width() - 40.0));
@@ -332,7 +332,7 @@ fn form(app: &mut NeoApp, ctx: &egui::Context) {
             egui::ScrollArea::vertical().id_salt("ficha_datos").auto_shrink([false, false]).show(ui, |ui| {
                 ui.add_enabled_ui(!merged, |ui| match dlg.tab {
                     FormTab::General => general(ui, doc, &mut dlg, &notes, &mut multiline_focus),
-                    FormTab::Price => add_supplier = price(ui, session, &mut dlg.form, &notes),
+                    FormTab::Price => ask = price(ui, session, &mut dlg.form, &notes),
                     FormTab::Formulas => formulas(ui, doc, &mut dlg.form, &notes),
                     FormTab::Kind => kind_data(ui, &mut dlg.form, &notes, &mut multiline_focus),
                     FormTab::More => more(ui, &mut dlg.form, &notes, &mut multiline_focus),
@@ -412,9 +412,11 @@ fn form(app: &mut NeoApp, ctx: &egui::Context) {
     match answer {
         None => {
             app.dialogs.resource.form = Some(dlg);
-            if add_supplier {
-                use crate::views::purchasing::suppliers::{Origin, open};
-                open(app, None, Origin::Resource);
+            use crate::views::purchasing::{history, suppliers};
+            match ask {
+                Some(PriceAsk::AddSupplier) => suppliers::open(app, None, suppliers::Origin::Resource),
+                Some(PriceAsk::Record(id, i)) => history::open(app, id, i),
+                None => {}
             }
         }
         Some(Answer::Cancel) => {
@@ -612,12 +614,11 @@ fn general(ui: &mut egui::Ui, doc: &ProjectDocument, dlg: &mut FormDialog, n: &N
     });
 }
 
-/// Devuelve `true` si se pidió agregar un proveedor.
-fn price(ui: &mut egui::Ui, session: &Session, f: &mut ResourceForm, n: &Notes<'_>) -> bool {
+fn price(ui: &mut egui::Ui, session: &Session, f: &mut ResourceForm, n: &Notes<'_>) -> Option<PriceAsk> {
     use FormField as F;
     let doc = session.doc();
     let set = &doc.catalog.currencies;
-    let mut add_supplier = false;
+    let (mut add_supplier, mut ask) = (false, None);
     let labor = f.kind() == ResourceKind::Labor;
     grid(ui, "ficha_precio", |ui| {
         let what = if labor { "Salario base" } else { "Costo" };
@@ -681,69 +682,23 @@ fn price(ui: &mut egui::Ui, session: &Session, f: &mut ResourceForm, n: &Notes<'
     }
     crate::widgets::section(ui, n.pal, "Cálculo");
     steps(ui, doc, &r, n.pal);
-    let records = f.id().and_then(|id| doc.catalog.prices.of(id)).map_or(&[][..], |h| h.records());
-    if !records.is_empty() {
+    if let Some(id) = f.id()
+        && doc.catalog.prices.of(id).is_some_and(|h| !h.records().is_empty())
+    {
         crate::widgets::section(ui, n.pal, "Historial");
-        let rounding = doc.info.rounding;
-        let amount = |c: &str, m: neodapus_domain::Money| {
-            format!("{} {c}", m.format(rounding.unit_price_decimals, rounding.strategy))
-        };
-        egui::Grid::new("ficha_historial").num_columns(6).striped(true).spacing([14.0, 3.0]).show(ui, |ui| {
-            for h in ["Registrado", "Fecha del precio", "Capturado", "Costo final", "Origen", "Nota"] {
-                ui.label(RichText::new(h).small().strong().color(n.pal.text_muted));
-            }
-            ui.end_row();
-            for (i, x) in records.iter().enumerate().rev() {
-                let captured = |p: neodapus_domain::CapturedPrice| {
-                    let parts = [
-                        p.national.map(|m| amount(&x.snapshot.currency_national, m)),
-                        p.foreign.map(|m| amount(x.snapshot.currency_foreign.as_deref().unwrap_or(""), m)),
-                    ];
-                    parts.into_iter().flatten().collect::<Vec<_>>().join(" + ")
-                };
-                let at = ui.label(x.recorded_at.with_timezone(&Local).format("%d/%m/%Y %H:%M").to_string());
-                crate::script::mark(ui.ctx(), format!("ficha.historial.{i}"), at.rect);
-                match &x.price {
-                    Some(p) => {
-                        ui.label(p.captured.date.format("%d/%m/%Y").to_string());
-                        ui.label(captured(p.captured));
-                        match &p.final_cost {
-                            Ok(m) => ui.label(amount(&x.snapshot.currency_project, *m)),
-                            Err(e) => ui.label(RichText::new("Error").color(n.pal.error)).on_hover_text(e),
-                        };
-                    }
-                    None => {
-                        let had = x.previous.map(|p| format!("Sin precio; tenía {}", captured(p)));
-                        ui.label("—");
-                        ui.label(had.unwrap_or_else(|| "Sin precio".into()));
-                        ui.label("—");
-                    }
-                }
-                ui.label(origin_label(x.origin));
-                ui.label(&x.note);
-                ui.end_row();
-            }
-        });
-        let text = "Los parámetros con que se calculó cada registro y la edición de sus notas llegan en M1.2.5.";
-        ui.label(RichText::new(text).small().color(n.pal.text_muted));
+        if let Some(i) = crate::views::purchasing::history::table(ui, doc, id, n.pal, "ficha") {
+            ask = Some(PriceAsk::Record(id, i));
+        }
     }
-    add_supplier
+    if add_supplier { Some(PriceAsk::AddSupplier) } else { ask }
 }
 
-fn origin_label(o: neodapus_domain::PriceChange) -> &'static str {
-    use neodapus_domain::PriceChange as P;
-    match o {
-        P::Created => "Alta",
-        P::Captured => "Captura",
-        P::Quote => "Cotización",
-        P::Library => "Biblioteca",
-        P::Pasted => "Pegado",
-        P::Bulk => "Edición masiva",
-        P::Migration => "Obra anterior",
-        P::Correction => "Corrección",
-        P::Undo => "Deshacer",
-        P::Removed => "Precio quitado",
-    }
+/// Lo que se pide desde «Precio» y se hace en su propio diálogo.
+#[derive(Clone, Copy)]
+enum PriceAsk {
+    AddSupplier,
+    /// Ver un registro del historial.
+    Record(ResourceId, usize),
 }
 
 /// Lo que hay que decir donde se vea el costo final de una categoría (hallazgo H-15).

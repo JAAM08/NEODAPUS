@@ -48,7 +48,7 @@ pub use currency::{
 };
 pub use error::DomainError;
 pub use family::{Family, FamilyTree, MAX_FAMILY_CHARS};
-pub use form::{FormField, FormProblem, takes_supplier};
+pub use form::{FormField, FormProblem, check_price_note, takes_supplier};
 pub use money::{
     MAX_ABS_VALUE, MAX_INPUT_DECIMALS, Money, ParseNumberError, Percent, Quantity, RoundingPolicy, RoundingStrategy,
     fits_decimals,

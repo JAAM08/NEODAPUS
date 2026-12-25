@@ -124,6 +124,11 @@ pub const MAX_LINE_CHARS: usize = 120;
 /// Largo máximo de especificaciones y alcance.
 pub const MAX_NOTE_CHARS: usize = 100_000;
 
+/// `Ok` si esa nota se puede poner en un registro del historial de precios.
+pub fn check_price_note(note: &str) -> Result<(), DomainError> {
+    check_text("nota", note, 0, MAX_NOTE_CHARS)
+}
+
 /// `true` si la ficha de esa naturaleza lleva proveedor por omisión (Anexo B).
 pub fn takes_supplier(kind: ResourceKind) -> bool {
     matches!(kind, ResourceKind::Material | ResourceKind::Equipment | ResourceKind::Subcontract)

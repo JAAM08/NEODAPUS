@@ -102,7 +102,7 @@ fn step(s: &mut Session, rng: &mut Rng, n: usize) -> Option<Vec<ResourceId>> {
         let scale = rng.pick(5) as u32;
         Decimal::new(1 + rng.pick(500_000) as i64, scale)
     };
-    let cmd = match rng.pick(24) {
+    let cmd = match rng.pick(26) {
         0 | 1 => Command::AddSupplier(Box::new(Supplier::new(["Alfa", "Beta", "Gama", "ALFA", "Delta"][rng.pick(5)]))),
         2 => {
             let old = c.suppliers.get(rng.one(&suppliers)?)?.clone();
@@ -199,6 +199,13 @@ fn step(s: &mut Session, rng: &mut Rng, n: usize) -> Option<Vec<ResourceId>> {
                 _ => Some(Currency::described(["USD", "EUR"][rng.pick(2)], Decimal::new(4, 2))),
             };
             Command::SetCurrencies { set: Box::new(set), keep_amounts: true }
+        }
+        24 | 25 => {
+            let id = rng.one(&resources)?;
+            let records = c.prices.of(id)?.records();
+            let record = rng.pick(records.len());
+            // Se agrega a lo que dice, para seguir comprobando la nota de lo aplicado.
+            Command::SetPriceNote { resource: id, record, note: format!("{} Nota {n} ", records[record].note) }
         }
         22 => {
             let id = rng.one(&resources)?;

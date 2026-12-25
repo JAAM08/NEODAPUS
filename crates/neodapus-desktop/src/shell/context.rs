@@ -68,6 +68,12 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
                     scroll().show(ui, |ui| pending(app, ui, neodapus_app::Stage::M1_9, what));
                 }
                 ContextTab::Notes => scroll().show(ui, |ui| notes(app, ui)).inner,
+                ContextTab::Prices => {
+                    scroll().show(ui, |ui| crate::views::purchasing::history::prices_tab(app, ui)).inner
+                }
+                ContextTab::Quotes => {
+                    scroll().show(ui, |ui| crate::views::purchasing::history::quotes_tab(app, ui)).inner
+                }
                 ContextTab::Validation => validation(app, ui),
                 ContextTab::Messages => messages(app, ui),
             }
