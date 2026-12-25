@@ -203,7 +203,13 @@ fn copia_sin_encabezados_con_una_columna_movida() {
         let mut ids: Vec<_> = d.catalog.resources.of_kind(ResourceKind::Material).map(|r| r.id).collect();
         ids.sort_by_key(|i| d.catalog.resources.get(*i).unwrap().code.clone());
         let t = to_tsv(&d.catalog, &costs, &cols, &ids, false);
-        let s = nuevo(&d.catalog, MAT, &t, &cols, Some(C::Code), ids.clone()).unwrap();
+        let mut s = nuevo(&d.catalog, MAT, &t, &cols, Some(C::Code), ids.clone()).unwrap();
+        // Sin encabezados se pregunta qué costo es cada número (D‑134); se contesta con la verdad.
+        for (k, ..) in s.unnamed() {
+            if cols[k] == C::ForeignCost {
+                s.set_currency(k, CostPart::Foreign);
+            }
+        }
         let p = plan(&d.catalog, &s, Utc::now(), today());
         let antes: Vec<_> = ids
             .iter()

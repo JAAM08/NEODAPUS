@@ -825,12 +825,7 @@ impl Order<'_> {
                 || (!matches!(t.takes(), Shape::Text | Shape::Any) && values(self.rows, i).any(is_amount))
         };
         let numbers = p.columns.iter().enumerate().filter(|(i, t)| number((*i, t))).count();
-        // La columna del estado, en su lugar, solo la trae una copia de esta misma vista.
-        let own = start == Start::Code && self.whole_row().is_some() && {
-            let at = self.copied().iter().position(|c| *c == C::Status);
-            at.is_some_and(|i| self.data(i))
-        };
-        let unclear = !own && numbers > 1 && p.columns.iter().any(|t| t.part().is_some());
+        let unclear = numbers > 1 && p.columns.iter().any(|t| t.part().is_some());
         let declared = p.exact && !empty && !unclear && (start == Start::Clicked || self.clicked == Some(C::Code));
         let mut columns = p.columns;
         let mut asked = Vec::new();

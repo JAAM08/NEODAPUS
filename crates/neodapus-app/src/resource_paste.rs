@@ -429,6 +429,9 @@ impl Setup {
             let why = "trae números y sin encabezado no se sabe qué son";
             self.unnamed.push((*i, format!("La columna {} {why}", i + 1)));
         }
+        if !asked.is_empty() {
+            notes.push("Si copia con encabezados, esta pregunta no hace falta".into());
+        }
         let at = self.clicked.and_then(|c| self.visible.iter().position(|v| *v == c));
         for (i, t) in columns.iter().enumerate() {
             let data = order.rows.iter().any(|(_, r)| r.get(i).is_some_and(|c| !c.is_empty()));
@@ -1420,6 +1423,14 @@ mod tests {
         let s = place(&doc, ResourceList::All, &text, &columns, None, Vec::new()).unwrap();
         assert!(s.check().is_err() && run(&doc, &s).command.is_none(), "{:?}", s.columns);
         let s = place(&doc, ResourceList::All, &text, &columns, Some(C::Code), ids.clone()).unwrap();
+        // Tampoco basta esa celda: el estado dice qué columna es cada una, no en qué moneda está,
+        // y la copia puede ser de otra obra (R‑12). Contestado, regresa igual.
+        assert!(s.check().is_err() && run(&doc, &s).command.is_none(), "{:?}", s.columns);
+        assert!(s.notes().iter().any(|n| n.contains("copia con encabezados")), "{:?}", s.notes());
+        let mut s = s;
+        for (i, ..) in s.unnamed() {
+            s.columns[i] = Target::of_column(ResourceList::All, columns[i]);
+        }
         assert_eq!((s.check(), run(&doc, &s).same()), (Ok(()), ids.len()));
         // En una obra vacía entran todos iguales, salvo el subtipo, que se elige.
         let mut other = ProjectDocument { catalog: Catalog::default(), ..crate::demo::demo_document() };

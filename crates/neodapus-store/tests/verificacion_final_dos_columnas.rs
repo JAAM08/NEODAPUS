@@ -50,18 +50,54 @@ fn r10_grupo_en_una_columna_que_no_se_usa() {
         "«ACEROS» ocupa el lugar de MAT-002 sin preguntar"
     );
 }
-/// R-11: un renglón bueno sin unidad y un total se contestan por separado. En 81b82f3 había una
-/// sola respuesta y ninguna servía; el resultado esperado es el de la auditoría.
+/// R-11: un renglón bueno sin unidad y un total se contestan por separado, en cualquier orden, y falta una respuesta no deja pegar.
 #[test]
-fn r11_una_respuesta_para_renglones_distintos() {
+fn r11_cada_renglon_con_su_respuesta() {
     let d = demo::demo_document();
-    let t = "Unidad\tCosto MXN\nton\t10\n\t20\nm3\t30\nTOTAL\t60\npza\t40";
-    let mut s = abre(&d, &vis(MAT), t, C::Unit);
-    assert_eq!(s.odd_lines().0.len(), 2);
-    s.set_skip_line(3, false);
-    s.set_skip_line(5, true);
-    let mut x = d.clone();
-    plan(&d.catalog, &s, Utc::now(), hoy()).command.unwrap().apply(&mut x).unwrap();
-    let r = ["MAT-001", "MAT-002", "MAT-003", "MAT-004"].map(|c| costo(&x, c));
-    assert_eq!(r, ["10 / -", "20 / -", "30 / -", "40 / -"]);
+    for orden in [[3, 5], [5, 3]] {
+        let mut s = abre(&d, &vis(MAT), "Unidad\tCosto MXN\nton\t10\n\t20\nm3\t30\nTOTAL\t60\npza\t40", C::Unit);
+        assert_eq!(s.odd_lines().0.iter().map(|x| x.0).collect::<Vec<_>>(), [3, 5]);
+        s.set_skip_line(orden[0], orden[0] == 5);
+        assert!(plan(&d.catalog, &s, Utc::now(), hoy()).command.is_none());
+        s.set_skip_line(orden[1], orden[1] == 5);
+        let mut x = d.clone();
+        plan(&d.catalog, &s, Utc::now(), hoy()).command.unwrap().apply(&mut x).unwrap();
+        assert_eq!(
+            ["MAT-001", "MAT-002", "MAT-003", "MAT-004"].map(|c| costo(&x, c)),
+            ["10 / -", "20 / -", "30 / -", "40 / -"]
+        );
+    }
+}
+/// R-12: «Copiar» no pone encabezados. Si la obra de origen usa otra moneda y NEODAPUS ya no recuerda la copia (otra ventana abierta, o se cerró y se volvió a abrir), los renglones completos entran desde la celda de la clave como si fueran de la moneda de esta obra.
+#[test]
+fn r12_copia_de_otra_obra_con_otra_moneda() {
+    let mut mal = vec![];
+    for (nac, ext) in [("USD", Some("MXN")), ("MXN", Some("EUR")), ("USD", None)] {
+        let mut o = demo::demo_document();
+        let mut set = o.catalog.currencies.clone();
+        set.national = Currency::described(nac, set.national.factor);
+        set.foreign = ext.map(|e| Currency::described(e, set.national.factor));
+        o.catalog.currencies = set;
+        let v = vis(MAT);
+        let i = v.iter().position(|c| *c == C::NationalCost).unwrap();
+        let ids = mats(&o)[..3].to_vec();
+        let t =
+            to_tsv(&o.catalog, &CostTable::compute(&o.catalog, RoundingStrategy::HalfAwayFromZero), &v, &ids, false);
+        let t = t
+            .lines()
+            .map(|l| {
+                let mut c: Vec<&str> = l.split('\t').collect();
+                (c[i], c[i + 1]) = ("11", if ext.is_some() { "71" } else { "" });
+                c.join("\t")
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        let mut d = demo::demo_document();
+        let s = abre(&d, &v, &t, C::Code);
+        if let Some(c) = plan(&d.catalog, &s, Utc::now(), hoy()).command {
+            c.apply(&mut d).unwrap();
+            mal.push(format!("11 {nac} y 71 {ext:?} quedan en MAT-001 como {} (MXN / USD)", costo(&d, "MAT-001")))
+        }
+    }
+    assert!(mal.is_empty(), "entran sin preguntar: {mal:#?}");
 }
