@@ -204,9 +204,6 @@ fn r06_plain_blocks_are_still_pasted_at_once() {
         ("45\n\n46", C::NationalCost, ["45 / -", "200 / -", "46 / -"]),
         ("45\nN/A\n46", C::NationalCost, ["45 / -", "200 / -", "46 / -"]),
         ("1001", C::NationalCost, ["1001 / -", "200 / -", "300 / -"]),
-        ("10\t1\n20\t2", C::NationalCost, ["10 / 1", "20 / 2", "300 / -"]),
-        ("$1,250.00\t9\n$90.50\t8", C::NationalCost, ["1250 / 9", "90.5 / 8", "300 / -"]),
-        ("10\t\n20\t2", C::NationalCost, ["10 / -", "20 / 2", "300 / -"]),
         ("m3\tTubo\t45\nm2\tTubo\t46", C::Unit, ["45 / -", "46 / -", "300 / -"]),
     ] {
         let mut doc = doc.clone();
@@ -215,6 +212,54 @@ fn r06_plain_blocks_are_still_pasted_at_once() {
         let s = open(&doc, &FULL, text, at);
         assert_eq!((s.check(), s.doubt()), (Ok(()), None), "{text:?} {:?}", s.columns);
         assert_eq!(costs(&doc, &s)[..3], want, "{text:?}");
+    }
+}
+
+/// R‑09: dos columnas de números no dicen cuál es el costo ni en qué moneda está. Se pregunta
+/// aunque quepan exactas, y cada respuesta hace lo que dice.
+#[test]
+fn r09_two_columns_of_numbers_are_asked() {
+    let doc = site();
+    let short = [C::Code, C::Description, C::Unit, C::NationalCost, C::ForeignCost];
+    for (text, view, at) in [
+        ("2\t250.50\n4\t380", FULL.as_slice(), C::NationalCost),
+        ("2\t250.50\n4\t380", &FULL, C::ForeignCost), // la segunda ya no cabe
+        ("$1,250.00\t$9.00\n$90.50\t$8.00", &FULL, C::NationalCost),
+        ("450\t72\t522\n460\t73.60\t533.60", &FULL, C::NationalCost),
+        ("450\tpendiente\n460\tpendiente\n470\t12", &FULL, C::NationalCost),
+        ("ton\t2\t450\nm3\t4\t46", &short, C::Unit),
+        ("Cemento\tton\t2\t450\nArena\tm3\t4\t46", &short, C::Description),
+        ("MAT-002\tArena\tm3\t2\t450\nMAT-003\tGrava\tm3\t4\t46", &short, C::Code),
+        ("250\t5010\n380\t5037", &FULL, C::NationalCost),
+        ("250\t\n\t5037", &FULL, C::NationalCost),
+    ] {
+        stops(&doc, &open(&doc, view, text, at), text);
+    }
+    // Cantidad y precio: la cantidad no se usa y el precio va a donde se diga.
+    let mut s = open(&doc, &FULL, "2\t250.50\n4\t380", C::NationalCost);
+    s.columns[0] = Target::Ignore;
+    s.set_currency(1, CostPart::National);
+    assert_eq!(costs(&doc, &s)[..3], ["250.5 / -", "380 / -", "300 / -"]);
+}
+
+/// R‑11: cada renglón raro se contesta aparte. R‑10: también si su texto está en una columna que
+/// no se usa.
+#[test]
+fn r10_r11_each_odd_row_has_its_own_answer() {
+    let doc = site();
+    let text = "Unidad\tCosto MXN\nton\t10\n\t20\nm3\t30\nTOTAL\t60\npza\t40";
+    let mut s = open(&doc, &FULL, text, C::Unit);
+    assert_eq!(s.odd_lines(), (vec![(3, "20".into()), (5, "TOTAL · 60".into())], None));
+    s.set_skip_line(3, false);
+    stops(&doc, &s, text);
+    s.set_skip_line(5, true);
+    assert_eq!((s.odd_answer(3), s.odd_answer(5), s.odd_lines().1), (Some(false), Some(true), None));
+    assert_eq!(costs(&doc, &s)[..5], ["10 / -", "20 / -", "30 / -", "40 / -", "500 / -"]);
+    for text in ["Insumo\tCosto MXN\nCemento\t10\nACEROS\t\nVarilla\t20", "Costo MXN\tNotas\n10\ta\n\tACEROS\n20\tb"] {
+        let mut s = open(&doc, &FULL, text, C::NationalCost);
+        stops(&doc, &s, text);
+        s.set_skip_odd(true);
+        assert_eq!(costs(&doc, &s)[..3], ["10 / -", "20 / -", "300 / -"], "{text:?}");
     }
 }
 

@@ -33,8 +33,11 @@ fn nuevo(
     let mut s = Setup::new(c, list, text, Place { visible, clicked, targets, copied: None })?;
     // «Costo» sin moneda ya no se supone nacional (decisión de Antonio, D‑131): se elige, como
     // hará quien pega. Lo que se prueba aquí es lo demás.
-    for (column, ..) in s.unnamed() {
-        s.set_currency(column, CostPart::National);
+    // Sin encabezado, dos columnas de números ya no entran solas (R‑09, D‑134): la primera es la
+    // nacional y la segunda la extranjera, como esperan los casos.
+    let two = !s.header() && s.unnamed().len() == 2;
+    for (i, (column, ..)) in s.unnamed().into_iter().enumerate() {
+        s.set_currency(column, if two && i == 1 { CostPart::Foreign } else { CostPart::National });
     }
     Some(s)
 }

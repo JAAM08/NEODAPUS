@@ -142,8 +142,8 @@ pub struct Setup {
     settled: bool,
     /// Ya dijo que el renglón vacío bajo el encabezado guarda su lugar.
     gap_kept: bool,
-    /// Si los renglones que no parecen un recurso se saltan; `None` si falta decirlo.
-    skip_odd: Option<bool>,
+    /// Los renglones que no parecen un recurso y ya se contestaron: `true` si se saltan.
+    odd_answers: BTreeMap<usize, bool>,
     /// Naturaleza de los renglones que no la dicen; solo en «Todos». Nunca se supone.
     pub kind: Option<ResourceKind>,
     /// Subtipo de las altas que no lo traen.
@@ -233,7 +233,7 @@ impl Setup {
             loose: false,
             settled: false,
             gap_kept: false,
-            skip_odd: None,
+            odd_answers: BTreeMap::new(),
             kind: None,
             subkinds: BTreeMap::new(),
             new_families: false,
@@ -579,7 +579,8 @@ impl Setup {
     /// columnas: las de un encabezado no sirven sin él.
     pub fn set_header(&mut self, header: bool) {
         (self.header, self.doubt, self.settled) = (header, None, false);
-        (self.gap_kept, self.skip_odd) = (false, None);
+        self.gap_kept = false;
+        self.odd_answers.clear();
         if self.copied.take().is_some() {
             self.sources.clear();
         }
@@ -653,28 +654,44 @@ impl Setup {
         if !self.by_position() || self.copied.is_some() {
             return Vec::new();
         }
-        let used = |(i, t): (usize, &Target)| (*t != Target::Ignore).then_some(i);
+        let filled = |i: &usize| self.body().iter().any(|(_, r)| r.get(*i).is_some_and(|c| !c.is_empty()));
         let unit = self.columns.iter().position(|t| *t == Target::Cell(CellField::Unit));
-        odd_rows(self.body(), &self.columns.iter().enumerate().filter_map(used).collect::<Vec<_>>(), unit)
+        odd_rows(self.body(), &(0..self.columns.len()).filter(filled).collect::<Vec<_>>(), unit)
     }
 
-    /// Lo que se pregunta de esos renglones: su número, lo que dicen, y si se saltan.
+    /// Lo que se pregunta de esos renglones: su número y lo que dicen. Lo segundo es la respuesta
+    /// si todos tienen la misma.
     pub fn odd_lines(&self) -> (Vec<(usize, String)>, Option<bool>) {
         let text = |i: usize| {
             let (n, r) = &self.body()[i];
             (*n, r.iter().filter(|c| !c.is_empty()).cloned().collect::<Vec<_>>().join(" · "))
         };
-        (self.odd().into_iter().map(text).collect(), self.skip_odd)
+        let lines: Vec<(usize, String)> = self.odd().into_iter().map(text).collect();
+        let first = lines.first().and_then(|(n, _)| self.odd_answer(*n));
+        let same = lines.iter().all(|(n, _)| self.odd_answer(*n) == first);
+        (lines, first.filter(|_| same))
     }
 
-    /// El usuario dice si esos renglones se saltan o son datos que guardan su lugar.
+    /// Lo que se contestó de un renglón, por su número: `true` si se salta.
+    pub fn odd_answer(&self, line: usize) -> Option<bool> {
+        self.odd_answers.get(&line).copied()
+    }
+
+    /// El usuario dice si ese renglón se salta o es un dato que guarda su lugar (R‑11).
+    pub fn set_skip_line(&mut self, line: usize, skip: bool) {
+        self.odd_answers.insert(line, skip);
+    }
+
+    /// La misma respuesta para todos.
     pub fn set_skip_odd(&mut self, skip: bool) {
-        self.skip_odd = Some(skip);
+        for (line, _) in self.odd_lines().0 {
+            self.set_skip_line(line, skip);
+        }
     }
 
     /// Los renglones que se saltan, por su lugar en [`Self::body`].
     fn skips(&self) -> Vec<usize> {
-        if self.skip_odd == Some(true) { self.odd() } else { Vec::new() }
+        self.odd().into_iter().filter(|i| self.odd_answer(self.body()[*i].0) == Some(true)).collect()
     }
 
     /// Lo que impide usar esas columnas.
@@ -742,7 +759,7 @@ impl Setup {
                         Diga cuál columna es la clave, o cancele y elija un recurso."
                 .into());
         }
-        if let (Some((line, text)), None) = (self.odd_lines().0.first(), self.skip_odd) {
+        if let Some((line, text)) = self.odd_lines().0.iter().find(|(n, _)| self.odd_answer(*n).is_none()) {
             return Err(format!(
                 "El renglón {line}, «{text}», parece un total, un grupo o una nota: diga arriba si se salta."
             ));

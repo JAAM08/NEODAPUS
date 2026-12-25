@@ -194,27 +194,7 @@ fn options(ui: &mut egui::Ui, pal: &crate::theme::Palette, d: &mut PasteDraft) {
             });
         }
     });
-    let (odd, skip) = d.setup.odd_lines();
-    if doubt.is_none() && !odd.is_empty() && !d.setup.columns.contains(&Target::Unset) {
-        let lines: Vec<String> = odd.iter().take(6).map(|(n, _)| n.to_string()).collect();
-        let more = if odd.len() > 6 { format!(" y {} más", odd.len() - 6) } else { String::new() };
-        let short: String = odd[0].1.chars().take(40).collect();
-        let question = if odd.len() == 1 {
-            format!("El renglón {}, «{short}», parece un total, un grupo o una nota", lines[0])
-        } else {
-            format!("Los renglones {}{more} parecen totales, grupos o notas", lines.join(", "))
-        };
-        let question = RichText::new(question);
-        let question = if skip.is_none() { question.strong().color(pal.warn) } else { question };
-        let options = if odd.len() == 1 {
-            [(true, "raros_saltar", "se salta"), (false, "raros_datos", "es un dato y ocupa el lugar de un recurso")]
-        } else {
-            [(true, "raros_saltar", "se saltan"), (false, "raros_datos", "son datos y ocupan el lugar de un recurso")]
-        };
-        if let Some(skip) = choice(ui, question, skip, options) {
-            d.setup.set_skip_odd(skip);
-        }
-    }
+    odd_rows(ui, pal, d);
     let notes = d.setup.notes();
     if !notes.is_empty() {
         let text = notes.iter().take(3).map(|n| format!("{n}.")).collect::<Vec<_>>().join(" ");
@@ -282,6 +262,38 @@ fn options(ui: &mut egui::Ui, pal: &crate::theme::Palette, d: &mut PasteDraft) {
             mark(ui.ctx(), "pegar.familias", r.rect);
         });
     }
+}
+
+/// Los renglones que parecen un total, un grupo o una nota: cada uno se contesta aparte.
+fn odd_rows(ui: &mut egui::Ui, pal: &crate::theme::Palette, d: &mut PasteDraft) {
+    let (odd, all) = d.setup.odd_lines();
+    if odd.is_empty() || d.setup.doubt().is_some() || d.setup.columns.contains(&Target::Unset) {
+        return;
+    }
+    if odd.len() > 1 {
+        let question = RichText::new(format!("{} renglones parecen totales, grupos o notas. Todos", odd.len()));
+        let options = [(true, "raros_saltar", "se saltan"), (false, "raros_datos", "son datos")];
+        if let Some(skip) = choice(ui, question, all, options) {
+            d.setup.set_skip_odd(skip);
+        }
+    }
+    egui::ScrollArea::vertical().id_salt("pegar_raros").max_height(96.0).auto_shrink([false, true]).show(ui, |ui| {
+        for (line, text) in odd {
+            let short: String = text.chars().take(40).collect();
+            let what = format!("El renglón {line}, «{short}», parece un total, un grupo o una nota:");
+            let answer = d.setup.odd_answer(line);
+            let question = RichText::new(what);
+            let question = if answer.is_none() { question.strong().color(pal.warn) } else { question };
+            let (skip, keep) = (format!("raro.{line}.saltar"), format!("raro.{line}.dato"));
+            let options = [
+                (true, skip.as_str(), "se salta"),
+                (false, keep.as_str(), "es un dato y ocupa el lugar de un recurso"),
+            ];
+            if let Some(skip) = choice(ui, question, answer, options) {
+                d.setup.set_skip_line(line, skip);
+            }
+        }
+    });
 }
 
 fn outcome_ui(ui: &mut egui::Ui, pal: &crate::theme::Palette, r: &PlanRow) {

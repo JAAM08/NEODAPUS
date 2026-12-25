@@ -217,6 +217,18 @@ fn run(case: Case, base: &(Session, Sheet), store: Option<&std::path::Path>) -> 
             set.set_currency(column, CostPart::National);
         }
     }
+    // Sin encabezado, dos columnas de números esperan a que se diga cuál costo es cada una
+    // (R‑09, D‑134). La matriz contesta con la columna verdadera.
+    if case.header.is_none() && !set.unnamed().is_empty() {
+        assert!(plan(catalog, &set, now(), today()).command.is_none(), "{label}: con dos números no se aplica");
+        for (column, ..) in set.unnamed() {
+            match columns[column] {
+                C::NationalCost => set.set_currency(column, CostPart::National),
+                C::ForeignCost => set.set_currency(column, CostPart::Foreign),
+                c => panic!("{label}: «{}» no es un costo", c.label()),
+            }
+        }
+    }
     // Una moneda que no es de la obra detiene todo el pegado.
     if case.header.is_some_and(|(a, b)| a.contains("EUR") || b.contains("EUR")) {
         assert!(set.check().is_err(), "{label}: euros");

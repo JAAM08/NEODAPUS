@@ -12,7 +12,7 @@ use rust_decimal::Decimal;
 use super::*;
 use crate::state::ListPlace;
 
-pub(super) const STEPS: [(&str, Setup, Setup); 58] = [
+pub(super) const STEPS: [(&str, Setup, Setup); 59] = [
     ("u133_lista_orden_por_dos_columnas", sort_two, sort_two_check),
     ("u134_lista_filtro_por_columna", column_filter, column_filter_check),
     ("u135_lista_filtro_mal_escrito", wrong_filter, wrong_filter_check),
@@ -71,6 +71,7 @@ pub(super) const STEPS: [(&str, Setup, Setup); 58] = [
     ("u188_pegar_columna_de_moneda", paste_mixed, paste_mixed_check),
     ("u189_pegar_sin_encabezado_y_con_clave", paste_headless, paste_headless_check),
     ("u190_pegar_titulo_no_reconocido", paste_stray, paste_stray_check),
+    ("u191_pegar_claves_con_total_y_grupos", paste_totals, paste_totals_check),
 ];
 
 const ALL: ListPlace = ListPlace::All;
@@ -1539,4 +1540,25 @@ fn paste_stray_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
     click(app, "pegar.aceptar");
     idle(app, 5);
     app.dispatch(ctx, Action::Save);
+}
+
+fn paste_totals(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    app.injected.push_back(Injected::Call(|app, _| remember(app)));
+    // Claves de la obra y un total: desde una celda de texto se pregunta qué es la primera columna.
+    click(app, "celda.MAT-003.Unit");
+    paste(app, "MAT-005\t10\nMAT-006\t20\nTOTAL GENERAL\t30");
+    note_midway(app, |app| blocked(app) && same_catalog(app));
+    click(app, "pegar.cancelar");
+    // Un grupo en medio ocuparía el lugar de un recurso.
+    click(app, "celda.MAT-003.Unit");
+    paste(app, "Unidad\tCosto MXN\nton\t51\nACEROS\t\nkg\t52");
+    note_midway(app, |app| blocked(app) && same_catalog(app));
+    click(app, "pegar.raro.3.saltar");
+}
+
+fn paste_totals_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "R-06: claves con un total, o un grupo entre los datos, no se pegan sin preguntar", midway());
+    let plan = app.dialogs.paste.as_ref().map(|d| (d.setup.check().is_ok(), d.plan.skipped(), d.plan.updated()));
+    check(c, "R-06: dicho que el grupo se salta, los dos datos van a los dos recursos", plan == Some((true, 1, 2)));
+    app.dialogs.paste = None;
 }

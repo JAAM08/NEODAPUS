@@ -343,14 +343,27 @@ fn r02_a_block_that_fits_from_the_chosen_cell_needs_no_question() {
     let doc = site();
     for (text, at, want) in [
         ("10\n20", (3, C::NationalCost), ["10 / -", "20 / -"]),
-        ("10\t1\n20\t2", (3, C::NationalCost), ["10 / 1", "20 / 2"]),
         ("1\n2", (3, C::ForeignCost), ["300 / 1", "400 / 2"]),
         ("$1,250.50\nN/A", (3, C::NationalCost), ["1250.5 / -", "400 / -"]),
-        ("MAT-003\tGrava\tm3\t\t\t10\t1\nMAT-004\tVarilla\tton\t\t\t20\t2", (1, C::Code), ["10 / 1", "20 / 2"]),
+        ("MAT-003\tGrava\tm3\t\t\t10\nMAT-004\tVarilla\tton\t\t\t20", (1, C::Code), ["10 / -", "20 / -"]),
     ] {
         let s = open(&doc, text, Some(at));
         assert_eq!((s.check(), s.unnamed().len()), (Ok(()), 0), "{text:?}: {:?}", s.columns);
         assert_eq!(costs(&doc, &s)[2..4], want, "{text:?}");
+    }
+    // Dos columnas de números pueden ser cantidad y precio: se dice qué es cada una y entran
+    // igual (R‑09, D‑134).
+    for (text, at, first) in [
+        ("10\t1\n20\t2", (3, C::NationalCost), 0),
+        ("MAT-003\tGrava\tm3\t\t\t10\t1\nMAT-004\tVarilla\tton\t\t\t20\t2", (1, C::Code), 5),
+    ] {
+        let mut s = open(&doc, text, Some(at));
+        stops(&doc, &s, text);
+        assert_eq!(s.unnamed().iter().map(|u| u.0).collect::<Vec<_>>(), [first, first + 1], "{text:?}");
+        s.set_currency(first, CostPart::National);
+        stops(&doc, &s, text);
+        s.set_currency(first + 1, CostPart::Foreign);
+        assert_eq!(costs(&doc, &s)[2..4], ["10 / 1", "20 / 2"], "{text:?}");
     }
 }
 

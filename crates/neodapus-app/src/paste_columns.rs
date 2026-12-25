@@ -818,7 +818,20 @@ impl Order<'_> {
     pub fn propose(&self, start: Start) -> (Vec<Target>, Vec<usize>) {
         let p = if start == Start::Code { self.at_code() } else { self.at_clicked() };
         let empty = !self.data(0) && matches!(self.clicked, Some(C::NationalCost | C::ForeignCost));
-        let declared = p.exact && !empty && (start == Start::Clicked || self.clicked == Some(C::Code));
+        // Dos columnas de números pueden ser cantidad y precio, o precio e IVA: caber exacto no
+        // dice cuál es el costo ni en qué moneda está (R‑09).
+        let number = |(i, t): (usize, &Target)| {
+            shape_of(self.rows, i) == Shape::Number
+                || (!matches!(t.takes(), Shape::Text | Shape::Any) && values(self.rows, i).any(is_amount))
+        };
+        let numbers = p.columns.iter().enumerate().filter(|(i, t)| number((*i, t))).count();
+        // La columna del estado, en su lugar, solo la trae una copia de esta misma vista.
+        let own = start == Start::Code && self.whole_row().is_some() && {
+            let at = self.copied().iter().position(|c| *c == C::Status);
+            at.is_some_and(|i| self.data(i))
+        };
+        let unclear = !own && numbers > 1 && p.columns.iter().any(|t| t.part().is_some());
+        let declared = p.exact && !empty && !unclear && (start == Start::Clicked || self.clicked == Some(C::Code));
         let mut columns = p.columns;
         let mut asked = Vec::new();
         for (i, t) in columns.iter_mut().enumerate() {
@@ -1028,7 +1041,7 @@ pub(crate) fn stray_title(rows: &Rows, at: usize, keyed: bool) -> bool {
 
 /// Renglones que no parecen un recurso: un total, un grupo o una nota entre los datos. Sin
 /// clave cada renglón ocupa el lugar de un recurso, y uno de estos recorrería a los demás.
-/// `used`: las columnas que se pegan; `unit`: la de la unidad, que sí puede venir sola.
+/// `used`: las columnas con datos, se peguen o no; `unit`: la de la unidad, que sí puede venir sola.
 pub(crate) fn odd_rows(rows: &Rows, used: &[usize], unit: Option<usize>) -> Vec<usize> {
     const TOTALS: [&str; 8] = ["total", "totales", "subtotal", "subtotales", "suma", "sumas", "gran", "iva"];
     let full: Vec<(usize, Vec<(usize, &str)>)> =

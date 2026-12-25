@@ -240,6 +240,12 @@ fn d_a_block_without_code_starts_in_the_clicked_column() {
     let w = site();
     for (clicked, target, text) in order {
         let s = w.propose_with(MATERIALS, text, Some(("M-1", clicked)), &columns);
+        if text == "12\t3" {
+            // Dos columnas de números: se pregunta cuál costo es cada una (R‑09, D‑134).
+            assert_eq!((s.columns.as_slice(), s.unnamed().len()), ([Target::Unset; 2].as_slice(), 2));
+            assert!(s.by_position());
+            continue;
+        }
         assert_eq!(s.columns[0], target, "{clicked:?}: {text:?}");
         assert!(s.by_position(), "{clicked:?}");
     }
@@ -640,6 +646,10 @@ fn what_cannot_be_known_is_asked() {
     let mut s = w.propose(MATERIALS, "1001\t5", Some(("M-1", C::NationalCost)));
     assert_eq!((s.doubt(), w.plan(&s).command), (Some(Doubt::Start), None));
     s.set_start(Start::Clicked);
+    // Y aunque no sea la clave, dos columnas de números pueden ser cantidad y precio (D‑134).
+    assert_eq!((s.unnamed().len(), w.plan(&s).command), (2, None));
+    s.set_currency(0, CostPart::National);
+    s.set_currency(1, CostPart::Foreign);
     assert_eq!(short(&w.plan(&s)), ["1: Costo nacional+Costo extranjero"]);
     s.set_start(Start::Code);
     assert_eq!(s.columns[0], CODE);
