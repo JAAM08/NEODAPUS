@@ -747,7 +747,9 @@ fn text_is_read_exactly_or_refused() {
     assert_eq!(factor("caja", "100"), Ok(dec!(100)));
     let ask = factor("caja", "").unwrap_err();
     assert_eq!(ask[0], (LineField::Factor, "escriba cuántos m trae 1 caja".to_string()));
-    for (u, t) in [("m", "100"), ("caja", "0"), ("caja", "-1"), ("caja", "1/2"), ("caja", "100 m"), ("", "")] {
+    // En la misma unidad no se enseña, y lo que quedó escrito no cuenta (Q‑06).
+    assert_eq!(factor("m", "100"), Ok(dec!(1)));
+    for (u, t) in [("caja", "0"), ("caja", "-1"), ("caja", "1/2"), ("caja", "100 m"), ("", "")] {
         assert!(factor(u, t).is_err(), "«{u}» «{t}»");
     }
     // La tasa: 0.16 se pregunta; sin decir si lleva IVA no hay renglón.

@@ -11,7 +11,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use neodapus_calc::{cost_steps, line_matches, quoted_cost};
 use neodapus_domain::{
     CapturedPrice, Catalog, CostPart, DomainError, Entity, Money, Percent, PriceChange, Quantity, Quote, QuoteLine,
-    Resource, ResourceId, RoundingStrategy, TaxMode, check_validity, quotable, same_unit,
+    Resource, ResourceId, RoundingStrategy, TaxMode, check_validity, norm_v1, quotable, same_unit,
 };
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -66,6 +66,9 @@ pub enum LineState {
     Incomplete,
     /// El precio guardado no corresponde a los datos del renglón.
     Mismatch,
+    /// Lo que dice ya no corresponde a la unidad del recurso, o al precio del historial
+    /// que salió de él. Solo pasa si el archivo se cambió con otro programa.
+    Outdated,
 }
 
 impl LineState {
@@ -74,6 +77,9 @@ impl LineState {
             Self::Ready(_) => None,
             Self::Incomplete => Some("incluye IVA y falta la tasa"),
             Self::Mismatch => Some("su precio comparable no corresponde a sus datos; vuelva a capturarlo"),
+            Self::Outdated => {
+                Some("ya no corresponde a la unidad del recurso o al precio que salió de él; captúrelo otra vez")
+            }
         }
     }
 }
@@ -83,6 +89,53 @@ pub fn line_state(l: &QuoteLine) -> LineState {
         _ if !line_matches(l) => LineState::Mismatch,
         Some(p) => LineState::Ready(p),
         None => LineState::Incomplete,
+    }
+}
+
+/// Renglones que ya no dicen lo mismo que cuando se capturaron, y por qué: el archivo se
+/// cambió con otro programa, o con una versión que no tiene los candados (M1.2.4).
+pub fn outdated_lines(catalog: &Catalog) -> BTreeMap<u64, String> {
+    let mut out = BTreeMap::new();
+    let code = |id| catalog.resources.get(id).map_or("?", |r| r.code.as_str());
+    for x in catalog.prices.all() {
+        let Some(l) = x.quote_line.and_then(|l| catalog.quote_lines.get(l)) else { continue };
+        let (Some(q), Some(r)) = (catalog.quotes.get(l.quote), catalog.resources.get(l.resource)) else { continue };
+        let noted = noted_other_unit(&x.note, &r.unit);
+        let same = x.resource == l.resource
+            && x.captured().is_some_and(|p| {
+                let part = match q.currency {
+                    CostPart::National => p.national,
+                    CostPart::Foreign => p.foreign,
+                };
+                p.date == q.date && part == l.comparable_price
+            });
+        if let Some(u) = noted {
+            out.insert(l.id, format!("«{}» se cotizó por «{u}» y ahora es por «{}»", r.code, r.unit));
+        } else if !same {
+            out.insert(
+                l.id,
+                format!("el precio de «{}» en el historial no es el que dice su renglón", code(x.resource)),
+            );
+        }
+    }
+    for l in catalog.quote_lines.all().iter().filter(|l| l.unit_factor != Decimal::ONE) {
+        if let Some(r) = catalog.resources.get(l.resource).filter(|r| same_unit(&r.unit, &l.quoted_unit)) {
+            let n = number_text(l.unit_factor);
+            let why = format!(
+                "«{}» se cotizó con 1 {} de {n}, y el recurso ahora es por «{}»",
+                r.code, l.quoted_unit, r.unit
+            );
+            out.entry(l.id).or_insert(why);
+        }
+    }
+    out
+}
+
+/// [`line_state`] de un renglón dentro de su obra. `outdated` sale de [`outdated_lines`].
+pub fn state_in(l: &QuoteLine, outdated: &BTreeMap<u64, String>) -> LineState {
+    match line_state(l) {
+        LineState::Ready(_) if outdated.contains_key(&l.id) => LineState::Outdated,
+        s => s,
     }
 }
 
@@ -110,8 +163,16 @@ fn number_text(v: Decimal) -> String {
     v.normalize().to_string()
 }
 
-/// Lee una tasa de IVA. Una entre 0 y 1 es válida, pero casi siempre quiere decir otra
-/// cosa: solo se acepta si ya se confirmó.
+/// La tasa que casi siempre quiso decir quien escribió «0.16», una fracción, o «1.16», el
+/// factor por el que se multiplica: 16.
+fn meant_rate(v: Decimal) -> Option<Decimal> {
+    let one = Decimal::ONE;
+    let part = if v > one && v < one + one { v - one } else { v };
+    (part > Decimal::ZERO && part < one).then(|| part * Decimal::ONE_HUNDRED)
+}
+
+/// Lee una tasa de IVA. Una de las de [`meant_rate`] es válida, pero casi siempre quiere
+/// decir otra cosa: solo se acepta si ya se confirmó.
 fn read_rate(text: &str, small_ok: bool) -> Result<Option<Decimal>, String> {
     let t = text.trim();
     if t.is_empty() {
@@ -124,27 +185,24 @@ fn read_rate(text: &str, small_ok: bool) -> Result<Option<Decimal>, String> {
     if v.normalize().scale() > 4 {
         return Err("tasa de IVA: tiene más de 4 decimales".into());
     }
-    if v > Decimal::ZERO && v < Decimal::ONE && !small_ok {
-        return Err(format!(
-            "tasa de IVA: {} quiere decir {} %; si es {} %, escriba {}",
-            t,
-            number_text(v),
-            number_text(v * Decimal::ONE_HUNDRED),
-            number_text(v * Decimal::ONE_HUNDRED)
-        ));
+    if let Some(meant) = meant_rate(v).filter(|_| !small_ok) {
+        let (v, meant) = (number_text(v), number_text(meant));
+        return Err(format!("tasa de IVA: {t} quiere decir {v} %; si es {meant} %, escriba {meant}"));
     }
     Ok(Some(v.normalize()))
 }
 
-/// `true` si esa tasa es de las que se preguntan (entre 0 y 1).
+/// `true` si esa tasa es de las que se preguntan: 0.16 o 1.16.
 pub fn is_small_rate(text: &str) -> bool {
-    Percent::from_str(text.trim()).is_ok_and(|p| p.0 > Decimal::ZERO && p.0 < Decimal::ONE)
+    Percent::from_str(text.trim()).is_ok_and(|p| meant_rate(p.0).is_some())
 }
 
 /// Encabezado de una cotización en edición.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct QuoteForm {
     base: Option<Quote>,
+    /// De cuál se copió, si es una copia.
+    source: Option<u64>,
     pub supplier: Option<u64>,
     pub date: String,
     pub valid_until: String,
@@ -154,7 +212,7 @@ pub struct QuoteForm {
     /// Si los precios incluyen IVA. Empieza sin marcar.
     pub tax: Option<TaxMode>,
     pub rate: String,
-    /// Se confirmó que una tasa menor que 1 % es la correcta.
+    /// Se confirmó que una tasa como 0.16 o 1.16 % es la correcta.
     pub small_rate_ok: bool,
     pub notes: String,
 }
@@ -164,6 +222,7 @@ impl QuoteForm {
         let supplier = supplier.filter(|s| catalog.suppliers.get(*s).is_some_and(|s| s.active));
         Self {
             base: None,
+            source: None,
             supplier,
             date: date_text(today),
             valid_until: String::new(),
@@ -183,13 +242,14 @@ impl QuoteForm {
     /// Una nueva con los datos de otra. Un proveedor inactivo no se copia.
     pub fn for_copy(catalog: &Catalog, q: &Quote) -> Self {
         let active = catalog.suppliers.get(q.supplier).is_some_and(|s| s.active);
-        Self { supplier: active.then_some(q.supplier), ..Self::from_quote(q) }
+        Self { supplier: active.then_some(q.supplier), source: Some(q.id), ..Self::from_quote(q) }
     }
 
     fn from_quote(q: &Quote) -> Self {
         let rate = q.default_tax_rate.map(number_text).unwrap_or_default();
         Self {
             base: None,
+            source: None,
             supplier: Some(q.supplier),
             date: date_text(q.date),
             valid_until: q.valid_until.map(date_text).unwrap_or_default(),
@@ -293,8 +353,10 @@ impl QuoteForm {
 
     /// Renglones cuyo importe se leería en otra moneda si se guarda este cambio.
     pub fn reinterpreted(&self, catalog: &Catalog) -> usize {
-        match (&self.base, self.currency) {
-            (Some(o), Some(c)) if o.currency != c => catalog.lines_of(o.id).len(),
+        let moved = |o: &Quote| self.currency.is_some_and(|c| c != o.currency);
+        match (&self.base, self.source.and_then(|id| catalog.quotes.get(id))) {
+            (Some(o), _) if moved(o) => catalog.lines_of(o.id).len(),
+            (None, Some(o)) if moved(o) => copied_lines(catalog, o.id).0.len(),
             _ => 0,
         }
     }
@@ -308,7 +370,12 @@ impl QuoteForm {
     ) -> Result<Option<Command>, Vec<String>> {
         let q = self.read(catalog)?;
         Ok(match &self.base {
-            None => Some(Command::AddQuote { quote: Box::new(q), lines }),
+            None => {
+                // Sin decir de qué cotización vienen, sus precios se leen en la moneda de la nueva.
+                let own = |l: QuoteLine| QuoteLine { quote: if keep_amounts { 0 } else { l.quote }, ..l };
+                let lines = lines.into_iter().map(own).collect();
+                Some(Command::AddQuote { quote: Box::new(q), lines })
+            }
             Some(old) if *old == q => None,
             Some(_) => Some(Command::SetQuote { quote: Box::new(q), keep_amounts }),
         })
@@ -316,12 +383,13 @@ impl QuoteForm {
 }
 
 /// Renglones de una cotización para copiarlos a otra, y los recursos que ya no se pueden
-/// cotizar y se quedan fuera.
+/// cotizar y se quedan fuera. Dicen de cuál vienen: en una de otra moneda no entran sin
+/// confirmarlo.
 pub fn copied_lines(catalog: &Catalog, quote: u64) -> (Vec<QuoteLine>, Vec<String>) {
     let (mut lines, mut out) = (Vec::new(), Vec::new());
     for l in catalog.lines_of(quote) {
         match catalog.resources.get(l.resource) {
-            Some(r) if quotable(r).is_ok() => lines.push(QuoteLine { id: 0, quote: 0, ..l.clone() }),
+            Some(r) if quotable(r).is_ok() => lines.push(QuoteLine { id: 0, ..l.clone() }),
             Some(r) => out.push(r.code.clone()),
             None => {}
         }
@@ -422,10 +490,10 @@ impl LineForm {
         }
         let same = same_unit(&r.unit, unit);
         let factor = match Quantity::from_str(&self.factor) {
-            _ if self.factor.trim().is_empty() && (same || unit.is_empty()) => Ok(Decimal::ONE),
+            // Con la misma unidad la equivalencia no se enseña, y lo que quedó escrito no cuenta.
+            _ if same || (self.factor.trim().is_empty() && unit.is_empty()) => Ok(Decimal::ONE),
             _ if self.factor.trim().is_empty() => Err(format!("escriba cuántos {} trae 1 {unit}", r.unit)),
             Ok(q) if q.0 <= Decimal::ZERO => Err("debe ser mayor que cero".into()),
-            Ok(q) if same && q.0 != Decimal::ONE => Err(format!("1 {unit} es 1 {}; no lleva equivalencia", r.unit)),
             Ok(q) => Ok(q.0.normalize()),
             Err(e) => Err(e.reason.to_string()),
         };
@@ -493,6 +561,11 @@ pub fn tax_label(mode: TaxMode, rate: Option<Decimal>) -> String {
     }
 }
 
+/// Las palabras entre las que un resumen dice el precio por unidad del recurso; de ahí lo
+/// lee [`noted_other_unit`].
+const QUEDA: &str = ": queda en ";
+const WITHOUT_TAX: &str = " sin IVA";
+
 pub fn line_summary(l: &QuoteLine, unit: &str, rounding: RoundingStrategy) -> String {
     let left = format!(
         "{} por {} ({})",
@@ -500,7 +573,7 @@ pub fn line_summary(l: &QuoteLine, unit: &str, rounding: RoundingStrategy) -> St
         l.quoted_unit,
         tax_label(l.tax_mode, l.tax_rate)
     );
-    let trae = if same_unit(unit, &l.quoted_unit) {
+    let trae = if same_unit(unit, &l.quoted_unit) && l.unit_factor == Decimal::ONE {
         String::new()
     } else {
         format!(
@@ -510,7 +583,7 @@ pub fn line_summary(l: &QuoteLine, unit: &str, rounding: RoundingStrategy) -> St
         )
     };
     match line_state(l) {
-        LineState::Ready(p) => format!("{left}{trae}: queda en {} por {unit} sin IVA", exact_money(p, rounding)),
+        LineState::Ready(p) => format!("{left}{trae}{QUEDA}{} por {unit}{WITHOUT_TAX}", exact_money(p, rounding)),
         s => format!("{left}{trae}: {}", s.why_not().unwrap_or_default()),
     }
 }
@@ -552,6 +625,7 @@ impl Offer {
             (QuoteStatus::Voided, _) => Some("anulada"),
             (_, LineState::Incomplete) => Some("incompleta: falta la tasa de IVA"),
             (_, LineState::Mismatch) => Some("no cuadra: vuelva a capturarla"),
+            (_, LineState::Outdated) => Some("ya no corresponde a la unidad o al historial"),
             (QuoteStatus::Expired, _) => Some("vencida"),
             (QuoteStatus::Future, _) => Some("su fecha todavía no llega"),
             (_, LineState::Ready(p)) if p.is_zero() => Some("precio en cero"),
@@ -598,9 +672,10 @@ pub fn compare(doc: &ProjectDocument, ids: &[ResourceId], today: NaiveDate) -> C
     let c = &doc.catalog;
     let mut by_resource: BTreeMap<ResourceId, Vec<Offer>> = BTreeMap::new();
     let wanted: BTreeSet<ResourceId> = ids.iter().copied().collect();
+    let outdated = outdated_lines(c);
     for l in c.quote_lines.all().iter().filter(|l| wanted.contains(&l.resource)) {
         let Some(q) = c.quotes.get(l.quote).filter(|q| !q.voided) else { continue };
-        let state = line_state(l);
+        let state = state_in(l, &outdated);
         let factor = match q.currency {
             CostPart::National => Some(c.currencies.national.factor),
             CostPart::Foreign => c.currencies.foreign.as_ref().map(|f| f.factor),
@@ -739,12 +814,13 @@ pub fn preview_apply(doc: &ProjectDocument, picks: &[(u64, Option<OtherPart>)], 
     for l in picks.iter().filter_map(|(l, _)| c.quote_lines.get(*l)) {
         *times.entry(l.resource).or_default() += 1;
     }
+    let outdated = outdated_lines(c);
     picks
         .iter()
         .filter_map(|(id, choice)| {
             let l = c.quote_lines.get(*id)?;
             let (q, r) = (c.quotes.get(l.quote)?, c.resources.get(l.resource)?);
-            let mut row = apply_row(doc, l, q, r, *choice, today);
+            let mut row = apply_row(doc, l, q, r, *choice, today, state_in(l, &outdated));
             if times[&l.resource] > 1 {
                 row.after = None;
                 row.problem = Some(format!("hay {} precios para «{}»; elija uno", times[&l.resource], r.code));
@@ -761,6 +837,7 @@ fn apply_row(
     r: &Resource,
     choice: Option<OtherPart>,
     today: NaiveDate,
+    state: LineState,
 ) -> ApplyRow {
     let c = &doc.catalog;
     let other = other_part(r.price, q.currency);
@@ -784,7 +861,6 @@ fn apply_row(
         price.map(|p| cost_steps(&snapshot, &p).map_err(|e| e.to_string()).and_then(|s| s.result.final_cost))
     };
     row.final_before = final_cost(r.price);
-    let state = line_state(l);
     let price = match state {
         LineState::Ready(p) => p,
         s => {
@@ -866,6 +942,17 @@ fn apply_row(
 /// La nota que queda en el historial: que es el precio sin IVA y de dónde salió (RN‑41).
 fn applied_note(catalog: &Catalog, l: &QuoteLine, q: &Quote, unit: &str, rounding: RoundingStrategy) -> String {
     format!("Precio comparable sin IVA. Cotización de {}. {}", catalog.quote_label(q), line_summary(l, unit, rounding))
+}
+
+/// La unidad del recurso que dice la nota de [`applied_note`], si no es `unit`. `None`
+/// también si el usuario cambió la nota y ya no se lee.
+fn noted_other_unit<'a>(note: &'a str, unit: &str) -> Option<&'a str> {
+    let (_, tail) = note.rsplit_once(QUEDA)?;
+    let (_, tail) = tail.split_once(" por ")?;
+    let (noted, _) = tail.split_once(WITHOUT_TAX)?;
+    // Se compara con todo el texto: la unidad misma puede decir «sin IVA».
+    let same = norm_v1(tail).starts_with(&norm_v1(&format!("{unit}{WITHOUT_TAX}")));
+    (!same).then_some(noted)
 }
 
 /// Cómo se deshace lo aplicado, los recursos que cambiaron y lo que hay que decir.
@@ -955,18 +1042,29 @@ pub fn still_priced_by(catalog: &Catalog, quote: u64) -> Vec<ResourceId> {
 pub fn quote_issues(catalog: &Catalog) -> Vec<Issue> {
     let mut out = Vec::new();
     let mut add = |severity, message| out.push(Issue { severity, node: None, message });
-    let mut lines: BTreeMap<u64, (usize, usize)> = BTreeMap::new();
+    let outdated = outdated_lines(catalog);
+    let mut lines: BTreeMap<u64, (usize, usize, Vec<&str>)> = BTreeMap::new();
     for l in catalog.quote_lines.all() {
         let n = lines.entry(l.quote).or_default();
-        match line_state(l) {
+        match state_in(l, &outdated) {
             LineState::Incomplete => n.0 += 1,
             LineState::Mismatch => n.1 += 1,
+            LineState::Outdated => n.2.push(&outdated[&l.id]),
             LineState::Ready(_) => {}
         }
     }
     for q in catalog.quotes.all().iter().filter(|q| !q.voided) {
         let label = catalog.quote_label(q);
-        let (incomplete, wrong) = lines.get(&q.id).copied().unwrap_or_default();
+        let (incomplete, wrong, outdated) = lines.remove(&q.id).unwrap_or_default();
+        if let Some(first) = outdated.first() {
+            let more = if outdated.len() > 1 { format!(" y {} más", outdated.len() - 1) } else { String::new() };
+            add(
+                Severity::Error,
+                format!(
+                    "Cotización de {label}: {first}{more}. No se compara ni se aplica; anúlela y capture otra. El archivo se cambió con otro programa o con una versión anterior."
+                ),
+            );
+        }
         if wrong > 0 {
             add(
                 Severity::Error,

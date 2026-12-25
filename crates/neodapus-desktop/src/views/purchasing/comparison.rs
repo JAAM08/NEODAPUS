@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use egui::{Align, Layout, RichText, Sense};
 use egui_extras::{Column, TableBuilder};
-use neodapus_app::quotes::{Comparison, Offer, compare, exact_money, line_state, line_summary};
+use neodapus_app::quotes::{Comparison, Offer, compare, exact_money, line_summary};
 use neodapus_app::{ProjectDocument, ViewId};
 use neodapus_domain::{Money, ResourceId, RoundingStrategy, norm_v1};
 
@@ -379,7 +379,7 @@ fn detail(
             ui.end_row();
             for (i, o) in x.offers.iter().enumerate() {
                 let (Some(q), Some(l)) = (c.quotes.get(o.quote), c.quote_lines.get(o.line)) else { continue };
-                let ready = line_state(l).why_not().is_none();
+                let ready = o.state.why_not().is_none();
                 let on = chosen == Some(o.line);
                 let b = ui
                     .add_enabled(ready, egui::Button::new(if on { "Elegido" } else { "Elegir" }).small().selected(on));

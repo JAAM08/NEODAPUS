@@ -6,8 +6,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use egui::{Align, Layout, RichText, Sense};
 use egui_extras::{Column, TableBuilder};
 use neodapus_app::quotes::{
-    LineState, QuoteForm, QuoteStatus, copied_lines, exact_money, is_small_rate, line_state, quote_status,
-    still_priced_by, tax_label,
+    LineState, QuoteForm, QuoteStatus, copied_lines, exact_money, is_small_rate, outdated_lines, quote_status,
+    state_in, still_priced_by, tax_label,
 };
 use neodapus_app::{Command, ProjectDocument, ViewId};
 use neodapus_domain::{CostPart, Quantity, Quote, QuoteLine, TaxMode, norm_v1, same_unit};
@@ -131,9 +131,10 @@ pub fn run(app: &mut NeoApp, ask: Ask) {
             let marked = &st.lines;
             // Sin marcar ninguno, todos los que tienen precio; de los demás se avisa.
             let mut out = 0;
+            let outdated = outdated_lines(catalog);
             let mut lines = Vec::new();
             for l in catalog.lines_of(id) {
-                match line_state(l) {
+                match state_in(l, &outdated) {
                     _ if marked.contains(&l.id) => lines.push(l.id),
                     LineState::Ready(_) if marked.is_empty() => lines.push(l.id),
                     _ => out += usize::from(marked.is_empty()),
@@ -141,7 +142,7 @@ pub fn run(app: &mut NeoApp, ask: Ask) {
             }
             if out > 0 {
                 let what = count(out, "renglón queda", "renglones quedan");
-                app.log.warn(format!("{what} fuera porque no se puede calcular su precio sin IVA."));
+                app.log.warn(format!("{what} fuera porque su precio no se puede usar: vea su situación."));
             }
             super::apply::open(app, lines);
         }
@@ -406,6 +407,7 @@ fn lines_table(
         return;
     }
     let code = code_of(doc, q.currency);
+    let outdated = outdated_lines(c);
     ui.push_id("renglones", |ui| {
         TableBuilder::new(ui)
             .id_salt("renglones_de_cotizacion")
@@ -458,14 +460,14 @@ fn lines_table(
                         }
                     });
                     let eq = match same_unit(unit, &l.quoted_unit) {
-                        true => "—".to_string(),
-                        false => {
+                        true if l.unit_factor == rust_decimal::Decimal::ONE => "—".to_string(),
+                        _ => {
                             let f = Quantity(l.unit_factor);
                             let f = f.format(l.unit_factor.normalize().scale(), rounding);
                             format!("1 {} = {f} {unit}", l.quoted_unit)
                         }
                     };
-                    let state = line_state(l);
+                    let state = state_in(l, &outdated);
                     let (comparable, tone) = match state {
                         LineState::Ready(p) => (format!("{} / {unit}", exact_money(p, rounding)), color),
                         _ => ("—".into(), color),
@@ -475,6 +477,7 @@ fn lines_table(
                         LineState::Ready(_) => ("Sin aplicar", pal.text_muted),
                         LineState::Incomplete => ("Falta la tasa", pal.warn),
                         LineState::Mismatch => ("No cuadra", pal.error),
+                        LineState::Outdated => ("Ya no corresponde", pal.error),
                     };
                     row.col(|ui| number(ui, exact_money(l.original_price, rounding), color));
                     row.col(|ui| cell(ui, l.quoted_unit.as_str(), color));

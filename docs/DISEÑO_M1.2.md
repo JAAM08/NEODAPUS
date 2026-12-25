@@ -5,7 +5,7 @@
 > curso: M1.2.1 a M1.2.4 cerradas (`ROADMAP_M1.md`). Esquema vigente: obra 8 y
 > biblioteca 3 (§8.5).
 >
-> Revisión 2.15 (decisiones del plan de M1.2.5) · 25/12/2026. La 2.14 fue la de las correcciones de la auditoría de M1.2.4 y la 2.13, la de lo que se precisó al construirla. La 2.12 asignó dos detalles a su entrega. La 2.11 corrigió la cita de la clave única. La 2.10 fue de coherencia del documento. Ninguna
+> Revisión 2.16 (corrección de la revisión aparte de M1.2.5) · 25/12/2026. La 2.15 fue la de las decisiones de su plan. La 2.14 fue la de las correcciones de la auditoría de M1.2.4 y la 2.13, la de lo que se precisó al construirla. La 2.12 asignó dos detalles a su entrega. La 2.11 corrigió la cita de la clave única. La 2.10 fue de coherencia del documento. Ninguna
 > de esas tres cambia una regla. La 2.9 es la
 > de la protección del historial con todos los decimales y los pendientes con su etapa. La 2.8 definió los costos en 0.00 heredados de M1.1, Año y Ubicación actual, y
 > la ficha de matriz hasta M1.3. La 2.7 precisó que el mismo importe con otra fecha es
@@ -36,6 +36,7 @@
 | 2.13 | 24/12/2026 | Decisiones del plan de M1.2.4 (bitácora D‑114) y lo que se precisó al construirla (D‑117 a D‑124). Las columnas de cada lista se guardan con la obra: 7 → 8, y la biblioteca se queda en 3 (§8.5). Todo compuesto sin precio dice «por analizar» (RN‑08a). Copiar un recurso arrastrándolo y pegar sin clave entran en M1.2.4 (§10). F5 abre el buscador hasta M1.2.6 (§6.4). «Precio reciente» pasa a M1.2.5 (§7.2) |
 | 2.14 | 24/12/2026 | Correcciones de la auditoría de M1.2.4 (bitácora D‑127 a D‑135): reglas del pegado de recursos (RN‑07a a RN‑07e), qué enseñan «distinto de» y «no contiene» (§7.2), y qué pasa al abrir una obra con las columnas dañadas (§8.5). Ninguna regla de costos cambia |
 | 2.15 | 25/12/2026 | Decisiones del plan de M1.2.5 (bitácora D‑137) y lo que se precisó al construir cotizaciones (D‑138). Aplicar pregunta qué pasa con la otra parte del costo y, si se quita, queda vacía (RN‑41, antes «en cero»). Lo aplicado no cambia (RN‑42a) y la unidad de un recurso cotizado tampoco (RN‑42b). Qué cuenta para el precio más bajo (RN‑40a). Los archivos siguen en obra 8 y biblioteca 3 |
+| 2.16 | 25/12/2026 | Corrección de la revisión aparte de M1.2.5 (bitácora D‑140). RN‑42b dice qué pasa al deshacer si la unidad o la moneda se quedan, y qué se hace con lo que ya no corresponde. Ninguna regla aprobada cambia. Los archivos siguen en obra 8 y biblioteca 3 |
 
 ## Índice
 
@@ -1218,7 +1219,11 @@ Todas [P] salvo marca distinta. Las que vienen de un dictamen llevan [A].
 - **RN‑42b** La **unidad de un recurso** no cambia mientras tenga renglones de
   cotización, vigentes o anulados: su equivalencia se escribió para esa unidad.
   Escribir la misma unidad de otra forma («M» y «m») sí se admite (revisión
-  2.15, D‑137).
+  2.15, D‑137). Si al deshacer la unidad o la moneda se quedan, porque algo
+  guardado las cita, tampoco regresa lo que se escribió para la anterior:
+  renglones, cotizaciones ni precios. Lo que un archivo cambiado con otro programa
+  ya no deja corresponder se señala y no se compara ni se aplica (revisión 2.16,
+  D‑140).
 
 ### 5.7 Uso, información relacionada, baja y depuración [A DP‑15]
 

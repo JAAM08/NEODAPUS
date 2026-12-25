@@ -63,7 +63,7 @@ pub use project::{
     MAX_LOGO_BYTES, Party, ProjectInfo, Responsible, TenderInfo, TenderKind, WorkType,
 };
 pub use purchasing::{Attachment, AttachmentBlob, AttachmentOwner, Quote, QuoteLine, Supplier, TaxMode};
-pub use quotes::{QuoteState, SupplierUse, check_validity, quotable, same_unit};
+pub use quotes::{QuoteState, ReadAs, SupplierUse, check_validity, quotable, same_unit};
 pub use resource::{
     CostOrigin, EquipmentData, KindData, LaborData, MaterialData, Ownership, PercentBase, Provenance, Resource,
     ResourceCatalog, ResourceId, ResourceKind, ResourceOrigin, ResourceStatus, ResourceSubkind, ResourceValue,

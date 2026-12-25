@@ -26,6 +26,7 @@ use crate::price::{
     PriceSnapshot, RecordedPrice,
 };
 use crate::purchasing::{Attachment, AttachmentOwner, Quote, QuoteLine, Supplier};
+use crate::quotes::same_unit;
 use crate::resource::{
     Resource, ResourceCatalog, ResourceId, ResourceKind, ResourceStatus, ResourceSubkind, ResourceValue,
 };
@@ -188,6 +189,11 @@ pub struct PriceBook {
     in_file: BTreeSet<u64>,
     #[serde(skip)]
     erased: BTreeSet<u64>,
+    /// Unidad para la que se capturó el precio de hoy, si la del recurso cambió después
+    /// sin tocarlo. Solo se sabe mientras la obra está abierta y solo sirve para deshacer
+    /// ([`Catalog::keep_readings`]).
+    #[serde(skip)]
+    written_for: BTreeMap<ResourceId, String>,
 }
 
 /// Dos historiales son iguales si tienen lo mismo; lo que se sabe del archivo no cuenta.
@@ -201,7 +207,13 @@ impl Eq for PriceBook {}
 
 impl Default for PriceBook {
     fn default() -> Self {
-        Self { by_resource: BTreeMap::new(), next_id: 1, in_file: BTreeSet::new(), erased: BTreeSet::new() }
+        Self {
+            by_resource: BTreeMap::new(),
+            next_id: 1,
+            in_file: BTreeSet::new(),
+            erased: BTreeSet::new(),
+            written_for: BTreeMap::new(),
+        }
     }
 }
 
@@ -226,6 +238,28 @@ impl PriceBook {
         self.erased.extend(self.in_file.difference(&now));
         self.erased.retain(|id| !now.contains(id));
         self.in_file = now;
+    }
+
+    /// Unidad para la que se capturó el precio de un recurso, si no es la suya de hoy.
+    pub(crate) fn written_for(&self, id: ResourceId) -> Option<String> {
+        self.written_for.get(&id).cloned()
+    }
+
+    /// Anota para qué unidad es el precio de un recurso que cambia de `old` a `new`.
+    fn note_unit(&mut self, old: Option<&Resource>, new: &Resource) {
+        let Some(old) = old.filter(|o| new.price.is_some() && o.price == new.price) else {
+            self.written_for.remove(&new.id);
+            return;
+        };
+        let was = self.written_for.remove(&new.id).unwrap_or_else(|| old.unit.clone());
+        self.set_written_for(new, Some(was));
+    }
+
+    fn set_written_for(&mut self, r: &Resource, unit: Option<String>) {
+        match unit.filter(|u| r.price.is_some() && !same_unit(u, &r.unit)) {
+            Some(u) => self.written_for.insert(r.id, u),
+            None => self.written_for.remove(&r.id),
+        };
     }
 
     /// Deja los primeros `len` registros de un recurso. Los que se quitan no deben
@@ -336,6 +370,10 @@ pub struct ResourceState {
     pub records: Vec<PriceRecord>,
     /// Repeticiones heredadas de todo el catálogo en ese momento.
     pub marks: BTreeSet<ResourceId>,
+    /// Para qué unidad se capturó su precio, si no es la que tenía.
+    pub written_for: Option<String>,
+    /// Con qué monedas se leían sus costos: la nacional y la extranjera.
+    pub currencies: (String, Option<String>),
 }
 
 /// Qué pasó al regresar un recurso a un estado anterior.
@@ -593,6 +631,7 @@ impl Catalog {
         } else {
             None
         };
+        self.prices.note_unit(self.resources.get(new.id), &new);
         self.resources.swap(new)?;
         if let Some(rec) = record {
             self.prices.push(rec)?;
@@ -619,6 +658,8 @@ impl Catalog {
             resource: self.resources.get(id).cloned(),
             records: self.prices.of(id).map(|h| h.records().to_vec()).unwrap_or_default(),
             marks: self.resources.legacy_duplicates().clone(),
+            written_for: self.prices.written_for.get(&id).cloned(),
+            currencies: self.currency_codes(),
         }
     }
 
@@ -647,7 +688,7 @@ impl Catalog {
         at: DateTime<Utc>,
         costing: Costing,
     ) -> Result<Returned, DomainError> {
-        let ResourceState { id, resource, records, marks } = state;
+        let ResourceState { id, resource, records, marks, written_for, .. } = state;
         let Some(r) = resource else {
             return match self.remove_resource(id) {
                 Ok(_) | Err(DomainError::NotFound { .. }) => Ok(Returned::Same),
@@ -701,22 +742,39 @@ impl Catalog {
         // Sus familias, proveedor y campos siguen existiendo: cada paso se deshace en
         // el orden contrario al que se hizo.
         self.check_links(&r)?;
+        // Un precio que ya no se puede leer en su moneda no regresa con el recurso
+        // eliminado ([`Self::keep_readings`]): su historial dice que quedó sin él.
+        let lost = records.last().and_then(PriceRecord::captured).filter(|_| !exists && r.price.is_none());
+        let lost =
+            lost.map(|p| self.record(&r, None, Some(p), PriceMeta::new(PriceChange::Undo, at, costing))).transpose()?;
+        // Un registro que cita un renglón que no pudo regresar se queda sin la cita.
+        let cited = |x: PriceRecord, c: &Self| PriceRecord {
+            quote_line: x.quote_line.filter(|l| c.quote_lines.get(*l).is_some()),
+            ..x
+        };
+        self.prices.set_written_for(&r, written_for);
         self.resources.put_back(r, &marks)?;
-        match plan {
+        let returned = match plan {
             Plan::Exact => {
                 self.prices.rewind(id, common);
                 for x in records.into_iter().skip(common) {
+                    let x = cited(x, self);
                     self.prices.put_back(x)?;
                 }
-                Ok(Returned::Same)
+                Returned::Same
             }
             Plan::Append(list) => {
                 for x in list {
+                    let x = cited(x, self);
                     self.prices.push(x)?;
                 }
-                Ok(Returned::Recorded)
+                Returned::Recorded
             }
+        };
+        if let Some(x) = lost {
+            self.prices.push(x)?;
         }
+        Ok(returned)
     }
 
     /// Sustituye la ficha. El precio no se cambia por aquí: deja historial con
@@ -806,6 +864,20 @@ impl Catalog {
             }
         }
         out
+    }
+
+    /// Los códigos de la moneda nacional y de la extranjera.
+    pub fn currency_codes(&self) -> (String, Option<String>) {
+        let c = &self.currencies;
+        (c.national.code.clone(), c.foreign.as_ref().map(|f| f.code.clone()))
+    }
+
+    /// Los precios que `new` haría leer en otra moneda.
+    pub fn prices_read_as(&self, new: &CurrencySet) -> BTreeMap<ResourceId, CapturedPrice> {
+        let national = self.currencies.replaced(new, CurrencyRole::National).is_some();
+        let foreign = self.currencies.replaced(new, CurrencyRole::Foreign).is_some();
+        let read = |p: &CapturedPrice| national && p.national.is_some() || foreign && p.foreign.is_some();
+        self.resources.all().iter().filter_map(|r| r.price.filter(read).map(|p| (r.id, p))).collect()
     }
 
     /// Regresa unas monedas que la obra ya tuvo (deshacer), sin volver a

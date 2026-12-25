@@ -5,7 +5,7 @@
 //! salió de él. Desde ese momento lo que dice no cambia, porque es la explicación de
 //! ese precio; lo mismo la fecha, el proveedor y la moneda de su cotización.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -34,6 +34,17 @@ pub struct QuoteState {
     pub quote: Option<Quote>,
     pub lines: Vec<QuoteLine>,
     pub attachments: Vec<Attachment>,
+    pub read_as: ReadAs,
+}
+
+/// En qué se leía una cotización: sin esto, al deshacer, sus números podrían acabar en
+/// otra unidad o en otra moneda.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReadAs {
+    /// Código de su moneda.
+    pub currency: Option<String>,
+    /// Unidad de cada recurso cotizado.
+    pub units: BTreeMap<ResourceId, String>,
 }
 
 /// Qué impide eliminar un proveedor (RN‑34).
@@ -72,6 +83,13 @@ fn invalid(field: &'static str, reason: impl Into<String>) -> DomainError {
 /// `true` si las dos unidades son la misma, aunque se escriban distinto («PZA» y «pza»).
 pub fn same_unit(a: &str, b: &str) -> bool {
     norm_v1(a) == norm_v1(b)
+}
+
+/// Los dos códigos, si ya no son el mismo. Escribirlo distinto no cuenta.
+fn other_code(was: &Option<String>, now: &Option<String>) -> Option<(String, String)> {
+    let norm = |c: &Option<String>| c.as_ref().map(|c| c.trim().to_uppercase());
+    let shown = |c: &Option<String>| c.clone().unwrap_or_else(|| "ninguna".into());
+    (norm(was) != norm(now)).then(|| (shown(was), shown(now)))
 }
 
 impl QuoteLine {
@@ -233,10 +251,17 @@ impl Catalog {
     }
 
     pub fn quote_state(&self, id: u64) -> QuoteState {
+        let quote = self.quotes.get(id).cloned();
+        let lines: Vec<QuoteLine> = self.quote_lines.all().iter().filter(|l| l.quote == id).cloned().collect();
+        let unit = |l: &QuoteLine| self.resources.get(l.resource).map(|r| (r.id, r.unit.clone()));
         QuoteState {
             id,
-            quote: self.quotes.get(id).cloned(),
-            lines: self.quote_lines.all().iter().filter(|l| l.quote == id).cloned().collect(),
+            read_as: ReadAs {
+                currency: quote.as_ref().and_then(|q| self.money_of(q.currency)),
+                units: lines.iter().filter_map(unit).collect(),
+            },
+            quote,
+            lines,
             attachments: self
                 .attachments
                 .all()
@@ -365,6 +390,17 @@ impl Catalog {
             return Err(DomainError::Protected("la cotización está anulada; sus renglones no cambian".into()));
         }
         let applied = self.applied_lines();
+        // Los renglones copiados dicen de qué cotización vienen (D‑070).
+        let into = self.quote_of(quote)?.currency;
+        let other = |l: &&QuoteLine| {
+            l.id == 0 && l.quote != quote && self.quotes.get(l.quote).is_some_and(|q| q.currency != into)
+        };
+        let moved = lines.iter().filter(other).count();
+        if moved > 0 {
+            return Err(DomainError::Protected(format!(
+                "copiar no convierte los precios: {moved} renglón(es) se leerían en otra moneda"
+            )));
+        }
         self.whole(|c| {
             let mut ids = Vec::with_capacity(lines.len());
             for l in lines {
@@ -458,37 +494,49 @@ impl Catalog {
 
     /// Regresa una cotización a como estaba (deshacer y rehacer). Nunca se atora: lo
     /// que el historial guardado ya cita se queda como está, y una que tendría que
-    /// desaparecer se queda anulada. Devuelve lo que conviene decir.
-    pub fn return_quote(&mut self, state: QuoteState) -> Result<Option<String>, DomainError> {
-        let QuoteState { id, quote, lines, attachments } = state;
+    /// desaparecer se queda anulada. Lo que se capturó en una unidad o en una moneda solo
+    /// regresa si hoy se lee en la misma (RN‑42b, D‑070). Devuelve lo que conviene decir.
+    pub fn return_quote(&mut self, state: QuoteState) -> Result<Vec<String>, DomainError> {
+        let QuoteState { id, quote, lines, attachments, read_as } = state;
         let applied = self.applied_lines();
         let now = self.quote_state(id);
         let kept: Vec<QuoteLine> = now.lines.iter().filter(|l| applied.contains(&l.id)).cloned().collect();
         self.whole(|c| {
             let Some(q) = quote else {
-                let Some(current) = now.quote else { return Ok(None) };
+                let Some(current) = now.quote else { return Ok(Vec::new()) };
                 if kept.is_empty() {
                     c.erase_quote(id)?;
-                    return Ok(None);
+                    return Ok(Vec::new());
                 }
                 for l in now.lines.iter().filter(|l| !applied.contains(&l.id)) {
                     c.quote_lines.remove(l.id)?;
                 }
                 let label = c.quote_label(&current);
                 c.quotes.replace(Quote { voided: true, ..current })?;
-                return Ok(Some(format!(
+                return Ok(vec![format!(
                     "La cotización de {label} se queda anulada: el historial guardado dice que un precio salió de ella."
-                )));
-            };
-            let mut stays = false;
-            let q = match &now.quote {
-                Some(n) if !kept.is_empty() => {
-                    stays = (n.date, n.supplier, n.currency) != (q.date, q.supplier, q.currency);
-                    Quote { date: n.date, supplier: n.supplier, currency: n.currency, ..q }
-                }
-                _ => q,
+                )]);
             };
             let label = c.quote_label(&q);
+            let mut notices = Vec::new();
+            let other_money = other_code(&read_as.currency, &c.money_of(q.currency));
+            if let (Some((old, new)), None) = (&other_money, &now.quote) {
+                return Ok(vec![format!(
+                    "La cotización de {label} no regresa: sus precios están en {old} y la obra se queda en {new}."
+                )]);
+            }
+            // Si el encabezado de hoy se queda, sus renglones también: los de antes se
+            // escribieron para otro proveedor, otra fecha u otra moneda.
+            let header = |q: &Quote| (q.date, q.supplier, q.currency);
+            let fixed = now.quote.as_ref().filter(|n| {
+                other_money.is_some() || (!kept.is_empty() && header(n) != header(&q))
+            });
+            let mut stays = fixed.is_some();
+            let q = match fixed {
+                Some(n) => Quote { date: n.date, supplier: n.supplier, currency: n.currency, ..q },
+                None => q,
+            };
+            let fixed = stays;
             c.quotes.put_back(q)?;
             for l in now.lines.iter().filter(|l| !applied.contains(&l.id)) {
                 if !lines.iter().any(|x| x.id == l.id) {
@@ -498,18 +546,44 @@ impl Catalog {
             for k in &kept {
                 stays |= !lines.iter().any(|l| l.same_offer(k) && l.id == k.id);
             }
-            for l in lines {
-                if !kept.iter().any(|k| k.id == l.id) {
-                    c.quote_lines.put_back(l)?;
+            for l in lines.into_iter().filter(|l| !kept.iter().any(|k| k.id == l.id)) {
+                if fixed {
+                    stays |= !now.lines.contains(&l);
+                    continue;
                 }
+                let r = c.resources.get(l.resource);
+                let unit = read_as.units.get(&l.resource);
+                match (r, unit) {
+                    (Some(r), Some(u)) if same_unit(u, &r.unit) => c.quote_lines.put_back(l)?,
+                    (Some(r), Some(u)) => {
+                        notices.push(format!(
+                            "El renglón de «{}» no regresa a la cotización de {label}: se cotizó para «{u}» y el recurso se queda en «{}».",
+                            r.code, r.unit
+                        ));
+                        None
+                    }
+                    _ => None,
+                };
             }
             for a in attachments {
                 c.attachments.put_back(a)?;
             }
-            Ok(stays.then(|| {
-                format!("La cotización de {label} conserva lo que ya se aplicó: el historial guardado lo cita.")
-            }))
+            if stays {
+                notices.push(format!(
+                    "La cotización de {label} conserva lo que ya se aplicó: el historial guardado lo cita."
+                ));
+            }
+            Ok(notices)
         })
+    }
+
+    /// El código de la moneda de una parte del costo; `None` si la obra no la tiene.
+    fn money_of(&self, part: CostPart) -> Option<String> {
+        let (national, foreign) = self.currency_codes();
+        match part {
+            CostPart::National => Some(national),
+            CostPart::Foreign => foreign,
+        }
     }
 
     // ------------------------------------------------ lo que protegen las cotizaciones
@@ -536,26 +610,74 @@ impl Catalog {
         })
     }
 
-    /// Al deshacer, un recurso con renglones de cotización que ya no se pueden quitar
-    /// conserva la unidad en que se cotizó. Ajusta el estado al que se regresa y
-    /// devuelve lo que conviene decir.
-    pub fn keep_quoted_unit(&self, state: &mut ResourceState) -> Option<String> {
-        let now = self.resources.get(state.id)?;
+    /// Al deshacer, la unidad o la moneda pueden quedarse porque algo guardado las cita.
+    /// Un precio que se escribió para otra unidad o en otra moneda no regresa entonces: el
+    /// recurso conserva la unidad y el precio de hoy, juntos. Ajusta el estado al que se
+    /// regresa y devuelve lo que conviene decir.
+    pub fn keep_readings(&self, state: &mut ResourceState) -> Option<String> {
+        let id = state.id;
         let r = state.resource.as_mut()?;
-        self.unit_block(state.id, &r.unit)?;
-        if (r.percent_base, r.is_compound) != (now.percent_base, now.is_compound) {
-            // Un porcentual no tiene costo: la unidad y el precio se quedan juntos.
-            (r.percent_base, r.is_compound, r.price) = (now.percent_base, now.is_compound, now.price);
-            state.records = self.prices.of(state.id).map(|h| h.records().to_vec()).unwrap_or_default();
+        let (national, foreign) = (Some(state.currencies.0.clone()), state.currencies.1.clone());
+        let other_money = r.price.and_then(|p| {
+            let read =
+                |has: bool, was: &Option<String>, part| has.then(|| other_code(was, &self.money_of(part))).flatten();
+            read(p.national.is_some(), &national, CostPart::National)
+                .or_else(|| read(p.foreign.is_some(), &foreign, CostPart::Foreign))
+        });
+        let Some(now) = self.resources.get(id) else {
+            let (old, new) = other_money?;
+            r.price = None;
+            return Some(format!(
+                "«{}» regresa sin su precio: está en {old} y la obra se queda en {new}. Captúrelo otra vez.",
+                r.code
+            ));
+        };
+        let unit_stays = self.unit_block(id, &r.unit).is_some();
+        // Ya no podrá regresar a la unidad de ese precio: hay un renglón que no se quita.
+        let written_for = state.written_for.as_ref().unwrap_or(&r.unit);
+        let other_unit = r.price.is_some() && !same_unit(written_for, &now.unit) && {
+            let applied = self.applied_lines();
+            self.quote_lines.all().iter().any(|l| l.resource == id && applied.contains(&l.id))
+        };
+        if !unit_stays && !other_unit && other_money.is_none() {
+            return None;
         }
-        r.unit = now.unit.clone();
-        Some(format!("«{}» conserva la unidad «{}»: tiene cotizaciones guardadas en ella.", now.code, now.unit))
+        let why = match &other_money {
+            Some((old, new)) => format!("el de antes está en {old} y la obra se queda en {new}"),
+            None => format!("el de antes es por «{written_for}»"),
+        };
+        let price_stays = r.price != now.price;
+        let written_for = self.prices.written_for(id);
+        (r.unit, r.price) = (now.unit.clone(), now.price);
+        (r.percent_base, r.is_compound) = (now.percent_base, now.is_compound);
+        state.records = self.prices.of(id).map(|h| h.records().to_vec()).unwrap_or_default();
+        state.written_for = written_for;
+        match (unit_stays, price_stays) {
+            (true, false) => {
+                Some(format!("«{}» conserva la unidad «{}»: tiene cotizaciones guardadas en ella.", now.code, now.unit))
+            }
+            (true, true) => Some(format!(
+                "«{}» conserva la unidad «{}» y su precio: tiene cotizaciones guardadas en ella.",
+                now.code, now.unit
+            )),
+            (false, true) => Some(format!("«{}» conserva su precio de hoy: {why}.", now.code)),
+            (false, false) => None,
+        }
     }
 
     /// Motivo por el que las monedas no pueden regresar a esas al deshacer: algo que ya
-    /// está guardado se leería en otra o se quedaría sin la suya.
-    pub fn currencies_stay(&self, back: &crate::currency::CurrencySet) -> Option<String> {
-        let blocks = self.currency_blocks(back);
+    /// está guardado se leería en otra o se quedaría sin la suya. `read` son los precios
+    /// que ese paso hizo leer en otra moneda: otros se capturaron ya en la de hoy.
+    pub fn currencies_stay(
+        &self,
+        back: &crate::currency::CurrencySet,
+        read: &BTreeMap<ResourceId, crate::price::CapturedPrice>,
+    ) -> Option<String> {
+        let mut blocks = self.currency_blocks(back);
+        let new = self.prices_read_as(back).into_iter().find(|(id, p)| read.get(id) != Some(p));
+        if let Some(r) = new.and_then(|(id, _)| self.resources.get(id)) {
+            blocks.push(format!("el precio de «{}» se queda y está en ellas", r.code));
+        }
         let code = |r| self.currencies.get(r).map(|c| c.code.clone());
         let now: Vec<String> = CurrencyRole::ALL.into_iter().filter_map(code).collect();
         (!blocks.is_empty())

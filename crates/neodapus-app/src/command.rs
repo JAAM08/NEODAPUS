@@ -7,10 +7,10 @@ use std::collections::BTreeMap;
 
 use chrono::{DateTime, NaiveDate, Utc};
 use neodapus_domain::{
-    Budget, BudgetNode, BudgetVersion, ColumnSpec, CostPart, CurrencySet, CustomField, DomainError, Family, FieldId,
-    FieldValue, NodeField, NodeId, NodeValue, PriceChange, PriceMeta, ProjectInfo, Quote, QuoteLine, QuoteState,
-    RemovedSubtree, Resource, ResourceColumnSpec, ResourceFamily, ResourceId, ResourceKind, ResourceList,
-    ResourceState, ResourceStatus, ResourceSubkind, Returned, SheetSettings, Supplier, VersionId,
+    Budget, BudgetNode, BudgetVersion, CapturedPrice, ColumnSpec, CostPart, CurrencySet, CustomField, DomainError,
+    Family, FieldId, FieldValue, NodeField, NodeId, NodeValue, PriceChange, PriceMeta, ProjectInfo, Quote, QuoteLine,
+    QuoteState, ReadAs, RemovedSubtree, Resource, ResourceColumnSpec, ResourceFamily, ResourceId, ResourceKind,
+    ResourceList, ResourceState, ResourceStatus, ResourceSubkind, Returned, SheetSettings, Supplier, VersionId,
 };
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -98,7 +98,8 @@ pub enum Command {
     SetCurrencies { set: Box<CurrencySet>, keep_amounts: bool },
     /// Inverso de `SetCurrencies`: regresa las anteriores aunque su código no
     /// cumpla la forma de una captura (obras de M1.1).
-    RestoreCurrencies(Box<CurrencySet>),
+    /// `read` son los costos que el cambio hizo leer en otra moneda, como estaban.
+    RestoreCurrencies { set: Box<CurrencySet>, read: BTreeMap<ResourceId, CapturedPrice> },
     /// Fija la fórmula general de una naturaleza y parte; vacía la quita.
     SetCostFormula { kind: ResourceKind, part: CostPart, expression: String },
     /// Inverso de `SetCostFormula`, sin volver a validar.
@@ -243,7 +244,7 @@ impl Command {
             Command::RenameVersion { .. } => "Renombrar versión".into(),
             Command::FreezeVersion { .. } => "Congelar versión".into(),
             Command::ReplaceBudget(_) => "Restaurar versión como presupuesto de trabajo".into(),
-            Command::SetCurrencies { .. } | Command::RestoreCurrencies(_) => "Cambiar monedas de la obra".into(),
+            Command::SetCurrencies { .. } | Command::RestoreCurrencies { .. } => "Cambiar monedas de la obra".into(),
             Command::SetCostFormula { kind, .. } | Command::RestoreCostFormula { kind, .. } => {
                 format!("Cambiar fórmula de costo de {}", kind.catalog_label())
             }
@@ -533,18 +534,20 @@ impl Command {
                 let new = set.tidy();
                 new.check_form(&doc.catalog.currencies)?;
                 crate::cost_ops::check_currency_change(doc, &new, keep_amounts)?;
+                let read = doc.catalog.prices_read_as(&new);
                 let old = doc.catalog.set_currencies(new)?;
-                (Command::RestoreCurrencies(Box::new(old)), Effect::default())
+                (Command::RestoreCurrencies { set: Box::new(old), read }, Effect::default())
             }
-            Command::RestoreCurrencies(new) => {
+            Command::RestoreCurrencies { set: new, read } => {
                 // Lo que ya está guardado en una moneda no puede pasar a leerse en otra.
-                if let Some(why) = doc.catalog.currencies_stay(&new) {
+                if let Some(why) = doc.catalog.currencies_stay(&new, &read) {
                     let now = doc.catalog.currencies.clone();
                     let effect = Effect { notices: vec![why], ..Effect::default() };
-                    return Ok((Command::RestoreCurrencies(Box::new(now)), effect));
+                    return Ok((Command::RestoreCurrencies { set: Box::new(now), read: BTreeMap::new() }, effect));
                 }
+                let read = doc.catalog.prices_read_as(&new);
                 let old = doc.catalog.restore_currencies(*new);
-                (Command::RestoreCurrencies(Box::new(old)), Effect::default())
+                (Command::RestoreCurrencies { set: Box::new(old), read }, Effect::default())
             }
             Command::SetCostFormula { kind, part, expression } => {
                 check_cost_formula(part, &expression)?;
@@ -659,7 +662,13 @@ impl Command {
             Command::AddQuote { quote, lines } => {
                 let lines = priced_lines(doc, lines)?;
                 let id = doc.catalog.add_quote(*quote, lines)?;
-                let none = QuoteState { id, quote: None, lines: Vec::new(), attachments: Vec::new() };
+                let none = QuoteState {
+                    id,
+                    quote: None,
+                    lines: Vec::new(),
+                    attachments: Vec::new(),
+                    read_as: ReadAs::default(),
+                };
                 (Command::ReturnQuote(Box::new(none)), Effect { quote: Some(id), ..Effect::default() })
             }
             Command::SetQuote { quote, keep_amounts } => {
@@ -695,9 +704,9 @@ impl Command {
             Command::ReturnQuote(state) => {
                 let id = state.id;
                 let now = doc.catalog.quote_state(id);
-                let notice = doc.catalog.return_quote(*state)?;
+                let notices = doc.catalog.return_quote(*state)?;
                 let quote = doc.catalog.quotes.get(id).map(|q| q.id);
-                let effect = Effect { quote, notices: notice.into_iter().collect(), ..Effect::default() };
+                let effect = Effect { quote, notices, ..Effect::default() };
                 (Command::ReturnQuote(Box::new(now)), effect)
             }
             Command::ApplyQuotes { items, today, at } => {
@@ -713,7 +722,7 @@ impl Command {
             Command::ReturnResource(mut state) => {
                 let costing = neodapus_calc::costing(doc.info.rounding.strategy);
                 let (id, before) = (state.id, doc.catalog.state_of(state.id));
-                let kept = doc.catalog.keep_quoted_unit(&mut state);
+                let kept = doc.catalog.keep_readings(&mut state);
                 let returned = doc.catalog.return_to(*state, Utc::now(), costing)?;
                 let mut effect = Effect { notices: kept.into_iter().collect(), ..Effect::default() };
                 if let Some(r) = doc.catalog.resources.get(id) {
