@@ -1,6 +1,6 @@
 # Diseño de interfaz y experiencia de usuario: M1 (Presupuesto programable)
 
-Versión del documento: M1.2.4, en revisión · 24 de diciembre de 2026 · producto NEODAPUS (antes neoøpus).
+Versión del documento: M1.2.4, cerrada · 25 de diciembre de 2026 · producto NEODAPUS (antes neoøpus).
 Primera versión: M1.0, 18 de diciembre de 2026.
 
 Este documento define **todas** las pantallas de M1, aunque la mayoría se
@@ -493,11 +493,11 @@ y cotizaciones por recurso (proveedor, fecha, precio sin IVA, documento),
 depurar (quitar no usados), homologar claves repetidas, adjuntar archivos,
 campos personalizados.
 
-### 7.2 Familias y subfamilias [M1.2.4, en revisión]
+### 7.2 Familias y subfamilias [M1.2.4 ✓]
 Árbol editable a la izquierda; recursos de la familia a la derecha; arrastrar
 recursos para cambiar su familia.
 
-### 7.3 Búsqueda e inserción de recursos (F5) [buscar en la obra: M1.2.4, en revisión; F5 y otras fuentes: M1.2.6; en matrices: M1.3]
+### 7.3 Búsqueda e inserción de recursos (F5) [buscar en la obra: M1.2.4 ✓; F5 y otras fuentes: M1.2.6; en matrices: M1.3]
 Diálogo con: texto, tipo, familia, sólo usados/no usados; resultados con
 costo y unidad; insertar uno o varios en la matriz activa.
 
@@ -823,7 +823,7 @@ Con los hallazgos de las auditorías (24/12/2026, bitácora D-102 a D-112):
 
 Capturas 46 a 59 en `docs/capturas`.
 
-## 19. Lo que agregó M1.2.4 (24/12/2026, abierta, en revisión)
+## 19. Lo que agregó M1.2.4 (cerrada el 25/12/2026)
 
 Los ocho catálogos, «Todos los recursos» y la parte derecha de «Familias y subfamilias» son la
 misma lista, con las mismas acciones. Los defectos vistos al tomar estas pantallas están en

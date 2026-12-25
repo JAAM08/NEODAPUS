@@ -9,7 +9,7 @@ cuando M1 se cierre.
 |-------|--------|--------|
 | M1.0 | Aplicación base | Aprobada (19/12/2026) |
 | M1.1 | Obra y hoja de presupuesto | **APROBADA Y CERRADA** (21/12/2026) |
-| M1.2 | Catálogos de recursos | En curso: M1.2.1 y M1.2.2 cerradas (23/12/2026); M1.2.3 cerrada (24/12/2026); M1.2.4 en `main`, con las correcciones de la auditoría, **abierta, en revisión** |
+| M1.2 | Catálogos de recursos | En curso: M1.2.1 y M1.2.2 cerradas (23/12/2026); M1.2.3 cerrada (24/12/2026); M1.2.4 cerrada (25/12/2026) |
 | M1.3 | Matrices y análisis de precios unitarios | — |
 | M1.4 | Mano de obra: salario real y cuadrillas | — |
 | M1.5 | Maquinaria: costo horario | — |
@@ -82,21 +82,23 @@ orden, cada una con la revisión de Antonio antes de la siguiente:
 | M1.2.1 Modelo de datos, migraciones y tipos de archivo | **APROBADA Y CERRADA** (23/12/2026), `c494625` (`ENTREGA_M1.2.1.md`) |
 | M1.2.2 Tres monedas y fórmulas de costo | **APROBADA Y CERRADA** (23/12/2026), `89bf675` (`ENTREGA_M1.2.2.md`) |
 | M1.2.3 Ficha, alta, edición, estados y eliminación segura | **APROBADA Y CERRADA** (24/12/2026), `1f034e7` (`ENTREGA_M1.2.3.md`, `CIERRE_M1.2.3.md`) |
-| M1.2.4 Familias, vista Todos, buscador, filtros y pegado | **ABIERTA, EN REVISIÓN.** La auditoría encontró 22 defectos, 4 críticos, y las verificaciones siguientes 16 más, 7 críticos; están corregidos en `main` (`auditorias/CORRECCIONES_M1.2.4.md`). Faltan revisar por separado lo último, la prueba con Excel y el dictamen de Antonio |
-| M1.2.5 Historial de precios, proveedores y cotizaciones | Sin iniciar: espera el cierre de M1.2.4. Atiende los proveedores de H-16 |
+| M1.2.4 Familias, vista Todos, buscador, filtros y pegado | **APROBADA Y CERRADA** (25/12/2026), `30bddce` (`ENTREGA_M1.2.4.md`, `CIERRE_M1.2.4.md`). Queda pendiente la prueba con Excel abierto en Windows |
+| M1.2.5 Historial de precios, proveedores y cotizaciones | Sin iniciar; empieza por su plan. Atiende los proveedores de H-16 |
 | M1.2.6 a M1.2.9 | Sin iniciar |
 
 El catálogo de **proveedores está incompleto** hasta M1.2.5: hoy la ficha solo permite elegir los
 que la obra ya traiga.
 
-### Qué falta para cerrar M1.2.4
+### Qué queda pendiente de M1.2.4
+
+Antonio la cerró sin hacer todavía la prueba con Excel abierto en Windows. Lo que salga de ella se corrige. Los
+riesgos conocidos del pegado están en `CIERRE_M1.2.4.md`, §5.
 
 | Qué | Quién |
 |---|---|
-| Verificar aparte las correcciones P-01 a P-23, C-01 a C-05 y V-01 a V-06 | Una sesión que no construyó el programa |
-| Copiar y pegar con Excel abierto en Windows | Antonio |
-| Decidir la versión que se anota en los archivos (F-13) | Antonio |
-| Dictamen y cierre | Antonio |
+| Copiar y pegar con Excel abierto en Windows, sobre una copia de una obra | Antonio |
+| Decidir la versión que se anota en los archivos (F-13), en el plan de M1.2.5 | Antonio |
+| Tres mejoras del pegado, sin etapa (`CIERRE_M1.2.4.md`, §6) | Por decidir |
 
 ### Lo que se dejó para otra etapa
 
@@ -121,13 +123,13 @@ Ninguno es de M1.2.4. Los de la segunda tabla solo tienen etapa propuesta.
 | S-06 | Vínculo vivo con una celda de Excel (págs. 122 a 125) | M1.9 o fuera de alcance |
 | S-04 y S-05 | El resto del formato de columnas y los grupos de condiciones (D‑114) | Revisión de la interfaz |
 | F-22 y O-1 | Orden de los botones; un doble clic lento al cerrar | Revisión de la interfaz |
-| F-13 | La versión que se anota en los archivos, hoy `0.1.0-m1.1` | Al cerrar M1.2 |
+| F-13 | La versión que se anota en los archivos, hoy `0.1.0-m1.1` | En el plan de M1.2.5 |
 | Sin id | Cancelar en Parámetros descarta lo capturado sin preguntar | Sin etapa |
 
 ### Pendientes registrados en M1.2.3
 
-Hallazgos de la auditoría que se atienden en otra etapa (D‑099). Los de M1.2.4 ya están construidos, en
-revisión; lo que dice «Hoy» en cada uno describe cómo estaba al registrarlo. La
+Hallazgos de la auditoría que se atienden en otra etapa (D‑099). Los de M1.2.4 ya están construidos y
+cerrados; lo que dice «Hoy» en cada uno describe cómo estaba al registrarlo. La
 etapa de H-15, H-16 y H-17 ya estaba en el plan; la de H-10, H-12, H-13 y H-19 la confirmó
 Antonio el 24/12/2026. Los criterios los propuso esta entrega y se revisan al iniciar cada etapa.
 Cada uno dice por qué no es de M1.2.3, cuyo alcance es el del diseño, §10.

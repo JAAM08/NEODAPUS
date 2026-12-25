@@ -1,6 +1,7 @@
 # Correcciones de la auditoría de M1.2.4
 
-> **M1.2.4 sigue abierta.** Este documento es la evidencia para revisarla; no la cierra ni la aprueba.
+> **Antonio cerró M1.2.4 el 25/12/2026** (`../CIERRE_M1.2.4.md`), después de este documento, que es la evidencia con que
+> se revisó. La prueba con Excel abierto en Windows (§5) sigue pendiente.
 > Encargo de Antonio del 24/12/2026, 20:21 UTC. La auditoría se hizo sobre `efec393`; las correcciones parten de
 > `aaa1398`. La misma auditoría verificó por separado cada corrección y encontró dieciséis más. Las páginas son las impresas del manual de OPUS. «aud.» y «verif.» son las pruebas que escribió en cada vuelta.
 
@@ -663,8 +664,8 @@ porque nombra las dos monedas y se toma como tipo de cambio. Y falta el aviso de
 
 ## 6. Pregunta para Antonio
 
-**Número interno de versión.** Sigue en `0.1.0-m1.1` y es el que se anota en los archivos (F‑13). La propuesta es
-cambiarlo al cerrar la etapa.
+**Número interno de versión.** Sigue en `0.1.0-m1.1` y es el que se anota en los archivos (F‑13). Se decide en
+el plan de M1.2.5.
 
 Dos puntos que la auditoría dejó a revisar se quedan como están, por reglas ya aprobadas: un auxiliar simple sin
 precio dice «—» (RN‑08a), y la copia de un recurso inactivo queda activa, porque es un recurso nuevo (D‑122).

@@ -1,10 +1,13 @@
 # Entrega M1.2.4 · Familias, vista Todos, buscador, filtros y pegado
 
-> **Estado: EN REVISIÓN. No está cerrada.** Está en `main` por decisión de Antonio (bitácora D-125).
+> **Estado: APROBADA Y CERRADA por Antonio el 25/12/2026, 03:34 UTC** (bitácora D-136). Código aprobado: `30bddce`,
+> probado completo en Linux y en Windows (corrida 51699124152, 5 de 5). El cierre está en `CIERRE_M1.2.4.md`. **Queda
+> pendiente la prueba de Antonio con Excel abierto en Windows;** lo que salga se corrige.
+>
 > La auditoría final encontró 22 defectos, 4 de ellos críticos, que la primera entrega y sus pruebas no
-> detectaron. La verificación de esas correcciones encontró 5 más, 3 críticos, al pegar (bitácora D-132). Todo está
-> corregido: **el inventario, las pruebas, la paridad con OPUS y lo que queda por comprobar están en
-> `auditorias/CORRECCIONES_M1.2.4.md`.** M1.2.5 no empieza hasta que Antonio cierre esta etapa. Diseño: `DISEÑO_M1.2.md`, revisión 2.14, §10.
+> detectaron. Las verificaciones de esas correcciones encontraron 16 más, 7 críticos, casi todos al pegar (bitácora D-132 a
+> D-135). Todo está corregido: el inventario, las pruebas y la paridad con OPUS están en
+> `auditorias/CORRECCIONES_M1.2.4.md`. Diseño: `DISEÑO_M1.2.md`, revisión 2.14, §10.
 >
 > Las páginas son las impresas del manual de OPUS. [D] lo dice el manual, [R] se deduce de él y [P] es
 > regla propia de NEODAPUS.
@@ -89,8 +92,8 @@ criterio en `ROADMAP_M1.md`:
 
 ## 5. Verificación
 
-Las cifras de antes de corregir. **Esas pruebas pasaban con los 22 defectos dentro;** las de ahora están en
-`auditorias/CORRECCIONES_M1.2.4.md`, §2.
+Las cifras de antes de corregir. **Esas pruebas pasaban con los 22 defectos dentro;** las del código aprobado están en
+`CIERRE_M1.2.4.md`, §2.
 
 | Grupo | `efec393`, el que se auditó: Linux y Windows | `aaa1398`, antes de corregir: Linux y Windows |
 |---|---|---|
@@ -102,7 +105,7 @@ Las cifras de antes de corregir. **Esas pruebas pasaban con los 22 defectos dent
 | Mini Súper | Cuadra al centavo, en el equipo de desarrollo | Cuadra al centavo, en el equipo de desarrollo |
 
 - Son las corridas [51653355297](https://github.com/JAAM08/NEODAPUS/actions/runs/51653355297) y [51656986342](https://github.com/JAAM08/NEODAPUS/actions/runs/51656986342), cada una con 5 de 5 trabajos correctos.
-- **El cierre necesita Linux y Windows completos sobre el mismo commit,** el último que tenga código.
+- **El cierre necesitaba Linux y Windows completos sobre el mismo commit:** pasaron sobre `30bddce`.
 - Pegar 1 000 renglones sobre 5 000 materiales tardó entre 0.7 y 0.8 s en el equipo de desarrollo, con
   la compilación sin optimizar.
 
@@ -116,15 +119,15 @@ Las cifras de antes de corregir. **Esas pruebas pasaban con los 22 defectos dent
 Las dos primeras empezaron sin nada compilado de antes; la tercera aprovechó lo de la segunda. Se corren las mismas pruebas de antes y las
 nuevas (D-116).
 
-## 6. Lo que falta para cerrar
+## 6. Lo que queda pendiente después del cierre
 
 | Quién | Qué |
 |---|---|
-| Otra sesión | Verificar las correcciones por separado |
 | Antonio | Probar en Windows, con Excel abierto, copiar un catálogo y pegar cambios. No se puede automatizar |
-| Antonio | Contestar la pregunta de `CORRECCIONES_M1.2.4.md`, §6 |
+| Antonio | La versión que se anota en los archivos (F-13): va en el plan de M1.2.5 |
 | Antonio | Definir la etapa de S-02 (propuesta: M1.4), S-03 (M1.5) y S-06 (M1.9 o fuera de alcance) |
-| Antonio | Su dictamen. Solo él cierra M1.2.4 |
+
+Los riesgos conocidos y las mejoras diferidas están en `CIERRE_M1.2.4.md`, §5 y §6.
 
 Queda fuera, como dice el plan: proveedores y cotizaciones (M1.2.5), biblioteca y F5 (M1.2.6),
 homologar y depurar (M1.2.7), campos y adjuntos (M1.2.8), y usos reales y composición (M1.3).

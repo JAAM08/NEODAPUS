@@ -2,7 +2,7 @@
 
 > Documento de análisis funcional y especificación técnica. **No es una entrega
 > de código.** Aprobado el 22/12/2026 (revisión 2.4), antes de programar M1.2.1. M1.2 está en
-> curso: M1.2.1 a M1.2.3 cerradas y M1.2.4 construida, en revisión (`ROADMAP_M1.md`). Esquema vigente: obra 8 y
+> curso: M1.2.1 a M1.2.4 cerradas (`ROADMAP_M1.md`). Esquema vigente: obra 8 y
 > biblioteca 3 (§8.5).
 >
 > Revisión 2.13 (lo que se precisó al construir M1.2.4) · 24/12/2026. La 2.12 asignó dos detalles a su entrega. La 2.11 corrigió la cita de la clave única. La 2.10 fue de coherencia del documento. Ninguna
@@ -2973,7 +2973,7 @@ siguiente.
 
 ### M1.2.4 · Familias, vista Todos, buscador sobre la obra, filtros y pegado
 
-- **Estado:** construida y en `main`; en revisión de Antonio (`ENTREGA_M1.2.4.md`).
+- **Estado:** aprobada y cerrada el 25/12/2026 (`CIERRE_M1.2.4.md`).
 - **Objetivo:** clasificar y encontrar dentro de la obra.
 - **Incluye:** vista Familias y subfamilias (RN‑29 a RN‑33); cambiar familia en
   lote; vista Todos completa; filtros por familia, subfamilia y naturaleza;
