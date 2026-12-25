@@ -96,8 +96,8 @@ La corrida completa en Linux y Windows se hace en GitHub sobre el commit que se 
 
 Otra sesión, que no construyó, revisó la primera mitad y encontró 18 puntos, 4 de ellos críticos: al deshacer después
 de guardar, un precio podía quedar escrito en otra unidad o en otra moneda. Al revisar la corrección encontró dos más,
-Q-19 y Q-20. En la segunda mitad encontró tres: Q-21, Q-22 y Q-23. Los demás
-están corregidos, cada uno con su prueba (D-140 y D-143 a D-146). Q-07 y Q-08 cambiaban una regla
+Q-19 y Q-20. En la segunda mitad encontró tres: Q-21, Q-22 y Q-23. Los de la primera
+mitad y Q-22 están corregidos, cada uno con su prueba (D-140 y D-143 a D-146). Q-07 y Q-08 cambiaban una regla
 aprobada y los decidió Antonio.
 
 ## 6. Lo que queda pendiente
@@ -108,7 +108,7 @@ aprobada y los decidió Antonio.
 | Antonio | La prueba de M1.2.4 con Excel abierto en Windows |
 | Antonio | Decidir Q-29: si un proveedor desactivado debe avisar o dejar de contar en el comparativo |
 
-Q-21 y Q-24 quedaron corregidas en la auditoría final, junto con otras seis que ella encontró.
+Q-21 y Q-24 quedaron corregidas en la auditoría final, junto con otras siete que ella encontró.
 
 Queda fuera, como dice el plan: agregar o abrir documentos adjuntos (M1.2.8), la biblioteca y F5 (M1.2.6), actualizar
 precios por porcentaje o desde Excel (M1.9), y pegar desde Excel los renglones de una cotización (sin etapa).

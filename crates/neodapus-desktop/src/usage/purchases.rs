@@ -854,10 +854,17 @@ fn next_screen(_app: &mut NeoApp, ctx: &egui::Context) {
     ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(w / zoom, h / zoom)));
 }
 
-fn look_at_screen(_app: &mut NeoApp, ctx: &egui::Context) {
+fn look_at_screen(app: &mut NeoApp, ctx: &egui::Context) {
     let mut all = WHOLE.lock().unwrap_or_else(|e| e.into_inner());
     let (w, h, zoom) = SCREENS[all.0];
     let mut faults = preview_faults(ctx, &["MAT-006", "MAT-007"]);
+    // El costo de siete cifras, dentro de su celda y con dos renglones donde no cabe en uno.
+    if let Some(id) = material(app, "MAT-006").map(|r| r.id.0) {
+        let at = |k: &str| crate::script::last_rect(ctx, &format!("aplicar.{k}.{id}"));
+        if !at("celda_costo").zip(at("costo")).is_some_and(|(cell, r)| cell.expand(1.0).contains_rect(r)) {
+            faults.push("el costo de siete cifras se sale de su celda".into());
+        }
+    }
     let size = ctx.content_rect().size() * zoom;
     if (size - egui::vec2(w, h)).length() > 3.0 {
         faults.push("la ventana no quedó de ese tamaño".into());
@@ -906,6 +913,21 @@ fn whole_warning(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
     let Some((supplier, date)) = first else { return };
     let ids: Vec<_> = ["MAT-006", "MAT-007"].iter().filter_map(|c| material(app, c).map(|r| r.id)).collect();
     let newer = date + chrono::Days::new(1);
+    // Un precio de siete cifras no debe cortarse en la columna más angosta (Q‑32).
+    let dear = catalog(app).and_then(|cat| {
+        let (at, today) = (chrono::Utc::now(), chrono::Local::now().date_naive());
+        neodapus_app::resources::set_cell(
+            cat,
+            ids[0],
+            neodapus_app::resources::CellField::National,
+            "3209456.55",
+            at,
+            today,
+        )
+        .ok()
+        .flatten()
+    });
+    app.execute(dear.expect("precio de la prueba"));
     for id in ids.clone() {
         if let Command::AddQuote { mut quote, mut lines } = one_line(supplier, newer, "EB-3", id, 1, "caja") {
             quote.valid_until = Some(newer);

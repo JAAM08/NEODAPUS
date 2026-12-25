@@ -31,6 +31,7 @@ Dos sesiones distintas hicieron el trabajo: una corrigió y la otra buscó defec
 | Q-29 | Decisión | Un proveedor desactivado sigue ganando el comparativo | Espera a Antonio |
 | Q-30 | Baja | El comparativo no cabía en la ventana más chica con el panel abierto | Corregido |
 | Q-31 | Baja | «Falta la tasa de iva», en minúsculas | Corregido |
+| Q-32 | Baja | En la ventana más chica se cortaba un costo de siete cifras al aplicar | Corregido |
 
 Las reglas de cotizaciones y del comparativo que tocan estos hallazgos son todas [P]. El manual del módulo 1 de OPUS trae
 el proveedor como campo de la ficha [D, págs. 72 y 78] y agrupar una lista por una columna [D, págs. 66 y 67]. El de
@@ -130,12 +131,15 @@ No es un defecto: el programa cumple lo escrito, que al desactivar un proveedor 
 su cotización puede salir como la más baja y aplicarse sin que nada diga que está inactivo. Tres opciones: dejarlo así,
 avisar en el comparativo y al aplicar, o que no se elija solo. No se cambia sin decisión de Antonio.
 
-### Q-30 y Q-31 · Dos detalles de la ventana
+### Q-30, Q-31 y Q-32 · Detalles de la ventana
 
 - **Q-30:** con la ventana en 960 × 600 y el panel inferior abierto, el comparativo calculaba para su tabla un alto
   menor que cero. **Corrección:** un alto mínimo. **Archivo:** `views/purchasing/comparison.rs`. **Prueba:** `u217b`.
 - **Q-31:** «Cómo se calculó» pasaba el motivo completo a minúsculas. **Corrección:** se escribe tal cual. **Archivo:**
   `views/purchasing/comparison.rs`. **Prueba:** revisado en la captura del paso `u217b`.
+- **Q-32:** al angostar las columnas para que cupiera el aviso (Q-24), en 960 × 600 un «Costo final $3,209,456.55»
+  salía cortado. **Corrección:** también pasa al renglón siguiente. **Archivo:** `views/purchasing/apply.rs`.
+  **Prueba:** `u217b`, con ese importe.
 
 ## 3. Lo que se revisó y salió bien
 

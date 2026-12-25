@@ -114,13 +114,6 @@ pub fn dialog(app: &mut NeoApp, ctx: &egui::Context, mut d: ApplyDialog) -> Opti
                     body.heterogeneous_rows(heights.into_iter(), |mut row| {
                         let r = &rows[row.index()];
                         let (Some(x), Some(q)) = (c.resources.get(r.resource), c.quotes.get(r.quote)) else { return };
-                        let cost = |v: &Option<Result<neodapus_domain::Money, String>>| match v {
-                            None => "—".to_string(),
-                            Some(Ok(m)) => {
-                                format!("Costo final {}", m.format(rounding.unit_price_decimals, rounding.strategy))
-                            }
-                            Some(Err(_)) => "Costo final con error".into(),
-                        };
                         let small = |ui: &mut egui::Ui, t: String| {
                             ui.add(egui::Label::new(RichText::new(t).small().color(pal.text_muted)).truncate());
                         };
@@ -133,8 +126,9 @@ pub fn dialog(app: &mut NeoApp, ctx: &egui::Context, mut d: ApplyDialog) -> Opti
                         row.col(|ui| {
                             ui.vertical(|ui| {
                                 ui.add(egui::Label::new(price_text(doc, r.before, &x.unit, rounding.strategy)).wrap());
-                                let date = r.before.map(|p| p.date.format("%d/%m/%Y").to_string());
-                                small(ui, format!("{}{}", date.map(|d| d + " · ").unwrap_or_default(), cost(&r.final_before)));
+                                let x = cost_label(ui, &pal, cost_text(doc, r.before, &r.final_before));
+                                mark(ui.ctx(), format!("aplicar.costo.{}", r.resource.0), x.rect);
+                                mark(ui.ctx(), format!("aplicar.celda_costo.{}", r.resource.0), ui.max_rect());
                             });
                         });
                         row.col(|ui| {
@@ -142,7 +136,7 @@ pub fn dialog(app: &mut NeoApp, ctx: &egui::Context, mut d: ApplyDialog) -> Opti
                                 Some(p) => {
                                     let t = price_text(doc, Some(p), &x.unit, rounding.strategy);
                                     ui.add(egui::Label::new(RichText::new(t).strong()).wrap());
-                                    small(ui, format!("{} · {}", p.date.format("%d/%m/%Y"), cost(&r.final_after)));
+                                    cost_label(ui, &pal, cost_text(doc, Some(p), &r.final_after));
                                 }
                                 None if r.asks() => cell(ui, "Falta contestar", pal.warn),
                                 None => cell(ui, "No se aplica", pal.error),
@@ -222,6 +216,25 @@ pub fn dialog(app: &mut NeoApp, ctx: &egui::Context, mut d: ApplyDialog) -> Opti
     }
 }
 
+/// «25/12/2026 · Costo final $20.00», debajo de un precio.
+fn cost_text(
+    doc: &ProjectDocument,
+    p: Option<CapturedPrice>,
+    cost: &Option<Result<neodapus_domain::Money, String>>,
+) -> String {
+    let rounding = doc.info.rounding;
+    let date = p.map(|p| p.date.format("%d/%m/%Y · ").to_string()).unwrap_or_default();
+    match cost {
+        None => format!("{date}—"),
+        Some(Ok(m)) => format!("{date}Costo final {}", m.format(rounding.unit_price_decimals, rounding.strategy)),
+        Some(Err(_)) => format!("{date}Costo final con error"),
+    }
+}
+
+fn cost_label(ui: &mut egui::Ui, pal: &crate::theme::Palette, text: String) -> egui::Response {
+    ui.add(egui::Label::new(RichText::new(text).small().color(pal.text_muted)).wrap())
+}
+
 /// Ancho de la columna del botón que quita un renglón.
 const REMOVE: f32 = 28.0;
 /// Espacio entre los renglones de la columna de avisos.
@@ -271,11 +284,15 @@ fn row_height(ui: &egui::Ui, doc: &ProjectDocument, r: &ApplyRow, widths: &[f32;
         review += control;
     }
     let unit = doc.catalog.resources.get(r.resource).map_or("", |x| x.unit.as_str());
-    let price = |p, width| {
+    let price = |p, cost: &Option<Result<neodapus_domain::Money, String>>, width| {
         let text = price_text(doc, p, unit, doc.info.rounding.strategy);
-        height(text, egui::TextStyle::Body, width) + ui.spacing().item_spacing.y + small("0".into())
+        height(text, egui::TextStyle::Body, width)
+            + ui.spacing().item_spacing.y
+            + height(cost_text(doc, p, cost), egui::TextStyle::Small, width)
     };
-    review.max(price(r.before, widths[1])).max(price(r.after, widths[2])).max(38.0).ceil() + 4.0
+    let before = price(r.before, &r.final_before, widths[1]);
+    let after = price(r.after, &r.final_after, widths[2]);
+    review.max(before).max(after).max(38.0).ceil() + 4.0
 }
 
 /// Lo que hay que contestar o aceptar de un recurso.
