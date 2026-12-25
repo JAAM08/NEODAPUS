@@ -54,7 +54,8 @@ fn prueba(contesta: bool, clave: bool, encab: bool) -> (BTreeMap<&'static str, u
     let mut ej: Vec<String> = vec![];
     // Aquí, las que caben en unos segundos; con NEODAPUS_RONDAS se corren más.
     let rondas: u64 = std::env::var("NEODAPUS_RONDAS").ok().and_then(|v| v.parse().ok()).unwrap_or(1000);
-    for sem in 1..=rondas {
+    let desde: u64 = std::env::var("NEODAPUS_DESDE").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+    for sem in desde + 1..=desde + rondas {
         let mut g = R(sem.wrapping_mul(0x9E3779B97F4A7C15) ^ 0xABCDEF);
         for _ in 0..3 {
             g.n(2);

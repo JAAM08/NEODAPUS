@@ -369,7 +369,7 @@ pub(crate) fn mentioned(text: &str, set: &CurrencySet) -> Vec<String> {
     out
 }
 
-fn speaks_of_money(text: &str) -> bool {
+pub(crate) fn speaks_of_money(text: &str) -> bool {
     let money = ["precio", "costo", "importe", "cotiza", "moneda", "tarifa", "cambio", "t.c"];
     money.iter().any(|w| fold(text).contains(w))
 }
@@ -679,9 +679,11 @@ impl Order<'_> {
     }
 
     /// Claves de la obra en una columna que no es la primera, y la primera no las explica.
-    fn elsewhere(&self, i: usize) -> bool {
+    fn elsewhere(&self, i: usize, keyed: bool) -> bool {
         let at = |v: &[bool], i: usize| v.get(i) == Some(&true);
-        at(self.codes, i) || (at(self.traces, i) && !at(self.traces, 0))
+        // Con la clave ya en su columna, un texto igual a otra clave es eso: «Cemento».
+        let text = keyed && shape_of(self.rows, i) == Shape::Text;
+        !text && (at(self.codes, i) || (at(self.traces, i) && !at(self.traces, 0)))
     }
 
     fn only_keys(&self) -> bool {
@@ -696,11 +698,11 @@ impl Order<'_> {
 
     /// Si la columna `i` de lo pegado trae lo que lleva esa columna de la vista. Un número
     /// en la descripción solo se acepta si fue la celda elegida: ahí suele ser un precio.
-    fn fits(&self, i: usize, c: C, chosen: bool) -> bool {
+    fn fits(&self, i: usize, c: C, chosen: bool, keyed: bool) -> bool {
         let is = shape_of(self.rows, i);
         match c {
             // Las claves de la obra en otro lugar: los renglones son de esos recursos.
-            c if i > 0 && c != C::Code && self.elsewhere(i) => false,
+            c if i > 0 && c != C::Code && self.elsewhere(i, keyed) => false,
             // Puras claves, y varias, pegadas en un dato que no es la clave.
             c if self.width == 1 && c != C::Code && self.only_keys() => false,
             _ if is == Shape::Any => true,
@@ -721,6 +723,8 @@ impl Order<'_> {
     /// cada una: quedan sin decir, y no se les busca otro lugar (§2.D del encargo; D‑132).
     fn from(&self, view: &[C], at: usize, chosen: Option<C>) -> Placed {
         let mut p = Placed { columns: Vec::new(), exact: true };
+        let code = view.iter().position(|c| *c == C::Code).and_then(|k| k.checked_sub(at));
+        let keyed = code.is_some_and(|k| self.codes.get(k) == Some(&true));
         for i in 0..self.width {
             if self.currency.contains(&i) {
                 p.columns.push(Target::Currency);
@@ -732,11 +736,13 @@ impl Order<'_> {
             p.columns.push(match view.get(at + i) {
                 _ if !self.data(i) => view.get(at + i).map_or(Target::Ignore, |c| Target::of_column(self.list, *c)),
                 // Lo que no cabe también se revisa: si son las claves, los renglones son de ellas.
-                None if !lost && !self.elsewhere(i) => {
+                None if !lost && !self.elsewhere(i, keyed) => {
                     p.exact = false;
                     Target::Ignore
                 }
-                Some(c) if !lost && self.fits(i, *c, i == 0 && chosen == Some(*c)) => Target::of_column(self.list, *c),
+                Some(c) if !lost && self.fits(i, *c, i == 0 && chosen == Some(*c), keyed) => {
+                    Target::of_column(self.list, *c)
+                }
                 _ => {
                     p.exact = false;
                     Target::Unset
@@ -815,6 +821,9 @@ impl Order<'_> {
     /// solo queda propuesto si se eligió la celda donde empieza y lo pegado cabe exacto ahí
     /// (D‑132); en cualquier otro caso se pregunta. Si se eligió un
     /// costo y esa columna viene vacía, los importes de la siguiente también se preguntan.
+    ///
+    /// Elegida otra celda, un importe que cae después en un costo no dice en qué moneda está:
+    /// puede ser copia de otra obra (D‑135).
     pub fn propose(&self, start: Start) -> (Vec<Target>, Vec<usize>) {
         let p = if start == Start::Code { self.at_code() } else { self.at_clicked() };
         let empty = !self.data(0) && matches!(self.clicked, Some(C::NationalCost | C::ForeignCost));
@@ -831,6 +840,8 @@ impl Order<'_> {
         let mut asked = Vec::new();
         for (i, t) in columns.iter_mut().enumerate() {
             let number = shape_of(self.rows, i) == Shape::Number;
+            // Solo la celda elegida declara su costo, y es la primera columna.
+            let declared = declared && (i == 0 || t.part().is_none());
             if number && (*t == Target::Unset || (!declared && t.takes() == Shape::Number)) {
                 *t = Target::Unset;
                 asked.push(i);
@@ -1042,6 +1053,8 @@ pub(crate) fn odd_rows(rows: &Rows, used: &[usize], unit: Option<usize>) -> Vec<
     let full: Vec<(usize, Vec<(usize, &str)>)> =
         rows.iter().enumerate().map(|(i, (_, r))| (i, filled(r))).filter(|(_, c)| !c.is_empty()).collect();
     let wide = full.iter().filter(|(_, c)| c.len() > 1).count() * 2 >= full.len();
+    // Un renglón de solo texto se pregunta aunque haya muchos: basta otro con texto e importe.
+    let priced = full.iter().any(|(_, c)| c.len() > 1 && c.iter().any(|(_, c)| is_amount(c)));
     // Un importe solo es un total si todos los demás dicen qué son; si no, es un recurso del que
     // nada más se pega el costo.
     let multi = || full.iter().filter(|(_, c)| c.len() > 1);
@@ -1061,7 +1074,10 @@ pub(crate) fn odd_rows(rows: &Rows, used: &[usize], unit: Option<usize>) -> Vec<
         let unit =
             |(k, c): (usize, &str)| Some(k) == unit && (c.chars().count() <= 4 || PercentBase::from_unit(c).is_some());
         cells.iter().any(|(_, c)| total(c))
-            || (wide && used.len() > 1 && cells.len() == 1 && !unit(cells[0]) && (texts || text(cells[0].1)))
+            || (used.len() > 1
+                && cells.len() == 1
+                && !unit(cells[0])
+                && if text(cells[0].1) { wide || priced } else { wide && texts })
     };
     full.iter().filter(|(_, c)| odd(c)).map(|(i, _)| *i).collect()
 }

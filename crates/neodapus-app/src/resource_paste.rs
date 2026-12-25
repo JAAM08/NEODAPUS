@@ -21,8 +21,8 @@ use crate::command::Command;
 use crate::filters::CellValue;
 use crate::paste_columns::{
     CompoundMark, Heading, Layout, Order, Signal, amount_with_currency, currency_columns, is_currency_heading,
-    is_number, layout, mentioned, odd_rows, only_currency, read_compound, read_heading, signals, stray_title, titles,
-    words_of,
+    is_number, layout, mentioned, odd_rows, only_currency, read_compound, read_heading, signals, speaks_of_money,
+    stray_title, titles, words_of,
 };
 pub use crate::paste_columns::{Doubt, Start, Target};
 use crate::resource_list::cell_value;
@@ -1243,12 +1243,18 @@ fn read_row(
 
 /// La moneda que dice el propio renglón debe ser la de la columna de su importe.
 fn check_currency(s: &Setup, cells: &[String], row: &mut PlanRow) -> Result<(), String> {
-    // Una celda que no se usa y nada más nombra otra moneda habla del importe de su renglón.
+    // Cualquier otra celda del renglón que nombra otra moneda habla de su importe, se use o no
+    // (R‑13). En un texto del recurso, «perfil euro» no: ahí debe ser la moneda y nada más, o
+    // hablar de precios.
     for (t, text) in s.columns.iter().zip(cells) {
         let Some(own) = t.part().filter(|_| !text.is_empty()).and_then(|p| s.code_of(p)) else { continue };
-        let aside = s.columns.iter().zip(cells).filter(|(t, _)| **t == Target::Ignore).map(|(_, c)| c);
-        for c in aside.filter(|c| !mentioned(c, &s.currencies).is_empty()) {
-            if let Some(code) = only_currency(c, &s.currencies).filter(|x| !x.trim().eq_ignore_ascii_case(own.trim())) {
+        let same = |code: &String| code.trim().eq_ignore_ascii_case(own.trim());
+        for (at, c) in s.columns.iter().zip(cells).filter(|(at, _)| at.part().is_none() && **at != Target::Currency) {
+            let named = mentioned(c, &s.currencies);
+            let speaks =
+                !matches!(at, Target::Cell(_)) || only_currency(c, &s.currencies).is_some() || speaks_of_money(c);
+            // «USD/MXN 18.50» nombra también la suya: es un tipo de cambio.
+            if let Some(code) = named.first().filter(|_| speaks && !named.iter().any(same)) {
                 return Err(format!("dice «{c}», que es {code}, y «{}» es en {own}", t.label()));
             }
         }
@@ -1599,7 +1605,11 @@ mod tests {
         assert_eq!(cells(&s)[3..], [c(F::Family), c(F::Subfamily), Target::Unset]);
         let doc = crate::demo::demo_document();
         let (view, all) = (visible(MATERIALS), doc.catalog.resources.all().iter().map(|r| r.id).collect());
-        let s = place(&doc, MATERIALS, text, &view, Some(C::Code), all).unwrap();
+        // Tampoco si se eligió la celda de la clave: puede ser copia de una obra en otra moneda
+        // (R‑15, D‑135).
+        let mut s = place(&doc, MATERIALS, text, &view, Some(C::Code), all).unwrap();
+        assert_eq!((cells(&s)[5], s.unnamed().len()), (Target::Unset, 1));
+        s.set_currency(5, CostPart::National);
         assert_eq!((cells(&s)[5], s.check()), (c(F::National), Ok(())));
         let s = setup(MATERIALS, "CÓDIGO\tconcepto\tU.M.\tP. Unitario\tProveedor\nA-1\tTubo\tm\t1\tAcme");
         assert!(s.header());

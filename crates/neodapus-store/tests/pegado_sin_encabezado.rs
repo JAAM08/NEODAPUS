@@ -204,7 +204,7 @@ fn r06_plain_blocks_are_still_pasted_at_once() {
         ("45\n\n46", C::NationalCost, ["45 / -", "200 / -", "46 / -"]),
         ("45\nN/A\n46", C::NationalCost, ["45 / -", "200 / -", "46 / -"]),
         ("1001", C::NationalCost, ["1001 / -", "200 / -", "300 / -"]),
-        ("m3\tTubo\t45\nm2\tTubo\t46", C::Unit, ["45 / -", "46 / -", "300 / -"]),
+        ("m3\tTubo\nm2\tTubo", C::Unit, ["100 / -", "200 / -", "300 / -"]),
     ] {
         let mut doc = doc.clone();
         let f = doc.catalog.families.add(None, "Acero").unwrap();
@@ -263,6 +263,102 @@ fn r10_r11_each_odd_row_has_its_own_answer() {
     }
 }
 
+/// R‑13: contestado «nacional», no entra el renglón que nombra otra moneda en cualquier celda;
+/// los demás sí.
+#[test]
+fn r13_a_row_that_names_another_currency_never_enters_as_pesos() {
+    let doc = site();
+    for (cell, title) in [
+        ("Dlls", "Unidad"),
+        ("USD/m3", "Unidad"),
+        ("dólares", "Familia"),
+        ("EUR", "Descripción"),
+        ("Precio en dólares", "Descripción"),
+        ("pagar en euros", "Notas"),
+        ("M.E.", "Clave de usuario"),
+    ] {
+        let text = format!("Clave\t{title}\tCosto nacional\nMAT-001\t{cell}\t45\nMAT-002\t\t46");
+        let mut s = open(&doc, &FULL, &text, C::Code);
+        stops(&doc, &s, &text);
+        s.set_currency(2, CostPart::National);
+        assert_eq!(costs(&doc, &s)[..2], ["100 / -", "46 / -"], "{text:?}");
+    }
+    // Un tipo de cambio nombra las dos; una palabra de obra, ninguna.
+    for cell in ["Perfil euro", "Marco real", "MXN", "$"] {
+        let text = format!("Clave\tDescripción\tCosto nacional\nMAT-001\t{cell}\t45");
+        assert_eq!(costs(&doc, &open(&doc, &FULL, &text, C::Code))[0], "45 / -", "{text:?}");
+    }
+}
+
+/// R‑14: los títulos se preguntan aunque sean más que los datos, con encabezado o sin él.
+#[test]
+fn r14_many_titles_are_asked_too() {
+    let doc = site();
+    let view = [C::Code, C::Description, C::NationalCost];
+    let rows = |titles: usize| {
+        let titles: String = (0..titles).map(|i| format!("TÍTULO {i}\t\n")).collect();
+        (format!("Varilla\t10\n{titles}Malla\t20"), format!("{titles}Varilla\t10\nMalla\t20"))
+    };
+    for n in 1..=5 {
+        let (middle, above) = rows(n);
+        for (text, body) in [
+            (middle.clone(), true),
+            (above.clone(), true),
+            (format!("Descripción\tCosto MXN\n{middle}"), false),
+            (format!("Descripción\tCosto MXN\n{above}"), false),
+        ] {
+            let mut s = open(&doc, &view, &text, C::Description);
+            stops(&doc, &s, &text);
+            for _ in 0..3 {
+                match s.doubt() {
+                    Some(Doubt::Header) => s.set_header(!body),
+                    Some(Doubt::Second) => s.set_second(false),
+                    Some(Doubt::Start) => s.set_start(Start::Clicked),
+                    None => break,
+                }
+            }
+            for (i, ..) in s.unnamed() {
+                s.set_currency(i, CostPart::National);
+            }
+            stops(&doc, &s, &text);
+            assert_eq!(s.odd_lines().0.len(), n, "{text:?}");
+            s.set_skip_odd(true);
+            assert_eq!(
+                after(&doc, &s)[..3],
+                ["Varilla | 10 / -", "Malla | 20 / -", "Material 3 | 300 / -"],
+                "{text:?}"
+            );
+        }
+    }
+}
+
+/// R‑15: un importe entra solo en la celda de costo que se eligió; si cae en otro, se pregunta.
+#[test]
+fn r15_only_the_chosen_cost_cell_says_its_currency() {
+    let doc = site();
+    let short = [C::Status, C::Code, C::Description, C::Unit, C::NationalCost];
+    for (text, at) in [
+        ("Activo\tMAT-001\tCemento\tton\t11", C::Code),
+        ("Activo\tMAT-001\tCemento\tton\t11", C::Status),
+        ("MAT-001\tCemento\tton\t11", C::Code),
+        ("Cemento\tton\t11", C::Description),
+        ("ton\t11", C::Unit),
+    ] {
+        let mut s = open(&doc, &short, text, at);
+        stops(&doc, &s, text);
+        if s.doubt() == Some(Doubt::Start) {
+            s.set_start(if text.contains("MAT-") { Start::Code } else { Start::Clicked });
+        }
+        let column = s.unnamed()[0].0;
+        s.set_currency(column, CostPart::Foreign);
+        assert_eq!(costs(&doc, &s)[0], "100 / 11", "{text:?} {at:?} {:?} {:?}", s.check(), s.columns);
+    }
+    for (at, want) in [(C::NationalCost, "11 / -"), (C::ForeignCost, "100 / 11")] {
+        assert_eq!(costs(&doc, &open(&doc, &FULL, "11\n12", at))[0], want);
+        assert_eq!(costs(&doc, &open(&doc, &FULL, "Costo MXN\n11", at))[0], "11 / -", "manda el encabezado");
+    }
+}
+
 /// Sin clave, un grupo, una nota o un total entre los datos ocuparía el lugar de un recurso.
 #[test]
 fn rows_that_are_not_a_resource_are_asked_and_skipped() {
@@ -285,6 +381,10 @@ fn rows_that_are_not_a_resource_are_asked_and_skipped() {
             let text = format!("{header}{}", lines.join("\n"));
             let mut s = open(&doc, &view, &text, C::Description);
             stops(&doc, &s, &text);
+            for (i, ..) in s.unnamed() {
+                s.set_currency(i, CostPart::National);
+                stops(&doc, &s, &text);
+            }
             let line = at + 1 + usize::from(!header.is_empty());
             assert_eq!(s.odd_lines().0.iter().map(|(n, _)| *n).collect::<Vec<_>>(), [line], "{text:?}");
             s.set_skip_odd(true);
