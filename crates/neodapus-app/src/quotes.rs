@@ -11,7 +11,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use neodapus_calc::{cost_steps, line_matches, quoted_cost};
 use neodapus_domain::{
     CapturedPrice, Catalog, CostPart, DomainError, Entity, Money, Percent, PriceChange, Quantity, Quote, QuoteLine,
-    Resource, ResourceId, RoundingStrategy, TaxMode, check_validity, norm_v1, quotable, same_unit,
+    Resource, ResourceId, RoundingStrategy, TaxMode, check_validity, quotable, same_unit,
 };
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -100,7 +100,9 @@ pub fn outdated_lines(catalog: &Catalog) -> BTreeMap<u64, String> {
     for x in catalog.prices.all() {
         let Some(l) = x.quote_line.and_then(|l| catalog.quote_lines.get(l)) else { continue };
         let (Some(q), Some(r)) = (catalog.quotes.get(l.quote), catalog.resources.get(l.resource)) else { continue };
-        let noted = noted_other_unit(&x.note, &r.unit);
+        // El renglón no guarda la unidad que tenía el recurso: solo la dice el texto que el
+        // programa escribió al aplicarlo.
+        let noted = generated_for(&x.note, l, &quote_code(catalog, q.currency)).filter(|u| !same_unit(u, &r.unit));
         let same = x.resource == l.resource
             && x.captured().is_some_and(|p| {
                 let part = match q.currency {
@@ -561,10 +563,12 @@ pub fn tax_label(mode: TaxMode, rate: Option<Decimal>) -> String {
     }
 }
 
-/// Las palabras entre las que un resumen dice el precio por unidad del recurso; de ahí lo
-/// lee [`noted_other_unit`].
+/// Las palabras entre las que un resumen dice el precio por unidad del recurso.
+/// [`generated_for`] las busca solo en el texto que escribió el programa.
 const QUEDA: &str = ": queda en ";
 const WITHOUT_TAX: &str = " sin IVA";
+/// Con lo que empieza la nota de un precio aplicado.
+const APPLIED: &str = "Precio comparable sin IVA. Cotización de ";
 
 /// «$1,160.00 USD por caja (IVA incluido, 16 %), 1 caja trae 100 m: queda en $10.00 USD por
 /// m sin IVA». `code` es la moneda de su cotización.
@@ -685,6 +689,13 @@ pub struct Offer {
 }
 
 impl Offer {
+    /// El precio en la moneda de la obra con las cifras que se enseñan. Dos que se ven
+    /// iguales empatan, aunque el tipo de cambio escrito al revés los separe en la décima
+    /// cifra (Q‑27). Solo sirve para comparar: lo que se aplica es el precio completo.
+    pub fn shown(&self) -> Option<Decimal> {
+        self.in_project.map(|v| v.round_dp(4))
+    }
+
     /// `true` si entra al precio más bajo: vigente, completa, mayor que cero y la última
     /// de ese proveedor (RN‑38 a RN‑40).
     pub fn counts(&self) -> bool {
@@ -880,8 +891,8 @@ pub fn compare(doc: &ProjectDocument, ids: &[ResourceId], today: NaiveDate) -> C
                 let key = |o: &Offer| (!o.counts(), o.counts().then_some(o.in_project).flatten());
                 key(a).cmp(&key(b)).then(b.date.cmp(&a.date)).then(b.line.cmp(&a.line))
             });
-            let min = offers.iter().filter(|o| o.counts()).filter_map(|o| o.in_project).min();
-            let best = || offers.iter().filter(|o| o.counts() && o.in_project == min);
+            let min = offers.iter().filter(|o| o.counts()).filter_map(Offer::shown).min();
+            let best = || offers.iter().filter(|o| o.counts() && o.shown() == min);
             let sure = best().all(|o| o.doubt.is_none());
             let (lowest, to_decide) = match best().map(|o| o.line).collect() {
                 lines if sure => (lines, Vec::new()),
@@ -983,6 +994,20 @@ fn other_part(p: Option<CapturedPrice>, currency: CostPart) -> Option<Money> {
 
 /// Diferencia desde la que se pide revisar la equivalencia: diez veces más o menos.
 const BIG_JUMP: Decimal = Decimal::TEN;
+
+/// El aviso de que `new` es diez veces mayor o menor que `old`, o más. Un cero no se compara:
+/// tiene su propio aviso.
+fn jump(old: Decimal, new: Decimal, what: &str, review: &str) -> Option<String> {
+    if old.is_zero() || new.is_zero() {
+        return None;
+    }
+    let times = if new > old { new.checked_div(old) } else { old.checked_div(new) };
+    times.is_none_or(|t| t >= BIG_JUMP).then(|| {
+        let n = times.map_or("muchas".into(), |t| number_text(t.round_dp(1)));
+        let how = if new > old { "más alto" } else { "más bajo" };
+        format!("es {n} veces {how} que {what}; revise {review}")
+    })
+}
 
 /// Qué pasaría al aplicar esos renglones hoy, uno por uno. No cambia nada. Es la misma
 /// cuenta que hace el comando.
@@ -1086,6 +1111,7 @@ fn apply_row(
         CostPart::National => p.national,
         CostPart::Foreign => p.foreign,
     };
+    let mut jumped = false;
     if let Some(p) = r.price {
         if p.date > q.date {
             row.warnings.push(format!(
@@ -1094,15 +1120,10 @@ fn apply_row(
                 date_text(p.date)
             ));
         }
-        if let Some(old) = same(p).filter(|m| !m.is_zero() && !price.is_zero()) {
-            let times = if price > old { price.0.checked_div(old.0) } else { old.0.checked_div(price.0) };
-            if times.is_none_or(|t| t >= BIG_JUMP) {
-                let n = times.map_or("muchas".into(), |t| number_text(t.round_dp(1)));
-                let how = if price > old { "más alto" } else { "más bajo" };
-                row.warnings
-                    .push(format!("es {n} veces {how} que el precio actual; revise la unidad y la equivalencia"));
-            }
-        }
+        let review = "la unidad y la equivalencia";
+        let part = same(p).and_then(|old| jump(old.0, price.0, "el precio actual", review));
+        jumped = part.is_some();
+        row.warnings.extend(part);
     }
     if other.is_some() && row.choice.is_none() {
         return row;
@@ -1114,9 +1135,25 @@ fn apply_row(
     };
     let after = CapturedPrice { national, foreign, date: q.date };
     row.final_after = final_cost(Some(after));
-    if let Err(e) = c.price_snapshot(r, doc.info.rounding.strategy).base_cost(&after) {
-        row.problem = Some(e.to_string());
-        return row;
+    let snapshot = c.price_snapshot(r, doc.info.rounding.strategy);
+    let base = match snapshot.base_cost(&after) {
+        Ok(b) => b,
+        Err(e) => {
+            row.problem = Some(e.to_string());
+            return row;
+        }
+    };
+    // El costo completo en la moneda de la obra: un precio en pesos capturado en dólares no
+    // tiene contra qué compararse en su propia parte (Q‑25). Un solo aviso por el mismo salto.
+    if !jumped && let Some(Ok(old)) = r.price.map(|p| snapshot.base_cost(&p)) {
+        let review = "la moneda de la cotización, la unidad y la equivalencia";
+        row.warnings.extend(jump(old.0, base.0, "el costo actual en la moneda de la obra", review));
+    }
+    // La fórmula del recurso no admite el precio nuevo (Q‑26).
+    if let Some(Err(e)) = &row.final_after
+        && !matches!(row.final_before, Some(Err(_)))
+    {
+        row.warnings.push(format!("el costo final queda con error: {e}"));
     }
     row.unchanged = r.price == Some(after);
     row.after = Some(after);
@@ -1126,21 +1163,28 @@ fn apply_row(
 /// La nota que queda en el historial: que es el precio sin IVA y de dónde salió (RN‑41).
 fn applied_note(catalog: &Catalog, l: &QuoteLine, q: &Quote, unit: &str, rounding: RoundingStrategy) -> String {
     format!(
-        "Precio comparable sin IVA. Cotización de {}. {}",
+        "{APPLIED}{}. {}",
         catalog.quote_label(q),
         line_summary(l, unit, &quote_code(catalog, q.currency), rounding)
     )
 }
 
-/// La unidad del recurso que dice la nota de [`applied_note`], si no es `unit`. `None`
-/// también si el usuario cambió la nota y ya no se lee.
-fn noted_other_unit<'a>(note: &'a str, unit: &str) -> Option<&'a str> {
-    let (_, tail) = note.rsplit_once(QUEDA)?;
-    let (_, tail) = tail.split_once(" por ")?;
-    let (noted, _) = tail.split_once(WITHOUT_TAX)?;
-    // Se compara con todo el texto: la unidad misma puede decir «sin IVA».
-    let same = norm_v1(tail).starts_with(&norm_v1(&format!("{unit}{WITHOUT_TAX}")));
-    (!same).then_some(noted)
+/// La unidad del recurso para la que el programa escribió esa nota con [`applied_note`].
+///
+/// La nota es texto del usuario y nunca es un dato: aquí solo sirve de comprobante si es,
+/// letra por letra, la que se generó con los datos guardados de ese renglón (precio, unidad
+/// cotizada, IVA, equivalencia y moneda). El nombre del proveedor no se compara, porque se
+/// puede corregir después. A una nota escrita o cambiada a mano no se le lee nada (Q‑21).
+fn generated_for<'a>(note: &'a str, l: &QuoteLine, code: &str) -> Option<&'a str> {
+    // Un resumen lleva todas las cifras: el criterio de redondeo no lo cambia.
+    let rounding = RoundingStrategy::default();
+    let said = note.strip_prefix(APPLIED)?.strip_suffix(WITHOUT_TAX)?;
+    let price = match line_state(l) {
+        LineState::Ready(p) => format!("{QUEDA}{} {code} por ", exact_money(p, rounding)),
+        _ => return None,
+    };
+    let (_, unit) = said.rsplit_once(&price)?;
+    note.ends_with(&format!(". {}", line_summary(l, unit, code, rounding))).then_some(unit)
 }
 
 /// Cómo se deshace lo aplicado, los recursos que cambiaron y lo que hay que decir.

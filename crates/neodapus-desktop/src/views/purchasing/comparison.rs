@@ -113,7 +113,7 @@ pub fn apply_chosen(app: &mut NeoApp) {
 /// Importe en la moneda de la obra, con dos decimales más que los precios de la obra
 /// solo si hacen falta para distinguirlo.
 fn amount(o: &Offer, rounding: RoundingStrategy) -> String {
-    o.in_project.map_or("—".into(), |v| exact_money(Money(v.round_dp(4)), rounding))
+    o.shown().map_or("—".into(), |v| exact_money(Money(v), rounding))
 }
 
 pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
@@ -203,7 +203,9 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
     let mut active = None;
     let picks = st.picks.lines();
     let current = st.active;
-    ui.allocate_ui(egui::vec2(ui.available_width(), height - detail_h), |ui| {
+    // En la ventana más chica, con el panel inferior abierto, no alcanza para las dos partes.
+    let table_h = (height - detail_h).max(60.0);
+    ui.allocate_ui(egui::vec2(ui.available_width(), table_h), |ui| {
         egui::ScrollArea::horizontal().id_salt("comparativo_ancho").auto_shrink([false, false]).show(ui, |ui| {
             ui.style_mut().interaction.selectable_labels = false;
             let mut t = TableBuilder::new(ui)
@@ -417,7 +419,7 @@ pub fn offers(
             ui.label(change_text(x.change(o)));
             let mut how = line_summary(l, &r.unit, &quote_code(c, o.currency), rounding);
             if let Some(why) = o.why_not() {
-                how = format!("{how}. No cuenta: {}", capitalized(why).trim_end_matches('.').to_lowercase());
+                how = format!("{how}. No cuenta: {why}");
             }
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 1.0;

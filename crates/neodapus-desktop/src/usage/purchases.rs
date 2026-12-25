@@ -17,7 +17,7 @@ use super::*;
 use crate::state::ListPlace;
 use crate::views::purchasing::Dialog;
 
-pub(super) const STEPS: [(&str, Setup, Setup); 29] = [
+pub(super) const STEPS: [(&str, Setup, Setup); 30] = [
     ("u192_proveedor_con_el_teclado", supplier_add, supplier_add_check),
     ("u193_proveedor_repetido_y_rfc", supplier_wrong, supplier_wrong_check),
     ("u194_cotizacion_lo_que_falta", quote_missing, quote_missing_check),
@@ -44,6 +44,7 @@ pub(super) const STEPS: [(&str, Setup, Setup); 29] = [
     ("u215_sin_precio_reciente", old_prices, old_prices_check),
     ("u216_dos_cotizaciones_del_mismo_dia", same_day, same_day_check),
     ("u217_aplicar_un_precio_dudoso", doubtful, doubtful_check),
+    ("u217b_el_aviso_completo", whole_warning, whole_warning_check),
     ("u218_compras_a_1366x768", small, small_check),
     ("u219_diez_mil_renglones", many, many_check),
     ("u220_deshacer_dice_lo_que_se_queda", undo_kept, undo_kept_check),
@@ -409,12 +410,22 @@ fn deactivate(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
     app.dispatch(ctx, Action::OpenView(ViewId::Suppliers));
     idle(app, 5);
     click(app, "proveedores.renglon.Conductores Salamanca");
+    click(app, "proveedores.cotizaciones");
+    idle(app, 5);
+    app.injected.push_back(Injected::Call(|app, ctx| {
+        note(crate::script::was_drawn(ctx, "cotizaciones.hay_anuladas"));
+        app.views.purchasing.quotes.show_only(None);
+        app.dispatch(ctx, Action::OpenView(ViewId::Suppliers));
+    }));
+    idle(app, 5);
+    click(app, "proveedores.renglon.Conductores Salamanca");
     push(app, key(Key::Delete, Modifiers::NONE));
     idle(app, 5);
     click(app, "proveedores.quitar.aceptar");
 }
 
 fn deactivate_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    check(c, "Q-28: un proveedor con solo cotizaciones anuladas dice que hay una oculta", noted());
     let s = catalog(app).and_then(|c| c.suppliers.all().iter().find(|s| s.name == "Conductores Salamanca"));
     check(c, "Proveedores: uno con cotizaciones se desactiva, no se elimina", s.is_some_and(|s| !s.active));
     let hidden = !crate::script::was_drawn(ctx, "proveedores.renglon.Conductores Salamanca");
@@ -819,6 +830,109 @@ fn doubtful_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
         c,
         "Aplicar: un precio con otra cotización del mismo día avisa y espera a que se acepte",
         waits && asks && same,
+    );
+}
+
+/// Pantallas y escalas en que se revisa la vista previa: ancho, alto y escala. La última
+/// es la ventana más chica que permite el programa.
+const SCREENS: [(f32, f32, f32); 7] = [
+    (1920.0, 1080.0, 1.0),
+    (1920.0, 1080.0, 1.5),
+    (1440.0, 860.0, 1.0),
+    (1366.0, 768.0, 1.25),
+    (1366.0, 768.0, 1.5),
+    (960.0, 600.0, 1.0),
+    (1366.0, 768.0, 1.0),
+];
+
+/// La pantalla que sigue y lo que salió mal en las anteriores.
+static WHOLE: Mutex<(usize, Vec<String>)> = Mutex::new((0, Vec::new()));
+
+fn next_screen(_app: &mut NeoApp, ctx: &egui::Context) {
+    let (w, h, zoom) = SCREENS[WHOLE.lock().unwrap_or_else(|e| e.into_inner()).0];
+    ctx.set_zoom_factor(zoom);
+    ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(w / zoom, h / zoom)));
+}
+
+fn look_at_screen(_app: &mut NeoApp, ctx: &egui::Context) {
+    let mut all = WHOLE.lock().unwrap_or_else(|e| e.into_inner());
+    let (w, h, zoom) = SCREENS[all.0];
+    let mut faults = preview_faults(ctx, &["MAT-006", "MAT-007"]);
+    let size = ctx.content_rect().size() * zoom;
+    if (size - egui::vec2(w, h)).length() > 3.0 {
+        faults.push("la ventana no quedó de ese tamaño".into());
+    }
+    all.1.extend(faults.into_iter().map(|f| format!("{w}×{h} al {zoom} (mide {size:?}): {f}")));
+    all.0 += 1;
+}
+
+/// Q‑24: lo que está mal en la vista previa en esta pantalla. Cada aviso ocupa los renglones
+/// que necesita, dentro de su celda y de la ventana, con su casilla y los botones a la vista.
+fn preview_faults(ctx: &egui::Context, codes: &[&str]) -> Vec<String> {
+    let screen = ctx.content_rect();
+    let at = |k: String| crate::script::last_rect(ctx, &k).filter(|_| crate::script::was_drawn(ctx, &k));
+    let mut out = Vec::new();
+    for code in codes {
+        let Some(cell) = at(format!("aplicar.celda.{code}")) else {
+            out.push(format!("{code} sin celda"));
+            continue;
+        };
+        // El primero dice que el precio no cambia; el segundo, el que se cortaba.
+        let keys =
+            [format!("aplicar.aviso.{code}.0"), format!("aplicar.aviso.{code}.1"), format!("aplicar.acepta.{code}")];
+        for k in keys {
+            match at(k.clone()) {
+                Some(r) if cell.expand(1.0).contains_rect(r) && screen.contains_rect(r) => {}
+                r => out.push(format!("{k} {r:?} fuera de {cell:?}")),
+            }
+        }
+        // Con esa letra el aviso no cabe en un renglón: si mide uno solo, está cortado.
+        if at(format!("aplicar.aviso.{code}.1")).is_some_and(|r| r.height() < 20.0) {
+            out.push(format!("{code} en un solo renglón"));
+        }
+    }
+    for k in ["aplicar.aceptar", "aplicar.cancelar"] {
+        if !at(k.into()).is_some_and(|r| screen.contains_rect(r)) {
+            out.push(format!("{k} no se ve"));
+        }
+    }
+    out
+}
+
+/// El aviso más largo: el proveedor tiene una más nueva que no cuenta, y por qué.
+fn whole_warning(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    app.views.purchasing.dialog = None;
+    let first = quote(app, "EB-1 bis").map(|q| (q.supplier, q.date));
+    let Some((supplier, date)) = first else { return };
+    let ids: Vec<_> = ["MAT-006", "MAT-007"].iter().filter_map(|c| material(app, c).map(|r| r.id)).collect();
+    let newer = date + chrono::Days::new(1);
+    for id in ids.clone() {
+        if let Command::AddQuote { mut quote, mut lines } = one_line(supplier, newer, "EB-3", id, 1, "caja") {
+            quote.valid_until = Some(newer);
+            lines[0].tax_mode = TaxMode::Included;
+            lines[0].unit_factor = Decimal::from(7);
+            app.execute(Command::AddQuote { quote, lines });
+        }
+    }
+    let lines: Vec<u64> = quote(app, "EB-1 bis")
+        .zip(catalog(app))
+        .map(|(q, cat)| cat.lines_of(q.id).into_iter().filter(|l| ids.contains(&l.resource)).map(|l| l.id).collect())
+        .unwrap_or_default();
+    crate::views::purchasing::apply::open(app, lines);
+    *WHOLE.lock().unwrap_or_else(|e| e.into_inner()) = (0, Vec::new());
+    for _ in SCREENS {
+        app.injected.push_back(Injected::Call(next_screen));
+        idle(app, 15);
+        app.injected.push_back(Injected::Call(look_at_screen));
+    }
+}
+
+fn whole_warning_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let (seen, faults) = WHOLE.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    check(
+        c,
+        format!("Q-24: el aviso se lee completo, con su motivo, en 7 pantallas y escalas {}", faults.join(" | ")),
+        seen == SCREENS.len() && faults.is_empty() && matches!(app.views.purchasing.dialog, Some(Dialog::Apply(_))),
     );
 }
 

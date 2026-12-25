@@ -159,7 +159,8 @@ struct Row<'a> {
     applied: usize,
 }
 
-fn rows<'a>(doc: &'a ProjectDocument, st: &QuotesState) -> Vec<Row<'a>> {
+/// Las que cumplen los filtros; `voided`, si también cuentan las anuladas.
+fn matching<'a>(doc: &'a ProjectDocument, st: &QuotesState, voided: bool) -> Vec<Row<'a>> {
     let c = &doc.catalog;
     let applied = c.applied_lines();
     let mut n: BTreeMap<u64, (usize, usize)> = BTreeMap::new();
@@ -173,7 +174,7 @@ fn rows<'a>(doc: &'a ProjectDocument, st: &QuotesState) -> Vec<Row<'a>> {
         .quotes
         .all()
         .iter()
-        .filter(|q| (st.voided || !q.voided) && st.supplier.is_none_or(|s| s == q.supplier))
+        .filter(|q| (voided || !q.voided) && st.supplier.is_none_or(|s| s == q.supplier))
         .map(|quote| {
             let supplier = c.suppliers.get(quote.supplier).map(|s| s.name.clone()).unwrap_or_default();
             let (lines, applied) = n.get(&quote.id).copied().unwrap_or_default();
@@ -197,7 +198,7 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
     if st.supplier.is_some_and(|id| c.suppliers.get(id).is_none()) {
         st.supplier = None;
     }
-    let rows = rows(doc, st);
+    let rows = matching(doc, st, st.voided);
     // Lo elegido siempre está a la vista: si un filtro lo esconde, deja de estarlo.
     if st.selected.is_some_and(|id| !rows.iter().any(|r| r.quote.id == id)) {
         st.selected = None;
@@ -256,7 +257,16 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
         ui.label(RichText::new(text).color(pal.text_muted));
     } else if rows.is_empty() {
         ui.add_space(12.0);
-        ui.label(RichText::new("Ninguna cotización cumple.").color(pal.text_muted));
+        // Un proveedor puede tener solo anuladas: la lista de proveedores las cuenta (Q‑28).
+        let voided = if st.voided { 0 } else { matching(doc, st, true).len() };
+        let mut text = "Ninguna cotización cumple.".to_string();
+        if voided > 0 {
+            text += &format!(" Hay {}: marque «Ver anuladas».", count(voided, "anulada oculta", "anuladas ocultas"));
+        }
+        let r = ui.label(RichText::new(text).color(pal.text_muted));
+        if voided > 0 {
+            mark(ui.ctx(), "cotizaciones.hay_anuladas", r.rect);
+        }
     }
     let at = st.selected.and_then(|id| rows.iter().position(|r| r.quote.id == id));
     let scroll = std::mem::take(&mut st.scroll).then_some(at).flatten();

@@ -89,19 +89,8 @@ pub fn dialog(app: &mut NeoApp, ctx: &egui::Context, mut d: ApplyDialog) -> Opti
             });
         }
         let height = 330.0_f32.min(screen.height() - 260.0).max(120.0);
-        let heights: Vec<f32> = rows
-            .iter()
-            .map(|r| {
-                // Lo mismo que dibuja `review`: textos chicos y, aparte, los que llevan control.
-                let open = r.problem.is_none();
-                let small = usize::from(!open)
-                    + usize::from(open && r.unchanged)
-                    + usize::from(open && r.other.is_some())
-                    + if open { r.warnings.len() } else { 0 };
-                let tall = usize::from(open && r.other.is_some()) + usize::from(open && !r.warnings.is_empty());
-                (small as f32 * 16.0 + tall as f32 * 22.0 + 8.0).max(42.0)
-            })
-            .collect();
+        let widths = column_widths(width, ui.spacing().item_spacing.x, ui.spacing().scroll.allocated_width());
+        let heights: Vec<f32> = rows.iter().map(|r| row_height(ui, doc, r, &widths)).collect();
         ui.push_id("aplicar", |ui| {
             TableBuilder::new(ui)
                 .id_salt("vista_previa")
@@ -110,12 +99,12 @@ pub fn dialog(app: &mut NeoApp, ctx: &egui::Context, mut d: ApplyDialog) -> Opti
                 .auto_shrink([false, true])
                 .min_scrolled_height(height)
                 .max_scroll_height(height)
-                .column(Column::exact(150.0).clip(true))
-                .column(Column::exact(205.0).clip(true))
-                .column(Column::exact(205.0).clip(true))
-                .column(Column::exact(146.0).clip(true))
-                .column(Column::remainder().at_least(180.0).clip(true))
-                .column(Column::exact(28.0))
+                .column(Column::exact(widths[0]).clip(true))
+                .column(Column::exact(widths[1]).clip(true))
+                .column(Column::exact(widths[2]).clip(true))
+                .column(Column::exact(widths[3]).clip(true))
+                .column(Column::exact(widths[4]).clip(true))
+                .column(Column::exact(REMOVE))
                 .header(20.0, |mut h| {
                     let titles =
                         ["Recurso", "Precio de hoy", "Precio que queda", "Cotización", "Hay que revisar", ""];
@@ -143,7 +132,7 @@ pub fn dialog(app: &mut NeoApp, ctx: &egui::Context, mut d: ApplyDialog) -> Opti
                         });
                         row.col(|ui| {
                             ui.vertical(|ui| {
-                                cell(ui, price_text(doc, r.before, &x.unit, rounding.strategy), pal.text);
+                                ui.add(egui::Label::new(price_text(doc, r.before, &x.unit, rounding.strategy)).wrap());
                                 let date = r.before.map(|p| p.date.format("%d/%m/%Y").to_string());
                                 small(ui, format!("{}{}", date.map(|d| d + " · ").unwrap_or_default(), cost(&r.final_before)));
                             });
@@ -151,7 +140,8 @@ pub fn dialog(app: &mut NeoApp, ctx: &egui::Context, mut d: ApplyDialog) -> Opti
                         row.col(|ui| {
                             ui.vertical(|ui| match r.after {
                                 Some(p) => {
-                                    ui.label(RichText::new(price_text(doc, Some(p), &x.unit, rounding.strategy)).strong());
+                                    let t = price_text(doc, Some(p), &x.unit, rounding.strategy);
+                                    ui.add(egui::Label::new(RichText::new(t).strong()).wrap());
                                     small(ui, format!("{} · {}", p.date.format("%d/%m/%Y"), cost(&r.final_after)));
                                 }
                                 None if r.asks() => cell(ui, "Falta contestar", pal.warn),
@@ -167,7 +157,8 @@ pub fn dialog(app: &mut NeoApp, ctx: &egui::Context, mut d: ApplyDialog) -> Opti
                         });
                         row.col(|ui| {
                             ui.vertical(|ui| {
-                                ui.spacing_mut().item_spacing.y = 2.0;
+                                ui.spacing_mut().item_spacing.y = GAP;
+                                mark(ui.ctx(), format!("aplicar.celda.{}", x.code), ui.max_rect());
                                 review(ui, doc, r, &mut d, &pal, &x.code);
                             });
                         });
@@ -231,6 +222,62 @@ pub fn dialog(app: &mut NeoApp, ctx: &egui::Context, mut d: ApplyDialog) -> Opti
     }
 }
 
+/// Ancho de la columna del botón que quita un renglón.
+const REMOVE: f32 = 28.0;
+/// Espacio entre los renglones de la columna de avisos.
+const GAP: f32 = 2.0;
+
+/// Ancho de las cinco columnas con texto. En una pantalla angosta ceden las cuatro primeras,
+/// que se pueden leer en otra parte, antes que la de los avisos.
+fn column_widths(total: f32, gap: f32, bar: f32) -> [f32; 5] {
+    const FIXED: [f32; 4] = [150.0, 205.0, 205.0, 146.0];
+    let free = total - REMOVE - 5.0 * gap - bar;
+    let sum: f32 = FIXED.iter().sum();
+    let scale = ((free - 300.0) / sum).clamp(0.72, 1.0);
+    let [a, b, c, d] = FIXED.map(|w| (w * scale).floor());
+    [a, b, c, d, (free - a - b - c - d).floor().max(180.0)]
+}
+
+/// Lo que se dice de un recurso en la columna de avisos, en su orden.
+fn review_texts(r: &ApplyRow) -> Vec<String> {
+    if let Some(why) = &r.problem {
+        return vec![capitalized(why)];
+    }
+    let same = r.unchanged.then_some("ya tiene ese precio con esa fecha: no cambia");
+    same.into_iter().chain(r.warnings.iter().map(String::as_str)).map(capitalized).collect()
+}
+
+/// La pregunta por la parte del costo que está en la otra moneda.
+fn other_question(doc: &ProjectDocument, r: &ApplyRow) -> Option<String> {
+    let other = r.other.filter(|_| r.problem.is_none())?;
+    let part = if r.currency == CostPart::National { CostPart::Foreign } else { CostPart::National };
+    let has = format!("{} {}", exact_money(other, doc.info.rounding.strategy), code_of(doc, part));
+    Some(format!("Ya tiene {has}. ¿Qué hace con esa parte?"))
+}
+
+/// Alto de un renglón: el que ocupan sus textos completos, sin cortar ninguno.
+fn row_height(ui: &egui::Ui, doc: &ProjectDocument, r: &ApplyRow, widths: &[f32; 5]) -> f32 {
+    let height = |text: String, style: egui::TextStyle, width: f32| {
+        let font = style.resolve(ui.style());
+        ui.painter().layout(text, font, egui::Color32::PLACEHOLDER, width).size().y
+    };
+    let small = |text: String| height(text, egui::TextStyle::Small, widths[4]) + GAP;
+    let control = ui.spacing().interact_size.y + GAP;
+    let mut review: f32 = review_texts(r).into_iter().map(small).sum();
+    if let Some(question) = other_question(doc, r) {
+        review += small(question) + control;
+    }
+    if r.problem.is_none() && !r.warnings.is_empty() {
+        review += control;
+    }
+    let unit = doc.catalog.resources.get(r.resource).map_or("", |x| x.unit.as_str());
+    let price = |p, width| {
+        let text = price_text(doc, p, unit, doc.info.rounding.strategy);
+        height(text, egui::TextStyle::Body, width) + ui.spacing().item_spacing.y + small("0".into())
+    };
+    review.max(price(r.before, widths[1])).max(price(r.after, widths[2])).max(38.0).ceil() + 4.0
+}
+
 /// Lo que hay que contestar o aceptar de un recurso.
 fn review(
     ui: &mut egui::Ui,
@@ -240,18 +287,21 @@ fn review(
     pal: &crate::theme::Palette,
     code: &str,
 ) {
-    let text = |ui: &mut egui::Ui, t: &str, color| {
-        let t = capitalized(t);
-        ui.add(egui::Label::new(RichText::new(&t).small().color(color)).truncate()).on_hover_text(t);
+    let mut said = 0;
+    let mut text = |ui: &mut egui::Ui, t: String, color| {
+        let x = ui.add(egui::Label::new(RichText::new(t).small().color(color)).wrap());
+        mark(ui.ctx(), format!("aplicar.aviso.{code}.{said}"), x.rect);
+        said += 1;
     };
-    if let Some(why) = &r.problem {
-        text(ui, why, pal.error);
+    let texts = review_texts(r);
+    if r.problem.is_some() {
+        for t in texts {
+            text(ui, t, pal.error);
+        }
         return;
     }
-    if let Some(other) = r.other {
-        let part = if r.currency == CostPart::National { CostPart::Foreign } else { CostPart::National };
-        let has = format!("{} {}", exact_money(other, doc.info.rounding.strategy), code_of(doc, part));
-        ui.label(RichText::new(format!("Ya tiene {has}. ¿Qué hace con esa parte?")).small());
+    if let Some(question) = other_question(doc, r) {
+        ui.add(egui::Label::new(RichText::new(question).small()).wrap());
         let Some(pick) = d.picks.iter_mut().find(|p| p.0 == r.line) else { return };
         ui.horizontal(|ui| {
             let x = ui.radio_value(&mut pick.1, Some(OtherPart::Keep), "Se queda y se suma");
@@ -260,11 +310,8 @@ fn review(
             mark(ui.ctx(), format!("aplicar.quita.{code}"), x.rect);
         });
     }
-    if r.unchanged {
-        text(ui, "ya tiene ese precio con esa fecha: no cambia", pal.text_muted);
-    }
-    for w in &r.warnings {
-        text(ui, w, pal.warn);
+    for (i, t) in texts.into_iter().enumerate() {
+        text(ui, t, if r.unchanged && i == 0 { pal.text_muted } else { pal.warn });
     }
     if !r.warnings.is_empty() {
         let mut on = d.accepted.contains_key(&r.line);
