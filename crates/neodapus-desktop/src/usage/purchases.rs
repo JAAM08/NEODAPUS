@@ -17,7 +17,7 @@ use super::*;
 use crate::state::ListPlace;
 use crate::views::purchasing::Dialog;
 
-pub(super) const STEPS: [(&str, Setup, Setup); 28] = [
+pub(super) const STEPS: [(&str, Setup, Setup); 29] = [
     ("u192_proveedor_con_el_teclado", supplier_add, supplier_add_check),
     ("u193_proveedor_repetido_y_rfc", supplier_wrong, supplier_wrong_check),
     ("u194_cotizacion_lo_que_falta", quote_missing, quote_missing_check),
@@ -43,9 +43,10 @@ pub(super) const STEPS: [(&str, Setup, Setup); 28] = [
     ("u214_lista_por_proveedor", list_supplier, list_supplier_check),
     ("u215_sin_precio_reciente", old_prices, old_prices_check),
     ("u216_dos_cotizaciones_del_mismo_dia", same_day, same_day_check),
-    ("u217_compras_a_1366x768", small, small_check),
-    ("u218_diez_mil_renglones", many, many_check),
-    ("u219_deshacer_dice_lo_que_se_queda", undo_kept, undo_kept_check),
+    ("u217_aplicar_un_precio_dudoso", doubtful, doubtful_check),
+    ("u218_compras_a_1366x768", small, small_check),
+    ("u219_diez_mil_renglones", many, many_check),
+    ("u220_deshacer_dice_lo_que_se_queda", undo_kept, undo_kept_check),
 ];
 
 static PRICES: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -365,13 +366,13 @@ fn compare_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
         .iter()
         .all(|s| crate::script::was_drawn(ctx, &format!("comparativo.precio.MAT-007.{s}")));
     check(c, "Comparativo: un renglón por recurso y una columna por proveedor", cells);
-    check(c, "Comparativo: ver no elige nada", app.views.purchasing.comparison.picks.is_empty());
+    check(c, "Comparativo: ver no elige nada", app.views.purchasing.comparison.picks.lines().is_empty());
 }
 
 fn choose(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
     // Elige el más bajo de los tres; dos empatan y se quedan sin elegir.
     click(app, "comparativo.mas_bajos");
-    app.injected.push_back(Injected::Call(|app, _| note(app.views.purchasing.comparison.picks.len() == 1)));
+    app.injected.push_back(Injected::Call(|app, _| note(app.views.purchasing.comparison.picks.lines().len() == 1)));
     click(app, "comparativo.aplicar");
     click(app, "aplicar.aceptar");
 }
@@ -767,39 +768,63 @@ fn one_line(
     Command::AddQuote { quote: Box::new(quote), lines: vec![line] }
 }
 
-/// Otra del mismo proveedor y del mismo día, con un precio mal capturado: ninguna de las
-/// dos se elige sola.
+/// El botón elige los tres. Después llega otra cotización del mismo proveedor y del mismo
+/// día, con un precio mal capturado: al apretarlo otra vez suelta el que ya no es seguro.
 fn same_day(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
-    let first = quote(app, "EB-1 bis").map(|q| (q.supplier, q.date));
-    if let (Some((supplier, date)), Some(id)) = (first, material(app, "MAT-007").map(|r| r.id)) {
-        app.execute(one_line(supplier, date, "EB-2", id, 1, "m"));
-    }
     app.views.purchasing.comparison.ids = None;
     app.dispatch(ctx, Action::OpenView(ViewId::QuoteComparison));
     idle(app, 5);
     app.injected.push_back(Injected::Call(|app, _| app.views.purchasing.comparison.picks.clear()));
     click(app, "comparativo.mas_bajos");
     app.injected.push_back(Injected::Call(|app, _| {
+        note(app.views.purchasing.comparison.picks.lines().len() == 3);
+        let first = quote(app, "EB-1 bis").map(|q| (q.supplier, q.date));
+        if let (Some((supplier, date)), Some(id)) = (first, material(app, "MAT-007").map(|r| r.id)) {
+            app.execute(one_line(supplier, date, "EB-2", id, 1, "m"));
+        }
+    }));
+    idle(app, 5);
+    click(app, "comparativo.mas_bajos");
+    app.injected.push_back(Injected::Call(|app, _| {
         let said = app.log.last().is_some_and(|m| m.text.contains("sin elegir"));
         let id = material(app, "MAT-007").map(|r| r.id);
-        let picks = &mut app.views.purchasing.comparison.picks;
-        // Los otros dos no tienen duda y sí se eligen.
-        note(said && picks.len() == 2 && id.is_some_and(|id| !picks.contains_key(&id)));
-        picks.clear();
+        let picks = app.views.purchasing.comparison.picks.lines();
+        // Los otros dos no tienen duda y se quedan.
+        note(noted() && said && picks.len() == 2 && id.is_some_and(|id| !picks.contains_key(&id)));
+        app.views.purchasing.comparison.picks.clear();
     }));
     click(app, "comparativo.renglon.MAT-007");
-    click(app, "comparativo.elegir.1");
+    click(app, "comparativo.elegir.0");
 }
 
 fn same_day_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
-    check(c, "Comparativo: dos del mismo proveedor y del mismo día no se eligen solas, y se dice", noted());
-    let picks = &app.views.purchasing.comparison.picks;
+    let text = "Comparativo: «Elegir los más bajos» suelta el que ahora tiene otra del mismo día, y lo dice";
+    check(c, text, noted());
+    let picks = app.views.purchasing.comparison.picks.lines();
     let mine = material(app, "MAT-007").is_some_and(|r| picks.contains_key(&r.id));
     check(c, "Comparativo: a mano se elige la que el usuario diga", mine && picks.len() == 1);
-    app.views.purchasing.comparison.picks.clear();
+}
+
+/// Lo elegido a mano también avisa al aplicar, y no pasa sin aceptarlo.
+fn doubtful(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    click(app, "comparativo.aplicar");
+    click(app, "aplicar.aceptar");
+}
+
+fn doubtful_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    let waits = matches!(app.views.purchasing.dialog, Some(Dialog::Apply(_)));
+    let asks = crate::script::was_drawn(ctx, "aplicar.acepta.MAT-007");
+    let same = price(app, "MAT-007").and_then(|p| p.national) == Some(Money(dec!(10)));
+    check(
+        c,
+        "Aplicar: un precio con otra cotización del mismo día avisa y espera a que se acepte",
+        waits && asks && same,
+    );
 }
 
 fn small(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    app.views.purchasing.dialog = None;
+    app.views.purchasing.comparison.picks.clear();
     low_screen(ctx);
     app.prefs.show_context = true;
     app.dispatch(ctx, Action::OpenView(ViewId::Suppliers));

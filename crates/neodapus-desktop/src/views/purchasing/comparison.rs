@@ -2,11 +2,9 @@
 //! moneda de la obra (RN‑39 y RN‑40; diseño §7.9). El más bajo se señala; elegir y
 //! aplicar siempre lo hace el usuario.
 
-use std::collections::BTreeMap;
-
 use egui::{Align, Layout, RichText, Sense};
 use egui_extras::{Column, TableBuilder};
-use neodapus_app::quotes::{Comparison, Offer, compare, exact_money, line_summary, quote_code};
+use neodapus_app::quotes::{Comparison, Offer, Picks, compare, exact_money, line_summary, quote_code};
 use neodapus_app::{ProjectDocument, ViewId};
 use neodapus_domain::{Money, ResourceId, RoundingStrategy, norm_v1};
 
@@ -36,7 +34,7 @@ pub struct ComparisonState {
     pub text: String,
     pub active: Option<ResourceId>,
     /// El renglón de cotización elegido para cada recurso.
-    pub picks: BTreeMap<ResourceId, u64>,
+    pub picks: Picks,
     scroll: bool,
     cached: Option<Cached>,
     /// Veces que se ha comparado, para la prueba de uso.
@@ -104,7 +102,7 @@ pub fn open(app: &mut NeoApp) {
 }
 
 pub fn apply_chosen(app: &mut NeoApp) {
-    let lines: Vec<u64> = app.views.purchasing.comparison.picks.values().copied().collect();
+    let lines: Vec<u64> = app.views.purchasing.comparison.picks.lines().values().copied().collect();
     if lines.is_empty() {
         app.log.info("Elija primero un precio: haga clic en él.");
     } else {
@@ -127,8 +125,7 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
     let st = &mut app.views.purchasing.comparison;
     let result = st.comparison(doc, session.revision());
     // Lo que ya no se puede elegir deja de estarlo.
-    st.picks
-        .retain(|id, line| result.rows.iter().any(|r| r.resource == *id && r.offers.iter().any(|o| o.line == *line)));
+    st.picks.keep_offered(&result);
     let words: Vec<String> = norm_v1(&st.text).split_whitespace().map(str::to_string).collect();
     let rows: Vec<_> = result
         .rows
@@ -147,28 +144,21 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
             mark(ui.ctx(), format!("comparativo.{key}"), r.rect);
             r.clicked() && on
         };
-        let tip = "Elige el precio más bajo de cada recurso. Los empates y los que tienen un aviso los decide usted";
+        let tip = "Elige el precio más bajo de cada recurso. Los empates y los que tienen un aviso los decide usted; lo que ya eligió a mano se queda";
         if button(ui, Icon::Check, "mas_bajos", "Elegir los más bajos", !rows.is_empty(), tip) {
-            for r in &rows {
-                if let [one] = r.lowest[..] {
-                    st.picks.insert(r.resource, one);
-                }
-            }
-            let left = |r: &&&neodapus_app::quotes::CompareRow| {
-                (r.lowest.len() > 1 || !r.to_decide.is_empty()) && !st.picks.contains_key(&r.resource)
-            };
-            let left = rows.iter().filter(left).count();
+            let shown = rows.iter().map(|r| r.resource).collect();
+            let left = st.picks.choose_lowest(&result, &shown);
             if left > 0 {
                 let text = count(left, "recurso queda", "recursos quedan");
                 app.log.warn(format!("{text} sin elegir: los empates y los avisos los decide usted."));
             }
         }
-        if button(ui, Icon::Close, "ninguno", "Quitar lo elegido", !st.picks.is_empty(), "No elegir ninguno") {
+        if button(ui, Icon::Close, "ninguno", "Quitar lo elegido", !st.picks.lines().is_empty(), "No elegir ninguno") {
             st.picks.clear();
         }
-        let text = format!("Aplicar lo elegido ({})…", st.picks.len());
+        let text = format!("Aplicar lo elegido ({})…", st.picks.lines().len());
         let tip = "Muestra antes qué precio tenía cada recurso y cuál queda";
-        if button(ui, Icon::Growth, "aplicar", &text, !st.picks.is_empty(), tip) {
+        if button(ui, Icon::Growth, "aplicar", &text, !st.picks.lines().is_empty(), tip) {
             ask = Some(Ask::ApplyChosen);
         }
         ui.separator();
@@ -211,7 +201,7 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
     let detail_h = (height * 0.36).clamp(110.0, 230.0);
     let mut pick: Option<(ResourceId, u64)> = None;
     let mut active = None;
-    let picks = &st.picks;
+    let picks = st.picks.lines();
     let current = st.active;
     ui.allocate_ui(egui::vec2(ui.available_width(), height - detail_h), |ui| {
         egui::ScrollArea::horizontal().id_salt("comparativo_ancho").auto_shrink([false, false]).show(ui, |ui| {
@@ -288,11 +278,7 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
     if let Some((id, line)) = pick {
         active = Some(id);
         // Otro clic en lo elegido lo quita.
-        if st.picks.get(&id) == Some(&line) {
-            st.picks.remove(&id);
-        } else {
-            st.picks.insert(id, line);
-        }
+        st.picks.toggle(id, line);
     }
     if let Some(i) = arrows(app, ui.ctx(), ViewId::QuoteComparison, rows.len(), at) {
         active = Some(rows[i].resource);
@@ -351,7 +337,7 @@ fn offer(
             under += &format!(" · en {}", code_of(doc, o.currency));
         }
         let r = ui.add(egui::Label::new(RichText::new(&under).small().color(note)).truncate());
-        r.on_hover_text(o.doubt.map_or(under, |d| d.text()));
+        r.on_hover_text(o.doubt.map_or(under, |d| capitalized(&d.text())));
     });
 }
 
@@ -436,7 +422,7 @@ pub fn offers(
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 1.0;
                 if let Some(d) = &o.doubt {
-                    ui.label(RichText::new(d.text()).small().color(pal.warn));
+                    ui.label(RichText::new(capitalized(&d.text())).small().color(pal.warn));
                 }
                 ui.add(egui::Label::new(RichText::new(how).small().color(pal.text_muted)));
             });

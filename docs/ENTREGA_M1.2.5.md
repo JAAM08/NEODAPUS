@@ -1,7 +1,7 @@
 # Entrega M1.2.5 · Historial de precios, proveedores y cotizaciones
 
 > **Estado: EN REVISIÓN.** Está construida y probada en Linux; falta la prueba de Antonio, y solo él la cierra. Diseño:
-> `DISEÑO_M1.2.md`, revisión 2.17, §10. Plan aprobado el 25/12/2026 (bitácora D-137). Decisiones: D-137 a D-145.
+> `DISEÑO_M1.2.md`, revisión 2.17, §10. Plan aprobado el 25/12/2026 (bitácora D-137). Decisiones: D-137 a D-146.
 >
 > Las páginas son las impresas del manual de OPUS. [D] lo dice el manual, [R] se deduce de él y [P] es
 > regla propia de NEODAPUS.
@@ -39,13 +39,15 @@ ratón y teclado.
 | Un proveedor con cotizaciones o adjuntos se desactiva, no se elimina | `a_supplier_in_use_is_deactivated_and_a_free_one_removed`; u206 | Pasa |
 | Si la cotización más nueva de un proveedor no cuenta, la anterior se ve con aviso y no se elige sola (Q-07) | `an_older_quote_never_wins_alone_if_the_newer_one_does_not_count` | Pasa |
 | Dos del mismo proveedor y la misma fecha se marcan y ninguna se elige sola; a mano sí (Q-08) | `two_quotes_of_the_same_day_are_both_marked_and_none_is_chosen`; u216 | Pasa |
+| Si lo que eligió el botón se vuelve dudoso, al apretarlo otra vez lo suelta y lo cuenta; lo elegido a mano se queda (Q-22) | `choosing_the_lowest_again_releases_only_what_the_button_chose`; u216 | Pasa |
+| Aplicar un precio con otra cotización que mirar avisa y hay que aceptarlo, desde cualquier ventana (Q-22) | `applying_a_doubtful_offer_says_it_and_must_be_accepted`; u217 | Pasa |
 | Si el recurso ya tiene costo en la otra moneda, se pregunta; si se quita, queda vacío | `the_other_part_of_the_cost_is_asked_and_removed_empty`; u199 y u200 | Pasa |
 | Lo aplicado y la unidad de un recurso cotizado no cambian | `an_applied_line_and_its_quote_do_not_change` y `the_unit_of_a_quoted_resource_does_not_change`; u201 | Pasa |
 | El precio llega al recurso del renglón, aunque haya otro con la misma descripción | `the_price_reaches_the_resource_of_the_line` | Pasa |
 | Si algo cambió con la vista previa abierta, no se aplica nada | `a_preview_that_is_no_longer_true_applies_nothing` y `whatever_the_preview_showed_must_still_be_true_when_accepting` | Pasa |
 | Deshacer, rehacer, guardar y abrir en cualquier orden nunca se atora ni cambia lo que un precio quiere decir | `undoing_everything_after_saving_never_gets_stuck`; `significado.rs` y `significado_al_azar.rs` | Pasa |
 | Sin guardar, cada Ctrl+Z deja la obra exactamente como estaba y Ctrl+Y la regresa igual | `regresa_exacto.rs` | Pasa |
-| Lo que no puede regresar se dice en la barra de estado | u219 | Pasa |
+| Lo que no puede regresar se dice en la barra de estado | u220 | Pasa |
 | Dos cálculos hechos aparte dan lo mismo | `thousands_of_random_lines_match_the_second_calculation`, 30 000 renglones | Pasa |
 | De cada registro se llega a su costo final con sus propios datos; solo cambia la nota (A-02) | `every_record_keeps_what_is_needed_to_reach_its_cost` y `only_the_note_of_a_record_changes_and_it_is_kept`; u211 y u212 | Pasa |
 | Dos precios que difieren en más decimales se ven distintos (F-09) | u211 y u212 | Pasa |
@@ -53,8 +55,8 @@ ratón y teclado.
 | Filtrar y agrupar por proveedor y por días del precio da lo mismo que una consulta aparte | `supplier_and_old_prices_match_a_separate_query`, 600 consultas al azar; u214 y u215 | Pasa |
 | Pegar no cambia el proveedor | `pasting_with_the_supplier_column_in_sight_never_changes_it` | Pasa |
 | Dos sesiones no pierden lo que capturó la otra | `two_sessions_with_quotes_do_not_lose_each_others_work` (`src/tests_quotes.rs`) | Pasa |
-| A 1366 × 768 las ventanas enseñan todos sus botones | u217 | Pasa |
-| Con 10 000 renglones la captura y el comparativo responden | u218 | Pasa |
+| A 1366 × 768 las ventanas enseñan todos sus botones | u218 | Pasa |
+| Con 10 000 renglones la captura y el comparativo responden | u219 | Pasa |
 
 ## 3. Contra el manual
 
@@ -70,18 +72,20 @@ ratón y teclado.
 - **RN‑41 cambió con la aprobación del plan:** la otra parte del costo, si se quita, queda vacía y no en cero.
 - **El proveedor es columna solo donde existe:** Todos, Materiales, Equipo y Trabajos. Empieza oculta.
 - **«Precio reciente» no propone un número de días.** Lo escribe quien consulta.
+- **Columnas y M1.2.4:** si se acomodan columnas en M1.2.5 y la obra se abre después con M1.2.4, esa versión avisa que
+  el acomodo está dañado y usa el inicial. No toca datos ni precios (Q-23).
 
 ## 5. Verificación
 
 | Grupo | Resultado en el equipo de desarrollo, Linux |
 |---|---|
 | Formato y Clippy con `-D warnings` | Sin avisos |
-| Suite automática (`cargo test --workspace --locked`) | **644 pasan, 0 fallan** y 3 que solo corren si se piden |
+| Suite automática (`cargo test --workspace --locked`) | **646 pasan, 0 fallan** y 3 que solo corren si se piden |
 | Recorrido de la interfaz (`--screenshot`) | **87 de 87** |
-| Prueba de uso (`--prueba-de-uso`) | **440 de 440** |
+| Prueba de uso (`--prueba-de-uso`) | **441 de 441** |
 | Mini Súper | Cuadra al centavo |
 | Obras al azar que revisan que ningún precio cambie de unidad ni de moneda | 3 000 más 1 000, sin fallas; otras 1 000 regresan exactamente igual con Ctrl+Z y Ctrl+Y sin guardar, y 1 000 guardando a ratos |
-| Errores puestos a propósito | 27 y 12 durante la construcción, todos detectados. De los 32 que puso la revisión aparte más 7 nuevos se detectan 37; los otros dos no cambian ningún resultado |
+| Errores puestos a propósito | 27 y 12 durante la construcción, todos detectados. De los 32 que puso la revisión aparte más 13 nuevos se detectan 43; los otros dos no cambian ningún resultado |
 
 La corrida completa en Linux y Windows se hace en GitHub sobre el commit que se sube. La primera mitad, `e229db1`, pasó
 5 de 5 trabajos: 621 pruebas en cada sistema, prueba de uso 419 de 419 y recorrido 87 de 87, también con el `.exe`
@@ -91,7 +95,8 @@ La corrida completa en Linux y Windows se hace en GitHub sobre el commit que se 
 
 Otra sesión, que no construyó, revisó la primera mitad y encontró 18 puntos, 4 de ellos críticos: al deshacer después
 de guardar, un precio podía quedar escrito en otra unidad o en otra moneda. Al revisar la corrección encontró dos más,
-Q-19 y Q-20. Los 20 están corregidos, cada uno con su prueba (D-140 y D-143 a D-145). Q-07 y Q-08 cambiaban una regla
+Q-19 y Q-20. En la segunda mitad encontró tres: Q-22 y Q-23, ya atendidos, y Q-21, que queda pendiente (§6). Los demás
+están corregidos, cada uno con su prueba (D-140 y D-143 a D-146). Q-07 y Q-08 cambiaban una regla
 aprobada y los decidió Antonio.
 
 ## 6. Lo que queda pendiente
@@ -100,6 +105,10 @@ aprobada y los decidió Antonio.
 |---|---|
 | Antonio | Probar la entrega en Windows y cerrarla |
 | Antonio | La prueba de M1.2.4 con Excel abierto en Windows |
+
+**Pendiente conocida, Q-21, menor.** Si a mano se escribe en la nota de un precio aplicado una frase como la que pone el
+programa, «queda en $8.00 por kg sin IVA», con otra unidad, el renglón pasa a «Ya no corresponde»: deja de contar en el
+comparativo y Validación lo dice. No cambia ningún precio y se quita corrigiendo la nota.
 
 Queda fuera, como dice el plan: agregar o abrir documentos adjuntos (M1.2.8), la biblioteca y F5 (M1.2.6), actualizar
 precios por porcentaje o desde Excel (M1.9), y pegar desde Excel los renglones de una cotización (sin etapa).

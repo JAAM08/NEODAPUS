@@ -633,9 +633,12 @@ pub fn line_change(doc: &ProjectDocument, q: &Quote, l: &QuoteLine, state: LineS
     change(base_today(doc, r), in_project(&doc.catalog, p, q.currency))
 }
 
-/// Por qué una oferta que sí cuenta no se elige sola: decide el usuario (RN‑40b).
+/// Qué otra cotización del mismo proveedor hace dudar de una oferta. Si la oferta cuenta,
+/// no se elige sola: decide el usuario (RN‑40b). Al aplicar cualquiera, se avisa.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Doubt {
+    /// Tiene una más nueva que sí cuenta, de esa fecha.
+    Replaced(NaiveDate),
     /// El mismo proveedor tiene una más nueva que no cuenta: su fecha y el motivo.
     Newer(NaiveDate, &'static str),
     /// El mismo proveedor tiene otra de la misma fecha para este recurso.
@@ -646,6 +649,7 @@ impl Doubt {
     /// Lo que cabe junto al precio.
     pub fn short(&self) -> String {
         match self {
+            Self::Replaced(_) => "hay una más nueva".into(),
             Self::Newer(_, why) => format!("hay una más nueva: {why}"),
             Self::SameDay => "hay otra del mismo día".into(),
         }
@@ -653,10 +657,11 @@ impl Doubt {
 
     pub fn text(&self) -> String {
         match self {
+            Self::Replaced(date) => format!("este proveedor tiene una más nueva, del {}", date_text(*date)),
             Self::Newer(date, why) => {
-                format!("Este proveedor tiene una más nueva, del {}, que no cuenta: {why}", date.format("%d/%m/%Y"))
+                format!("este proveedor tiene una más nueva, del {}, que no cuenta: {why}", date_text(*date))
             }
-            Self::SameDay => "Este proveedor tiene otra cotización de la misma fecha para este recurso".into(),
+            Self::SameDay => "este proveedor tiene otra cotización de la misma fecha para este recurso".into(),
         }
     }
 }
@@ -734,6 +739,63 @@ impl CompareRow {
     }
 }
 
+/// El renglón de cotización elegido para cada recurso, y cuáles eligió el botón.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Picks {
+    lines: BTreeMap<ResourceId, u64>,
+    by_button: BTreeSet<ResourceId>,
+}
+
+impl Picks {
+    pub fn lines(&self) -> &BTreeMap<ResourceId, u64> {
+        &self.lines
+    }
+
+    pub fn clear(&mut self) {
+        *self = Self::default();
+    }
+
+    /// Lo elige el usuario; si ya estaba elegido, lo quita.
+    pub fn toggle(&mut self, resource: ResourceId, line: u64) {
+        self.by_button.remove(&resource);
+        if self.lines.get(&resource) == Some(&line) {
+            self.lines.remove(&resource);
+        } else {
+            self.lines.insert(resource, line);
+        }
+    }
+
+    /// Suelta los renglones que ya no salen en el comparativo.
+    pub fn keep_offered(&mut self, table: &Comparison) {
+        self.lines.retain(|id, line| {
+            table.rows.iter().any(|r| r.resource == *id && r.offers.iter().any(|o| o.line == *line))
+        });
+        self.by_button.retain(|id| self.lines.contains_key(id));
+    }
+
+    /// «Elegir los más bajos» de los recursos que se ven. Suelta lo que el botón eligió
+    /// antes y ya no es el más bajo sin duda; lo que eligió el usuario no se toca.
+    /// Devuelve cuántos recursos le toca decidir.
+    pub fn choose_lowest(&mut self, table: &Comparison, shown: &BTreeSet<ResourceId>) -> usize {
+        let mut left = 0;
+        for r in &table.rows {
+            let mine = self.lines.contains_key(&r.resource) && !self.by_button.contains(&r.resource);
+            let had = self.by_button.remove(&r.resource) && self.lines.remove(&r.resource).is_some();
+            if mine || !(had || shown.contains(&r.resource)) {
+                continue;
+            }
+            match r.lowest[..] {
+                [one] => {
+                    self.lines.insert(r.resource, one);
+                    self.by_button.insert(r.resource);
+                }
+                _ => left += usize::from(had || r.lowest.len() > 1 || !r.to_decide.is_empty()),
+            }
+        }
+        left
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Comparison {
     /// Proveedores con alguna oferta, por nombre.
@@ -741,30 +803,34 @@ pub struct Comparison {
     pub rows: Vec<CompareRow>,
 }
 
-/// Lo que hace dudar de una oferta que cuenta, entre las demás del mismo recurso. Las
-/// anuladas no están aquí: anular la que sobra quita la duda.
-fn doubt(o: &Offer, offers: &[Offer]) -> Option<Doubt> {
+/// La otra cotización del mismo proveedor que hay que mirar antes de usar esta: una más
+/// nueva, que cuente o no, u otra del mismo día. Las anuladas no están aquí: anular la
+/// que sobra quita la duda.
+fn rival(o: &Offer, offers: &[Offer]) -> Option<Doubt> {
     let others = || offers.iter().filter(|x| x.supplier == o.supplier && x.line != o.line);
-    if !o.counts() {
-        return None;
+    let newer =
+        |live: bool| others().filter(|x| x.date > o.date && x.is_live() == live).max_by_key(|x| (x.date, x.line));
+    if let Some(x) = newer(true) {
+        return Some(Doubt::Replaced(x.date));
     }
-    let newer = others().filter(|x| x.date > o.date).max_by_key(|x| (x.date, x.line));
-    match newer.and_then(|x| Some((x.date, x.why_not()?))) {
+    match newer(false).and_then(|x| Some((x.date, x.why_not()?))) {
         Some((date, why)) => Some(Doubt::Newer(date, why)),
         None => others().any(|x| x.date == o.date).then_some(Doubt::SameDay),
     }
 }
 
-/// Compara lo que cotizó cada proveedor para esos recursos. Los que no tienen ninguna
-/// cotización salen sin ofertas. Las anuladas no salen.
-pub fn compare(doc: &ProjectDocument, ids: &[ResourceId], today: NaiveDate) -> Comparison {
+/// Lo que se ofrece hoy para esos recursos, sin las anuladas.
+fn offers_for(
+    doc: &ProjectDocument,
+    wanted: &BTreeSet<ResourceId>,
+    today: NaiveDate,
+    outdated: &BTreeMap<u64, String>,
+) -> BTreeMap<ResourceId, Vec<Offer>> {
     let c = &doc.catalog;
     let mut by_resource: BTreeMap<ResourceId, Vec<Offer>> = BTreeMap::new();
-    let wanted: BTreeSet<ResourceId> = ids.iter().copied().collect();
-    let outdated = outdated_lines(c);
     for l in c.quote_lines.all().iter().filter(|l| wanted.contains(&l.resource)) {
         let Some(q) = c.quotes.get(l.quote).filter(|q| !q.voided) else { continue };
-        let state = state_in(l, &outdated);
+        let state = state_in(l, outdated);
         let in_project = match state {
             LineState::Ready(p) => in_project(c, p, q.currency),
             _ => None,
@@ -782,6 +848,14 @@ pub fn compare(doc: &ProjectDocument, ids: &[ResourceId], today: NaiveDate) -> C
             doubt: None,
         });
     }
+    by_resource
+}
+
+/// Compara lo que cotizó cada proveedor para esos recursos. Los que no tienen ninguna
+/// cotización salen sin ofertas. Las anuladas no salen.
+pub fn compare(doc: &ProjectDocument, ids: &[ResourceId], today: NaiveDate) -> Comparison {
+    let c = &doc.catalog;
+    let mut by_resource = offers_for(doc, &ids.iter().copied().collect(), today, &outdated_lines(c));
     let mut suppliers = BTreeSet::new();
     let rows = ids
         .iter()
@@ -798,7 +872,7 @@ pub fn compare(doc: &ProjectDocument, ids: &[ResourceId], today: NaiveDate) -> C
                 o.superseded = o.is_live() && last.get(&o.supplier).is_some_and(|d| *d > o.date);
                 suppliers.insert(o.supplier);
             }
-            let doubts: Vec<_> = offers.iter().map(|o| doubt(o, &offers)).collect();
+            let doubts: Vec<_> = offers.iter().map(|o| rival(o, &offers).filter(|_| o.counts())).collect();
             for (o, d) in offers.iter_mut().zip(doubts) {
                 o.doubt = d;
             }
@@ -919,12 +993,17 @@ pub fn preview_apply(doc: &ProjectDocument, picks: &[(u64, Option<OtherPart>)], 
         *times.entry(l.resource).or_default() += 1;
     }
     let outdated = outdated_lines(c);
+    let offers = offers_for(doc, &times.keys().copied().collect(), today, &outdated);
     picks
         .iter()
         .filter_map(|(id, choice)| {
             let l = c.quote_lines.get(*id)?;
             let (q, r) = (c.quotes.get(l.quote)?, c.resources.get(l.resource)?);
             let mut row = apply_row(doc, l, q, r, *choice, today, state_in(l, &outdated));
+            // Se elija como se elija y desde donde se aplique (RN‑40b).
+            let offers = offers.get(&l.resource).map_or(&[][..], Vec::as_slice);
+            let doubt = offers.iter().find(|o| o.line == l.id).and_then(|o| rival(o, offers));
+            row.warnings.extend(doubt.filter(|_| row.problem.is_none()).map(|d| d.text()));
             if times[&l.resource] > 1 {
                 row.after = None;
                 row.problem = Some(format!("hay {} precios para «{}»; elija uno", times[&l.resource], r.code));

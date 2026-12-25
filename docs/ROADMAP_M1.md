@@ -122,6 +122,7 @@ Ninguno es de M1.2.4. Los de la segunda tabla solo tienen etapa propuesta.
 | S-04 y S-05 | El resto del formato de columnas y los grupos de condiciones (D‑114) | Revisión de la interfaz |
 | F-22 y O-1 | Orden de los botones; un doble clic lento al cerrar | Revisión de la interfaz |
 | F-13 | La versión que se anota en los archivos | Construido en M1.2.5: `0.1.0-m1.2.5` (D‑137) |
+| Q-21 | Una nota del historial escrita a mano con la frase del programa y otra unidad hace que una cotización buena deje de contar | Sin etapa |
 | Sin id | Cancelar en Parámetros descarta lo capturado sin preguntar | Sin etapa |
 
 ### Pendientes registrados en M1.2.3

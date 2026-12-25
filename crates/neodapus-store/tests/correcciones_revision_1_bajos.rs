@@ -2,6 +2,7 @@
 //! que faltaban.
 mod revision_base;
 use revision_base::*;
+use std::collections::{BTreeMap, BTreeSet};
 
 fn note(o: &Obra, r: ResourceId) -> String {
     o.c().prices.of(r).unwrap().last().unwrap().note.clone()
@@ -300,4 +301,111 @@ fn two_quotes_of_the_same_day_are_both_marked_and_none_is_chosen() {
     let row = compare(o.s.doc(), &[r], hoy()).rows.remove(0);
     assert_eq!((row.lowest, row.to_decide), (vec![o.renglon1(last)], vec![]));
     assert!(row.offers.iter().all(|x| x.doubt.is_none()));
+}
+
+// ------------------------------------------------ Q‑22: lo ya elegido que se vuelve dudoso
+
+/// Aplicar una cotización que tiene otra del mismo proveedor que mirar pide aceptarlo, sin
+/// importar cómo se eligió. Vale para el comando, así que cubre todas las ventanas.
+#[test]
+fn applying_a_doubtful_offer_says_it_and_must_be_accepted() {
+    // Fecha y vigencia de la otra, y lo que dice el aviso.
+    let cases = [
+        (f(20), Some(f(25)), Some("tiene una más nueva, del 20/11/2026, que no cuenta: vencida")),
+        (f(20), None, Some("tiene una más nueva, del 20/11/2026")),
+        (f(5), None, Some("otra cotización de la misma fecha")),
+        (f(1), None, None),
+    ];
+    for (date, valid_until, says) in cases {
+        let mut o = Obra::nueva(false);
+        let r = o.recurso("CABLE-12", "m", Some("9"), None);
+        let (p, z) = (o.proveedor("P"), o.proveedor("Z"));
+        let first = o.cotiza(p, f(5), NAT, vec![renglon(r, "8", "m", "1", None)]);
+        let line = o.renglon1(first);
+        // La de otro proveedor no hace dudar.
+        o.cotiza(z, f(20), NAT, vec![renglon(r, "8.20", "m", "1", None)]);
+        assert!(preview_apply(o.s.doc(), &[(line, None)], hoy())[0].warnings.is_empty());
+        let before = preview_apply(o.s.doc(), &[(line, None)], hoy())[0].item(true).unwrap();
+        let other = o.cotiza(p, date, NAT, vec![renglon(r, "12", "m", "1", None)]);
+        let x = Quote { valid_until, ..o.c().quotes.get(other).unwrap().clone() };
+        if valid_until.is_some() {
+            o.haz(Command::SetQuote { quote: Box::new(x), keep_amounts: false }).unwrap();
+        }
+        let row = preview_apply(o.s.doc(), &[(line, None)], hoy()).remove(0);
+        let Some(says) = says else {
+            assert!(row.warnings.is_empty(), "una más vieja no hace dudar: {:?}", row.warnings);
+            continue;
+        };
+        assert!(row.warnings.len() == 1 && row.warnings[0].contains(says), "{says}: {:?}", row.warnings);
+        assert_eq!(row.warnings[0].contains("no cuenta"), valid_until.is_some());
+        let mut apply = |item| o.haz(Command::ApplyQuotes { items: vec![item], today: hoy(), at: ya() });
+        // Lo que se vio antes de la otra cotización ya no vale, aunque se haya aceptado.
+        assert!(apply(before).unwrap_err().contains("revísela otra vez"), "{says}");
+        assert!(apply(row.item(false).unwrap()).unwrap_err().contains("hace falta aceptarlo"), "{says}");
+        apply(row.item(true).unwrap()).unwrap();
+        assert_eq!(o.precio(r).0, Some(d("8")));
+    }
+}
+
+/// «Elegir los más bajos» suelta lo que él mismo eligió y ya no es seguro, y lo cuenta. Lo
+/// que eligió el usuario se queda.
+#[test]
+fn choosing_the_lowest_again_releases_only_what_the_button_chose() {
+    let mut o = Obra::nueva(false);
+    let (a, b) = (o.recurso("A", "m", Some("9"), None), o.recurso("B", "m", Some("9"), None));
+    let p = o.proveedor("P");
+    let both = |x: &str, y: &str| vec![renglon(a, x, "m", "1", None), renglon(b, y, "m", "1", None)];
+    let q = o.cotiza(p, f(5), NAT, both("8", "7"));
+    let line = |o: &Obra, q, r| o.c().lines_of(q).iter().find(|l| l.resource == r).unwrap().id;
+    let (la, lb) = (line(&o, q, a), line(&o, q, b));
+    let shown = BTreeSet::from([a, b]);
+    let table = |o: &Obra| compare(o.s.doc(), &[a, b], hoy());
+    let mut picks = Picks::default();
+    // B lo elige el usuario; A, el botón. Apretarlo otra vez no cambia nada.
+    picks.toggle(b, lb);
+    for _ in 0..2 {
+        assert_eq!(picks.choose_lowest(&table(&o), &shown), 0);
+        assert_eq!(picks.lines(), &BTreeMap::from([(a, la), (b, lb)]));
+    }
+    let new = o.cotiza(p, f(20), NAT, both("12", "12"));
+    let x = Quote { valid_until: Some(f(25)), ..o.c().quotes.get(new).unwrap().clone() };
+    o.haz(Command::SetQuote { quote: Box::new(x), keep_amounts: false }).unwrap();
+    // Solo ver no cambia lo elegido. Se suelta aunque un filtro lo tape, y se cuenta.
+    let mut hidden = picks.clone();
+    hidden.keep_offered(&table(&o));
+    assert_eq!(hidden.lines().len(), 2);
+    assert_eq!(hidden.choose_lowest(&table(&o), &BTreeSet::from([b])), 1);
+    assert_eq!(hidden.lines(), &BTreeMap::from([(b, lb)]));
+    assert_eq!(picks.choose_lowest(&table(&o), &shown), 1);
+    assert_eq!(picks.lines(), &BTreeMap::from([(b, lb)]));
+    // El usuario elige A a mano: el botón ya no se lo quita ni lo cuenta.
+    picks.toggle(a, la);
+    assert_eq!(picks.choose_lowest(&table(&o), &shown), 0);
+    assert_eq!(picks.lines(), &BTreeMap::from([(a, la), (b, lb)]));
+    // Otro clic lo quita.
+    picks.toggle(a, la);
+    assert_eq!(picks.lines(), &BTreeMap::from([(b, lb)]));
+    // Una más nueva que sí cuenta: el botón pasa a la que hoy es la más baja.
+    let last = o.cotiza(p, f(21), NAT, both("10", "10"));
+    assert_eq!(picks.choose_lowest(&table(&o), &shown), 0);
+    assert_eq!(picks.lines(), &BTreeMap::from([(a, line(&o, last, a)), (b, lb)]));
+    // Un empate con otro proveedor también se suelta y se cuenta.
+    let z = o.proveedor("Z");
+    let tie = o.cotiza(z, f(21), NAT, vec![renglon(a, "10", "m", "1", None)]);
+    let mut tied = picks.clone();
+    assert_eq!(tied.choose_lowest(&table(&o), &shown), 1);
+    assert_eq!(tied.lines(), &BTreeMap::from([(b, lb)]));
+    assert_eq!(Picks::default().choose_lowest(&table(&o), &shown), 1, "nadie lo había elegido");
+    o.haz(Command::VoidQuote { id: tie }).unwrap();
+    // Y si ya no queda ninguna que cuente, lo que eligió el botón no se pierde callado.
+    let mut none = table(&o);
+    for r in &mut none.rows {
+        r.lowest.clear();
+        r.to_decide.clear();
+    }
+    assert_eq!(picks.clone().choose_lowest(&none, &shown), 1);
+    // Una cotización anulada deja de ofrecerse, y lo elegido de ella se suelta.
+    o.haz(Command::VoidQuote { id: q }).unwrap();
+    picks.keep_offered(&table(&o));
+    assert_eq!(picks.lines().keys().collect::<Vec<_>>(), [&a]);
 }
