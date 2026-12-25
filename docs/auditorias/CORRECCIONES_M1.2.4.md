@@ -2,8 +2,8 @@
 
 > **M1.2.4 sigue abierta.** Este documento es la evidencia para revisarla; no la cierra ni la aprueba.
 > Encargo de Antonio del 24/12/2026, 20:21 UTC. La auditoría se hizo sobre `efec393`; las correcciones parten de
-> `aaa1398`. La misma auditoría verificó por separado la primera corrección, `6356476`, y encontró cinco más. Las
-> páginas son las impresas del manual de OPUS. «aud.» y «verif.» son las pruebas que escribió en cada vuelta.
+> `aaa1398`. La misma auditoría verificó por separado cada corrección y encontró doce más, los últimos cuatro antes
+> de subir el código. Las páginas son las impresas del manual de OPUS. «aud.» y «verif.» son las pruebas que escribió en cada vuelta.
 
 ## Resumen
 
@@ -12,11 +12,17 @@
   reclasificó.
 - **5 de la verificación** (R‑01 a R‑05): 3 críticos y 2 bajos, corregidos. La primera corrección no bastaba: con
   títulos arriba, sin encabezado o con un título desconocido, todavía se podía guardar un importe donde no iba.
-- **5 más que salieron al corregir** (C‑01 a C‑05) **y 6 detalles de pantalla** (V‑01 a V‑06): corregidos.
+- **3 de la segunda verificación** (R‑06 a R‑08): 1 crítico y 2 medios, corregidos. Sin encabezado, una tabla con
+  las claves de la obra y un total o un grupo todavía se pegaba por posición. Se cambió la regla de fondo: ahora solo
+  entra lo que se demuestra seguro (D‑133).
+- **4 antes de subir** (R‑09 a R‑12): 2 críticos y 2 medios, corregidos. Cantidad y precio sin encabezado entraban
+  como costo nacional y extranjero, y una copia de otra obra podía cambiar de moneda (D‑134).
+- **6 más que salieron al corregir** (C‑01 a C‑06) **y 6 detalles de pantalla** (V‑01 a V‑06): corregidos.
 - Los defectos se reprodujeron antes de corregir: 11 de las 12 primeras pruebas nuevas fallaban y otra cerraba
   el programa. De las 34 de la auditoría, `hallazgos.md` dice cuáles fallaban.
 - **Queda por comprobar** lo que no se puede automatizar, sobre todo Excel abierto en Windows (§5).
-- **Una pregunta para Antonio** en §6.
+- **Quedan dos pendientes medios sin corregir** (R‑13 y un resto de R‑10): Antonio decide si van ahora o en otra entrega.
+- **Preguntas para Antonio** en §6.
 
 ## 1. Inventario
 
@@ -322,6 +328,115 @@ La gravedad es la que puso la auditoría.
 **Además, de sus observaciones:** una columna «ID» con 1, 2, 3 daba de alta recursos con esas claves. Ahora es la
 clave solo si trae claves de la obra; si no, se pregunta (`an_id_column_is_the_code_only_if_it_brings_codes`).
 
+### De la segunda verificación, sobre `0c3f9af`
+
+#### R-06 · Con un total o un grupo, las claves se pegaban como costos
+
+- **Severidad:** crítico, resto de P‑05
+- **Dónde:** `paste_columns.rs (Order::guess, Order::from)`
+- **Cómo se reproduce:** con los materiales 1001 y 1002 en la obra, elegir el costo nacional de MAT‑001 y pegar sin encabezado «1001 / 250», «1002 / 380» y «TOTAL GENERAL / 630». También con un grupo, una nota, un vacío o una clave repetida; y con la clave después del importe, en una columna que ya no cabe en la vista.
+- **Qué pasaba:** MAT‑001 quedaba con 1001 pesos y 250 dólares, sin preguntar. De 60 000 tablas, 2 661 cambiaban lo que no debían.
+- **Qué debe pasar:** se pregunta si la primera columna es la clave.
+- **Causa:** se listaban los casos dudosos. Una celda vacía o repetida bastaba para dar por seguro que no eran claves, y lo que no cabía en la vista no se comparaba con la obra.
+- **Corrección:** es al revés: sin encabezado, varias columnas solo van por posición si se demuestra que no traen la clave. Una sola clave de la obra, en cualquier columna y escrita aun como «1,002.00», hace que se pregunte. También los números seguidos, como 1.01 y 1.02 (D‑133).
+- **Pruebas:** verif. `r06_*` y `sin_encabezado_y_con_claves` · `pegado_sin_encabezado.rs` `r06_*` (4) · u191
+
+#### R-07 · La pregunta de la moneda no decía que lo pegado nombra otra
+
+- **Severidad:** medio, resto de R‑01
+- **Dónde:** `resource_paste.rs (doubt_currencies, check_currency)`
+- **Cómo se reproduce:** pegar «PRECIOS EN USD» y abajo «Clave / Costo».
+- **Qué pasaba:** solo decía que «Costo» no dice su moneda. Contestar «nacional» metía 45 dólares como 45 pesos.
+- **Qué debe pasar:** la pregunta dice dónde aparece la otra moneda.
+- **Causa:** las otras monedas solo se buscaban para los costos ya reconocidos.
+- **Corrección:** la pregunta lo dice. Además, un renglón que nombra otra moneda en una celda que no se usa se rechaza, aunque se conteste «nacional».
+- **Pruebas:** verif. `r07_*` · `pegado_sin_encabezado.rs` `r07_*`
+
+#### R-08 · Algunas maneras de escribir otra moneda no se notaban
+
+- **Severidad:** medio, resto de R‑01
+- **Dónde:** `paste_columns.rs (words_of, named_currency, only_currency, signals)`
+- **Cómo se reproduce:** «Precios en moneda extranjera» arriba de «Clave / Costo nacional», o «USD/m3» en una columna sin título.
+- **Qué pasaba:** el importe entraba en pesos. Fallaban 50 de 480 casos, todos con un encabezado que dice pesos.
+- **Qué debe pasar:** se detiene, igual que con «USD».
+- **Causa:** no estaban en la lista de nombres, y una unidad pegada al código lo escondía.
+- **Corrección:** se agregaron esas y otras. Fuera de una descripción, cualquier celda que nombre otra moneda detiene el costo.
+- **Pruebas:** verif. `r08_*` y `otra_moneda_en_cualquier_lugar` (480 casos) · `pegado_sin_encabezado.rs` `r08_*`
+
+**De sus observaciones:** un renglón vacío justo debajo del encabezado, sin clave, ahora se pregunta. No choca con el
+punto A: nada se recorre sin que el usuario lo diga, y un vacío en medio sigue guardando su lugar. Se agregó la
+prueba de una obra cuya moneda nacional no es el peso (`pesos_are_not_the_national_currency_of_every_site`).
+
+### De las verificaciones antes de subir
+
+#### R-09 · Cantidad y precio entraban como costo nacional y extranjero
+
+- **Severidad:** crítico
+- **Dónde:** `paste_columns.rs (Order::propose)`
+- **Cómo se reproduce:** elegir un costo nacional y pegar sin encabezado «2 / 250.50» y «4 / 380». También precio e IVA, precio y precio anterior, o «ton / 2 / 450» desde Unidad.
+- **Qué pasaba:** quedaban 2 pesos y 250.50 dólares, sin preguntar.
+- **Qué debe pasar:** se pregunta qué es cada columna.
+- **Causa:** bastaba con que el bloque cupiera exacto desde la celda elegida.
+- **Corrección:** con dos o más columnas de números y alguna que caería en un costo, se pregunta por cada una. Una sola columna sigue entrando igual (D‑134).
+- **Pruebas:** verif. `r09_*` · `pegado_sin_encabezado.rs` `r09_*`
+
+#### R-10 · Un grupo no se notaba si su texto estaba en una columna sin usar
+
+- **Severidad:** medio, resto de C‑06
+- **Dónde:** `resource_paste.rs (Setup::odd)`
+- **Cómo se reproduce:** «Insumo / Costo MXN» y abajo «Cemento / 10», «ACEROS», «Varilla / 20».
+- **Qué pasaba:** «ACEROS» ocupaba el lugar del segundo recurso.
+- **Qué debe pasar:** se pregunta.
+- **Causa:** solo se miraban las columnas que se pegan.
+- **Corrección:** se miran todas las que traen datos.
+- **Pruebas:** verif. `r10_*` · `pegado_sin_encabezado.rs` `r10_r11_*`
+
+#### R-11 · Una sola respuesta para renglones distintos
+
+- **Severidad:** medio, resto de C‑06
+- **Dónde:** `resource_paste.rs (set_skip_odd)` y la vista previa
+- **Cómo se reproduce:** un renglón bueno sin unidad y, más abajo, un «TOTAL».
+- **Qué pasaba:** se saltaban los dos o ninguno.
+- **Qué debe pasar:** cada uno se contesta aparte.
+- **Causa:** la respuesta se guardaba una sola vez.
+- **Corrección:** se pregunta por renglón. Si son varios, también se pueden contestar todos juntos.
+- **Pruebas:** verif. `r11_*` · `pegado_sin_encabezado.rs` `r10_r11_*` · u191
+
+#### R-12 · Una copia de otra obra con otras monedas entraba con las de esta
+
+- **Severidad:** crítico
+- **Dónde:** `paste_columns.rs (Order::propose)`
+- **Cómo se reproduce:** copiar sin encabezados de una obra en dólares, cerrar y abrir el programa, y pegar en la celda de la clave de una obra en pesos con la misma vista.
+- **Qué pasaba:** 11 dólares quedaban como 11 pesos. Mientras NEODAPUS recuerda la copia, no pasaba.
+- **Qué debe pasar:** se pregunta qué costo es cada columna.
+- **Causa:** la columna del estado se tomaba por prueba de que la copia era de esta vista. Dice qué es cada columna, no en qué moneda está.
+- **Corrección:** se quitó esa excepción. El aviso dice que copiar con encabezados evita la pregunta.
+- **Pruebas:** verif. `r12_*` · `what_is_copied_comes_back_the_same`
+
+### Quedan abiertos, para que Antonio decida
+
+No impiden seguir, según la auditoría. No están corregidos.
+
+#### R-13 · Contestar «nacional» mete un renglón que dice otra moneda en una columna que sí se usa
+
+- **Severidad:** medio
+- **Dónde:** `resource_paste.rs (check_currency)`
+- **Cómo se reproduce:** pegar un renglón que dice «Dlls» en Unidad, y contestar que el costo es el nacional.
+- **Qué pasa:** el pegado se detiene y dice dónde está la otra moneda. Si se contesta «nacional», ese renglón entra en pesos.
+- **Qué debe pasar:** ese renglón se rechaza, como ya pasa si la moneda está en una columna que no se usa.
+- **Causa:** por renglón solo se revisan las columnas que no se usan.
+- **Propuesta:** revisar también las que se usan, menos la descripción.
+
+#### Resto de R-10 · Muchos grupos seguidos no se notan
+
+- **Severidad:** medio
+- **Dónde:** `paste_columns.rs (odd_rows)`
+- **Cómo se reproduce:** sin clave, «Varilla / 10», «MALLAS», «PINTURAS», «TUBOS», «Malla / 20».
+- **Qué pasa:** no pregunta, y 20 va al quinto recurso. La vista previa enseña a cuál.
+- **Qué debe pasar:** se pregunta, como cuando hay uno solo.
+- **Causa:** un renglón con un solo dato se nota si la mitad o más de los otros traen varios.
+- **Propuesta:** preguntar siempre que un renglón traiga solo texto y otros traigan importe.
+
 ### Encontrados al corregir
 
 #### C-01 · Con varios recursos elegidos, los datos pasaban a otros
@@ -355,6 +470,17 @@ clave solo si trae claves de la obra; si no, se pregunta (`an_id_column_is_the_c
   `the_list_of_a_column_shows_every_option`, a 1366 × 768 y 1920 × 1080, · u177
 - **C-05:** al sobrar datos con varios elegidos, el motivo hablaba de un solo elegido. Se corrigió el texto.
 
+#### C-06 · Sin clave, un grupo o un total ocupaba el lugar de un recurso
+
+- **Severidad:** alto
+- **Dónde:** `neodapus-app/src/resource_paste.rs (plan)`
+- **Cómo se reproduce:** elegir la descripción de MAT‑001 y pegar «Grava / m3 / 45», «ACEROS» y «Varilla / kg / 20».
+- **Qué pasaba:** MAT‑002 cambiaba su descripción a «ACEROS» y los datos de la varilla iban a MAT‑003. Un total al final cambiaba un recurso más.
+- **Qué debe pasar:** se pregunta si ese renglón se salta o guarda su lugar.
+- **Causa:** cada renglón con algo escrito contaba como un recurso.
+- **Corrección:** `odd_rows` los encuentra y «Pegar» queda apagado hasta contestar. Con clave no hace falta.
+- **Pruebas:** `rows_that_are_not_a_resource_are_asked_and_skipped` · u191
+
 ### Detalles de pantalla
 
 | Id | Corrección | Prueba |
@@ -373,8 +499,8 @@ En el equipo de desarrollo, Linux, con el código que se sube:
 | Qué | Resultado |
 |---|---|
 | Formato y Clippy con `-D warnings` | Sin avisos |
-| Suite completa | **531 pasan, 0 fallan** (antes 420) |
-| Prueba de uso, con ratón, teclado y portapapeles | **372 de 372** (antes 341) |
+| Suite completa | **553 pasan, 0 fallan** (antes 420) |
+| Prueba de uso, con ratón, teclado y portapapeles | **374 de 374** (antes 341) |
 | Recorrido de pantallas | 87 de 87 |
 | Mini Súper | Cuadra al centavo |
 
@@ -392,7 +518,9 @@ resultados escritos a mano o llevados aparte, no contra el código que prueban:
 | `auditoria_matriz.rs` | 1 | 4 000 tablas al azar con encabezado, contra una hoja calculada aparte |
 | `pegado_matriz.rs` | 1 | La matriz de casos de abajo |
 | `pegado_monedas.rs` | 13 | R‑01 a R‑03 con sus variantes, «ID», dos tablas juntas; 8 000 tablas de proveedor al azar, de las que se sabe qué es cada importe |
-| `verificacion_*.rs` | 16 | Las de la verificación independiente; una prueba 32 000 tablas al azar |
+| `pegado_sin_encabezado.rs` | 11 | R‑06 a R‑11 y C‑06: claves de números y de letras, con totales, grupos, notas, vacíos y repetidas, en cada columna y desde cada celda |
+| `verificacion_*.rs` | 16 | Las de la primera verificación independiente; una prueba 32 000 tablas al azar |
+| `verificacion_final_*.rs` | 11 | Las de las verificaciones siguientes: 6 000 tablas sin encabezado, 1 000 semillas de cotización, 480 casos de moneda y 1 728 de costo |
 | `pegado_recursos.rs` | 25 | A a H uno por uno; 3 000 bloques sin clave al azar, revisados celda por celda |
 | `todo_junto.rs` | 3 | 120 obras con 40 cambios al azar cada una: solo cambia lo que se pidió; deshacer, rehacer, guardar y abrir |
 
@@ -415,10 +543,15 @@ deshacer y rehacer regresan lo mismo. Una de cada siete, además, se guarda y se
 la auditoría, cinco veces sus semillas. Ninguna dejó un importe en otro recurso, otro dato u otra moneda. Antes de
 llegar ahí esas pruebas encontraron más variantes de R‑01 a R‑03, ya corregidas: títulos seguidos, un renglón vacío bajo el título, claves en otra columna o «1001 M.N.» tomado por descripción, entre otros.
 
-La de bloques sin clave es otra: 3 000 bloques sin clave sobre vistas cualesquiera. 1 694 se aplicaron, 221 no cambiaban
-nada, 503 terminaron en pregunta y los demás traían la clave dentro, que es otro caso.
+Con la regla de D‑133 se corrieron aparte las 60 000 tablas sin encabezado de la segunda verificación, sus 6 000
+semillas de cotización, 30 000 tablas propias y 8 000 semillas más de la primera: ninguna dejó un importe fuera de su lugar.
 
-**Cambios a pruebas que ya existían.** Ninguna se quitó.
+La de bloques sin clave es otra: 3 000 bloques sin clave sobre vistas cualesquiera. 1 278 se aplicaron, 196 no cambiaban
+nada, 944 terminaron en pregunta y los demás traían la clave dentro, que es otro caso.
+
+**Cambios a pruebas que ya existían.** Ninguna se quitó. En la última vuelta, las que pegaban «10 / 1» y «20 / 2» sin
+encabezado (P‑04, P‑07, `r02_*`, `d_*`, `what_cannot_be_known_is_asked` y la matriz), y dos que pegan su propia copia sin encabezados, contestan primero la pregunta de
+R‑09 y conservan su resultado.
 
 - Tres de la auditoría se ajustaron. Una buscaba un renglón por su posición, y ahora los vacíos cuentan. Dos
   esperaban lo contrario de lo que Antonio decidió después: que «distinto de» no enseñe lo que no tiene el dato
@@ -484,11 +617,15 @@ cuando un dato no cabía. Ahora conserva la posición, compara la moneda y, si n
 **Riesgos que quedan**
 
 1. **Sin encabezados, la celda elegida dice qué costo es.** Si se elige Costo nacional y se pegan números sueltos que
-   en realidad eran dólares, sin nada que lo diga, entran como pesos. Es la regla del manual (pág. 60); con
-   encabezados no pasa.
-2. **12/01/2026 se lee 12 de enero.** Una hoja con fechas de Estados Unidos entraría cambiada. La vista previa
+   en realidad eran dólares, sin nada que lo diga, entran como pesos. Lo mismo con una copia sin encabezados de otra
+   obra en otra moneda, si la lista enseña un solo costo. «Copiar con encabezados» evita los dos casos. Es la regla del manual (pág. 60).
+2. **Sin encabezado hay dos casos que no se detectan.** Si la primera columna trae palabras sin números que son claves
+   nuevas de otra lista, y se elige una celda de texto, se toman por el dato de esa celda. Y un total sin nombre,
+   debajo de una sola columna de importes, se toma por el costo del recurso que sigue. En los dos, la vista previa
+   enseña a qué recurso va cada renglón y qué cambia.
+3. **12/01/2026 se lee 12 de enero.** Una hoja con fechas de Estados Unidos entraría cambiada. La vista previa
    escribe el mes en letra.
-3. Una versión anterior del programa no abre una obra guardada con esta. No es nuevo: viene de las columnas.
+4. Una versión anterior del programa no abre una obra guardada con esta. No es nuevo: viene de las columnas.
 
 **Lo que le toca comprobar a Antonio**
 
@@ -496,7 +633,9 @@ cuando un dato no cabía. Ahora conserva la posición, compara la moneda y, si n
 2. Lo mismo dejando un renglón vacío en medio.
 3. Pegar una hoja suya de precios, sobre **una copia** de una obra, y revisar la vista previa.
 
-## 6. Pregunta para Antonio
+## 6. Preguntas para Antonio
+
+**R‑13 y el resto de R‑10** (§1): ¿se corrigen ahora, antes de cerrar M1.2.4, o en otra entrega?
 
 **Número interno de versión.** Sigue en `0.1.0-m1.1` y es el que se anota en los archivos (F‑13). La propuesta es
 cambiarlo al cerrar la etapa.

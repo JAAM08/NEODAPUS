@@ -34,7 +34,7 @@
 | 2.11 | 24/12/2026 | La clave única sí está en el manual: la pág. 253 dice que «las claves de los recursos son únicas dentro de los catálogos». T10 decía lo contrario (hallazgo F-26, Anexo C, C38). La regla no cambia: hay un catálogo por naturaleza y la clave es única en cada uno (RN‑03, DP‑4). El aviso de §7.7 al abrir una biblioteca como obra dice lo que se puede hacer hoy |
 | 2.12 | 24/12/2026 | Los índices en las listas se asignan a M1.2.4 y editar la nota del historial y ver sus parámetros, a M1.2.5 (§10, bitácora D‑110, `ROADMAP_M1.md`). Ninguna regla cambia |
 | 2.13 | 24/12/2026 | Decisiones del plan de M1.2.4 (bitácora D‑114) y lo que se precisó al construirla (D‑117 a D‑124). Las columnas de cada lista se guardan con la obra: 7 → 8, y la biblioteca se queda en 3 (§8.5). Todo compuesto sin precio dice «por analizar» (RN‑08a). Copiar un recurso arrastrándolo y pegar sin clave entran en M1.2.4 (§10). F5 abre el buscador hasta M1.2.6 (§6.4). «Precio reciente» pasa a M1.2.5 (§7.2) |
-| 2.14 | 24/12/2026 | Correcciones de la auditoría de M1.2.4 (bitácora D‑127 a D‑133): reglas del pegado de recursos (RN‑07a a RN‑07e), qué enseñan «distinto de» y «no contiene» (§7.2), y qué pasa al abrir una obra con las columnas dañadas (§8.5). Ninguna regla de costos cambia |
+| 2.14 | 24/12/2026 | Correcciones de la auditoría de M1.2.4 (bitácora D‑127 a D‑134): reglas del pegado de recursos (RN‑07a a RN‑07e), qué enseñan «distinto de» y «no contiene» (§7.2), y qué pasa al abrir una obra con las columnas dañadas (§8.5). Ninguna regla de costos cambia |
 
 ## Índice
 
@@ -932,6 +932,7 @@ Todas [P] salvo marca distinta. Las que vienen de un dictamen llevan [A].
   que no caben, y la primera columna no se lee como una clave ni como números seguidos. Un total, un
   grupo, una nota, un vacío o una clave repetida no demuestran nada. Sin clave, un total, un grupo o
   una nota entre los datos se pregunta: se salta o guarda su lugar.
+  Dos columnas de números o más se preguntan aunque quepan exactas: pueden ser cantidad y precio (D‑134).
 - **RN‑07d** **Ante la duda se pregunta [P, D‑127].** Si no se sabe si el primer renglón es encabezado,
   o un título, o si el bloque empieza en la clave o en la celda elegida, no se aplica nada hasta
   contestar. El encabezado puede estar bajo títulos y ocupar dos renglones. Una columna «ID» es la

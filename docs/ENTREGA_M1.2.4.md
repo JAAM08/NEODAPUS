@@ -122,7 +122,7 @@ nuevas (D-116).
 |---|---|
 | Otra sesión | Verificar las correcciones por separado |
 | Antonio | Probar en Windows, con Excel abierto, copiar un catálogo y pegar cambios. No se puede automatizar |
-| Antonio | Contestar la pregunta de `CORRECCIONES_M1.2.4.md`, §6 |
+| Antonio | Contestar las preguntas de `CORRECCIONES_M1.2.4.md`, §6 |
 | Antonio | Definir la etapa de S-02 (propuesta: M1.4), S-03 (M1.5) y S-06 (M1.9 o fuera de alcance) |
 | Antonio | Su dictamen. Solo él cierra M1.2.4 |
 

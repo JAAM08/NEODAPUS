@@ -938,6 +938,14 @@ si el bloque empieza en la clave o en la celda elegida.
 
 ![Números sin encabezado](capturas/85_pegar_sin_encabezado.png)
 
+Una sola columna de importes en la celda elegida entra sin preguntar. Si algo de lo pegado es una clave de la
+obra, pregunta si la primera columna es la clave.
+
+**Sin clave, un total, un grupo o una nota** entre los datos ocuparía el lugar de un recurso. Cada uno se
+contesta aparte: se salta o es un dato.
+
+![Total y grupo](capturas/87_pegar_total_y_grupo.png)
+
 **Con títulos arriba,** se enseñan y no se pegan. Si alguno nombra otra moneda, pregunta antes de seguir:
 
 ![Títulos arriba](capturas/86_pegar_titulo_con_moneda.png)
