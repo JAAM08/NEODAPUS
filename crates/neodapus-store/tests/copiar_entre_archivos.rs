@@ -777,3 +777,36 @@ fn nothing_is_asked_when_nothing_is_lost() {
         assert!(command(&b, &o, &[pick], true).is_none());
     }
 }
+
+/// Copiar 50 000 recursos de una vez no crece con el cuadrado. El límite es amplio.
+#[test]
+fn fifty_thousand_are_copied_at_once() {
+    let all = (0..50_000u64).map(|i| {
+        let mut r = material(&format!("M{i:05}"), dec!(1));
+        (r.id, r.uid) = (ResourceId(i + 1), format!("00000000-0000-4000-8000-{i:012}"));
+        r
+    });
+    let resources = ResourceCatalog::from_stored(all.collect(), Default::default()).unwrap();
+    let mut b = project("B", "MXN", ("MXN", dec!(1)), None);
+    let catalog = Catalog { resources, currencies: b.doc().catalog.currencies.clone(), ..Default::default() };
+    let file_uid = "00000000-0000-4000-a000-000000000001".into();
+    let name = neodapus_app::transfer::SourceName::Library { file_uid, name: "L".into() };
+    let source = neodapus_app::transfer::Source {
+        name: &name,
+        catalog: &catalog,
+        has_currency: true,
+        rounding: Default::default(),
+        undated: &neodapus_app::sources::ALL_DATED,
+    };
+    let picks: Vec<Pick> = catalog.resources.all().iter().map(|r| Pick::new(0, r.id)).collect();
+    let start = std::time::Instant::now();
+    b.execute(transfer::command(b.doc(), true, &[source], &picks, false, now()).unwrap()).unwrap();
+    let copied = start.elapsed();
+    assert_eq!(b.doc().catalog.resources.all().len(), 50_000);
+    b.undo().unwrap();
+    assert!(b.doc().catalog.resources.all().is_empty());
+    println!("copiar {copied:?}");
+    if !cfg!(debug_assertions) {
+        assert!(copied.as_secs() < 5, "{copied:?}");
+    }
+}

@@ -221,6 +221,7 @@ fn a_cost_filter_compares_numbers_without_converting() {
     assert!(mixed_currencies(&shelves));
     assert!(!mixed_currencies(&shelves[..1]) && !mixed_currencies(&[shelf(&pesos), shelf(&other)]));
     assert!(mixed_currencies(&[shelf(&pesos), undeclared]), "no se sabe en cuál está");
+    assert!(mixed_currencies(&[undeclared, undeclared]), "ninguna lo dice: tampoco se sabe si es la misma");
     let euros = project("Euros", "MXN", ("MXN", Decimal::ONE), Some(("EUR", dec!(20))));
     let national = project("Sin extranjera", "MXN", ("MXN", Decimal::ONE), None);
     assert!(mixed_currencies(&[shelf(&pesos), shelf(&euros)]), "la extranjera es otra");

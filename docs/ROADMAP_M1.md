@@ -84,7 +84,7 @@ orden, cada una con la revisión de Antonio antes de la siguiente:
 | M1.2.3 Ficha, alta, edición, estados y eliminación segura | **APROBADA Y CERRADA** (24/12/2026), `1f034e7` (`ENTREGA_M1.2.3.md`, `CIERRE_M1.2.3.md`) |
 | M1.2.4 Familias, vista Todos, buscador, filtros y pegado | **APROBADA Y CERRADA** (25/12/2026), `30bddce` (`ENTREGA_M1.2.4.md`, `CIERRE_M1.2.4.md`). Queda pendiente la prueba con Excel abierto en Windows |
 | M1.2.5 Historial de precios, proveedores y cotizaciones | **APROBADA Y CERRADA** (25/12/2026), `1dc018e` (`ENTREGA_M1.2.5.md`, `AUDITORIA_M1.2.5.md`, `CIERRE_M1.2.5.md`). Quedan pendientes los diez pasos a mano en Windows |
-| M1.2.6 Biblioteca y F5 | **En construcción** en la rama `revision/m1.2.6`, con el plan aprobado el 26/12/2026 (`PLAN_M1.2.6.md`, D‑150). No pasa a `main` sin autorización expresa |
+| M1.2.6 Biblioteca y F5 | **Construida, en revisión** en la rama `revision/m1.2.6` (`PLAN_M1.2.6.md`, `ENTREGA_M1.2.6.md`, D‑150 a D‑157). Faltan la prueba manual de Antonio y su autorización expresa para pasar a `main` |
 | M1.2.7 a M1.2.9 | Sin iniciar |
 
 El catálogo de **proveedores** ya se captura en Insumos › Proveedores y desde la ficha del recurso.
@@ -118,7 +118,7 @@ Ninguno es de M1.2.4. Los de la segunda tabla solo tienen etapa propuesta.
 | F-09 | El historial muestra igual dos precios que difieren en más decimales | Construido en M1.2.5 (D‑141) |
 | A-02 | Editar la nota del historial y ver sus parámetros | Construido en M1.2.5 (D‑141) |
 | H-16 | Catálogo de proveedores; agrupar por proveedor y filtro «precio reciente» | Construido en M1.2.5 (D‑138 y D‑142) |
-| F5 | Que F5 abra el buscador en los catálogos, con la biblioteca y otras obras | M1.2.6 |
+| F5 | Que F5 abra el buscador en los catálogos, con la biblioteca y otras obras | Construido en M1.2.6 (`ENTREGA_M1.2.6.md`) |
 | F-23 | Recursos inactivos en la explosión de insumos | M1.3 |
 | H-13, H-17 y D-095 | Peso donde no aplica, cantidad por expresión y ficha de matriz | M1.3 |
 | H-15 | Salario real con FASAR | M1.4 |

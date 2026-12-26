@@ -213,7 +213,9 @@ fn the_link_of_another_library_does_not_count() {
 #[test]
 fn a_merged_one_of_the_library_does_not_receive() {
     let d = dir();
-    let (o, b) = copied(&d, vec![material("X", dec!(3)), material("Y", dec!(3))]);
+    let (o, mut b) = copied(&d, vec![material("X", dec!(3)), material("Y", dec!(3))]);
+    // Un cambio que, por su liga, sí podría pasar.
+    set(&mut b, "X", |r| r.specs = "N".into());
     let mut doc = container(&o);
     let mut all = doc.catalog.resources.all().to_vec();
     (all[0].status, all[0].merged_into) = (ResourceStatus::Merged, Some(all[1].id));

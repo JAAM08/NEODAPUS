@@ -497,7 +497,7 @@ campos personalizados.
 Árbol editable a la izquierda; recursos de la familia a la derecha; arrastrar
 recursos para cambiar su familia.
 
-### 7.3 Búsqueda e inserción de recursos (F5) [buscar en la obra: M1.2.4 ✓; F5 y otras fuentes: M1.2.6; en matrices: M1.3]
+### 7.3 Búsqueda e inserción de recursos (F5) [buscar en la obra: M1.2.4 ✓; F5 y otras fuentes: M1.2.6, §21; en matrices: M1.3]
 Diálogo con: texto, tipo, familia, sólo usados/no usados; resultados con
 costo y unidad; insertar uno o varios en la matriz activa.
 
@@ -646,7 +646,8 @@ Vigentes en `main`. Los de los catálogos están en §18 y §19, y los de cotiza
 | Ctrl+S / Ctrl+Mayús+S | Guardar / Guardar como |
 | Ctrl+P | Datos de la obra |
 | Ctrl+Z / Ctrl+Y o Ctrl+Mayús+Z | Deshacer / Rehacer |
-| Ctrl+F o F5 | Búsqueda global |
+| Ctrl+F | Búsqueda global |
+| F5 | En un catálogo, el buscador de recursos (§21.2). En las demás vistas, la búsqueda global |
 | Insert o Ctrl+Enter | Insertar concepto |
 | Ctrl+G o Ctrl+Mayús+Insert | Insertar agrupador |
 | Supr | Eliminar selección |
@@ -665,7 +666,7 @@ Vigentes en `main`. Los de los catálogos están en §18 y §19, y los de cotiza
 | F7 / F8 | Explorador / panel contextual |
 | Ctrl+F1 | Contraer la cinta |
 | F1 | Abrir o cerrar la lista de atajos (también se cierra con Esc) |
-| Previstos | F5 abrirá el buscador en los catálogos (M1.2.6) · F9 recalcular (M1.3) · Ctrl+E generadores (M1.9) |
+| Previstos | F9 recalcular (M1.3) · Ctrl+E generadores (M1.9) |
 
 ## 13. Estados vacíos, errores y mensajes
 
@@ -896,8 +897,8 @@ dice cómo agregar la primera.
 ### 19.6 Buscador de recursos
 
 Cinta › En catálogos, o el menú de un recurso. Alt+1 a Alt+4 cambian el campo, Intro busca, las flechas
-mueven, Espacio marca y otro Intro lleva a los marcados en su catálogo. Esc cierra. F5 abre todavía la
-búsqueda global.
+mueven, Espacio marca y otro Intro lleva a los marcados en su catálogo. Esc cierra. Desde M1.2.6 se
+abre también con F5 y busca en otras fuentes (§21.2).
 
 ![Buscador](capturas/63_buscador_de_recursos.png)
 
@@ -1086,3 +1087,72 @@ tienen precio salen aparte.
 | Pasar al precio del renglón de abajo | Intro |
 | Aceptar una ventana de cotizaciones | Ctrl+Intro |
 | Cerrar una lista abierta sin cerrar la ventana | Esc |
+
+## 21. Lo que agregó M1.2.6 (en revisión, 26/12/2026)
+
+### 21.1 Bibliotecas
+
+Insumos › Biblioteca enseña las registradas, cuál es la activa, cuántos recursos tiene cada una y dónde está su archivo.
+Desde ahí se crea, se registra o se abre para editar. Al editarla, la barra de título dice «Biblioteca» y su nombre, y el
+explorador deja solo los insumos: no tiene hoja de presupuesto.
+
+![Editar una biblioteca](capturas/prueba-de-uso/u224_biblioteca_datos.png)
+
+Si se registra una copia de otra ya registrada, se ven los dos archivos con su ruta, su fecha y sus recursos. No cambia
+nada hasta elegir.
+
+![Dos archivos de la misma biblioteca](capturas/prueba-de-uso/u225_biblioteca_copia_del_explorador.png)
+
+### 21.2 F5
+
+En un catálogo, F5 abre el buscador. Arriba se elige dónde buscar: la biblioteca activa, otras obras y la abierta. La
+columna «Fuente» dice de dónde es cada resultado. Con el foco en un campo de texto o en una ventana, F5 no hace nada
+nuevo; en las demás vistas sigue siendo la búsqueda global.
+
+![F5 en varias fuentes](capturas/prueba-de-uso/u233_buscar_en_varias_fuentes.png)
+
+Un archivo que no se puede leer dice su motivo y los demás siguen saliendo. Si las fuentes tienen monedas distintas, o
+alguna no dice la suya, se aclara que los costos se filtran por su número, sin convertir.
+
+![Obra sin moneda y archivo dañado](capturas/prueba-de-uso/u245_obra_sin_moneda_y_archivo_danado.png)
+
+El botón «Catálogo» de la caja de alta abre lo mismo. Al cancelar, la caja sigue con lo escrito.
+
+![Botón «Catálogo»](capturas/prueba-de-uso/u241_boton_catalogo_en_el_alta.png)
+
+### 21.3 Vista previa de la copia
+
+Un renglón por recurso, con lo que va a pasar. Con uno elegido se ve el detalle: el proveedor de origen y el que se elige
+aquí, la familia que se crearía y los avisos.
+
+![Vista previa](capturas/prueba-de-uso/u235_vista_previa_de_la_copia.png)
+
+Si la clave ya existe se comparan los dos, y se elige entre conservar el que está o actualizar solo su precio. Cuando el
+otro archivo no trae una parte del costo que aquí sí hay, se pregunta qué pasa con ella, sin nada elegido:
+
+![Falta una parte del costo](capturas/prueba-de-uso/u252_precio_sin_la_otra_moneda.png)
+
+### 21.4 Comparar, actualizar y enviar
+
+«Actualizar desde ella» y «Enviar a ella» usan la misma ventana: arriba los recursos, abajo sus datos distintos, con una
+columna para la obra y otra para la biblioteca. Nada viene marcado. El botón dice cuántos cambian y dónde.
+
+![Comparar con la biblioteca](capturas/prueba-de-uso/u254_comparar_con_la_biblioteca.png)
+
+Lo que no se puede pasar sale apagado y con su motivo. Con otra unidad, el precio se conserva:
+
+![Otra unidad](capturas/prueba-de-uso/u266_con_otra_unidad_no_pasa_el_precio.png)
+
+La pregunta por un importe va justo debajo del precio, y la lista dice en qué recursos falta contestarla y de cuánto. A
+960 × 600 se ve sin bajar:
+
+![La pregunta a 960 × 600](capturas/prueba-de-uso/u267_la_pregunta_se_ve_a_960x600.png)
+
+### 21.5 Atajos nuevos
+
+| Acción | Atajo |
+|---|---|
+| Buscar recursos en la biblioteca y otras obras, desde un catálogo | F5 |
+| Marcar un resultado, o todos | Espacio, Ctrl+A |
+| Copiar lo marcado | Intro, doble clic o arrastrarlo al catálogo |
+| Cerrar sin cambiar nada | Esc |

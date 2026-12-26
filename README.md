@@ -16,7 +16,8 @@ y programación para México. Rust + egui. Licencia GPL-3.0-or-later.
 > precios, estados y eliminación segura (M1.2.3, cerrada el 24/12/2026), y
 > familias, filtros, grupos y columnas en los catálogos, buscador de recursos y pegado desde Excel
 > (M1.2.4, cerrada el 25/12/2026). Se capturan proveedores y cotizaciones, se
-> comparan sin IVA y se aplican al catálogo (M1.2.5, cerrada el 25/12/2026).
+> comparan sin IVA y se aplican al catálogo (M1.2.5, cerrada el 25/12/2026). En revisión: bibliotecas de
+> recursos, F5 en los catálogos y copiar, comparar y enviar entre la obra y la biblioteca (M1.2.6).
 > Las matrices, el salario real, el costo horario, los
 > sobrecostos, el programa de obra y los informes llegan en etapas
 > posteriores (ver `docs/ROADMAP_M1.md`); sus vistas existen y lo indican.

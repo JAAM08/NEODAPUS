@@ -5,7 +5,7 @@
 > curso: M1.2.1 a M1.2.5 cerradas (`ROADMAP_M1.md`). Esquema vigente: obra 8 y
 > biblioteca 3 (§8.5).
 >
-> Revisión 2.20 (decisiones del plan de M1.2.6) · 26/12/2026. La 2.19 fue la de los proveedores inactivos en el comparativo. La 2.18 fue la de la auditoría final de M1.2.5. La 2.17 fue la de lo que se precisó al terminar M1.2.5. La 2.16 fue la de la corrección de su revisión aparte. La 2.15 fue la de las decisiones de su plan. La 2.14 fue la de las correcciones de la auditoría de M1.2.4 y la 2.13, la de lo que se precisó al construirla. La 2.12 asignó dos detalles a su entrega. La 2.11 corrigió la cita de la clave única. La 2.10 fue de coherencia del documento. Ninguna
+> Revisión 2.22 (decisiones sobre M1.2.6 después de sus revisiones) · 26/12/2026. La 2.20 fue la de las decisiones del plan de M1.2.6. La 2.19 fue la de los proveedores inactivos en el comparativo. La 2.18 fue la de la auditoría final de M1.2.5. La 2.17 fue la de lo que se precisó al terminar M1.2.5. La 2.16 fue la de la corrección de su revisión aparte. La 2.15 fue la de las decisiones de su plan. La 2.14 fue la de las correcciones de la auditoría de M1.2.4 y la 2.13, la de lo que se precisó al construirla. La 2.12 asignó dos detalles a su entrega. La 2.11 corrigió la cita de la clave única. La 2.10 fue de coherencia del documento. Ninguna
 > de esas tres cambia una regla. La 2.9 es la
 > de la protección del historial con todos los decimales y los pendientes con su etapa. La 2.8 definió los costos en 0.00 heredados de M1.1, Año y Ubicación actual, y
 > la ficha de matriz hasta M1.3. La 2.7 precisó que el mismo importe con otra fecha es
@@ -1499,8 +1499,8 @@ menús.
 
 **En M1.2.4** el buscador ya existe con la obra como única fuente. Se abre desde la cinta («En
 catálogos») y el menú contextual, y al aceptar lleva a los recursos marcados en su catálogo.
-F5 sigue siendo la búsqueda global hasta M1.2.6, cuando el buscador traiga recursos de otras
-fuentes (D‑120).
+Desde M1.2.6, F5 lo abre en los catálogos y busca también en la biblioteca y en otras obras (D‑120 y
+D‑150).
 
 Reglas de la tecla F5:
 
@@ -1797,8 +1797,7 @@ Aceptar y nuevo (Ctrl+Enter). Errores junto al campo y en lenguaje claro
   ligas siguen y se marcan «biblioteca no disponible»; la obra funciona igual.
 - Biblioteca de una versión futura: se rechaza con un aviso claro, igual que una obra (§8.5, D‑150).
 - Archivo del tipo equivocado: «Este archivo es una biblioteca de NEODAPUS.
-  Ábrala desde Insumos › Biblioteca.» (y al revés). Ese menú llega en M1.2.6; hasta
-  entonces el aviso dice que esta versión todavía no abre bibliotecas.
+  Ábrala desde Insumos › Biblioteca.» (y al revés).
 - Error de fórmula: celda «Error» con el motivo en la información emergente y
   en el panel de validación.
 - Carga: la búsqueda en una fuente grande muestra avance, se cancela con Esc y

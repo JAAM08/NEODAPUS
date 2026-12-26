@@ -231,7 +231,14 @@ fn without_a_price_there_the_one_here_stays() {
         assert!(d.blocked.as_ref().unwrap().contains("no tiene precio"), "{d:?}");
     }
     let all: Choice = rows.iter().map(|r| (r.target, Datum::ALL.into())).collect();
-    b.execute(compare::command(b.doc(), &o.source(), &rows, &all, &Answers::new(), false, now()).unwrap()).unwrap();
+    let cmd = compare::command(b.doc(), &o.source(), &rows, &all, &Answers::new(), false, now()).unwrap();
+    // Tampoco con un comando armado a mano.
+    let Command::UpdateResources(mut forced) = cmd.clone() else { panic!("{cmd:?}") };
+    forced.items.iter_mut().for_each(|i| _ = i.data.insert(Datum::Price));
+    let before = b.doc().clone();
+    let e = b.execute(Command::UpdateResources(forced)).unwrap_err().to_string();
+    assert!(e.contains("no tiene precio") && *b.doc() == before, "{e}");
+    b.execute(cmd).unwrap();
     // Al enviar a la biblioteca.
     let from = as_project(&mut empty, &d.path().join("vacia.neodapus"));
     let l = as_library(&full, &d.path().join("m.neodapuslib"), "M");

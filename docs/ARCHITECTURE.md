@@ -172,6 +172,13 @@ depende de `egui`; sólo `store` depende de `rusqlite`.
   restaurar y comparar versiones), `library` (obras en carpeta y respaldo de
   varias obras). El puerto `ProjectStore` gana `save_changes` y `save_token`
   para el guardado incremental; `Session` recuerda la base del último guardado.
+- **Biblioteca y otras fuentes** (M1.2.6): `Session` abre también una biblioteca, con las mismas
+  operaciones y el mismo deshacer, sin hoja ni ligas. `libraries` lleva las registradas por su
+  identidad. `sources` lee otros archivos sin cambiarlos y busca en varios a la vez.
+- **Pasar recursos entre archivos** (M1.2.6, D‑150 a D‑157): `transfer` es la única función que copia
+  un recurso; lo que viaja (`Carried`) no lleva números internos del otro archivo. `compare` dice qué
+  datos difieren y arma el comando de los elegidos. `send` junta las dos para escribir en la
+  biblioteca. Las reglas se revisan en la vista previa y otra vez al aplicar.
 
 ### 3.4 `neodapus-store` — persistencia
 - `SqliteStore` implementa `ProjectStore` (guardar, abrir, respaldar).
