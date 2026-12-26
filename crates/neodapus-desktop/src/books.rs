@@ -17,6 +17,8 @@ struct Shelf {
     /// Por qué no se pudo leer la última vez.
     problem: Option<String>,
     reading: Option<Receiver<Answer>>,
+    /// La biblioteca que debe estar ahí, si es una registrada.
+    library: Option<String>,
 }
 
 #[derive(Default)]
@@ -25,6 +27,15 @@ pub struct Books {
 }
 
 impl Books {
+    /// Como [`Self::ask`], para una biblioteca registrada: si en su ruta hay otra, no se lee.
+    pub fn ask_library(&mut self, ctx: &egui::Context, path: &Path, file_uid: &str) {
+        let shelf = self.shelves.entry(path.to_path_buf()).or_default();
+        if shelf.library.as_deref() != Some(file_uid) {
+            (shelf.library, shelf.book, shelf.reading) = (Some(file_uid.to_string()), None, None);
+        }
+        self.ask(ctx, path);
+    }
+
     /// Pide el archivo tal como está hoy. Si no cambió desde la última vez, sirve lo leído.
     pub fn ask(&mut self, ctx: &egui::Context, path: &Path) {
         let shelf = self.shelves.entry(path.to_path_buf()).or_default();
@@ -33,9 +44,10 @@ impl Books {
         }
         let (send, receive) = channel();
         let (known, own, ctx) = (shelf.book.clone(), path.to_path_buf(), ctx.clone());
+        let library = shelf.library.clone();
         std::thread::spawn(move || {
             // Si ya nadie espera la respuesta, se tira.
-            let _ = send.send(read(&own, known));
+            let _ = send.send(read(&own, known, library.as_deref()));
             ctx.request_repaint();
         });
         shelf.reading = Some(receive);
@@ -81,12 +93,14 @@ impl Books {
     }
 }
 
-fn read(path: &Path, known: Option<Arc<Book>>) -> Answer {
+fn read(path: &Path, known: Option<Arc<Book>>, library: Option<&str>) -> Answer {
     let store = neodapus_store::SqliteSourceStore;
     if let Some(b) = known
         && store.mark(path).map_err(|e| e.0)? == b.file.mark
     {
         return Ok(b);
     }
-    Book::read(&store, path).map(Arc::new).map_err(|e| e.0)
+    let book = Book::read(&store, path).map_err(|e| e.0)?;
+    library.map_or(Ok(()), |uid| book.check_library(uid))?;
+    Ok(Arc::new(book))
 }

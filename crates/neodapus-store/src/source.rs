@@ -26,8 +26,7 @@ impl SourceStore for SqliteSourceStore {
             SourceFile::of_library(path, o.file_uid, &o.doc, mark)
         } else {
             let peek = SqliteStore.peek(path)?;
-            let has_currency = peek.currencies().is_some();
-            SourceFile::of_project(path, peek.into_doc(), has_currency, mark)
+            SourceFile::of_project(path, peek, mark)
         })
     }
 

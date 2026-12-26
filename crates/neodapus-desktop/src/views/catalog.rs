@@ -327,6 +327,9 @@ pub fn context_menu(ui: &mut egui::Ui, pal: &crate::theme::Palette, queue: &mut 
     pick(ui, I::Paste, "Pegar…", "Ctrl+V", Action::Paste);
     ui.separator();
     pick(ui, I::Search, "Buscar en catálogos…", "", Action::SearchResources);
+    let compare = Action::CompareWithLibrary { selected: true };
+    pick(ui, I::Library, "Comparar con la biblioteca…", "", compare);
+    pick(ui, I::Library, "Enviar a la biblioteca…", "", Action::SendToLibrary);
     pick(ui, I::Family, "Cambiar familia…", "Ctrl+Mayús+F", Action::ChangeFamily);
     let state = if active { "Desactivar" } else { "Reactivar" };
     pick(ui, I::Check, state, "Ctrl+Mayús+D", Action::ToggleResourceActive);

@@ -15,6 +15,7 @@
 //! En la CI corre con el ejecutable de Windows. Escribe `verificacion.txt` y
 //! una captura por paso; termina con código 1 si algo falla.
 
+mod compare;
 mod library;
 mod lists;
 mod purchases;
@@ -272,6 +273,7 @@ pub fn steps() -> (Vec<Step>, Vec<Option<Setup>>) {
     list.extend(purchases::STEPS);
     list.extend(library::STEPS);
     list.extend(search::STEPS);
+    list.extend(compare::STEPS);
     // Para trabajar en un paso sin esperar los demás: el primero prepara las rutas. La CI no lo usa.
     if let Ok(from) = std::env::var("NEODAPUS_PASOS_DESDE") {
         let from = list.iter().position(|(n, ..)| n.starts_with(&from)).expect("paso de la prueba");

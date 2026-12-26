@@ -112,6 +112,8 @@ pub struct Prefs {
     pub wrap_rows: bool,
     /// Bibliotecas registradas y cuál es la activa.
     pub libraries: neodapus_app::libraries::Registry,
+    /// Proponer a la biblioteca activa cada recurso nuevo de la obra (manual, págs. 55 y 147).
+    pub propose_new: bool,
 }
 
 impl Default for Prefs {
@@ -129,6 +131,7 @@ impl Default for Prefs {
             default_dir: None,
             wrap_rows: true,
             libraries: Default::default(),
+            propose_new: false,
         }
     }
 }

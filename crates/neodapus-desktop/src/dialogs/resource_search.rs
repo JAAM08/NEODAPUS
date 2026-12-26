@@ -12,7 +12,9 @@ use neodapus_app::ProjectDocument;
 use neodapus_app::filters::ListFilter;
 use neodapus_app::resource_list::OldPrices;
 use neodapus_app::resource_search::{ResourceQuery, SearchField};
-use neodapus_app::sources::{Book, FamilyChoice, Hit, Shelf, SortBy, SourceQuery, family_names, search, without_price};
+use neodapus_app::sources::{
+    ALL_DATED, Book, FamilyChoice, Hit, Shelf, SortBy, SourceQuery, family_names, search, without_price,
+};
 use neodapus_app::transfer::Pick;
 use neodapus_calc::CostTable;
 use neodapus_domain::{ResourceColumn as C, ResourceId, ResourceKind, ResourceStatus, ResourceSubkind};
@@ -55,7 +57,8 @@ pub enum Target {
 pub enum From {
     /// La obra o la biblioteca abierta.
     Own,
-    Library(PathBuf),
+    /// La activa: su archivo y su identidad.
+    Library(PathBuf, String),
     Project(PathBuf),
 }
 
@@ -63,7 +66,7 @@ impl From {
     pub fn path(&self) -> Option<&Path> {
         match self {
             Self::Own => None,
-            Self::Library(p) | Self::Project(p) => Some(p),
+            Self::Library(p, _) | Self::Project(p) => Some(p),
         }
     }
 }
@@ -112,7 +115,8 @@ pub struct ResourceSearchDraft {
     /// Los días de «precio de más de», como se escriben.
     days: String,
     days_error: Option<String>,
-    without_price: usize,
+    /// Cuántos no tienen precio y cuántos no dicen su fecha.
+    without_price: (usize, usize),
     request_focus: bool,
     scroll: bool,
     /// Falta volver a buscar.
@@ -134,7 +138,7 @@ impl ResourceSearchDraft {
             target,
             days: String::new(),
             days_error: None,
-            without_price: 0,
+            without_price: (0, 0),
             request_focus: true,
             scroll: false,
             stale: false,
@@ -161,7 +165,7 @@ impl ResourceSearchDraft {
             })
             .unzip();
         let found = search(&shelves, &self.query, &self.sort);
-        self.without_price = if self.query.old_prices.is_some() { without_price(&shelves, &found) } else { 0 };
+        self.without_price = if self.query.old_prices.is_some() { without_price(&shelves, &found) } else { (0, 0) };
         self.found = found.into_iter().map(|h| Hit { source: at[h.source], id: h.id }).collect();
         self.searched = Some(self.query.clone());
         let all: BTreeSet<Hit> = self.found.iter().copied().collect();
@@ -209,7 +213,7 @@ impl ResourceSearchDraft {
                 _ => None,
             })
             .collect();
-        let library = on(&|f| matches!(f, From::Library(_)));
+        let library = on(&|f| matches!(f, From::Library(..)));
         // Sola en la lista, la obra sale marcada aunque nadie la haya elegido.
         let alone = library.is_none() && projects.is_empty();
         let own = if alone { last.own } else { on(&|f| *f == From::Own).unwrap_or(last.own) };
@@ -218,7 +222,12 @@ impl ResourceSearchDraft {
 }
 
 fn own_shelf(app: &NeoApp) -> Option<Shelf<'_>> {
-    app.session.as_ref().map(|s| Shelf { catalog: &s.doc().catalog, costs: s.costs(), has_currency: true })
+    app.session.as_ref().map(|s| Shelf {
+        catalog: &s.doc().catalog,
+        costs: s.costs(),
+        has_currency: true,
+        undated: &ALL_DATED,
+    })
 }
 
 /// El documento y los costos de un lugar.
@@ -241,7 +250,7 @@ impl NeoApp {
         // Editando una biblioteca las fuentes son otras: no se mezclan con las de las obras.
         let last = if self.in_library() { Where::default() } else { self.search_in.clone() };
         if let Some(e) = self.prefs.libraries.active().filter(|e| !is_own(&e.path)) {
-            let from = From::Library(e.path.clone());
+            let from = From::Library(e.path.clone(), e.file_uid.clone());
             places.insert(0, Place { from, name: e.name.clone(), on: last.library, book: None });
         }
         for p in self.prefs.known_projects().into_iter().filter(|p| !is_own(p)) {
@@ -254,10 +263,18 @@ impl NeoApp {
         if let Some(own) = places.iter_mut().find(|p| p.from == From::Own) {
             own.on = last.own || !others;
         }
-        for path in places.iter().filter(|p| p.on).filter_map(|p| p.from.path()) {
-            self.books.ask(ctx, path);
+        for p in places.iter().filter(|p| p.on) {
+            self.read_place(ctx, &p.from);
         }
         self.dialogs.search = Some(ResourceSearchDraft::new(kind, target, places));
+    }
+
+    fn read_place(&mut self, ctx: &egui::Context, from: &From) {
+        match from {
+            From::Own => {}
+            From::Library(path, uid) => self.books.ask_library(ctx, path, uid),
+            From::Project(path) => self.books.ask(ctx, path),
+        }
     }
 
     pub fn close_search(&mut self, d: &ResourceSearchDraft) {
@@ -388,7 +405,7 @@ pub fn show(app: &mut NeoApp, ctx: &egui::Context) {
 /// Pone en su lugar lo que terminó de leerse. `true` si algo cambió.
 fn arrived(app: &NeoApp, d: &mut ResourceSearchDraft) -> bool {
     let mut changed = false;
-    for p in &mut d.places {
+    for (n, p) in d.places.iter_mut().enumerate() {
         let Some(path) = p.from.path() else { continue };
         let book = app.books.get(path);
         let same = match (&p.book, book) {
@@ -397,6 +414,11 @@ fn arrived(app: &NeoApp, d: &mut ResourceSearchDraft) -> bool {
             _ => false,
         };
         if !same {
+            // Lo marcado era de otro archivo que estaba en esa ruta: ya no vale.
+            if let (Some(a), Some(b)) = (&p.book, book) {
+                d.marked.retain(|h| h.source != n || a.is_same(h.id, b));
+                d.active = d.active.filter(|h| h.source != n || a.is_same(h.id, b));
+            }
             p.book = book.cloned();
             if let Some(b) = book {
                 p.name = match &b.file.name {
@@ -555,12 +577,12 @@ fn where_to_search(ui: &mut egui::Ui, app: &mut NeoApp, d: &mut ResourceSearchDr
             mark(ui.ctx(), key, r.rect);
             if r.changed() {
                 asked.turned = true;
-                wanted.extend(p.on.then(|| p.from.path().map(Path::to_path_buf)).flatten());
+                wanted.extend(p.on.then(|| p.from.clone()));
             }
             r
         };
         for p in d.places.iter_mut().filter(|p| !matches!(p.from, From::Project(_))) {
-            let library = matches!(p.from, From::Library(_));
+            let library = matches!(p.from, From::Library(..));
             let label = if library { format!("Biblioteca «{}»", p.name) } else { p.name.clone() };
             let r = turn(ui, p, label, format!("buscador.fuente.{}", if library { "biblioteca" } else { "propia" }));
             if let Some(path) = p.from.path() {
@@ -620,8 +642,8 @@ fn where_to_search(ui: &mut egui::Ui, app: &mut NeoApp, d: &mut ResourceSearchDr
             );
         }
     });
-    for path in wanted {
-        app.books.ask(&ctx, &path);
+    for from in wanted {
+        app.read_place(&ctx, &from);
     }
     // Lo que todavía no se puede buscar, o no se podrá copiar.
     for p in d.places.iter().filter(|p| p.on) {
@@ -820,6 +842,9 @@ fn results(ui: &mut egui::Ui, app: &NeoApp, d: &mut ResourceSearchDraft, height:
                                 }
                                 cost_ui(ui, &pal, &cost, color)
                             }
+                            C::PriceDate if place.book.as_ref().is_some_and(|b| b.file.undated.contains(&r.id)) => {
+                                text(ui, "sin fecha")
+                            }
                             C::Family => text(ui, &doc.catalog.families.label(r.family)),
                             c => text(ui, &crate::views::resource_list::shown_text(doc, costs, r, c)),
                         }
@@ -852,6 +877,12 @@ fn results(ui: &mut egui::Ui, app: &NeoApp, d: &mut ResourceSearchDraft, height:
     });
 }
 
+fn at_the_end((no_price, no_date): (usize, usize)) -> String {
+    let say = |n, what| (n > 0).then(|| format!("{n} {what}"));
+    let both = [say(no_price, "sin precio"), say(no_date, "con precio sin fecha")];
+    both.into_iter().flatten().collect::<Vec<_>>().join(" y ")
+}
+
 fn footer(ui: &mut egui::Ui, app: &NeoApp, d: &ResourceSearchDraft, asked: &mut Asked) {
     let pal = app.palette;
     ui.horizontal(|ui| {
@@ -863,8 +894,8 @@ fn footer(ui: &mut egui::Ui, app: &NeoApp, d: &ResourceSearchDraft, asked: &mut 
             (_, n, 0) => format!("{n} recursos. Espacio marca y Ctrl+A marca todos."),
             (_, n, m) => format!("{n} recursos, {m} marcados."),
         };
-        if d.without_price > 0 {
-            text.push_str(&format!(" Al final, {} sin precio.", d.without_price));
+        if d.without_price != (0, 0) {
+            text.push_str(&format!(" Al final, {}.", at_the_end(d.without_price)));
         }
         let r = ui.label(RichText::new(text).small().color(pal.text_muted));
         mark(ui.ctx(), "buscador.cuenta", r.rect);

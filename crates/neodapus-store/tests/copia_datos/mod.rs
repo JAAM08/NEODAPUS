@@ -141,7 +141,7 @@ fn data(rng: &mut Rng, kind: ResourceKind) -> KindData {
     }
 }
 
-fn some_resource(rng: &mut Rng, s: &Session) -> Resource {
+pub fn some_resource(rng: &mut Rng, s: &Session) -> Resource {
     let c = &s.doc().catalog;
     let kind = rng.one(&ResourceKind::ALL);
     let mut r = res(kind, rng.one(&CODES), rng.one(&["m", "pza", "kg", "Jor"]));
@@ -252,7 +252,13 @@ pub struct Origin {
 
 impl Origin {
     pub fn source(&self) -> Source<'_> {
-        Source { name: &self.name, catalog: &self.catalog, has_currency: self.has_currency, rounding: self.rounding }
+        Source {
+            name: &self.name,
+            catalog: &self.catalog,
+            has_currency: self.has_currency,
+            rounding: self.rounding,
+            undated: &neodapus_app::sources::ALL_DATED,
+        }
     }
 
     pub fn id(&self, code: &str) -> ResourceId {

@@ -15,6 +15,7 @@
 pub mod budget_ops;
 pub mod clipboard;
 pub mod command;
+pub mod compare;
 pub mod cost_ops;
 pub mod currency_change;
 pub mod demo;
@@ -38,6 +39,7 @@ pub mod resource_paste;
 pub mod resource_search;
 pub mod resources;
 pub mod search;
+pub mod send;
 pub mod session;
 pub mod sources;
 pub mod suppliers;

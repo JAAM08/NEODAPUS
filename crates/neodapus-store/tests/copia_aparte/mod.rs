@@ -124,6 +124,31 @@ pub struct Asked {
     pub update: bool,
     /// Proveedor elegido en el destino, por su identificador allá.
     pub supplier: Option<u64>,
+    /// La parte del costo que el origen no trae: se conserva o queda en cero.
+    pub keep: bool,
+}
+
+/// Las tres columnas de un precio.
+const PRICE: [&str; 3] = ["cost_national", "cost_foreign", "cost_date"];
+
+/// Lo que debe quedar en cada columna del precio al tomar el de `r` para `x`: lo que trae el
+/// origen y, donde no trae nada, lo de aquí o cero (D‑151).
+fn price_after(r: &Row, x: &Row, keep: bool) -> [Option<String>; 3] {
+    PRICE.map(|c| match (col(r, c), col(x, c)) {
+        (Some(new), _) => Some(new),
+        (None, Some(own)) if c != "cost_date" => Some(if keep { own } else { "0".into() }),
+        _ => None,
+    })
+}
+
+fn is_zero(v: &Option<String>) -> bool {
+    v.as_ref().is_some_and(|v| v.chars().all(|c| c == '0' || c == '.'))
+}
+
+/// Un importe de aquí que se perdería y por el que hay que preguntar.
+pub fn asks(r: &Row, x: &Row) -> bool {
+    let lost = |c| col(r, c).is_none() && col(x, c).is_some() && !is_zero(&col(x, c));
+    col(r, "cost_date").is_some() && (lost("cost_national") || lost("cost_foreign"))
 }
 
 /// De qué clase es el origen y cómo se llama.
@@ -157,7 +182,7 @@ pub fn expected(source: &Dump, target: &Dump, a: &Asked, tied: impl Fn(&str) -> 
             && (!has("cost_foreign") || source.code("extranjera") == target.code("extranjera"));
     let here = target.resource(&a.kind, &a.code);
     if let Some(x) = here.first() {
-        let same = ["cost_national", "cost_foreign", "cost_date"].iter().all(|c| col(x, c) == col(r, c));
+        let same = price_after(r, x, a.keep) == PRICE.map(|c| col(x, c));
         let free = here.len() == 1 && col(x, "percent_base").is_none() && text(x, "status") != "homologado";
         return if a.update && money && priced && free && !same { Expected::Price } else { Expected::Nothing };
     }
@@ -257,11 +282,8 @@ pub fn verify(
                 let (x, o) = (now[0], old[0]);
                 let id = text(x, "id");
                 touched.insert(id.clone());
-                let price = ["cost_national", "cost_foreign", "cost_date"];
-                for c in price {
-                    assert_eq!(col(x, c), col(r, c), "{what}: {c}");
-                }
-                let skip: Vec<&str> = price.into_iter().chain(["updated"]).collect();
+                assert_eq!(PRICE.map(|c| col(x, c)), price_after(r, o, a.keep), "{what}: el precio");
+                let skip: Vec<&str> = PRICE.into_iter().chain(["updated"]).collect();
                 assert_eq!(without(x, &skip), without(o, &skip), "{what}: solo cambia el precio");
                 for t in DATA.into_iter().chain(["resource_value"]) {
                     assert_eq!(after.of(t, &id), before.of(t, &id), "{what}: {t}");
@@ -401,4 +423,129 @@ fn everything_else(
             _ => assert_eq!(a, b, "{what}: cambió la tabla {t}"),
         }
     }
+}
+
+// ---------------------------------------------------------------- comparar
+
+/// Cada dato que se puede pasar por separado, con las columnas en que se guarda. La familia
+/// y los datos del tipo van aparte.
+const PARTS: [(&str, &[&str]); 14] = [
+    ("Precio", &PRICE),
+    ("Clave", &["code", "code_norm"]),
+    ("Clave de usuario", &["user_code"]),
+    ("Descripción", &["description"]),
+    ("Unidad", &["unit", "percent_base"]),
+    ("Subtipo", &["subkind"]),
+    ("Compuesto", &["is_compound"]),
+    ("Fecha del recurso", &["resource_date"]),
+    ("Fórmula nacional", &["formula_national"]),
+    ("Fórmula extranjera", &["formula_foreign"]),
+    ("Índices", &["index1", "index2", "index3", "index4", "index5", "index6"]),
+    ("Peso", &["weight_kg"]),
+    ("Índice INEGI", &["inegi_index"]),
+    ("Especificaciones", &["specs"]),
+];
+
+fn kind_data(d: &Dump, id: &str) -> Vec<Option<Row>> {
+    DATA.iter().map(|t| d.of(t, id).map(|r| without(r, &["resource_id"]))).collect()
+}
+
+/// Los datos en que difieren un recurso del destino y uno del origen, por sus nombres.
+pub fn differences(source: &Dump, target: &Dump, r: &Row, x: &Row) -> BTreeSet<String> {
+    let same = |c: &[&str]| c.iter().all(|c| col(r, c) == col(x, c));
+    let columns = PARTS.iter().filter(|(_, c)| !same(c)).map(|(n, _)| *n);
+    let mut out: BTreeSet<String> = columns.map(str::to_string).collect();
+    if source.family(r) != target.family(x) {
+        out.insert("Familia".into());
+    }
+    if kind_data(source, &text(r, "id")) != kind_data(target, &text(x, "id")) {
+        out.insert("Datos del tipo".into());
+    }
+    out
+}
+
+/// Recursos del destino ligados a esa biblioteca, con el de allá si todavía está.
+pub fn linked<'a>(source: &'a Dump, target: &'a Dump) -> Vec<(&'a Row, Option<&'a Row>)> {
+    let uid = source.meta("file_uid");
+    let mine = target.table("resource_origin").iter().filter(|o| Some(text(o, "library_file_uid")) == uid);
+    let find = |d: &'a Dump, c: &str, v: &str| d.table("resource").iter().find(|r| text(r, c) == v);
+    let mut out: Vec<_> = mine
+        .map(|o| (find(target, "id", &text(o, "resource_id")).unwrap(), find(source, "uid", &text(o, "origin_uid"))))
+        .filter(|(x, _)| text(x, "status") != "homologado")
+        .collect();
+    out.sort_by_key(|(x, _)| text(x, "id").parse::<u64>().unwrap());
+    out
+}
+
+/// Lo que se pide para un recurso que ya está en el destino.
+pub struct Update {
+    /// Su número en el destino y en el origen.
+    pub id: String,
+    pub from: String,
+    /// Nombres de los datos que se pasan.
+    pub data: BTreeSet<String>,
+    pub keep: bool,
+}
+
+/// Compara el destino antes y después de pasar esos datos a esos recursos: cambió eso y nada
+/// más.
+pub fn verify_update(source: &Dump, before: &Dump, after: &Dump, asked: &[Update], from: &From, what: &str) {
+    let row = |d: &Dump, id: &str| d.table("resource").iter().find(|r| text(r, "id") == id).cloned().unwrap();
+    let mut touched = BTreeSet::new();
+    let mut families = BTreeSet::new();
+    for Update { id, from: sid, data, keep } in asked {
+        let (r, old, x) = (row(source, sid), row(before, id), row(after, id));
+        let what = format!("{what}, «{}»", text(&old, "code"));
+        touched.insert(id.clone());
+        let mut skip = vec!["updated", "family_id"];
+        let priced = data.contains("Precio") && col(&r, "cost_date").is_some();
+        for (name, columns) in PARTS {
+            skip.extend(columns);
+            if name == "Precio" && priced {
+                assert_eq!(PRICE.map(|c| col(&x, c)), price_after(&r, &old, *keep), "{what}: el precio");
+                continue;
+            }
+            for c in columns {
+                let wanted = if data.contains(name) { &r } else { &old };
+                assert_eq!(col(&x, c), col(wanted, c), "{what}: {c}");
+            }
+        }
+        assert_eq!(without(&x, &skip), without(&old, &skip), "{what}: lo que no se elige");
+        if data.contains("Familia") {
+            assert_eq!(after.family(&x), source.family(&r), "{what}: la familia");
+            if let Some((f, sub)) = source.family(&r) {
+                families.insert((f.clone(), None));
+                families.insert((f, sub));
+            }
+        } else {
+            assert_eq!(col(&x, "family_id"), col(&old, "family_id"), "{what}: la familia no se eligió");
+        }
+        let wanted = if data.contains("Datos del tipo") { kind_data(source, sid) } else { kind_data(before, id) };
+        assert_eq!(kind_data(after, id), wanted, "{what}: los datos del tipo");
+        assert_eq!(after.of("resource_value", id), before.of("resource_value", id), "{what}");
+        // La liga cambia solo si se tomó el precio: dice con cuál se comparará.
+        let price = data.contains("Precio") && PRICE.iter().any(|c| col(&x, c) != col(&old, c));
+        let (was, is) = (before.of("resource_origin", id), after.of("resource_origin", id));
+        match from {
+            From::Library(name) if price && was.is_some_and(|o| col(o, "origin_uid") == col(&r, "uid")) => {
+                check_link(source, &r, is.expect("sigue ligado"), name, &what);
+            }
+            _ => assert_eq!(is, was, "{what}: la liga"),
+        }
+        let (had, has) = (records(before, id), records(after, id));
+        assert_eq!(&has[..had.len()], &had[..], "{what}: el historial no se reescribe");
+        if price {
+            let (origin, note) = match from {
+                From::Library(n) => ("biblioteca", format!("Precio de la biblioteca «{n}»")),
+                From::Project(n) => ("captura", format!("Precio de la obra «{n}»")),
+            };
+            assert_eq!(has.len(), had.len() + 1, "{what}: un registro más");
+            if col(&r, "cost_date").is_some() {
+                check_record(after, &x, has[had.len()], Some(&old), origin, &note, &what);
+            }
+        } else {
+            assert_eq!(has.len(), had.len(), "{what}: sin precio nuevo no hay registro");
+        }
+    }
+    everything_else(before, after, &touched, &families, what);
 }

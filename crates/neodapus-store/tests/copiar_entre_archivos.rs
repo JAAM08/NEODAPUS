@@ -9,7 +9,7 @@ mod copia_datos;
 use copia_aparte::{Asked, Dump, Expected, From, expected, verify};
 use copia_datos::*;
 use neodapus_app::command::Command;
-use neodapus_app::transfer::{self, Notice, Outcome, Pick, PreviewRow};
+use neodapus_app::transfer::{self, MissingPart, Notice, Outcome, Pick, PreviewRow};
 use neodapus_app::{ProjectStore, Session};
 use neodapus_domain::ResourceKind as K;
 use neodapus_domain::*;
@@ -25,7 +25,13 @@ fn from_of(o: &Origin) -> From {
 
 fn asked(o: &Origin, p: &Pick) -> Asked {
     let r = o.catalog.resources.get(p.id).unwrap();
-    Asked { kind: r.kind.key().into(), code: r.code.clone(), update: p.update_price, supplier: p.supplier }
+    Asked {
+        kind: r.kind.key().into(),
+        code: r.code.clone(),
+        update: p.update_price,
+        supplier: p.supplier,
+        keep: p.missing == Some(MissingPart::Keep),
+    }
 }
 
 fn command(s: &Session, o: &Origin, picks: &[Pick], accepted: bool) -> Option<Command> {
@@ -593,6 +599,7 @@ fn random_files_match_the_second_calculation() {
                 let wanted = takes_supplier(r.kind) && !suppliers.is_empty() && rng.maybe(2);
                 picks.push(Pick {
                     update_price: !rng.maybe(3),
+                    missing: Some(if rng.maybe(2) { MissingPart::Keep } else { MissingPart::Zero }),
                     supplier: wanted.then(|| rng.one(&suppliers)),
                     ..Pick::new(0, r.id)
                 });
@@ -654,9 +661,15 @@ fn undoing_before_saving_leaves_no_trace() {
         let o = as_project(&mut a, &d.path().join("o.neodapus"));
         let mut b = some_project(&mut rng, "Destino");
         fill(&mut rng, &mut b, 6);
+        let missing = Some(if rng.maybe(2) { MissingPart::Keep } else { MissingPart::Zero });
         b.save_as(&SqliteStore, &d.path().join("d.neodapus")).unwrap();
-        let picks: Vec<Pick> =
-            o.catalog.resources.all().iter().map(|r| Pick { update_price: true, ..Pick::new(0, r.id) }).collect();
+        let picks: Vec<Pick> = o
+            .catalog
+            .resources
+            .all()
+            .iter()
+            .map(|r| Pick { update_price: true, missing, ..Pick::new(0, r.id) })
+            .collect();
         let before = content(b.doc());
         let Some(cmd) = command(&b, &o, &picks, true) else { continue };
         b.execute(cmd).unwrap();
@@ -699,4 +712,69 @@ fn two_hundred_copies_leave_two_hundred_links() {
     let b = Session::open(&SqliteStore, b.path().unwrap()).unwrap();
     assert_eq!(Dump::read(b.path().unwrap()), saved);
     assert!(b.costs() == &totals && b.notices().is_empty(), "abre y calcula igual sin la biblioteca");
+}
+
+/// Decisión de Antonio (D‑151): si aquí hay costo en una moneda y el origen no lo trae, se
+/// pregunta si se queda o queda en cero; sin respuesta no cambia nada, y nada se convierte.
+#[test]
+fn a_part_the_other_file_lacks_is_asked_for() {
+    let d = dir();
+    let both = |n, f, on| Resource { price: Some(price(n, f, on)), ..res(K::Material, "X", "m") };
+    for (own, other, kept, zero) in [
+        ((Some(dec!(100)), Some(dec!(5))), (Some(dec!(90)), None), (dec!(90), dec!(5)), (dec!(90), dec!(0))),
+        ((Some(dec!(100)), Some(dec!(5))), (None, Some(dec!(4))), (dec!(100), dec!(4)), (dec!(0), dec!(4))),
+    ] {
+        let mut a = project("A", "MXN", ("MXN", dec!(1)), Some(("USD", dec!(0.05))));
+        add(&mut a, both(other.0, other.1, 20));
+        let o = as_project(&mut a, &d.path().join("a.neodapus"));
+        std::fs::remove_file(d.path().join("B.neodapus")).ok();
+        let mut b = obra(&d, "B");
+        let id = add(&mut b, both(own.0, own.1, 10));
+        let pick = Pick { update_price: true, ..o.pick("X") };
+        let row = &preview(&b, &o, &[pick])[0];
+        let lost = row.lost.clone().expect("hay que preguntar");
+        assert_eq!(lost.code, if other.1.is_none() { "USD" } else { "MXN" });
+        assert!(row.needs_answer());
+        // Sin marcar «actualizar» no hay nada que preguntar.
+        assert!(!preview(&b, &o, &[o.pick("X")])[0].needs_answer());
+        let before = b.doc().clone();
+        let e = b.execute(command(&b, &o, &[pick], true).unwrap()).unwrap_err().to_string();
+        assert!(e.contains("falta elegir"), "{e}");
+        assert_eq!(*b.doc(), before, "sin respuesta no cambia nada");
+        for (answer, (n, f)) in [(MissingPart::Keep, kept), (MissingPart::Zero, zero)] {
+            let picks = [Pick { missing: Some(answer), ..pick }];
+            copy_and_check(&mut b, &o, &picks, &format!("{answer:?}"));
+            let r = b.doc().catalog.resources.get(id).unwrap();
+            assert_eq!(r.price, Some(price(Some(n), Some(f), 20)), "{answer:?}");
+            b.undo().unwrap();
+            assert_eq!(b.doc().catalog.resources.get(id).unwrap().price, Some(price(own.0, own.1, 10)));
+        }
+    }
+}
+
+/// Solo se pregunta cuando algo se perdería: ni con un cero, ni si las dos partes vienen, ni
+/// si aquí no la había.
+#[test]
+fn nothing_is_asked_when_nothing_is_lost() {
+    let d = dir();
+    let both = |n, f| Resource { price: Some(price(n, f, 10)), ..res(K::Material, "X", "m") };
+    for (own, other, left) in [
+        ((Some(dec!(100)), None), (Some(dec!(90)), None), (Some(dec!(90)), None)),
+        ((Some(dec!(100)), Some(dec!(0))), (Some(dec!(90)), None), (Some(dec!(90)), Some(dec!(0)))),
+        ((Some(dec!(100)), Some(dec!(5))), (Some(dec!(90)), Some(dec!(4))), (Some(dec!(90)), Some(dec!(4)))),
+        ((Some(dec!(100)), None), (Some(dec!(90)), Some(dec!(4))), (Some(dec!(90)), Some(dec!(4)))),
+    ] {
+        let mut a = project("A", "MXN", ("MXN", dec!(1)), Some(("USD", dec!(0.05))));
+        add(&mut a, both(other.0, other.1));
+        let o = as_project(&mut a, &d.path().join("a.neodapus"));
+        std::fs::remove_file(d.path().join("B.neodapus")).ok();
+        let mut b = obra(&d, "B");
+        let id = add(&mut b, both(own.0, own.1));
+        let pick = Pick { update_price: true, ..o.pick("X") };
+        assert!(preview(&b, &o, &[pick])[0].lost.is_none(), "{own:?} {other:?}");
+        copy_and_check(&mut b, &o, &[pick], "sin preguntar");
+        assert_eq!(b.doc().catalog.resources.get(id).unwrap().price, Some(price(left.0, left.1, 10)));
+        // Ya tiene ese precio, aunque uno diga cero y el otro nada.
+        assert!(command(&b, &o, &[pick], true).is_none());
+    }
 }

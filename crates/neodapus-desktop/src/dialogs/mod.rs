@@ -7,6 +7,7 @@ pub mod lists;
 mod open;
 mod project;
 pub mod resource;
+pub mod resource_compare;
 pub mod resource_copy;
 pub mod resource_paste;
 pub mod resource_search;
@@ -70,6 +71,8 @@ pub struct Dialogs {
     pub search: Option<resource_search::ResourceSearchDraft>,
     /// Vista previa de una copia entre archivos.
     pub copy: Option<resource_copy::CopyDraft>,
+    /// Comparación con una biblioteca, para actualizar la obra o para enviarle.
+    pub compare: Option<resource_compare::CompareDraft>,
     pub paste: Option<resource_paste::PasteDraft>,
     pub about: bool,
     pub shortcuts: bool,
@@ -95,6 +98,7 @@ impl Dialogs {
             || self.lists.is_open()
             || self.search.is_some()
             || self.copy.is_some()
+            || self.compare.is_some()
             || self.paste.is_some()
     }
     pub fn take_open(&mut self) -> Option<OpenRequest> {
@@ -159,6 +163,7 @@ pub fn show(app: &mut NeoApp, ctx: &egui::Context) {
     lists::show(app, ctx);
     resource_search::show(app, ctx);
     resource_copy::show(app, ctx);
+    resource_compare::show(app, ctx);
     library::show(app, ctx);
     resource_paste::show(app, ctx);
     crate::views::families::dialogs(app, ctx);

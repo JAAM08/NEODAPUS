@@ -51,6 +51,9 @@ pub struct Source<'a> {
     pub has_currency: bool,
     /// Con qué se redondean sus costos para mostrarlos.
     pub rounding: RoundingStrategy,
+    /// Los que tienen un costo sin fecha: la que trae el catálogo es la del día en que se
+    /// leyó, ver [`crate::sources::SourceFile::undated`].
+    pub undated: &'a BTreeSet<ResourceId>,
 }
 
 /// Códigos de las monedas de un archivo.
@@ -72,6 +75,65 @@ impl Codes {
     }
 }
 
+/// Qué hacer con la parte del costo que aquí tiene importe y el otro archivo no trae. Lo
+/// elige el usuario cada vez, sin nada marcado (D‑151).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum MissingPart {
+    /// Se queda como está y se suma al costo nuevo.
+    Keep,
+    /// Queda en cero.
+    Zero,
+}
+
+/// La parte del costo de aquí que el otro archivo no trae.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Lost {
+    pub part: CostPart,
+    pub amount: Money,
+    /// Código de su moneda.
+    pub code: String,
+}
+
+/// `None` si tomar ese precio no quita ningún importe. Uno en cero no cuenta.
+pub fn lost(own: Option<CapturedPrice>, other: Option<CapturedPrice>, codes: &Codes) -> Option<Lost> {
+    let (own, other) = (own?, other?);
+    let one = |part, mine: Option<Money>, theirs: Option<Money>, code: Option<&String>| {
+        let amount = mine.filter(|m| !m.is_zero() && theirs.is_none())?;
+        Some(Lost { part, amount, code: code.cloned().unwrap_or_default() })
+    };
+    one(CostPart::Foreign, own.foreign, other.foreign, codes.foreign.as_ref())
+        .or_else(|| one(CostPart::National, own.national, other.national, Some(&codes.national)))
+}
+
+/// El precio que queda al tomar el del otro archivo. No convierte nada. Un cero de aquí que
+/// allá está vacío sigue en cero.
+pub fn joined(own: Option<CapturedPrice>, other: CapturedPrice, answer: Option<MissingPart>) -> CapturedPrice {
+    let Some(own) = own else { return other };
+    let part = |mine: Option<Money>, theirs: Option<Money>| {
+        theirs.or_else(|| mine.map(|m| if answer == Some(MissingPart::Keep) { m } else { Money::ZERO }))
+    };
+    CapturedPrice {
+        national: part(own.national, other.national),
+        foreign: part(own.foreign, other.foreign),
+        date: other.date,
+    }
+}
+
+/// Por qué no hay nada que tomar de ese precio. Un cero escrito aquí no es lo mismo que no
+/// tener esa parte: se queda en cero y se dice.
+pub(crate) fn nothing_to_take(own: Option<CapturedPrice>, other: CapturedPrice, codes: &Codes) -> Option<String> {
+    if own == Some(other) {
+        return Some("ya tiene ese mismo precio".into());
+    }
+    let same = own == Some(joined(own, other, None)) && lost(own, Some(other), codes).is_none();
+    let foreign = codes.foreign.as_deref().unwrap_or_default();
+    let code = if other.foreign.is_none() { foreign } else { &codes.national };
+    same.then(|| format!("el otro no trae costo en {code} y el que hay ya es cero: nada cambiaría"))
+}
+
+pub(crate) const UNANSWERED: &str =
+    "falta elegir si la parte del costo que el otro archivo no trae se queda o queda en cero";
+
 /// Un recurso elegido y qué hacer con él.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Pick {
@@ -84,11 +146,13 @@ pub struct Pick {
     pub update_price: bool,
     /// Proveedor del destino. `None` = queda sin proveedor.
     pub supplier: Option<u64>,
+    /// Lo contestado sobre la parte del costo que el otro no trae, si se preguntó.
+    pub missing: Option<MissingPart>,
 }
 
 impl Pick {
     pub fn new(source: usize, id: ResourceId) -> Self {
-        Self { source, id, include: true, update_price: false, supplier: None }
+        Self { source, id, include: true, update_price: false, supplier: None, missing: None }
     }
 }
 
@@ -134,6 +198,8 @@ pub enum Notice {
     ZeroPrice,
     /// El precio de origen es más viejo que el que ya se tiene.
     OlderPrice { there: NaiveDate, here: NaiveDate },
+    /// Su archivo no dice de cuándo es el precio: queda con la fecha del día (D‑054).
+    UndatedPrice,
 }
 
 impl Notice {
@@ -153,8 +219,7 @@ impl fmt::Display for Notice {
         match self {
             Self::FixedAmount { formula, from, to } => write!(
                 f,
-                "su fórmula «{formula}» tiene un importe fijo pensado en {from} y aquí se leerá en {to}: el costo puede \
-                 cambiar"
+                "su fórmula «{formula}» tiene un importe fijo pensado en {from} y se leerá en {to}: el costo puede cambiar"
             ),
             Self::FinalCost { from, from_code, to, to_code } => {
                 write!(f, "el costo final pasa de {} a {}", cost(from, from_code), cost(to, to_code))
@@ -179,6 +244,9 @@ impl fmt::Display for Notice {
             Self::OlderPrice { there, here } => {
                 write!(f, "el precio de origen es más viejo: {} contra {}", date(there), date(here))
             }
+            Self::UndatedPrice => {
+                f.write_str("su archivo no dice de cuándo es el precio: quedaría con la fecha de hoy")
+            }
         }
     }
 }
@@ -195,6 +263,10 @@ pub struct PreviewRow {
     pub supplier: Option<String>,
     pub price: Option<CapturedPrice>,
     pub outcome: Outcome,
+    /// La parte del costo que ya existe aquí y en el origen no viene: hay que elegir.
+    pub lost: Option<Lost>,
+    /// Con lo elegido, el precio quedaría como está.
+    unchanged: bool,
     pub notices: Vec<Notice>,
 }
 
@@ -204,9 +276,16 @@ impl PreviewRow {
         self.pick.include
             && match &self.outcome {
                 Outcome::Copy => true,
-                Outcome::Exists { cannot_update, .. } => self.pick.update_price && cannot_update.is_none(),
+                Outcome::Exists { cannot_update, .. } => {
+                    self.pick.update_price && cannot_update.is_none() && !self.unchanged
+                }
                 Outcome::Refused(_) => false,
             }
+    }
+
+    /// `true` si falta elegir qué pasa con la parte que el origen no trae.
+    pub fn needs_answer(&self) -> bool {
+        self.acts() && self.lost.is_some() && self.pick.missing.is_none()
     }
 
     /// `true` si hay que aceptar algo para copiarlo.
@@ -347,7 +426,7 @@ pub fn currency_refusal(
 
 /// Fórmulas particulares que llegarían a decir otra cosa porque la moneda de la obra es
 /// otra (D‑150).
-fn fixed_amounts<'a>(r: &'a Resource, source: &Codes, target: &Codes) -> Vec<&'a str> {
+pub(crate) fn fixed_amounts<'a>(r: &'a Resource, source: &Codes, target: &Codes) -> Vec<&'a str> {
     if source.project == target.project {
         return Vec::new();
     }
@@ -362,7 +441,7 @@ fn final_cost(catalog: &Catalog, r: &Resource, rounding: RoundingStrategy) -> Op
 }
 
 /// Las familias que habría que crear para `family`, como se verían.
-fn new_family(catalog: &Catalog, family: Option<&(String, Option<String>)>) -> Option<String> {
+pub(crate) fn new_family(catalog: &Catalog, family: Option<&(String, Option<String>)>) -> Option<String> {
     let (name, sub) = family?;
     let missing = crate::families::missing_names(catalog, name, sub.as_deref().unwrap_or(""));
     (!missing.is_empty()).then(|| match sub {
@@ -403,11 +482,14 @@ fn row(target: &ProjectDocument, source: &Source<'_>, r: &Resource, pick: Pick) 
     }
     let money = currency_refusal(source.name, carried.codes.as_ref(), &codes, r.price.as_ref());
     let same = here.resources.with_code(r.kind, &r.code);
+    let (mut missing, mut unchanged) = (None, false);
     let outcome = if let (Some(first), true) = (same.first(), refused.is_empty()) {
         let id = here.resources.find_code(r.kind, &r.code).unwrap_or(*first);
         let x = here.resources.get(id).expect("está en el catálogo");
-        compare(x, r, &mut notices);
-        Outcome::Exists { id, cannot_update: cannot_update(x, r, same.len(), money) }
+        compare(x, source, r, &mut notices);
+        missing = lost(x.price, r.price, &codes);
+        unchanged = missing.is_some() && x.price == r.price.map(|p| joined(x.price, p, pick.missing));
+        Outcome::Exists { id, cannot_update: cannot_update(x, r, same.len(), money, &codes) }
     } else {
         refused.extend(money);
         let candidate = Resource { supplier: pick.supplier, ..(*carried.resource).clone() };
@@ -437,34 +519,38 @@ fn row(target: &ProjectDocument, source: &Source<'_>, r: &Resource, pick: Pick) 
         supplier: r.supplier.and_then(|s| source.catalog.suppliers.get(s)).map(|s| s.name.clone()),
         price: r.price,
         outcome,
+        lost: missing,
+        unchanged,
         notices,
     }
 }
 
 /// Lo que hay que saber del que ya existe (`x`) frente al de origen (`r`).
-fn compare(x: &Resource, r: &Resource, notices: &mut Vec<Notice>) {
+fn compare(x: &Resource, source: &Source<'_>, r: &Resource, notices: &mut Vec<Notice>) {
     if x.status == ResourceStatus::Inactive {
         notices.push(Notice::ExistingInactive);
     }
     if !same_unit(&x.unit, &r.unit) {
         notices.push(Notice::OtherUnit { here: x.unit.clone(), there: r.unit.clone() });
     }
-    price_notices(x.price.as_ref(), r.price.as_ref(), notices);
+    price_notices(x, source, r, notices);
 }
 
-/// Precio en cero o más viejo que el que ya se tiene: solo se avisa (D‑150).
-pub fn price_notices(here: Option<&CapturedPrice>, there: Option<&CapturedPrice>, notices: &mut Vec<Notice>) {
-    let Some(there) = there else { return };
+/// Lo que conviene saber antes de tomar el precio de `r` para `x`: solo se avisa (D‑150).
+pub fn price_notices(x: &Resource, source: &Source<'_>, r: &Resource, notices: &mut Vec<Notice>) {
+    let (here, Some(there)) = (x.price, r.price) else { return };
     if [there.national, there.foreign].into_iter().flatten().all(|m| m.is_zero()) {
         notices.push(Notice::ZeroPrice);
     }
-    if let Some(here) = here.filter(|h| there.date < h.date) {
+    if source.undated.contains(&r.id) {
+        notices.push(Notice::UndatedPrice);
+    } else if let Some(here) = here.filter(|h| there.date < h.date) {
         notices.push(Notice::OlderPrice { there: there.date, here: here.date });
     }
 }
 
 /// Por qué no se puede poner el precio de `r` en el que ya existe.
-fn cannot_update(x: &Resource, r: &Resource, same: usize, money: Option<String>) -> Option<String> {
+fn cannot_update(x: &Resource, r: &Resource, same: usize, money: Option<String>, codes: &Codes) -> Option<String> {
     if same > 1 {
         return Some(format!("aquí hay {same} con esa clave: actualice a mano el que corresponda"));
     }
@@ -478,7 +564,7 @@ fn cannot_update(x: &Resource, r: &Resource, same: usize, money: Option<String>)
     if money.is_some() {
         return money;
     }
-    (x.price == Some(price)).then(|| "ya tiene ese mismo precio".into())
+    nothing_to_take(x.price, price, codes)
 }
 
 fn copy_notices(
@@ -497,6 +583,9 @@ fn copy_notices(
             from: theirs.project.clone(),
             to: codes.project.clone(),
         });
+    }
+    if source.undated.contains(&r.id) {
+        notices.push(Notice::UndatedPrice);
     }
     let from = final_cost(source.catalog, r, source.rounding);
     let to = final_cost(here, &carried.resource, target.info.rounding.strategy);
@@ -545,7 +634,8 @@ pub enum ImportAction {
     /// Alta, con ese proveedor del destino si se eligió uno.
     Create { supplier: Option<u64> },
     /// Precio nuevo para el que ya existe. `expected` es como se vio al confirmar.
-    SetPrice { expected: Box<Resource> },
+    /// `missing`: lo contestado sobre la parte del costo que el otro no trae.
+    SetPrice { expected: Box<Resource>, missing: Option<MissingPart> },
 }
 
 /// Copia confirmada: entra toda o no entra nada (RN‑71).
@@ -593,12 +683,12 @@ pub fn command(
             let action = match &row.outcome {
                 Outcome::Exists { id, .. } => {
                     let x = target.catalog.resources.get(*id).expect("está en el catálogo");
-                    ImportAction::SetPrice { expected: Box::new(x.clone()) }
+                    ImportAction::SetPrice { expected: Box::new(x.clone()), missing: row.pick.missing }
                 }
                 _ => ImportAction::Create { supplier: row.pick.supplier.filter(|_| takes_supplier(r.kind)) },
             };
             let mut link = link(source.name, r, at).filter(|_| links);
-            if let ImportAction::SetPrice { expected } = &action {
+            if let ImportAction::SetPrice { expected, .. } = &action {
                 // Actualizar el precio de uno que ya estaba no lo vuelve copia de la
                 // biblioteca; si ya era de ese mismo recurso, la liga se renueva.
                 link = link.filter(|new| expected.origin.as_ref().is_some_and(|old| same_link(old, new)));
@@ -616,10 +706,21 @@ pub fn same_link(a: &ResourceOrigin, b: &ResourceOrigin) -> bool {
 
 /// Aplica la copia. Si algo falla, el catálogo queda igual, contadores incluidos.
 pub(crate) fn apply(doc: &mut ProjectDocument, import: Import) -> Result<(Command, Effect), AppError> {
-    let before = doc.catalog.clone();
     let label = import.label();
-    match apply_all(doc, import) {
-        Ok((mut commands, resources)) => {
+    whole(doc, label, |doc, inverses| apply_all(doc, import, inverses))
+}
+
+/// Todo o nada: `change` deja en su lista cómo regresar cada paso y contesta los recursos
+/// que tocó.
+pub(crate) fn whole(
+    doc: &mut ProjectDocument,
+    label: String,
+    change: impl FnOnce(&mut ProjectDocument, &mut Vec<Command>) -> Result<Vec<ResourceId>, AppError>,
+) -> Result<(Command, Effect), AppError> {
+    let before = doc.catalog.clone();
+    let mut commands = Vec::new();
+    match change(doc, &mut commands) {
+        Ok(resources) => {
             commands.reverse();
             Ok((Command::Batch { label, commands }, Effect { resources, ..Effect::default() }))
         }
@@ -630,10 +731,14 @@ pub(crate) fn apply(doc: &mut ProjectDocument, import: Import) -> Result<(Comman
     }
 }
 
-fn apply_all(doc: &mut ProjectDocument, import: Import) -> Result<(Vec<Command>, Vec<ResourceId>), AppError> {
+fn apply_all(
+    doc: &mut ProjectDocument,
+    import: Import,
+    inverses: &mut Vec<Command>,
+) -> Result<Vec<ResourceId>, AppError> {
     let Import { items, fixed_amounts_accepted, at } = import;
     let costing = costing(doc.info.rounding.strategy);
-    let (mut inverses, mut resources) = (Vec::new(), Vec::new());
+    let mut resources = Vec::new();
     for ImportItem { carried, link, action } in items {
         let codes = Codes::of(&doc.catalog.currencies);
         let Carried { from, codes: theirs, resource, family } = carried;
@@ -655,7 +760,7 @@ fn apply_all(doc: &mut ProjectDocument, import: Import) -> Result<(Vec<Command>,
                 {
                     return fail("el proveedor elegido ya no está activo; vuelva a elegirlo".into());
                 }
-                let family = family.map(|f| ensure_family(doc, &f, &mut inverses)).transpose()?;
+                let family = family.map(|f| ensure_family(doc, &f, inverses)).transpose()?;
                 let r = Resource { family, supplier, origin: link, ..*resource };
                 if let Some(p) = crate::resources::formula_problems(&doc.catalog, &r).into_iter().next() {
                     return Err(AppError::Invalid(format!("«{}»: {p}", r.code)));
@@ -669,14 +774,17 @@ fn apply_all(doc: &mut ProjectDocument, import: Import) -> Result<(Vec<Command>,
                 inverses.push(Command::ReturnResource(Box::new(state)));
                 resources.push(id);
             }
-            ImportAction::SetPrice { expected } => {
+            ImportAction::SetPrice { expected, missing } => {
                 let id = expected.id;
                 if doc.catalog.resources.get(id) != Some(&*expected) {
                     return fail("cambió mientras se veía la comparación; revísela otra vez".into());
                 }
                 let Some(price) = resource.price else { return fail("el de origen no tiene precio".into()) };
+                if lost(expected.price, Some(price), &codes).is_some() && missing.is_none() {
+                    return fail(UNANSWERED.into());
+                }
                 let origin = link.or_else(|| expected.origin.clone());
-                let r = Resource { price: Some(price), ..*expected };
+                let r = Resource { price: Some(joined(expected.price, price, missing)), ..*expected };
                 let note = format!("Precio de {from}");
                 let change = match from {
                     SourceName::Library { .. } => PriceChange::Library,
@@ -690,11 +798,11 @@ fn apply_all(doc: &mut ProjectDocument, import: Import) -> Result<(Vec<Command>,
             }
         }
     }
-    Ok((inverses, resources))
+    Ok(resources)
 }
 
 /// La familia con ese nombre, o la que se crea si no hay (RN‑33).
-fn ensure_family(
+pub(crate) fn ensure_family(
     doc: &mut ProjectDocument,
     (name, sub): &(String, Option<String>),
     inverses: &mut Vec<Command>,

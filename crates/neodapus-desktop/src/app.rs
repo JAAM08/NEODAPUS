@@ -13,6 +13,7 @@ use neodapus_store::{SqliteLibraryStore, SqliteStore};
 
 use crate::actions::Action;
 use crate::dialogs::Dialogs;
+use crate::dialogs::resource_compare::Way;
 use crate::drafts::DraftScope;
 use crate::screenshot::ScreenshotScript;
 use crate::state::{ContextTab, ListPlace, Prefs, ResourceListState, ViewStates};
@@ -61,6 +62,8 @@ pub struct NeoApp {
     pub copied: Option<neodapus_app::resource_paste::Copied>,
     /// Archivos leídos para buscar en ellos y copiar de ellos.
     pub books: crate::books::Books,
+    /// Altas de la obra que falta proponer a la biblioteca activa.
+    pub proposed: std::collections::BTreeSet<ResourceId>,
     /// Dónde se buscó la última vez.
     pub search_in: crate::dialogs::resource_search::Where,
 }
@@ -123,6 +126,7 @@ impl NeoApp {
             focused_view: None,
             injected: Default::default(),
             books: Default::default(),
+            proposed: Default::default(),
             search_in: Default::default(),
         };
         app.log.info(format!("{APP_DISPLAY_NAME} {DEVELOPMENT_STAGE} iniciado."));
@@ -201,7 +205,11 @@ impl NeoApp {
     /// Como [`Self::execute`], pero quien llama muestra el error.
     pub fn try_execute(&mut self, cmd: Command) -> Result<Effect, AppError> {
         let session = self.session.as_mut().ok_or_else(|| AppError::Invalid("no hay una obra abierta".into()))?;
+        let next = session.doc().catalog.resources.next_id();
         let effect = session.execute(cmd)?;
+        if self.prefs.propose_new && !session.is_library() {
+            self.proposed.extend(effect.resources.iter().filter(|id| id.0 >= next));
+        }
         self.after_change(&effect);
         Ok(effect)
     }
@@ -399,6 +407,8 @@ impl NeoApp {
         // Una búsqueda o una copia son del archivo que estaba abierto.
         self.dialogs.search = None;
         self.dialogs.copy = None;
+        self.dialogs.compare = None;
+        self.proposed.clear();
         self.close_project_views();
         if let Some(p) = path.filter(|_| !library) {
             self.prefs.push_recent(p.to_path_buf());
@@ -868,6 +878,14 @@ impl NeoApp {
                     _ => None,
                 };
                 self.open_search(ctx, kind, crate::dialogs::resource_search::Target::Catalog);
+            }
+            Action::CompareWithLibrary { selected } => {
+                let ids = selected.then(|| self.selected_resources());
+                self.open_compare(ctx, Way::Update, ids);
+            }
+            Action::SendToLibrary => {
+                let ids = self.selected_resources();
+                self.open_compare(ctx, Way::Send, Some(ids));
             }
             Action::InsertGroup | Action::InsertConcept => {
                 self.open_view(ViewId::BudgetSheet);
@@ -1492,6 +1510,7 @@ impl eframe::App for NeoApp {
         }
 
         self.books.poll();
+        self.propose_new(&ctx);
         self.views.list_area = None;
         self.focused_view = self.active_view();
         self.handle_shortcuts(&ctx);

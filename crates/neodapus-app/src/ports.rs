@@ -1,10 +1,11 @@
 //! Puertos hacia la infraestructura. La capa de servicios define el contrato;
 //! los adaptadores (como `neodapus-store`) lo implementan.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use neodapus_domain::{
-    Budget, Catalog, CostFormulaSet, CurrencySet, LibraryInfo, ProjectInfo, SheetSettings, VersionList,
+    Budget, Catalog, CostFormulaSet, CurrencySet, LibraryInfo, ProjectInfo, ResourceId, SheetSettings, VersionList,
 };
 use rust_decimal::Decimal;
 
@@ -83,12 +84,21 @@ pub enum Opening {
 pub struct Peek {
     doc: ProjectDocument,
     has_currency: bool,
+    undated: BTreeSet<ResourceId>,
 }
 
 impl Peek {
     /// `has_currency` es `false` si las monedas de `doc` no son de la obra.
     pub fn new(doc: ProjectDocument, has_currency: bool) -> Self {
-        Self { doc, has_currency }
+        Self { doc, has_currency, undated: BTreeSet::new() }
+    }
+    /// Los que en su archivo tienen un costo sin fecha: la que trae `doc` es la del día en
+    /// que se leyó (D‑054), no un dato de la obra.
+    pub fn with_undated(self, undated: BTreeSet<ResourceId>) -> Self {
+        Self { undated, ..self }
+    }
+    pub fn undated(&self) -> &BTreeSet<ResourceId> {
+        &self.undated
     }
     pub fn info(&self) -> &ProjectInfo {
         &self.doc.info

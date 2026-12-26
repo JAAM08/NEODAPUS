@@ -49,6 +49,10 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
             app.views.reference.forget();
         }
     });
+    let r =
+        ui.checkbox(&mut app.prefs.propose_new, "Proponer enviar a la biblioteca activa cada recurso nuevo de la obra");
+    mark(ui.ctx(), "bibliotecas.proponer", r.rect);
+    r.on_hover_text("Al dar de alta un recurso se abre la ventana para enviarlo. Nada se envía sin confirmar");
     ui.separator();
     if app.prefs.libraries.entries().is_empty() {
         ui.label(RichText::new("No hay bibliotecas registradas en este equipo.").color(pal.text_muted));

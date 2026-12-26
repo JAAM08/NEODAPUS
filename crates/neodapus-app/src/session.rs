@@ -417,6 +417,9 @@ fn check_library_command(cmd: &Command, doc: &ProjectDocument) -> Result<(), App
             no("los recursos de una biblioteca no llevan liga de origen")
         }
         Command::ImportResources(i) if i.has_links() => no("los recursos de una biblioteca no llevan liga de origen"),
+        Command::UpdateResources(u) if u.items.iter().any(|i| i.link.is_some()) => {
+            no("los recursos de una biblioteca no llevan liga de origen")
+        }
         Command::SetField { .. }
         | Command::Insert { .. }
         | Command::InsertTree { .. }
@@ -471,7 +474,8 @@ fn check_library_command(cmd: &Command, doc: &ProjectDocument) -> Result<(), App
         | Command::ReturnQuote(_)
         | Command::ApplyQuotes { .. }
         | Command::ReturnResource(_)
-        | Command::ImportResources(_) => Ok(()),
+        | Command::ImportResources(_)
+        | Command::UpdateResources(_) => Ok(()),
     }
 }
 

@@ -536,9 +536,9 @@ fn library(app: &mut NeoApp, ctx: &egui::Context, first: bool) -> Library {
     if own.is_some_and(|o| neodapus_app::libraries::same_file(o, &e.path)) {
         return Library::None;
     }
-    let (path, name) = (e.path.clone(), e.name.clone());
+    let (path, name, uid) = (e.path.clone(), e.name.clone(), e.file_uid.clone());
     if first {
-        app.books.ask(ctx, &path);
+        app.books.ask_library(ctx, &path, &uid);
     }
     match (app.books.get(&path), app.books.problem(&path)) {
         (Some(b), _) => Library::Ready(b.clone()),

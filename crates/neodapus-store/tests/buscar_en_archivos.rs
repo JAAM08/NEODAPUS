@@ -11,9 +11,10 @@ use neodapus_app::filters::{FilterOp, ListFilter};
 use neodapus_app::resource_list::OldPrices;
 use neodapus_app::resource_search::{ResourceQuery, SearchField};
 use neodapus_app::sources::{
-    Book, FamilyChoice, Hit, Shelf, SortBy, SourceQuery, SourceStore, distinct, family_names, search, without_price,
+    ALL_DATED, Book, FamilyChoice, Hit, Shelf, SortBy, SourceQuery, SourceStore, distinct, family_names, search,
+    without_price,
 };
-use neodapus_app::transfer::SourceName;
+use neodapus_app::transfer::{Notice, Outcome, Pick, SourceName, preview};
 use neodapus_app::{ProjectStore, Session};
 use neodapus_calc::CostTable;
 use neodapus_domain::ResourceColumn as C;
@@ -246,8 +247,80 @@ fn old_prices_and_those_without_price_apart() {
     for up in [true, false] {
         let hits = search(&shelves, &q, &[(SortBy::Column(C::Code), up)]);
         assert_eq!(codes(&shelves, &hits), [(0, "1-VIEJO".into()), (0, "0-SIN".into())]);
-        assert_eq!(without_price(&shelves, &hits), 1);
+        assert_eq!(without_price(&shelves, &hits), (1, 0));
     }
+}
+
+/// Una obra de M1.1 con costos sin fecha: al leerla toman la del día (D‑054), pero esa fecha
+/// no es de su archivo. No se enseña, no filtra y no ordena como si lo fuera, y al copiar se
+/// avisa.
+#[test]
+fn a_price_without_date_is_not_shown_as_todays() {
+    let d = dir();
+    for n in 1..=4 {
+        let p = old_file(&d, &format!("esquema-{n}.neodapus"));
+        let ids: Vec<u64> = {
+            let c = rusqlite::Connection::open(&p).unwrap();
+            let mut s = c.prepare("SELECT id FROM resource WHERE cost_date IS NULL ORDER BY id").unwrap();
+            s.query_map([], |r| r.get::<_, i64>(0).map(|v| v as u64)).unwrap().map(Result::unwrap).collect()
+        };
+        assert_eq!(ids.len(), 2, "esquema {n}");
+        let b = Book::read(&SqliteSourceStore, &p).unwrap();
+        let undated: Vec<u64> = b.file.undated.iter().map(|r| r.0).collect();
+        assert_eq!(undated, ids, "esquema {n}");
+        let shelves = [b.shelf()];
+        let is_one = |h: &Hit| ids.contains(&h.id.0);
+        // Aunque se piden los de más de cien años, no son recientes: no se sabe.
+        let old = SourceQuery {
+            old_prices: Some(OldPrices { days: 36_500, today: chrono::Local::now().date_naive() }),
+            ..Default::default()
+        };
+        let hits = search(&shelves, &old, BY_CODE);
+        assert_eq!(hits.iter().filter(|h| is_one(h)).count(), 2, "esquema {n}");
+        assert_eq!(without_price(&shelves, &hits).1, 2);
+        // Por fecha van con los que no la tienen, antes que cualquiera.
+        let hits = search(&shelves, &SourceQuery::default(), &[(SortBy::Column(C::PriceDate), true)]);
+        assert!(hits.iter().take(2).all(is_one), "esquema {n}");
+        let mut s = mxn("Destino");
+        let mut set = b.file.doc.catalog.currencies.clone();
+        set.project = set.national.clone();
+        s.execute(Command::SetCurrencies { set: Box::new(set), keep_amounts: true }).unwrap();
+        let picks: Vec<Pick> = hits.iter().map(|h| Pick::new(0, h.id)).collect();
+        for row in preview(s.doc(), &[b.source()], &picks).iter().filter(|r| r.outcome == Outcome::Copy) {
+            let said = row.notices.contains(&Notice::UndatedPrice);
+            assert_eq!(said, ids.contains(&row.pick.id.0), "esquema {n}: {}", row.code);
+        }
+    }
+}
+
+/// En la ruta de una biblioteca registrada puede haber ahora otra: se reconoce por su
+/// identidad, y un recurso por la suya, no por su número.
+#[test]
+fn another_library_in_its_place_is_noticed() {
+    let d = dir();
+    let make = |name: &str, code: &str| {
+        let mut s = mxn(name);
+        add(&mut s, material(code, dec!(1), 0));
+        as_library(&s, &d.path().join(format!("{name}.neodapuslib")), name).path
+    };
+    let (own, other) = (make("Maestra", "CEMENTO"), make("Explosivos", "DINAMITA"));
+    let read = |p: &Path| Book::read(FILES, p).unwrap();
+    let before = read(&own);
+    let SourceName::Library { file_uid, .. } = before.file.name.clone() else { panic!("es una biblioteca") };
+    assert_eq!(before.check_library(&file_uid), Ok(()));
+    let id = before.file.doc.catalog.resources.all()[0].id;
+    assert!(before.is_same(id, &read(&own)));
+    std::fs::copy(&other, &own).unwrap();
+    let now = read(&own);
+    let e = now.check_library(&file_uid).unwrap_err();
+    assert!(e.contains("Explosivos"), "{e}");
+    assert_eq!(now.file.doc.catalog.resources.all()[0].id, id, "el número es el mismo");
+    assert!(!before.is_same(id, &now), "y el recurso no");
+    // Una obra en su lugar tampoco es la biblioteca.
+    let mut s = mxn("Obra");
+    let p = d.path().join("obra.neodapus");
+    s.save_as(&SqliteStore, &p).unwrap();
+    assert!(read(&p).check_library(&file_uid).unwrap_err().contains("una obra"));
 }
 
 /// Condiciones por columna: todas o al menos una.
@@ -282,7 +355,7 @@ fn the_same_file_is_listed_once() {
 }
 
 fn shelf(s: &Session) -> Shelf<'_> {
-    Shelf { catalog: &s.doc().catalog, costs: s.costs(), has_currency: true }
+    Shelf { catalog: &s.doc().catalog, costs: s.costs(), has_currency: true, undated: &ALL_DATED }
 }
 
 /// La misma búsqueda escrita de otra forma, recurso por recurso y sin orden.
@@ -402,7 +475,7 @@ fn fifty_thousand_are_searched_at_once() {
         .collect();
     c.resources = ResourceCatalog::from_stored(all, Default::default()).unwrap();
     let costs = CostTable::compute(&c, RoundingStrategy::default());
-    let shelf = Shelf { catalog: &c, costs: &costs, has_currency: true };
+    let shelf = Shelf { catalog: &c, costs: &costs, has_currency: true, undated: &ALL_DATED };
     let start = std::time::Instant::now();
     let hits = search(&[shelf, shelf], &text("cobre tipo"), &[(SortBy::Column(C::FinalCost), true)]);
     let took = start.elapsed();

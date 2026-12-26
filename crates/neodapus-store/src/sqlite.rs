@@ -763,7 +763,9 @@ impl ProjectStore for SqliteStore {
         let mut up = Upgrade::new(Unstated::Leave);
         let conn = open_checked(path, FileKind::Project, &mut up)?;
         let doc = Self::read_to_work(&conn, &mut up.notices)?;
-        Ok(Peek::new(doc, up.missing.is_none()))
+        let undated =
+            up.undated.iter().filter_map(|id| u64::try_from(*id).ok()).map(neodapus_domain::ResourceId).collect();
+        Ok(Peek::new(doc, up.missing.is_none()).with_undated(undated))
     }
 
     fn open(&self, path: &Path, currency: Option<&str>) -> Result<Opening, StoreFailure> {

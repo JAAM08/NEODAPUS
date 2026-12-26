@@ -31,36 +31,36 @@ pub(super) const STEPS: [(&str, Setup, Setup); 18] = [
     ("u248_buscador_a_960x600", small, small_check),
 ];
 
-const M: ResourceKind = ResourceKind::Material;
+pub(super) const M: ResourceKind = ResourceKind::Material;
 
-fn library() -> PathBuf {
+pub(super) fn library() -> PathBuf {
     paths().0.join("Maestra.neodapuslib")
 }
 
-fn project() -> PathBuf {
+pub(super) fn project() -> PathBuf {
     paths().0.join(ext("Obra que recibe"))
 }
 
-fn neighbor() -> PathBuf {
+pub(super) fn neighbor() -> PathBuf {
     paths().0.join(ext("Obra vecina"))
 }
 
-fn day(y: i32, m: u32, d: u32) -> chrono::NaiveDate {
+pub(super) fn day(y: i32, m: u32, d: u32) -> chrono::NaiveDate {
     chrono::NaiveDate::from_ymd_opt(y, m, d).expect("fecha")
 }
 
-fn resource(code: &str, description: &str, cost: Decimal, date: chrono::NaiveDate) -> Resource {
+pub(super) fn resource(code: &str, description: &str, cost: Decimal, date: chrono::NaiveDate) -> Resource {
     let mut r = Resource::new(neodapus_app::ids::new_uid(), M, code, description, "m");
     r.price = Some(CapturedPrice { national: Some(neodapus_domain::Money(cost)), foreign: None, date });
     r
 }
 
-fn put(s: &mut Session, r: Resource) {
+pub(super) fn put(s: &mut Session, r: Resource) {
     s.execute(Command::AddResource { resource: Box::new(r), at: chrono::Utc::now() }).expect("recurso de la prueba");
 }
 
 /// Espera a que termine lo que se lee en segundo plano.
-fn settle(app: &mut NeoApp) {
+pub(super) fn settle(app: &mut NeoApp) {
     idle(app, 2);
     app.injected.push_back(Injected::Call(|app, _| {
         for _ in 0..4000 {
@@ -75,7 +75,7 @@ fn settle(app: &mut NeoApp) {
     idle(app, 5);
 }
 
-fn press(app: &mut NeoApp, k: Key) {
+pub(super) fn press(app: &mut NeoApp, k: Key) {
     push(app, key(k, Modifiers::NONE));
     idle(app, 5);
 }
@@ -93,11 +93,11 @@ fn found(app: &NeoApp) -> Vec<(String, String)> {
         .collect()
 }
 
-fn found_codes(app: &NeoApp) -> Vec<String> {
+pub(super) fn found_codes(app: &NeoApp) -> Vec<String> {
     found(app).into_iter().map(|(_, c)| c).collect()
 }
 
-fn doc(app: &NeoApp) -> Option<ProjectDocument> {
+pub(super) fn doc(app: &NeoApp) -> Option<ProjectDocument> {
     app.session.as_ref().map(|s| s.doc().clone())
 }
 
@@ -150,7 +150,9 @@ fn open_f5_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
         "F5 en Materiales abre el buscador en esa naturaleza y en la biblioteca activa",
         d.is_some_and(|d| {
             let on: Vec<_> = d.places.iter().filter(|p| p.on).map(|p| p.from.clone()).collect();
-            d.target == Target::Catalog && d.query.base.kind == Some(M) && on == [From::Library(library())]
+            d.target == Target::Catalog
+                && d.query.base.kind == Some(M)
+                && matches!(on.as_slice(), [From::Library(p, _)] if *p == library())
         }),
     );
     check(
@@ -669,7 +671,7 @@ fn into_library(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
     settle(app);
     note_midway(app, |app| {
         let d = app.dialogs.search.as_ref();
-        d.is_some_and(|d| d.places.iter().all(|p| p.from != From::Library(library())))
+        d.is_some_and(|d| d.places.iter().all(|p| !matches!(p.from, From::Library(..))))
     });
     click(app, "buscador.otras_obras");
     click(app, "buscador.obra.Obra vecina");

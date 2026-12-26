@@ -128,6 +128,12 @@ pub enum Action {
     RegisterLibrary,
     /// Buscar el archivo de una biblioteca registrada que se movió.
     LocateLibrary(String),
+    /// Comparar con su biblioteca los recursos seleccionados, o todos los que vinieron de una.
+    CompareWithLibrary {
+        selected: bool,
+    },
+    /// Enviar a una biblioteca los recursos seleccionados.
+    SendToLibrary,
     /// Ir a un recurso en su catálogo.
     SelectResource(neodapus_domain::ResourceId),
     // Navegación y entorno

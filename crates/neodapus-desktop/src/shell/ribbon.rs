@@ -120,7 +120,9 @@ impl Ctx<'_> {
     /// Botón pequeño (para columnas de tres).
     fn small(&mut self, ui: &mut egui::Ui, glyph: Icon, label: &str, action: Option<Action>, tip: &str) {
         let enabled = action.is_some() && self.has;
-        if small_ribbon_button(ui, &self.pal, glyph, label, enabled, tip).clicked()
+        let r = small_ribbon_button(ui, &self.pal, glyph, label, enabled, tip);
+        crate::script::mark(ui.ctx(), format!("cinta.{label}"), r.rect);
+        if r.clicked()
             && let Some(a) = action
         {
             self.queue.push(a);
@@ -684,6 +686,18 @@ fn principal(c: &mut Ctx<'_>, ui: &mut egui::Ui, kind: ViewKind, wrap: bool, gro
                     "Buscar recursos en la biblioteca, en otras obras y en la obra, y copiarlos aquí (F5)",
                 );
             });
+            ribbon_group(ui, &pal, "Biblioteca", |ui| {
+                c.view(ui, Icon::Library, "Biblioteca", ViewId::ReferenceLibrary);
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 1.0;
+                    let all = Action::CompareWithLibrary { selected: false };
+                    let tip =
+                        "Ver qué cambió en la biblioteca en los recursos que se copiaron de ella, y tomar lo que elija";
+                    c.small(ui, Icon::Refresh, "Actualizar desde ella", Some(all), tip);
+                    let tip = "Enviar a la biblioteca los recursos seleccionados";
+                    c.small(ui, Icon::Check, "Enviar a ella", Some(Action::SendToLibrary), tip);
+                });
+            });
             ribbon_group(ui, &pal, "Filtrar", |ui| {
                 let tip = "Condiciones sobre las columnas de la lista";
                 c.act(ui, Icon::Filter, "Por columna", Action::FilterResources(None), true, tip);
@@ -702,7 +716,6 @@ fn principal(c: &mut Ctx<'_>, ui: &mut egui::Ui, kind: ViewKind, wrap: bool, gro
                 );
                 c.view(ui, Icon::Family, "Familias", ViewId::Families);
                 c.view(ui, Icon::Formula, "Fórmulas\nde costo", ViewId::CostFormulas);
-                c.view(ui, Icon::Library, "Biblioteca", ViewId::ReferenceLibrary);
                 c.future(ui, Icon::Broom, "Depurar", Stage::M1_2, "Eliminar recursos sin uso");
                 c.future(ui, Icon::Equal, "Homologar", Stage::M1_2, "Homologar claves repetidas");
             });

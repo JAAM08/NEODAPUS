@@ -11,7 +11,7 @@ La referencia funcional es el manual original de OPUS, Módulo 1. Las páginas s
 - **[R]** Requisito técnico para que funcione bien, sin cambiar lo que ve o espera el usuario.
 - **[P] aprobado** Regla propia de NEODAPUS que ya aprobaste en `DISEÑO_M1.2.md` o en la bitácora. Se conserva como está.
 
-«Decisión 4» y las parecidas se refieren a la tabla de la sección 1. Son [P] aprobado, menos la 11, que es [D].
+«Decisión 4» y las parecidas se refieren a la sección 1. Son [P] aprobado, menos la 11, que es [D].
 
 ## 1. Decisiones aprobadas
 
@@ -30,6 +30,27 @@ Todas son de Antonio, del 26/12/2026 (bitácora D‑150). El manual no especific
 | 9 | Dos archivos de biblioteca con la misma identidad | Se detecta, se muestran los dos archivos y se pide resolverlo. Ninguno se registra ni se descarta solo, y nada se sobrescribe ni se fusiona |
 | 10 | Redondeo | La biblioteca muestra sus costos con la precisión habitual de NEODAPUS. Lo copiado usa el redondeo de la obra de destino |
 | 11 | Botón «Catálogo» | Entra en M1.2.6, en la caja de alta, junto a la clave. **[D] pág. 61:** abre la búsqueda de F5 en el catálogo desde donde se llamó, o en todos desde Todos, para insertar un recurso existente |
+
+### Decisión 12: la parte del costo que el otro archivo no trae
+
+Es de Antonio, del 26/12/2026 (bitácora D‑151), [P] aprobado. Un recurso puede tener costo en moneda nacional y en extranjera. Al tomar un precio de otro archivo que solo trae una de las dos:
+
+| Caso | La obra | La biblioteca | Qué pasa |
+|---|---|---|---|
+| Falta la extranjera | $100 + 5 USD | $90 | Se pregunta. Conservar: $90 + 5 USD. Eliminar: $90 + 0 USD |
+| Falta la nacional | $100 + 5 USD | 4 USD | Se pregunta. Conservar: $100 + 4 USD. Eliminar: $0 + 4 USD |
+| Los dos traen las dos | $100 + 5 USD | $90 + 4 USD | Queda $90 + 4 USD, sin preguntar |
+| Solo el otro trae la extranjera | $100 | $90 + 4 USD | Queda $90 + 4 USD, sin preguntar |
+
+Condiciones que puso Antonio:
+
+1. Vale igual en los dos sentidos, de la biblioteca a la obra y de la obra a la biblioteca, y al copiar, comparar y enviar.
+2. La pregunta dice qué importe se conservaría y cuál se actualiza. Nada viene elegido.
+3. La vista previa enseña completos los precios de origen y de destino antes de confirmar.
+4. Cancelar no modifica nada.
+5. No se convierten monedas ni se tocan los tipos de cambio.
+6. Ningún otro dato del recurso cambia por esta decisión.
+7. Cuenta si la parte **existe**, no si es distinta de cero. Un $0.00 escrito es un precio, también los heredados de M1.1: si el otro archivo dice 0 USD, se toma ese cero; si aquí hay 0 USD y allá nada, el cero se queda.
 
 ### Lo que se precisó al aplicarlas
 
@@ -114,7 +135,8 @@ El manual documenta que un recurso se copia desde otra obra con F5 (pág. 60) o 
 | De dónde vino | De una biblioteca, la liga. De otra obra, una nota en su registro inicial | [P] aprobado, decisión 2 |
 | Historial, cotizaciones y homologaciones | Se quedan en su archivo. El recurso empieza con su registro inicial | [P] aprobado, §4.2, §6.1 y RN‑21 |
 | Recurso inactivo | Se ve si pides «incluir inactivos», pero no se copia. Un homologado no aparece | [P] aprobado, RN‑49 y D‑086 |
-| Clave que ya existe en esa naturaleza | Nunca se crea una repetida. Se enseña el existente junto al de origen, con sus precios. Se conserva, que es lo que viene elegido, o se actualiza su precio | [P] aprobado, RN‑05, §6.4 y decisión 4 |
+| Clave que ya existe en esa naturaleza | Nunca se crea una repetida. Se enseña el existente junto al de origen, con sus precios. Se conserva, que es lo que viene elegido, o se actualiza su precio | [P] aprobado, RN‑05, §6.4 y decisión 4. Si el origen no trae la parte en una moneda, decisión 12 |
+| Precio sin fecha (obra de M1.1) | El buscador dice «sin fecha» y no lo cuenta como reciente. Al copiarlo queda con la fecha del día, y se avisa | [P] aprobado, D‑054 |
 
 ### Familias y subfamilias
 

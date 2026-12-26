@@ -2,14 +2,15 @@
 //! cambia hasta confirmar, y entonces es un solo Ctrl+Z. Qué se puede y por qué lo dice
 //! [`neodapus_app::transfer`].
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use egui::{Align, Key, Layout, RichText, Sense};
 use egui_extras::{Column, TableBuilder};
 use neodapus_app::sources::Book;
-use neodapus_app::transfer::{self, Outcome, Pick, PreviewRow, Source};
-use neodapus_domain::{CapturedPrice, CurrencySet, takes_supplier};
+use neodapus_app::transfer::{self, Lost, MissingPart, Outcome, Pick, PreviewRow, Source};
+use neodapus_domain::{CapturedPrice, Catalog, CostPart, CurrencySet, ResourceId, takes_supplier};
 
 use super::resource::{capitalized, modal};
 use crate::app::NeoApp;
@@ -24,8 +25,9 @@ pub struct CopyDraft {
     pub rows: Vec<PreviewRow>,
     /// Renglón que se ve con detalle.
     pub active: usize,
-    /// Se aceptó que las fórmulas con importe fijo se lean en otra moneda.
-    pub accepted: bool,
+    /// En cuáles se aceptó que su fórmula con importe fijo se lea en otra moneda. Si después
+    /// se marca otro, se vuelve a preguntar.
+    pub accepted: BTreeSet<(usize, ResourceId)>,
     /// Se confirmó y se está viendo si los archivos siguen igual.
     checking: bool,
     /// Lo que hay que saber antes de volver a confirmar.
@@ -42,7 +44,7 @@ impl CopyDraft {
             picks,
             rows: Vec::new(),
             active: 0,
-            accepted: false,
+            accepted: BTreeSet::new(),
             checking: false,
             note: None,
             already,
@@ -87,8 +89,18 @@ impl CopyDraft {
         (copy, update, keep, no)
     }
 
-    fn needs_consent(&self) -> usize {
-        self.rows.iter().filter(|r| r.needs_consent()).count()
+    /// Los que llevan una fórmula con importe fijo a otra moneda.
+    fn needs_consent(&self) -> BTreeSet<(usize, ResourceId)> {
+        self.rows.iter().filter(|r| r.needs_consent()).map(|r| (r.pick.source, r.pick.id)).collect()
+    }
+
+    fn is_accepted(&self) -> bool {
+        self.needs_consent().is_subset(&self.accepted)
+    }
+
+    /// En cuántos falta elegir qué pasa con la parte del costo que el origen no trae.
+    pub fn unanswered(&self) -> usize {
+        self.rows.iter().filter(|r| r.needs_answer()).count()
     }
 }
 
@@ -107,24 +119,22 @@ pub fn show(app: &mut NeoApp, ctx: &egui::Context) {
     let title = format!("Copiar a «{target}»");
     let esc = modal(ctx, "copiar_recursos", &title, 1000.0_f32.min(screen.x - 40.0), |ui| {
         ui.add_enabled_ui(!d.checking, |ui| {
-            let height = (screen.y - 400.0).clamp(90.0, 240.0);
+            let height = (screen.y - 440.0).clamp(90.0, 240.0);
             table(ui, app, &mut d, height, &mut change);
             ui.separator();
-            egui::ScrollArea::vertical().id_salt("copia_detalle").max_height(170.0).show(ui, |ui| {
-                ui.set_min_height(120.0);
-                ui.set_min_width(ui.available_width());
-                detail(ui, app, &d, &mut change);
-            });
+            egui::ScrollArea::vertical()
+                .id_salt("copia_detalle")
+                .max_height((screen.y - 390.0).clamp(170.0, 230.0))
+                .show(ui, |ui| {
+                    ui.set_min_height(120.0);
+                    ui.set_min_width(ui.available_width());
+                    detail(ui, app, &d, &mut change);
+                });
             ui.separator();
             let fixed = d.needs_consent();
-            if fixed > 0 {
-                let what = if fixed == 1 { "la fórmula" } else { "las fórmulas" };
-                let text = format!("Entiendo que {what} con importe fijo se leerá en la moneda de este archivo");
-                let r = ui.checkbox(
-                    &mut d.accepted,
-                    text.replace("fórmulas con importe fijo se leerá", "fórmulas con importe fijo se leerán"),
-                );
-                mark(ui.ctx(), "copia.acepto", r.rect);
+            consent(ui, "copia.acepto", &fixed, &mut d.accepted, "este archivo");
+            if let Some(answer) = answer_all(ui, &pal, "copia", d.unanswered()) {
+                change = Some(Change::MissingForAll(answer));
             }
             if let Some(n) = &d.note {
                 let r = ui.label(RichText::new(n).color(pal.warn));
@@ -135,7 +145,7 @@ pub fn show(app: &mut NeoApp, ctx: &egui::Context) {
                 mark(ui.ctx(), "copia.resumen", r.rect);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let (copy, update, ..) = d.counts();
-                    let ready = copy + update > 0 && (fixed == 0 || d.accepted);
+                    let ready = copy + update > 0 && d.is_accepted() && d.unanswered() == 0;
                     let here = if app.in_library() { "la biblioteca" } else { "la obra" };
                     let label = match (copy, update) {
                         (0, 0) => "Copiar".to_string(),
@@ -165,6 +175,11 @@ pub fn show(app: &mut NeoApp, ctx: &egui::Context) {
         Some(Change::Include(i, on)) => d.change(app, i, |p| p.include = on),
         Some(Change::Price(i, on)) => d.change(app, i, |p| p.update_price = on),
         Some(Change::Supplier(i, s)) => d.change(app, i, |p| p.supplier = s),
+        Some(Change::Missing(i, m)) => d.change(app, i, |p| p.missing = Some(m)),
+        Some(Change::MissingForAll(m)) => {
+            let waiting: Vec<usize> = (0..d.rows.len()).filter(|i| d.rows[*i].needs_answer()).collect();
+            waiting.into_iter().for_each(|i| d.change(app, i, |p| p.missing = Some(m)));
+        }
         None => {}
     }
     if esc || answer == Some(false) {
@@ -185,6 +200,9 @@ enum Change {
     Include(usize, bool),
     Price(usize, bool),
     Supplier(usize, Option<u64>),
+    Missing(usize, MissingPart),
+    /// Para todos los que faltan por contestar.
+    MissingForAll(MissingPart),
 }
 
 /// Con los archivos revisados, copia. `false` si ya terminó y la ventana se cierra.
@@ -200,6 +218,8 @@ fn finish(app: &mut NeoApp, d: &mut CopyDraft) -> bool {
             Some(b) if Arc::ptr_eq(b, &d.books[i]) => {}
             Some(b) => {
                 changed.push(format!("«{}»", b.file.doc.info.name));
+                // Un recurso que ya no es el mismo no se copia porque tenga el mismo número.
+                d.picks.retain(|p| p.source != i || d.books[i].is_same(p.id, b));
                 d.books[i] = b.clone();
             }
             None => {
@@ -211,7 +231,8 @@ fn finish(app: &mut NeoApp, d: &mut CopyDraft) -> bool {
         }
     }
     if !changed.is_empty() {
-        d.accepted = false;
+        d.accepted.clear();
+        d.picks.iter_mut().for_each(|p| p.missing = None);
         d.refresh(app);
         d.note = Some(format!(
             "{} cambió mientras lo revisaba y no se copió nada. Esto es lo que dice ahora: revíselo otra vez.",
@@ -221,7 +242,7 @@ fn finish(app: &mut NeoApp, d: &mut CopyDraft) -> bool {
     }
     let Some(s) = app.session.as_ref() else { return false };
     let now = chrono::Utc::now();
-    let Some(cmd) = transfer::command(s.doc(), !s.is_library(), &d.sources(), &d.picks, d.accepted, now) else {
+    let Some(cmd) = transfer::command(s.doc(), !s.is_library(), &d.sources(), &d.picks, d.is_accepted(), now) else {
         d.note = Some("No hay nada que copiar.".into());
         return true;
     };
@@ -270,6 +291,145 @@ fn summary(d: &CopyDraft) -> String {
     capitalized(&out.join(", "))
 }
 
+/// La casilla para aceptar las fórmulas con importe fijo de `fixed`, si hay.
+pub fn consent<K: Ord + Clone>(
+    ui: &mut egui::Ui,
+    key: &str,
+    fixed: &BTreeSet<K>,
+    accepted: &mut BTreeSet<K>,
+    to: &str,
+) {
+    if fixed.is_empty() {
+        return;
+    }
+    let text = match fixed.len() {
+        1 => format!("Entiendo que la fórmula con importe fijo se leerá en la moneda de {to}"),
+        n => format!("Entiendo que las {n} fórmulas con importe fijo se leerán en la moneda de {to}"),
+    };
+    let mut on = fixed.is_subset(accepted);
+    let r = ui.checkbox(&mut on, text);
+    mark(ui.ctx(), key, r.rect);
+    if r.changed() {
+        *accepted = if on { fixed.clone() } else { BTreeSet::new() };
+    }
+}
+
+/// Un precio que se va a tomar y al que le falta una parte que aquí sí hay.
+pub struct Asking<'a> {
+    pub lost: &'a Lost,
+    /// El precio del archivo que recibe y el que se toma.
+    pub own: Option<CapturedPrice>,
+    pub new: CapturedPrice,
+    /// Las monedas del que recibe.
+    pub set: &'a CurrencySet,
+    /// Cómo se le dice al que recibe y al otro: «la obra», «la biblioteca».
+    pub who: (&'a str, &'a str),
+    pub answer: Option<MissingPart>,
+}
+
+/// Pregunta qué pasa con la parte del costo que el otro archivo no trae (D‑151). Dice qué
+/// importe se actualiza, cuál se conservaría y cómo queda el precio completo.
+pub fn missing_part(ui: &mut egui::Ui, app: &NeoApp, key: &str, a: &Asking<'_>) -> Option<MissingPart> {
+    let (here, there) = a.who;
+    // La parte que sí viene: de cuánto a cuánto cambia.
+    let only = |p: Option<CapturedPrice>| {
+        let p = p.map(|p| match a.lost.part {
+            CostPart::Foreign => CapturedPrice { foreign: None, ..p },
+            CostPart::National => CapturedPrice { national: None, ..p },
+        });
+        let p = p.filter(|p| p.national.or(p.foreign).is_some());
+        p.map_or("nada".to_string(), |p| price_text(Some(&p), a.set, app))
+    };
+    // Y la que falta.
+    let missing = a.own.map(|p| match a.lost.part {
+        CostPart::Foreign => CapturedPrice { national: None, ..p },
+        CostPart::National => CapturedPrice { foreign: None, ..p },
+    });
+    let amount = price_text(missing.as_ref(), a.set, app);
+    let text = format!(
+        "Se actualiza {} a {}. El costo de {here} tiene además {amount} y el de {there} no trae costo en {}: ¿qué pasa \
+         con ese importe?",
+        only(a.own),
+        only(Some(a.new)),
+        a.lost.code
+    );
+    let r = ui.label(RichText::new(text).color(app.palette.warn));
+    mark(ui.ctx(), format!("{key}.pregunta"), r.rect);
+    let mut chosen = None;
+    for (m, k, label) in [
+        (MissingPart::Keep, "conserva", format!("Conservar {amount}")),
+        (MissingPart::Zero, "cero", format!("Dejar en cero {amount}")),
+    ] {
+        let after = price_text(Some(&transfer::joined(a.own, a.new, Some(m))), a.set, app);
+        let r = ui.radio(a.answer == Some(m), format!("{label}. El precio queda en {after}"));
+        mark(ui.ctx(), format!("{key}.parte.{k}"), r.rect);
+        if r.clicked() {
+            chosen = Some(m);
+        }
+    }
+    chosen
+}
+
+/// El proveedor de un recurso nuevo: el que tenía en su archivo, solo para verlo, y el que se
+/// elige en `catalog`, que recibe (D‑150, decisión 5). Contesta si se cambió.
+pub fn supplier_choice(
+    ui: &mut egui::Ui,
+    catalog: &Catalog,
+    row: &PreviewRow,
+    key: &str,
+    here: &str,
+) -> Option<Option<u64>> {
+    let mut value = row.pick.supplier;
+    ui.horizontal(|ui| {
+        ui.label(match &row.supplier {
+            Some(s) => format!("Proveedor en su archivo: «{s}». {here} queda"),
+            None => format!("Sin proveedor en su archivo. {here} queda"),
+        });
+        let shown = value.and_then(|s| catalog.suppliers.get(s)).map_or("Sin proveedor", |s| &s.name);
+        let r = egui::ComboBox::from_id_salt((key, row.pick.source, row.pick.id))
+            .selected_text(shown)
+            .width(210.0)
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut value, None, "Sin proveedor");
+                for s in neodapus_app::suppliers::choices(catalog, None) {
+                    let r = ui.selectable_value(&mut value, Some(s.id), &s.name);
+                    mark(ui.ctx(), format!("{key}.proveedor.{}", s.name), r.rect);
+                }
+            });
+        mark(ui.ctx(), format!("{key}.proveedor"), r.response.rect);
+    });
+    (value != row.pick.supplier).then_some(value)
+}
+
+/// Lo que falta por contestar y, si son varios, cómo contestarlo de una vez.
+pub fn answer_all(ui: &mut egui::Ui, pal: &Palette, key: &str, waiting: usize) -> Option<MissingPart> {
+    if waiting == 0 {
+        return None;
+    }
+    let mut chosen = None;
+    ui.horizontal(|ui| {
+        let text = match waiting {
+            1 => "Falta elegir en 1 recurso qué pasa con el importe que el otro archivo no trae.".to_string(),
+            n => format!("Falta elegir en {n} recursos qué pasa con el importe que el otro archivo no trae."),
+        };
+        let r = ui.label(RichText::new(text).color(pal.warn));
+        mark(ui.ctx(), format!("{key}.falta"), r.rect);
+        if waiting > 1 {
+            for (m, k, label) in [
+                (MissingPart::Keep, "conserva", "En todos se queda"),
+                (MissingPart::Zero, "cero", "En todos queda en cero"),
+            ] {
+                let r = ui.small_button(label);
+                mark(ui.ctx(), format!("{key}.todos.{k}"), r.rect);
+                if r.clicked() {
+                    chosen = Some(m);
+                }
+            }
+        }
+    });
+    chosen
+}
+
 /// Los dos costos de un precio, cada uno en su moneda.
 pub fn price_text(p: Option<&CapturedPrice>, set: &CurrencySet, app: &NeoApp) -> String {
     let Some(p) = p else { return "sin precio".into() };
@@ -291,6 +451,7 @@ fn outcome_text(row: &PreviewRow, pal: &Palette) -> (String, egui::Color32) {
         (Outcome::Refused(why), _) => (format!("No se copia: {}", why.join("; ")), pal.error),
         (_, false) => ("No, sin marcar".into(), pal.text_muted),
         (Outcome::Copy, true) => ("Se copia".into(), pal.text),
+        (Outcome::Exists { .. }, true) if row.needs_answer() => ("Falta elegir sobre su costo".into(), pal.warn),
         (Outcome::Exists { .. }, true) if row.acts() => ("Ya existe: cambia su precio".into(), pal.accent),
         (Outcome::Exists { .. }, true) => ("Ya existe: se conserva".into(), pal.text_muted),
     }
@@ -372,7 +533,10 @@ fn table(ui: &mut egui::Ui, app: &NeoApp, d: &mut CopyDraft, height: f32, change
                     };
                     text(ui, &price)
                 });
-                let date = row.price.map(|p| p.date.format("%d/%m/%Y").to_string()).unwrap_or_default();
+                let date = match row.price {
+                    Some(_) if source.undated.contains(&row.pick.id) => "sin fecha".into(),
+                    p => p.map(|p| p.date.format("%d/%m/%Y").to_string()).unwrap_or_default(),
+                };
                 cell(&mut line, &mut |ui| text(ui, &date));
                 cell(&mut line, &mut |ui| text(ui, &source.doc.info.name));
                 cell(&mut line, &mut |ui| {
@@ -421,7 +585,8 @@ fn detail(ui: &mut egui::Ui, app: &NeoApp, d: &CopyDraft, change: &mut Option<Ch
                 ui.end_row();
                 let date =
                     |p: Option<&CapturedPrice>| p.map(|p| p.date.format("%d/%m/%Y").to_string()).unwrap_or_default();
-                let mut line = |who: &str, description: &str, unit: &str, price: Option<&CapturedPrice>, set| {
+                let undated = source.undated.contains(&row.pick.id);
+                let mut line = |who: &str, description: &str, unit: &str, price: Option<&CapturedPrice>, set, dated| {
                     ui.label(who);
                     ui.scope(|ui| {
                         ui.set_width((screen - 620.0).clamp(160.0, 400.0));
@@ -429,12 +594,12 @@ fn detail(ui: &mut egui::Ui, app: &NeoApp, d: &CopyDraft, change: &mut Option<Ch
                     });
                     ui.label(unit);
                     ui.label(RichText::new(price_text(price, set, app)).monospace());
-                    ui.label(date(price));
+                    ui.label(if dated || price.is_none() { date(price) } else { "sin fecha".into() });
                     ui.end_row();
                 };
-                line("El de aquí", &x.description, &x.unit, x.price.as_ref(), &c.currencies);
+                line("El de aquí", &x.description, &x.unit, x.price.as_ref(), &c.currencies, true);
                 let set = &source.doc.catalog.currencies;
-                line("El de la fuente", &row.description, &row.unit, row.price.as_ref(), set);
+                line("El de la fuente", &row.description, &row.unit, row.price.as_ref(), set, !undated);
             });
             ui.horizontal(|ui| {
                 let update = row.pick.update_price && cannot_update.is_none();
@@ -453,32 +618,19 @@ fn detail(ui: &mut egui::Ui, app: &NeoApp, d: &CopyDraft, change: &mut Option<Ch
                     ui.label(RichText::new(format!("No se puede: {why}.")).small().color(pal.text_muted));
                 }
             });
+            if let (true, Some(lost), Some(new)) = (row.pick.update_price, &row.lost, row.price) {
+                let who = (if app.in_library() { "la biblioteca" } else { "la obra" }, "la fuente");
+                let (own, set, answer) = (x.price, &c.currencies, row.pick.missing);
+                if let Some(m) = missing_part(ui, app, "copia", &Asking { lost, own, new, set, who, answer }) {
+                    *change = Some(Change::Missing(i, m));
+                }
+            }
         }
         Outcome::Copy => {
-            if takes_supplier(row.kind) {
-                ui.horizontal(|ui| {
-                    let theirs = match &row.supplier {
-                        Some(s) => format!("Proveedor en su archivo: «{s}». Aquí queda"),
-                        None => "Sin proveedor en su archivo. Aquí queda".into(),
-                    };
-                    ui.label(theirs);
-                    let shown = row.pick.supplier.and_then(|s| c.suppliers.get(s)).map_or("Sin proveedor", |s| &s.name);
-                    let mut value = row.pick.supplier;
-                    let r = egui::ComboBox::from_id_salt(("copia_proveedor", i))
-                        .selected_text(shown)
-                        .width(210.0)
-                        .show_ui(ui, |ui| {
-                            ui.selectable_value(&mut value, None, "Sin proveedor");
-                            for s in neodapus_app::suppliers::choices(c, None) {
-                                let r = ui.selectable_value(&mut value, Some(s.id), &s.name);
-                                mark(ui.ctx(), format!("copia.proveedor.{}", s.name), r.rect);
-                            }
-                        });
-                    mark(ui.ctx(), "copia.proveedor", r.response.rect);
-                    if value != row.pick.supplier {
-                        *change = Some(Change::Supplier(i, value));
-                    }
-                });
+            if takes_supplier(row.kind)
+                && let Some(chosen) = supplier_choice(ui, c, row, "copia", "Aquí")
+            {
+                *change = Some(Change::Supplier(i, chosen));
             }
         }
     }

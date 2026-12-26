@@ -55,7 +55,7 @@ pub(crate) struct Upgrade<'a> {
     pub missing: Option<MissingCurrency>,
     /// Recursos de una obra de M1.1 con costo sin fecha: la del precio es la de hoy
     /// (RN‑17), pero la del recurso no se supone.
-    undated: Vec<i64>,
+    pub(crate) undated: Vec<i64>,
 }
 
 impl<'a> Upgrade<'a> {
@@ -474,7 +474,7 @@ fn catalog_3(tx: &Transaction<'_>, kind: FileKind) -> Result<(), StoreFailure> {
 fn resource_dates(tx: &Transaction<'_>, up: &mut Upgrade<'_>) -> Result<(), StoreFailure> {
     let sql = || fail("actualización del catálogo");
     tx.execute("UPDATE resource SET resource_date = cost_date", []).map_err(sql())?;
-    for id in up.undated.drain(..) {
+    for id in &up.undated {
         tx.execute("UPDATE resource SET resource_date = NULL WHERE id = ?1", [id]).map_err(sql())?;
     }
     let unpriced: Vec<(i64, String)> = tx
