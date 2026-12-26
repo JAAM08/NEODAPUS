@@ -16,10 +16,18 @@ use crate::script::mark;
 use crate::state::ListPlace;
 use crate::widgets::tool_button;
 
+/// De qué son las condiciones.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FilterOf {
+    List(ListPlace),
+    /// Los resultados del buscador.
+    Search,
+}
+
 /// Filtro por columna en edición.
 #[derive(Clone, Debug)]
 pub struct FilterDraft {
-    pub place: ListPlace,
+    pub of: FilterOf,
     pub rows: Vec<ListFilter>,
     /// Basta con cumplir una condición (O).
     pub any: bool,
@@ -82,7 +90,10 @@ pub fn new_filter(column: ResourceColumn) -> ListFilter {
 fn filter(app: &mut NeoApp, ctx: &egui::Context) {
     let Some(mut d) = app.dialogs.lists.filter.take() else { return };
     let pal = app.palette;
-    let list = d.place.list();
+    let list = match d.of {
+        FilterOf::List(place) => place.list(),
+        FilterOf::Search => neodapus_domain::ResourceList::All,
+    };
     let (mut answer, mut clear) = (None, false);
     let esc = modal(ctx, "filtro_columnas", "Filtrar por columna", 680.0, |ui| {
         let mut remove = None;
@@ -155,7 +166,7 @@ fn filter(app: &mut NeoApp, ctx: &egui::Context) {
             let r = ui.radio_value(&mut d.any, true, "al menos una (O)");
             mark(ui.ctx(), "filtro.alguna", r.rect);
         });
-        let hint = "Las fechas se escriben día/mes/año. Los demás filtros de la barra se cumplen además de éstas.";
+        let hint = "Las fechas se escriben día/mes/año. Los demás filtros se cumplen además de éstas.";
         ui.label(RichText::new(hint).small().color(pal.text_muted));
         if let Some(e) = &d.error {
             ui.colored_label(pal.error, e);
@@ -170,11 +181,23 @@ fn filter(app: &mut NeoApp, ctx: &egui::Context) {
         d.rows.clear();
         answer = Some(true);
     }
+    if d.of == FilterOf::Search && (answer.is_some() || esc) {
+        // El buscador vuelve en este mismo cuadro: la tecla no es para él.
+        for k in [egui::Key::Enter, egui::Key::Escape] {
+            ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, k));
+        }
+    }
     if answer == Some(true) {
         let bad = d.rows.iter().find_map(|f| f.check().err().map(|e| format!("{}: {e}", f.column.label())));
         if bad.is_none() {
-            let q = &mut app.views.list(d.place).query;
-            (q.filters, q.any) = (d.rows, d.any);
+            match (d.of, &mut app.dialogs.search) {
+                (FilterOf::List(place), _) => {
+                    let q = &mut app.views.list(place).query;
+                    (q.filters, q.any) = (d.rows, d.any);
+                }
+                (FilterOf::Search, Some(s)) => s.set_filters(d.rows, d.any),
+                (FilterOf::Search, None) => {}
+            }
             return;
         }
         d.error = bad;

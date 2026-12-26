@@ -463,6 +463,9 @@ fn table(app: &mut NeoApp, ui: &mut egui::Ui, place: ListPlace) {
             }
         }
     }
+    if app.focused_view == Some(place.view()) {
+        app.views.list_area = Some(ui.available_rect_before_wrap());
+    }
     if view.rows.is_empty() {
         empty(ui, &pal, st, place, view.total, &mut app.queue);
         return;

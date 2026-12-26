@@ -102,6 +102,8 @@ pub struct Prefs {
     pub right_panel: Option<RightPanel>,
     pub context_tab: ContextTab,
     pub recent: Vec<PathBuf>,
+    /// Todas las obras que se han abierto, para buscar en ellas.
+    pub projects: Vec<PathBuf>,
     /// Último acceso a cada obra reciente, ya formateado (dd/mm/aaaa hh:mm).
     pub recent_access: HashMap<PathBuf, String>,
     /// Carpeta donde se proponen las obras nuevas.
@@ -122,6 +124,7 @@ impl Default for Prefs {
             right_panel: None,
             context_tab: ContextTab::Breakdown,
             recent: Vec::new(),
+            projects: Vec::new(),
             recent_access: HashMap::new(),
             default_dir: None,
             wrap_rows: true,
@@ -134,12 +137,20 @@ impl Prefs {
     pub const MAX_RECENT: usize = 8;
 
     pub fn push_recent(&mut self, p: PathBuf) {
-        self.recent.retain(|x| x != &p);
+        for list in [&mut self.recent, &mut self.projects] {
+            list.retain(|x| x != &p);
+        }
+        self.projects.insert(0, p.clone());
         self.recent_access.insert(p.clone(), chrono::Local::now().format("%d/%m/%Y %H:%M").to_string());
         self.recent.insert(0, p);
         self.recent.truncate(Self::MAX_RECENT);
         let keep: HashSet<PathBuf> = self.recent.iter().cloned().collect();
         self.recent_access.retain(|k, _| keep.contains(k));
+    }
+
+    /// Obras en que se puede buscar: las que se han abierto alguna vez.
+    pub fn known_projects(&self) -> Vec<PathBuf> {
+        neodapus_app::sources::distinct(self.recent.iter().chain(&self.projects).cloned())
     }
 }
 
@@ -468,6 +479,8 @@ pub struct ViewStates {
     pub notes: Option<crate::drafts::NoteDraft>,
     /// Las listas de recursos que se han abierto.
     pub lists: HashMap<ListPlace, ResourceListState>,
+    /// Dónde se dibujó la lista de recursos en este cuadro, para soltar ahí.
+    pub list_area: Option<egui::Rect>,
     pub families: FamiliesState,
     /// La búsqueda global incluye también recursos inactivos.
     pub search_inactive: bool,
@@ -642,6 +655,8 @@ mod tests {
         }
         p.push_recent(PathBuf::from("/o/5"));
         assert_eq!(p.recent.len(), Prefs::MAX_RECENT);
+        assert!(p.known_projects().len() > Prefs::MAX_RECENT, "para buscar valen todas las que se abrieron");
+        assert_eq!(p.known_projects().iter().filter(|x| x.ends_with("5")).count(), 1);
         assert_eq!(p.recent[0], PathBuf::from("/o/5"));
         assert_eq!(p.recent.iter().filter(|x| x.as_path() == std::path::Path::new("/o/5")).count(), 1);
     }

@@ -559,7 +559,7 @@ fn percent_cell_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
 fn found(app: &NeoApp) -> Vec<String> {
     let (Some(d), Some(s)) = (app.dialogs.search.as_ref(), app.session.as_ref()) else { return Vec::new() };
     let r = &s.doc().catalog.resources;
-    d.found.iter().filter_map(|id| r.get(*id)).map(|r| r.code.clone()).collect()
+    d.found.iter().filter_map(|h| r.get(h.id)).map(|r| r.code.clone()).collect()
 }
 
 fn search_words(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
@@ -618,7 +618,7 @@ fn search_keys_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
     check(c, "Buscador: Alt+2 busca en la clave y sin pedirlo no salen los inactivos", midway());
     let d = app.dialogs.search.as_ref();
     let marked: Vec<String> = d
-        .map(|d| d.marked.iter().filter_map(|id| app.session.as_ref()?.doc().catalog.resources.get(*id)).collect())
+        .map(|d| d.marked.iter().filter_map(|h| app.session.as_ref()?.doc().catalog.resources.get(h.id)).collect())
         .map(|v: Vec<_>| v.iter().map(|r| r.code.clone()).collect())
         .unwrap_or_default();
     check(
@@ -1336,8 +1336,12 @@ fn sort_alike_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
 fn between(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
     let mut f = crate::dialogs::lists::new_filter(Col::NationalCost);
     f.op = neodapus_app::filters::FilterOp::Between;
-    app.dialogs.lists.filter =
-        Some(crate::dialogs::lists::FilterDraft { place: MATERIALS, rows: vec![f], any: false, error: None });
+    app.dialogs.lists.filter = Some(crate::dialogs::lists::FilterDraft {
+        of: crate::dialogs::lists::FilterOf::List(MATERIALS),
+        rows: vec![f],
+        any: false,
+        error: None,
+    });
     idle(app, 5);
     let _ = ctx;
 }

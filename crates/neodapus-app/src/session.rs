@@ -377,7 +377,7 @@ fn create_file(store: &dyn LibraryStore, path: &Path, doc: &LibraryDocument) -> 
 
 /// El documento con que la sesión lleva una biblioteca. Su redondeo es el habitual del
 /// programa (D‑150): la biblioteca no tiene uno propio.
-fn container(library: &LibraryDocument) -> ProjectDocument {
+pub(crate) fn container(library: &LibraryDocument) -> ProjectDocument {
     ProjectDocument {
         info: ProjectInfo {
             name: library.info.name.clone(),

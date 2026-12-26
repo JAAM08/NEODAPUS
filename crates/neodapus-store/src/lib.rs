@@ -25,9 +25,11 @@ mod library;
 pub mod migrations;
 mod nodes;
 mod settings;
+mod source;
 mod sqlite;
 
 pub use library::{OpenedLibrary, SqliteLibraryStore};
+pub use source::SqliteSourceStore;
 pub use sqlite::SqliteStore;
 
 use neodapus_app::StoreFailure;

@@ -84,6 +84,12 @@ pub struct FormDialog {
     seen: BTreeSet<String>,
     /// Se pidió dejar la ficha e ir al recurso que ya tiene esa clave.
     go_to: Option<ResourceId>,
+    /// Se llamó desde «Todos»: el botón «Catálogo» busca en todas las naturalezas.
+    from_all: bool,
+    /// Se pidió el buscador con el botón «Catálogo» (manual, pág. 61).
+    catalog: bool,
+    /// Se pidió copiar el que la biblioteca activa tiene con esa clave.
+    from_library: Option<ResourceId>,
 }
 
 impl FormDialog {
@@ -98,11 +104,18 @@ impl FormDialog {
             error: None,
             seen: BTreeSet::new(),
             go_to: None,
+            from_all: false,
+            catalog: false,
+            from_library: None,
         }
     }
 
     pub fn for_new(kind: ResourceKind) -> Self {
         Self::new(ResourceForm::for_new(kind, today()))
+    }
+
+    pub fn for_new_from_all(kind: ResourceKind) -> Self {
+        Self { from_all: true, ..Self::for_new(kind) }
     }
 
     pub fn for_edit(doc: &ProjectDocument, id: ResourceId) -> Option<Self> {
@@ -276,11 +289,12 @@ pub fn capitalized(s: &str) -> String {
 
 fn form(app: &mut NeoApp, ctx: &egui::Context) {
     // Mientras se captura un proveedor o se ve un registro desde aquí, la ficha espera.
-    if app.views.purchasing.is_open() {
+    if app.views.purchasing.is_open() || app.dialogs.search.is_some() || app.dialogs.copy.is_some() {
         return;
     }
     let Some(mut dlg) = app.dialogs.resource.form.take() else { return };
     let pal = app.palette;
+    let library = if dlg.form.is_new() { library(app, ctx, dlg.seen.is_empty()) } else { Library::None };
     let session = app.session.as_ref().expect("verificado en show");
     let doc = session.doc();
     let (catalog, now) = (&doc.catalog, today());
@@ -331,7 +345,7 @@ fn form(app: &mut NeoApp, ctx: &egui::Context) {
             ui.set_min_height(height);
             egui::ScrollArea::vertical().id_salt("ficha_datos").auto_shrink([false, false]).show(ui, |ui| {
                 ui.add_enabled_ui(!merged, |ui| match dlg.tab {
-                    FormTab::General => general(ui, doc, &mut dlg, &notes, &mut multiline_focus),
+                    FormTab::General => general(ui, app, &library, &mut dlg, &notes, &mut multiline_focus),
                     FormTab::Price => ask = price(ui, session, &mut dlg.form, &notes),
                     FormTab::Formulas => formulas(ui, doc, &mut dlg.form, &notes),
                     FormTab::Kind => kind_data(ui, &mut dlg.form, &notes, &mut multiline_focus),
@@ -409,6 +423,18 @@ fn form(app: &mut NeoApp, ctx: &egui::Context) {
         app.queue.push(crate::actions::Action::SelectResource(id));
         return;
     }
+    if std::mem::take(&mut dlg.catalog) {
+        let kind = (!dlg.from_all).then(|| dlg.form.kind());
+        app.open_search(ctx, kind, super::resource_search::Target::Form);
+        app.dialogs.resource.form = Some(dlg);
+        return;
+    }
+    if let (Some(id), Library::Ready(book)) = (dlg.from_library.take(), library) {
+        let picks = vec![neodapus_app::transfer::Pick::new(0, id)];
+        app.dialogs.copy = Some(super::resource_copy::CopyDraft::new(app, vec![book], picks, 0));
+        app.dialogs.resource.form = Some(dlg);
+        return;
+    }
     match answer {
         None => {
             app.dialogs.resource.form = Some(dlg);
@@ -463,7 +489,7 @@ fn accept(app: &mut NeoApp, mut dlg: FormDialog, another: bool) {
                     }
                     if another {
                         // La siguiente ficha empieza con la misma clasificación.
-                        let mut next = FormDialog::for_new(kind);
+                        let mut next = FormDialog { from_all: dlg.from_all, ..FormDialog::for_new(kind) };
                         (next.form.subkind, next.form.family) = (dlg.form.subkind, dlg.form.family);
                         app.dialogs.resource.form = Some(next);
                     }
@@ -495,8 +521,76 @@ fn pick<T: Copy + PartialEq>(ui: &mut egui::Ui, key: &str, value: &mut Option<T>
     mark(ui.ctx(), format!("ficha.{key}"), r.response.rect);
 }
 
-fn general(ui: &mut egui::Ui, doc: &ProjectDocument, dlg: &mut FormDialog, n: &Notes<'_>, multiline: &mut bool) {
+/// La biblioteca activa, para ofrecer lo que tiene con la clave que se escribe (§6.1).
+enum Library {
+    None,
+    Reading,
+    Ready(std::sync::Arc<neodapus_app::sources::Book>),
+    Unreadable(String),
+}
+
+/// `first` = la ficha se acaba de abrir: se ve si el archivo cambió.
+fn library(app: &mut NeoApp, ctx: &egui::Context, first: bool) -> Library {
+    let Some(e) = app.prefs.libraries.active() else { return Library::None };
+    let own = app.session.as_ref().and_then(|s| s.path());
+    if own.is_some_and(|o| neodapus_app::libraries::same_file(o, &e.path)) {
+        return Library::None;
+    }
+    let (path, name) = (e.path.clone(), e.name.clone());
+    if first {
+        app.books.ask(ctx, &path);
+    }
+    match (app.books.get(&path), app.books.problem(&path)) {
+        (Some(b), _) => Library::Ready(b.clone()),
+        (None, Some(why)) => Library::Unreadable(format!("No se pudo leer la biblioteca «{name}»: {why}.")),
+        (None, None) => Library::Reading,
+    }
+}
+
+/// Bajo la clave: lo que hay en la biblioteca activa con esa misma clave y naturaleza.
+/// `true` si se pidió copiarlo.
+fn offer(ui: &mut egui::Ui, app: &NeoApp, library: &Library, f: &ResourceForm, pal: &Palette) -> Option<ResourceId> {
+    if f.code.trim().is_empty() {
+        return None;
+    }
+    let small = |ui: &mut egui::Ui, text: String| ui.label(RichText::new(text).small().color(pal.text_muted));
+    let book = match library {
+        Library::None => return None,
+        Library::Reading => {
+            small(ui, "Leyendo la biblioteca activa…".into());
+            return None;
+        }
+        Library::Unreadable(why) => {
+            small(ui, why.clone());
+            return None;
+        }
+        Library::Ready(b) => b,
+    };
+    let catalog = &book.file.doc.catalog;
+    let id = catalog.resources.find_code(f.kind(), &f.code)?;
+    let r = catalog.resources.get(id).filter(|r| r.status == ResourceStatus::Active)?;
+    let price = super::resource_copy::price_text(r.price.as_ref(), &catalog.currencies, app);
+    let date = r.price.map(|p| format!(" del {}", p.date.format("%d/%m/%Y"))).unwrap_or_default();
+    let name = &book.file.doc.info.name;
+    let text = format!("Está en la biblioteca «{name}»: {}, {}, {price}{date}.", r.description, r.unit);
+    let r = ui.add(egui::Label::new(RichText::new(text).small().color(pal.accent)).wrap());
+    mark(ui.ctx(), "ficha.en_la_biblioteca", r.rect);
+    let r = ui.small_button("Copiar de la biblioteca…");
+    mark(ui.ctx(), "ficha.copiar_de_la_biblioteca", r.rect);
+    let tip = "Enseña lo que se va a copiar. Si prefiere uno nuevo, siga capturando.";
+    r.on_hover_text(tip).clicked().then_some(id)
+}
+
+fn general(
+    ui: &mut egui::Ui,
+    app: &NeoApp,
+    library: &Library,
+    dlg: &mut FormDialog,
+    n: &Notes<'_>,
+    multiline: &mut bool,
+) {
     use FormField as F;
+    let Some(doc) = app.session.as_ref().map(Session::doc) else { return };
     let kind = dlg.form.kind();
     let focus = std::mem::take(&mut dlg.focus_code);
     let f = &mut dlg.form;
@@ -515,10 +609,30 @@ fn general(ui: &mut egui::Ui, doc: &ProjectDocument, dlg: &mut FormDialog, n: &N
             });
             ui.end_row();
         }
-        let r = n.text(ui, "Clave", F::Code, "clave", &mut f.code, 230.0);
-        if focus {
-            r.request_focus();
-        }
+        ui.label("Clave");
+        ui.vertical(|ui| {
+            ui.horizontal(|ui| {
+                let bad = n.problems.iter().any(|p| p.field == F::Code);
+                let mut edit = egui::TextEdit::singleline(&mut f.code).id(n.id(ui, "clave")).desired_width(230.0);
+                if bad {
+                    edit = edit.text_color(n.pal.error);
+                }
+                let r = ui.add(edit);
+                mark(ui.ctx(), "ficha.clave", r.rect);
+                if focus {
+                    r.request_focus();
+                }
+                if f.is_new() {
+                    let r = ui.button("Catálogo");
+                    mark(ui.ctx(), "ficha.catalogo", r.rect);
+                    dlg.catalog = r
+                        .on_hover_text("Buscar uno que ya existe en la biblioteca o en otra obra, y copiarlo")
+                        .clicked();
+                }
+            });
+            n.show(ui, F::Code);
+        });
+        ui.end_row();
         // §6.1: si la clave ya existe, se puede ir a ese recurso.
         let taken = doc.catalog.resources.find_code(kind, &f.code).filter(|id| Some(*id) != f.id());
         if let Some(id) = taken.filter(|_| f.is_new()) {
@@ -528,6 +642,10 @@ fn general(ui: &mut egui::Ui, doc: &ProjectDocument, dlg: &mut FormDialog, n: &N
             if r.on_hover_text("Cierra esta alta sin guardarla").clicked() {
                 dlg.go_to = Some(id);
             }
+            ui.end_row();
+        } else if f.is_new() {
+            ui.label("");
+            dlg.from_library = ui.vertical(|ui| offer(ui, app, library, f, n.pal)).inner;
             ui.end_row();
         }
         n.text(ui, "Clave de usuario", F::UserCode, "clave_usuario", &mut f.user_code, 230.0);
@@ -909,8 +1027,10 @@ pub fn modal(ctx: &egui::Context, id: &str, title: &str, width: f32, add: impl F
             ui.set_width(width);
             ui.heading(title);
             ui.add_space(4.0);
+            // Esc cierra primero la lista abierta: se ve antes, porque al dibujarse se cierra.
+            let list_open = egui::Popup::is_any_open(ui.ctx());
             add(ui);
-            ui.input(|i| i.key_pressed(Key::Escape)) && !egui::Popup::is_any_open(ui.ctx())
+            ui.input(|i| i.key_pressed(Key::Escape)) && !list_open && !egui::Popup::is_any_open(ui.ctx())
         })
         .inner
 }
@@ -955,7 +1075,7 @@ fn choose_kind(app: &mut NeoApp, ctx: &egui::Context) {
         cancel = ui.button("Cancelar").clicked();
     });
     if let Some(k) = picked {
-        app.dialogs.resource.form = Some(FormDialog::for_new(k));
+        app.dialogs.resource.form = Some(FormDialog::for_new_from_all(k));
     }
     if picked.is_some() || cancel || esc {
         app.dialogs.resource.choose_kind = false;

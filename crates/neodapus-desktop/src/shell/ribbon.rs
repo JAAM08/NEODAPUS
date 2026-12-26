@@ -681,7 +681,7 @@ fn principal(c: &mut Ctx<'_>, ui: &mut egui::Ui, kind: ViewKind, wrap: bool, gro
                     "En catálogos",
                     Action::SearchResources,
                     true,
-                    "Buscar recursos en los catálogos de la obra",
+                    "Buscar recursos en la biblioteca, en otras obras y en la obra, y copiarlos aquí (F5)",
                 );
             });
             ribbon_group(ui, &pal, "Filtrar", |ui| {
@@ -716,7 +716,7 @@ fn principal(c: &mut Ctx<'_>, ui: &mut egui::Ui, kind: ViewKind, wrap: bool, gro
             });
             ribbon_group(ui, &pal, "Recursos", |ui| {
                 c.view(ui, Icon::Family, "Todos los\nrecursos", ViewId::AllResources);
-                let tip = "Buscar recursos en los catálogos de la obra";
+                let tip = "Buscar recursos en la biblioteca, en otras obras y en la obra";
                 c.act(ui, Icon::Search, "En catálogos", Action::SearchResources, true, tip);
             });
         }

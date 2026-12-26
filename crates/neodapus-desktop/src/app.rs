@@ -59,6 +59,10 @@ pub struct NeoApp {
     pub injected: std::collections::VecDeque<crate::script::Injected>,
     /// Lo último que se copió de una lista de recursos, con sus columnas y sus monedas.
     pub copied: Option<neodapus_app::resource_paste::Copied>,
+    /// Archivos leídos para buscar en ellos y copiar de ellos.
+    pub books: crate::books::Books,
+    /// Dónde se buscó la última vez.
+    pub search_in: crate::dialogs::resource_search::Where,
 }
 
 /// Pide el archivo de una biblioteca.
@@ -118,6 +122,8 @@ impl NeoApp {
                 .map(|d| if opts.usage_test { ScreenshotScript::usage(d) } else { ScreenshotScript::new(d) }),
             focused_view: None,
             injected: Default::default(),
+            books: Default::default(),
+            search_in: Default::default(),
         };
         app.log.info(format!("{APP_DISPLAY_NAME} {DEVELOPMENT_STAGE} iniciado."));
         if let Some(p) = opts.open {
@@ -249,12 +255,23 @@ impl NeoApp {
         }
     }
 
+    /// Enseña lo que se acaba de copiar: en «Todos» si desde ahí se llamó.
+    pub fn show_copied(&mut self, ids: &[ResourceId]) {
+        let all = self.list_place() == Some(ListPlace::All);
+        self.show_in(ids, all);
+    }
+
     /// Enseña esos recursos ya seleccionados: en su catálogo, o en «Todos» si son de varios.
     fn show_resources(&mut self, ids: &[ResourceId]) {
+        self.show_in(ids, false);
+    }
+
+    fn show_in(&mut self, ids: &[ResourceId], all: bool) {
         let resources = &self.session.as_ref().expect("verificado").doc().catalog.resources;
         let found: Vec<_> = ids.iter().filter_map(|id| resources.get(*id)).map(|r| (r.id, r.kind, r.status)).collect();
         let Some(&(first, kind, _)) = found.first() else { return };
-        let place = if found.iter().all(|(_, k, _)| *k == kind) { ListPlace::Catalog(kind) } else { ListPlace::All };
+        let same = !all && found.iter().all(|(_, k, _)| *k == kind);
+        let place = if same { ListPlace::Catalog(kind) } else { ListPlace::All };
         self.open_view(place.view());
         let st = self.views.list(place);
         // Nada de la lista los puede esconder: ni un filtro ni un grupo contraído.
@@ -379,6 +396,9 @@ impl NeoApp {
         self.session = Some(session);
         self.views = ViewStates::default();
         self.dialogs.project = None;
+        // Una búsqueda o una copia son del archivo que estaba abierto.
+        self.dialogs.search = None;
+        self.dialogs.copy = None;
         self.close_project_views();
         if let Some(p) = path.filter(|_| !library) {
             self.prefs.push_recent(p.to_path_buf());
@@ -581,6 +601,7 @@ impl NeoApp {
         match trash::delete(path) {
             Ok(()) => {
                 self.prefs.recent.retain(|p| !same(p, path) && p.exists());
+                self.prefs.projects.retain(|p| !same(p, path));
                 self.log.success(format!("Obra enviada a la papelera: {}", path.display()));
                 true
             }
@@ -846,7 +867,7 @@ impl NeoApp {
                     Some(ListPlace::Catalog(kind)) => Some(kind),
                     _ => None,
                 };
-                self.dialogs.search = Some(crate::dialogs::resource_search::ResourceSearchDraft::new(kind));
+                self.open_search(ctx, kind, crate::dialogs::resource_search::Target::Catalog);
             }
             Action::InsertGroup | Action::InsertConcept => {
                 self.open_view(ViewId::BudgetSheet);
@@ -933,8 +954,12 @@ impl NeoApp {
                         let c = column.unwrap_or(neodapus_domain::ResourceColumn::Description);
                         rows.push(crate::dialogs::lists::new_filter(c));
                     }
-                    self.dialogs.lists.filter =
-                        Some(crate::dialogs::lists::FilterDraft { place, rows, any, error: None });
+                    self.dialogs.lists.filter = Some(crate::dialogs::lists::FilterDraft {
+                        of: crate::dialogs::lists::FilterOf::List(place),
+                        rows,
+                        any,
+                        error: None,
+                    });
                 }
                 None => self.log.info("Abra un catálogo para filtrar por columna."),
             },
@@ -1104,8 +1129,9 @@ impl NeoApp {
             Action::ResetLayout => {
                 let theme = self.prefs.theme;
                 let recent = std::mem::take(&mut self.prefs.recent);
+                let projects = std::mem::take(&mut self.prefs.projects);
                 let libraries = std::mem::take(&mut self.prefs.libraries);
-                self.prefs = Prefs { theme, recent, libraries, ..Prefs::default() };
+                self.prefs = Prefs { theme, recent, projects, libraries, ..Prefs::default() };
                 let mut dock = default_dock();
                 if self.session.is_some() {
                     let home = if self.in_library() { ViewId::AllResources } else { ViewId::BudgetSheet };
@@ -1375,7 +1401,16 @@ impl NeoApp {
             fire(K::new(M::COMMAND | M::SHIFT, Key::F), Action::ChangeFamily, &mut q);
         }
         fire(K::new(M::COMMAND, Key::F), Action::FocusSearch, &mut q);
-        fire(K::new(M::NONE, Key::F5), Action::FocusSearch, &mut q);
+        // F5 depende del lugar (§6.4): en un catálogo abre el buscador de recursos, y no
+        // interrumpe lo que se escribe ni un diálogo abierto.
+        match self.list_place() {
+            Some(ListPlace::Catalog(_) | ListPlace::All) => {
+                if !text_focus && ctx.memory(|m| m.top_modal_layer().is_none()) && !egui::Popup::is_any_open(ctx) {
+                    fire(K::new(M::NONE, Key::F5), Action::SearchResources, &mut q);
+                }
+            }
+            _ => fire(K::new(M::NONE, Key::F5), Action::FocusSearch, &mut q),
+        }
         fire(K::new(M::NONE, Key::F7), Action::ToggleExplorer, &mut q);
         fire(K::new(M::NONE, Key::F8), Action::ToggleContext, &mut q);
         fire(K::new(M::COMMAND, Key::F1), Action::ToggleRibbon, &mut q);
@@ -1456,6 +1491,8 @@ impl eframe::App for NeoApp {
             }
         }
 
+        self.books.poll();
+        self.views.list_area = None;
         self.focused_view = self.active_view();
         self.handle_shortcuts(&ctx);
         if let Some(mut script) = self.screenshot.take() {

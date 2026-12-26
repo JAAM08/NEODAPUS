@@ -6,6 +6,7 @@
 
 mod actions;
 mod app;
+mod books;
 mod dialogs;
 mod drafts;
 mod icons;

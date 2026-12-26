@@ -7,6 +7,7 @@ pub mod lists;
 mod open;
 mod project;
 pub mod resource;
+pub mod resource_copy;
 pub mod resource_paste;
 pub mod resource_search;
 pub mod sheet;
@@ -67,6 +68,8 @@ pub struct Dialogs {
     pub resource: resource::ResourceDialogs,
     pub lists: lists::ListDialogs,
     pub search: Option<resource_search::ResourceSearchDraft>,
+    /// Vista previa de una copia entre archivos.
+    pub copy: Option<resource_copy::CopyDraft>,
     pub paste: Option<resource_paste::PasteDraft>,
     pub about: bool,
     pub shortcuts: bool,
@@ -91,6 +94,7 @@ impl Dialogs {
             || self.resource.is_open()
             || self.lists.is_open()
             || self.search.is_some()
+            || self.copy.is_some()
             || self.paste.is_some()
     }
     pub fn take_open(&mut self) -> Option<OpenRequest> {
@@ -154,6 +158,7 @@ pub fn show(app: &mut NeoApp, ctx: &egui::Context) {
     resource::show(app, ctx);
     lists::show(app, ctx);
     resource_search::show(app, ctx);
+    resource_copy::show(app, ctx);
     library::show(app, ctx);
     resource_paste::show(app, ctx);
     crate::views::families::dialogs(app, ctx);
@@ -597,7 +602,11 @@ pub const SHORTCUTS: &[(&str, &str)] = &[
     ("Ctrl+P", "Parámetros del proyecto"),
     ("Ctrl+Z", "Deshacer"),
     ("Ctrl+Y · Ctrl+Mayús+Z", "Rehacer"),
-    ("Ctrl+F · F5", "Buscar en la obra y sus catálogos"),
+    ("Ctrl+F", "Buscar en la obra y sus catálogos"),
+    (
+        "F5",
+        "En una lista de recursos, buscarlos en la biblioteca, en otras obras y en la obra; en las demás vistas, como Ctrl+F",
+    ),
     ("F4", "Análisis de presupuesto"),
     ("F9", "Recalcular"),
     ("Mayús+F2", "Desglose del concepto"),

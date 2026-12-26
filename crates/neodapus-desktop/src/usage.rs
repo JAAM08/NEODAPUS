@@ -18,6 +18,7 @@
 mod library;
 mod lists;
 mod purchases;
+mod search;
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -270,6 +271,7 @@ pub fn steps() -> (Vec<Step>, Vec<Option<Setup>>) {
     list.extend(lists::STEPS);
     list.extend(purchases::STEPS);
     list.extend(library::STEPS);
+    list.extend(search::STEPS);
     // Para trabajar en un paso sin esperar los demás: el primero prepara las rutas. La CI no lo usa.
     if let Ok(from) = std::env::var("NEODAPUS_PASOS_DESDE") {
         let from = list.iter().position(|(n, ..)| n.starts_with(&from)).expect("paso de la prueba");

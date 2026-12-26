@@ -1,5 +1,5 @@
 //! Buscador de recursos en los catálogos (manual OPUS, págs. 61 a 65; diseño §6.4).
-//! Busca en la obra; la biblioteca y otras obras llegan en M1.2.6.
+//! Aquí, lo que se busca en un catálogo; [`crate::sources`] lo busca en varios archivos.
 
 use neodapus_calc::CostTable;
 use neodapus_domain::text::fold;
@@ -72,16 +72,13 @@ impl ResourceQuery {
     }
 }
 
-/// Recursos que cumplen, ordenados. Sin texto salen todos los que pasan los filtros. Un
-/// homologado no sale nunca: se usa el que lo sustituye.
-pub fn search(
-    catalog: &Catalog,
-    costs: &CostTable,
+/// Los recursos que cumplen, sin ordenar.
+pub(crate) fn matching<'a>(
+    catalog: &'a Catalog,
     q: &ResourceQuery,
-    sort: &[(ResourceColumn, bool)],
-) -> Vec<ResourceId> {
-    let words: Vec<String> = fold(&q.text).split_whitespace().map(str::to_string).collect();
-    let mut found: Vec<&Resource> = catalog
+    words: &[String],
+) -> impl Iterator<Item = &'a Resource> {
+    catalog
         .resources
         .all()
         .iter()
@@ -92,8 +89,22 @@ pub fn search(
         })
         .filter(|r| q.kind.is_none_or(|k| r.kind == k) && q.subkind.is_none_or(|s| r.subkind == Some(s)))
         .filter(|r| q.family.accepts(catalog, r.family))
-        .filter(|r| q.accepts_text(&words, r))
-        .collect();
+        .filter(|r| q.accepts_text(words, r))
+}
+
+pub(crate) fn words(text: &str) -> Vec<String> {
+    fold(text).split_whitespace().map(str::to_string).collect()
+}
+
+/// Recursos que cumplen, ordenados. Sin texto salen todos los que pasan los filtros. Un
+/// homologado no sale nunca: se usa el que lo sustituye.
+pub fn search(
+    catalog: &Catalog,
+    costs: &CostTable,
+    q: &ResourceQuery,
+    sort: &[(ResourceColumn, bool)],
+) -> Vec<ResourceId> {
+    let mut found: Vec<&Resource> = matching(catalog, q, &words(&q.text)).collect();
     resource_list::sort(catalog, costs, &mut found, sort);
     found.into_iter().map(|r| r.id).collect()
 }

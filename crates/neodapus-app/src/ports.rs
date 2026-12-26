@@ -110,6 +110,10 @@ impl Peek {
     pub fn catalog(&self) -> &Catalog {
         &self.doc.catalog
     }
+    /// La obra leída. Pregunte antes con [`Self::currencies`] si dice su moneda.
+    pub fn into_doc(self) -> ProjectDocument {
+        self.doc
+    }
     /// `None` si la obra no dice su moneda.
     pub fn currencies(&self) -> Option<&CurrencySet> {
         self.has_currency.then_some(&self.doc.catalog.currencies)

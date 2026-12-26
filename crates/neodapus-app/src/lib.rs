@@ -39,6 +39,7 @@ pub mod resource_search;
 pub mod resources;
 pub mod search;
 pub mod session;
+pub mod sources;
 pub mod suppliers;
 pub mod transfer;
 pub mod usage;

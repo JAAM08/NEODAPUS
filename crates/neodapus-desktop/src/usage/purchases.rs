@@ -206,7 +206,10 @@ fn quote_search_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
     check(
         c,
         "Cotización: al aceptarla se abre el buscador para sus renglones",
-        app.dialogs.search.as_ref().is_some_and(|d| d.for_quote && d.marked.len() == 3),
+        app.dialogs
+            .search
+            .as_ref()
+            .is_some_and(|d| d.target == crate::dialogs::resource_search::Target::Quote && d.marked.len() == 3),
     );
 }
 

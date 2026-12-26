@@ -335,22 +335,31 @@ fn search_accepts(catalog: &Catalog, costs: &CostTable, r: &Resource, s: &ViewSe
     if s.at_start { fields.iter().any(|t| starts(t)) } else { matches(wanted, &fields.join(" ")) }
 }
 
+/// Un recurso con el catálogo y los costos de su archivo.
+#[derive(Clone, Copy)]
+pub(crate) struct Placed<'a> {
+    pub catalog: &'a Catalog,
+    pub costs: &'a CostTable,
+    pub resource: &'a Resource,
+}
+
 /// Un dato que falta va antes que cualquiera; uno que falla, antes que todos.
-fn compare(catalog: &Catalog, costs: &CostTable, a: &Resource, b: &Resource, column: ResourceColumn) -> Ordering {
+pub(crate) fn compare(x: Placed<'_>, y: Placed<'_>, column: ResourceColumn) -> Ordering {
     use ResourceColumn as C;
+    let (a, b) = (x.resource, y.resource);
     match column {
         C::Kind => a.kind.cmp(&b.kind),
         C::Status => a.status.key().cmp(b.status.key()),
         C::BaseCost | C::FinalCost => {
-            let value = |r: &Resource| {
-                costs.get(r.id).map_or((1, None), |c| {
+            let value = |p: Placed<'_>| {
+                p.costs.get(p.resource.id).map_or((1, None), |c| {
                     let v = if column == C::FinalCost { &c.final_cost } else { &c.base };
                     v.as_ref().map_or((0, None), |m| (2, Some(m.0)))
                 })
             };
-            value(a).cmp(&value(b))
+            value(x).cmp(&value(y))
         }
-        _ => match (cell_value(catalog, costs, a, column), cell_value(catalog, costs, b, column)) {
+        _ => match (cell_value(x.catalog, x.costs, a, column), cell_value(y.catalog, y.costs, b, column)) {
             // Dos escrituras de lo mismo empatan: deciden los demás criterios.
             (CellValue::Text(x), CellValue::Text(y)) => natural_reading(&x, &y),
             (CellValue::Number(x), CellValue::Number(y)) => x.cmp(&y),
@@ -363,16 +372,22 @@ fn compare(catalog: &Catalog, costs: &CostTable, a: &Resource, b: &Resource, col
     }
 }
 
+/// El orden entre dos que empatan: por clave.
+pub(crate) fn tie(a: &Resource, b: &Resource) -> Ordering {
+    natural_cmp(&a.code, &b.code).then(a.kind.cmp(&b.kind)).then(a.id.0.cmp(&b.id.0))
+}
+
 /// Ordena por varias columnas; los empates, por clave.
 pub fn sort(catalog: &Catalog, costs: &CostTable, v: &mut [&Resource], by: &[(ResourceColumn, bool)]) {
+    let place = |resource| Placed { catalog, costs, resource };
     v.sort_by(|a, b| {
         for (column, ascending) in by {
-            let o = compare(catalog, costs, a, b, *column);
+            let o = compare(place(a), place(b), *column);
             if o != Ordering::Equal {
                 return if *ascending { o } else { o.reverse() };
             }
         }
-        natural_cmp(&a.code, &b.code).then(a.kind.cmp(&b.kind)).then(a.id.0.cmp(&b.id.0))
+        tie(a, b)
     });
 }
 

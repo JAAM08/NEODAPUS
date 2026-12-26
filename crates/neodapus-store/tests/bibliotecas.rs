@@ -159,6 +159,18 @@ fn a_new_library_never_replaces_a_file() {
     let taken = d.path().join("obra.neodapuslib");
     std::fs::write(&taken, "algo importante").unwrap();
     assert!(why(Session::create_library(LIBS, &taken, &named("X"))).contains("elija otro nombre"));
+    // Ni si aparece después de elegir el nombre: el archivo se crea de forma exclusiva.
+    assert!(LibraryStore::create(LIBS, &taken, &named("X")).is_err());
+    assert_eq!(std::fs::read(&taken).unwrap(), b"algo importante");
+    // Un error al escribirla no deja un archivo a medias que después estorbe.
+    let mut broken = named("X");
+    broken.catalog.resources = ResourceCatalog::from_stored(
+        vec![Resource { id: ResourceId(1), family: Some(99), ..material("A") }],
+        Default::default(),
+    )
+    .unwrap();
+    let half = d.path().join("a medias.neodapuslib");
+    assert!(LibraryStore::create(LIBS, &half, &broken).is_err() && !half.exists());
     let mut s = create(&d, "A");
     let old = s.library_uid().unwrap().to_string();
     assert!(why(s.save_library_as(LIBS, &taken)).contains("elija otro nombre"));
@@ -378,4 +390,30 @@ fn reading_a_library_never_changes_it() {
     assert_eq!((id.file_uid, id.token, id.info, id.resources), (whole.file_uid, whole.token, whole.doc.info, 1));
     assert_eq!(std::fs::read(path).unwrap(), bytes);
     assert!(SqliteStore.peek(path).is_err());
+}
+
+/// Una biblioteca se redondea como lo hace el programa por omisión (decisión 10), y al
+/// abrirla se revisa su historial igual que el de una obra.
+#[test]
+fn a_library_opens_with_the_usual_rounding_and_its_history_checked() {
+    let d = dir();
+    let mut s = create(&d, "A");
+    let id = add(&mut s, material("A"));
+    s.save_library(LIBS).unwrap();
+    assert_eq!(s.doc().info.rounding, RoundingPolicy::default());
+    let path = s.path().unwrap().to_path_buf();
+    let conn = Connection::open(&path).unwrap();
+    let flags =
+        rusqlite::functions::FunctionFlags::SQLITE_UTF8 | rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC;
+    conn.create_scalar_function("neodapus_norm", 1, flags, |c| Ok(norm_v1(&c.get::<String>(0)?))).unwrap();
+    conn.execute("UPDATE resource SET cost_national = '77.70'", []).unwrap();
+    drop(conn);
+    let mut s = Session::open_library(LIBS, &path).unwrap();
+    assert_eq!(s.doc().info.rounding, RoundingPolicy::default());
+    assert!(s.notices().iter().any(|n| n.contains("se agregó un registro de corrección")), "{:?}", s.notices());
+    assert!(s.is_dirty(), "la corrección queda por guardar");
+    let last = s.doc().catalog.prices.of(id).unwrap().records().last().unwrap().clone();
+    assert_eq!(last.price.and_then(|p| p.captured.national), Some(Money(dec!(77.70))));
+    s.save_library(LIBS).unwrap();
+    assert!(Session::open_library(LIBS, &path).unwrap().notices().is_empty());
 }
