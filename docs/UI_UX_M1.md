@@ -1048,7 +1048,8 @@ uno que ya había elegido el botón recibe después un aviso, al apretarlo otra 
 La cotización de un proveedor inactivo se ve, con «Inactivo:» en su columna, pero no cuenta ni la toma «Elegir los más
 bajos». Con un clic en su precio, o con «Incluir…» abajo, el programa dice de qué proveedor es y pregunta. Al aceptar,
 esa cotización cuenta en este comparativo y se puede elegir; el proveedor se sigue viendo inactivo. «No incluir» la deja
-fuera otra vez. No se guarda con la obra: en otro comparativo se pregunta de nuevo. Al aplicarla se avisa otra vez.
+fuera otra vez. No se guarda con la obra: en otro comparativo, o al ver todos los cotizados, se pregunta de nuevo. Al
+aplicarla se avisa otra vez.
 
 ![Incluir una cotización de un proveedor inactivo](capturas/99_incluir_proveedor_inactivo.png)
 

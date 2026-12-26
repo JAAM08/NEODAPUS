@@ -342,8 +342,13 @@ pub fn quotes_tab(app: &mut NeoApp, ui: &mut egui::Ui) {
     let pal = app.palette;
     let Some(id) = title(ui, app) else { return };
     let Some(doc) = app.session.as_ref().map(|s| s.doc()) else { return };
-    // Con las incluidas a mano, para decir lo mismo que el comparativo abierto.
-    let result = compare_with(doc, &[id], today(), &app.views.purchasing.comparison.included);
+    // Debajo del comparativo dice lo mismo que él. En otra vista no hay nada incluido a mano.
+    let none = Default::default();
+    let included = match app.focused_view {
+        Some(ViewId::QuoteComparison) => &app.views.purchasing.comparison.included,
+        _ => &none,
+    };
+    let result = compare_with(doc, &[id], today(), included);
     let Some(row) = result.rows.first() else { return };
     if row.offers.is_empty() {
         let text = "Nadie lo ha cotizado. Capture una cotización en Insumos › Cotizaciones.";

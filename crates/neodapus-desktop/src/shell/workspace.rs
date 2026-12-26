@@ -95,5 +95,9 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
                 .show_inside(ui, &mut Viewer { app });
         },
     );
+    // Cerrado el comparativo, lo que se incluyó a mano en él ya no vale (RN‑40c).
+    if dock.find_tab(&ViewId::QuoteComparison).is_none() {
+        app.views.purchasing.comparison.included.clear();
+    }
     app.dock = Some(dock);
 }

@@ -1204,7 +1204,8 @@ Todas [P] salvo marca distinta. Las que vienen de un dictamen llevan [A].
   proveedor es y tiene que confirmar. Ya incluida sigue las mismas reglas que las
   demás (RN‑40 a RN‑40b) y el proveedor se sigue viendo inactivo. La inclusión es
   por cotización y vale solo para ese comparativo: no se guarda en el archivo y se
-  olvida al abrir otro comparativo, al cerrar la obra o al reactivar al proveedor.
+  olvida al cerrarlo, al abrir otro, al pasar a «Ver todos los cotizados», al cerrar
+  la obra o al reactivar al proveedor.
   Desactivar, incluir o reactivar no escribe nada en las cotizaciones ni en el
   historial. Reactivado, sus cotizaciones cuentan como las de cualquiera [P]
   (decisión de Antonio, revisión 2.19, D‑148).

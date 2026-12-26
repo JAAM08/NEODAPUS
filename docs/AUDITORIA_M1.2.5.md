@@ -163,15 +163,18 @@ Se recomienda A. B y C cambian lo que se guarda y son decisión de Antonio.
 | Se desactiva o reactiva entre la vista previa y «Aplicar» | No se aplica nada |
 | Se reactiva | Cuenta otra vez sin incluir nada. Si se desactiva de nuevo, hay que incluirla de nuevo |
 
-- **Cuánto dura la inclusión:** solo en el comparativo abierto. No se guarda, porque pediría cambiar el formato.
+- **Cuánto dura la inclusión:** solo en el comparativo abierto. No se guarda, porque pediría cambiar el formato. La otra
+  revisión encontró dos huecos en la primera versión, ya corregidos: seguía viva al cerrar el comparativo y se veía en
+  el panel de otras vistas (Q-35), y con «Ver todos los cotizados» alcanzaba recursos que no se habían confirmado
+  (Q-36). Ahora se olvida en los dos casos, y el panel solo la usa debajo del comparativo.
 - **Historial:** después de desactivar, incluir, reactivar, guardar y abrir, las tablas de cotizaciones, renglones,
   precios, recursos y adjuntos son iguales, dato por dato. Solo cambia si el proveedor está activo.
 - **Máximo:** el comparativo no enseña hoy un máximo. La regla está en `Offer::counts`, de donde saldría.
 - **Archivos:** `crates/neodapus-app/src/quotes.rs` y `views/purchasing/` (`comparison.rs`, `mod.rs`, `quotes.rs`,
-  `history.rs`, `suppliers.rs`).
+  `history.rs`, `suppliers.rs`), y `shell/workspace.rs`.
 - **Pruebas:** `crates/neodapus-store/tests/proveedor_inactivo.rs`, doce, con dos ventanas, deshacer y rehacer, y 1 000
-  comparativos al azar contra la regla escrita aparte; y los pasos u217c a u217e. Se pusieron diez errores a propósito
-  y los diez se detectan.
+  comparativos al azar contra la regla escrita aparte; y los pasos u217c a u217e. Se pusieron trece errores a propósito
+  y los trece se detectan.
 
 ![Pregunta antes de incluir, a 1366 × 768](capturas/99_incluir_proveedor_inactivo.png)
 
@@ -250,7 +253,7 @@ descartada en esta rama. En `main` sigue el texto anterior, «propuesta en revis
 | Prueba de uso | **450 de 450** |
 | Recorrido de la interfaz | **87 de 87** |
 | Mini Súper | Cuadra al centavo |
-| Correcciones quitadas a propósito | 24 de 24 hacen fallar su prueba |
+| Correcciones quitadas a propósito | 26 de 26 hacen fallar su prueba |
 
 Lo mismo se corre en GitHub, en Linux y en Windows, sobre el último commit de la rama. El resultado va en el informe.
 **La prueba automática en Windows no sustituye abrir y usar el programa ahí:** los diez pasos a mano siguen pendientes

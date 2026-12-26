@@ -1048,11 +1048,49 @@ fn inactive_in_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
 }
 
 /// Al reactivarlo, sus precios cuentan otra vez sin incluir nada y la inclusión se olvida.
-fn inactive_back(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+fn inactive_back(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
     app.views.purchasing.comparison.picks.clear();
+    // Solo vale en el comparativo abierto: ni en el panel de otra vista, ni al cerrarlo, ni
+    // con más recursos de los que se confirmaron (Q‑35 y Q‑36).
+    fn include(app: &mut NeoApp) {
+        app.views.purchasing.comparison.active = material(app, "MAT-009").map(|r| r.id);
+        idle(app, 5);
+        click(app, "comparativo.elegir.0");
+        click(app, "comparativo.incluir.aceptar");
+        idle(app, 5);
+        app.injected.push_back(Injected::Call(|app, _| {
+            note(noted() && app.views.purchasing.comparison.included.len() == 1);
+        }));
+    }
+    note(crate::script::was_drawn(ctx, "panel.cotizado.incluida.0"));
+    let materials = ViewId::Catalog(ResourceKind::Material);
+    let id = material(app, "MAT-009").map(|r| r.id);
+    app.views.list(ListPlace::of(materials).expect("lista")).active = id;
+    app.dispatch(ctx, Action::OpenView(materials));
+    idle(app, 5);
+    app.injected.push_back(Injected::Call(|app, ctx| {
+        let drawn = |k: &str| crate::script::was_drawn(ctx, k);
+        note(noted() && drawn("panel.cotizado.inactivo.0") && !drawn("panel.cotizado.incluida.0"));
+        let dock = app.dock.as_mut().expect("pestañas");
+        let tab = dock.find_tab(&ViewId::QuoteComparison).expect("comparativo abierto");
+        dock.remove_tab(tab);
+    }));
+    idle(app, 5);
+    app.injected.push_back(Injected::Call(|app, ctx| {
+        note(noted() && app.views.purchasing.comparison.included.is_empty());
+        app.dispatch(ctx, Action::OpenView(ViewId::QuoteComparison));
+        app.views.purchasing.comparison.ids = material(app, "MAT-009").map(|r| vec![r.id]);
+    }));
+    idle(app, 5);
+    include(app);
+    click(app, "comparativo.todos");
+    app.injected.push_back(Injected::Call(|app, _| {
+        note(noted() && app.views.purchasing.comparison.included.is_empty());
+    }));
+    include(app);
     click(app, "comparativo.no_incluir.0");
     app.injected.push_back(Injected::Call(|app, _| {
-        note(app.views.purchasing.comparison.included.is_empty());
+        note(noted() && app.views.purchasing.comparison.included.is_empty());
         app.views.purchasing.comparison.picks.clear();
         set_supplier(app, true);
     }));
@@ -1062,7 +1100,8 @@ fn inactive_back(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
 }
 
 fn inactive_back_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
-    check(c, "Q-29: «No incluir» la deja fuera otra vez, sin preguntar", noted());
+    let text = "Q-29: la inclusión se olvida al cerrar el comparativo o ver más recursos, y con «No incluir»";
+    check(c, text, noted());
     check(c, "Q-29: reactivado, su precio cuenta sin incluir nada", picked(app, "MAT-009"));
     let quote = catalog(app).and_then(|c| {
         let s = c.suppliers.all().iter().find(|s| s.name == OFF)?.id;

@@ -191,6 +191,11 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
             mark(ui.ctx(), "comparativo.todos", r.rect);
             if r.clicked() {
                 st.ids = None;
+                // Con más recursos es otro comparativo: lo incluido se confirmó para los de antes.
+                if !st.included.is_empty() {
+                    st.included.clear();
+                    app.log.info("Lo que incluyó de proveedores inactivos valía para el comparativo anterior.");
+                }
             }
         }
         ui.label(RichText::new(count(rows.len(), "recurso", "recursos")).small().color(pal.text_muted));
@@ -545,6 +550,9 @@ pub fn offers(
                     let text = if o.included { "Proveedor inactivo, incluida a mano" } else { "Proveedor inactivo" };
                     let r = ui.label(RichText::new(text).small().color(pal.warn));
                     mark(ui.ctx(), format!("{key}.inactivo.{i}"), r.rect);
+                    if o.included {
+                        mark(ui.ctx(), format!("{key}.incluida.{i}"), r.rect);
+                    }
                 }
             });
             let lowest = x.lowest.contains(&o.line);
