@@ -26,6 +26,7 @@ pub mod fields;
 pub mod filters;
 pub mod history;
 pub mod ids;
+pub mod libraries;
 pub mod library;
 pub mod messages;
 pub mod params;
@@ -50,7 +51,10 @@ pub use document::{LibraryDocument, ProjectDocument};
 pub use error::AppError;
 pub use history::History;
 pub use messages::{Message, MessageLevel, MessageLog};
-pub use ports::{MissingCurrency, Opened, Opening, Peek, ProjectStore, SaveReport, SavedBase, StoreFailure};
+pub use ports::{
+    LibraryIdentity, LibraryStore, MissingCurrency, Opened, OpenedLibrary, Opening, Peek, ProjectStore, SaveReport,
+    SavedBase, StoreFailure,
+};
 pub use session::Session;
 pub use validation::{Issue, Severity};
 pub use views::{RibbonTab, Stage, ViewId};

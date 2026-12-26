@@ -9,7 +9,7 @@ use neodapus_app::{
     ViewId, budget_ops, clipboard,
 };
 use neodapus_domain::{DomainError, ResourceId};
-use neodapus_store::SqliteStore;
+use neodapus_store::{SqliteLibraryStore, SqliteStore};
 
 use crate::actions::Action;
 use crate::dialogs::Dialogs;
@@ -34,6 +34,7 @@ pub struct StartupOptions {
 
 pub struct NeoApp {
     pub store: SqliteStore,
+    pub libraries: SqliteLibraryStore,
     pub session: Option<Session>,
     pub log: MessageLog,
     pub prefs: Prefs,
@@ -58,6 +59,12 @@ pub struct NeoApp {
     pub injected: std::collections::VecDeque<crate::script::Injected>,
     /// Lo último que se copió de una lista de recursos, con sus columnas y sus monedas.
     pub copied: Option<neodapus_app::resource_paste::Copied>,
+}
+
+/// Pide el archivo de una biblioteca.
+fn pick_library(title: &str) -> Option<PathBuf> {
+    let files = &[neodapus_app::LIBRARY_FILE_EXTENSION];
+    crate::script::pick_file(rfd::FileDialog::new().set_title(title).add_filter("Biblioteca de NEODAPUS", files))
 }
 
 /// Carpeta propuesta para obras nuevas: «NEODAPUS» dentro de la carpeta personal.
@@ -90,6 +97,7 @@ impl NeoApp {
         theme::apply(&cc.egui_ctx, prefs.theme);
         let mut app = Self {
             store: SqliteStore,
+            libraries: SqliteLibraryStore,
             session: None,
             log: MessageLog::default(),
             copied: None,
@@ -124,6 +132,11 @@ impl NeoApp {
         self.session.is_some()
     }
 
+    /// `true` si lo abierto es una biblioteca y no una obra.
+    pub fn in_library(&self) -> bool {
+        self.session.as_ref().is_some_and(Session::is_library)
+    }
+
     pub fn is_dirty(&self) -> bool {
         self.session.as_ref().is_some_and(Session::is_dirty)
     }
@@ -133,6 +146,10 @@ impl NeoApp {
     pub fn open_view(&mut self, view: ViewId) {
         if view.needs_project() && self.session.is_none() {
             self.log.warn(format!("«{}» requiere una obra abierta.", view.title()));
+            return;
+        }
+        if self.in_library() && !view.works_in_library() {
+            self.log.info(format!("«{}» es de una obra; lo abierto es una biblioteca.", view.title()));
             return;
         }
         let dock = self.dock.get_or_insert_with(default_dock);
@@ -357,15 +374,16 @@ impl NeoApp {
 
     // ------------------------------------------------------------------ archivo
 
-    fn replace_session(&mut self, session: Session, path: Option<&Path>) {
+    pub(crate) fn replace_session(&mut self, session: Session, path: Option<&Path>) {
+        let library = session.is_library();
         self.session = Some(session);
         self.views = ViewStates::default();
         self.dialogs.project = None;
         self.close_project_views();
-        if let Some(p) = path {
+        if let Some(p) = path.filter(|_| !library) {
             self.prefs.push_recent(p.to_path_buf());
         }
-        self.open_view(ViewId::BudgetSheet);
+        self.open_view(if library { ViewId::AllResources } else { ViewId::BudgetSheet });
         if let Some(d) = self.dock.as_mut()
             && let Some(start) = d.find_tab(&ViewId::Start)
         {
@@ -420,6 +438,9 @@ impl NeoApp {
             self.log.warn("No se guardó: antes corrija la celda abierta o cancélela con Esc, o conteste el aviso.");
             return false;
         }
+        if self.in_library() {
+            return self.save_library(force_dialog);
+        }
         let Some(session) = self.session.as_ref() else { return false };
         let needs_dialog = force_dialog || session.path().is_none();
         let result = if needs_dialog {
@@ -453,6 +474,10 @@ impl NeoApp {
     }
 
     fn open_path(&mut self, path: PathBuf) {
+        // Manda el contenido, no la extensión (RN‑69).
+        if matches!(neodapus_store::file_kind(&path), Ok(Some(neodapus_domain::FileKind::Library))) {
+            return self.open_library(&path);
+        }
         let opened = Session::open(&self.store, &path);
         self.after_open(path, opened);
     }
@@ -491,6 +516,10 @@ impl NeoApp {
     }
 
     fn backup(&mut self) {
+        if self.in_library() {
+            self.log.info("El respaldo es de las obras. Para copiar esta biblioteca use «Guardar como».");
+            return;
+        }
         if self.session.as_ref().and_then(|s| s.path()).is_none() {
             self.log.warn("Guarde la obra en un archivo antes de respaldarla.");
             return;
@@ -628,6 +657,9 @@ impl NeoApp {
                 | Action::OpenView(_)
                 | Action::ToggleProjectMenu
                 | Action::GeneralSettings
+                | Action::NewLibrary
+                | Action::RegisterLibrary
+                | Action::LocateLibrary(_)
                 | Action::BrowseProject
                 | Action::FocusSearch
                 | Action::ToggleExplorer
@@ -643,6 +675,10 @@ impl NeoApp {
             self.log.warn("Esa acción requiere una obra abierta.");
             return;
         }
+        if self.in_library() && action.is_for_the_sheet() {
+            self.log.info("Una biblioteca no tiene hoja de presupuesto.");
+            return;
+        }
         match action {
             Action::NewProject => {
                 let dir = self.prefs.default_dir.clone().unwrap_or_else(default_projects_dir);
@@ -650,6 +686,17 @@ impl NeoApp {
             }
             Action::ToggleProjectMenu => self.dialogs.project_menu = !self.dialogs.project_menu,
             Action::GeneralSettings => self.dialogs.settings = true,
+            Action::NewLibrary => self.ask_new_library(),
+            Action::RegisterLibrary => {
+                if let Some(path) = pick_library("Registrar una biblioteca") {
+                    self.register_library(&path);
+                }
+            }
+            Action::LocateLibrary(uid) => {
+                if let Some(path) = pick_library("Buscar el archivo de la biblioteca") {
+                    self.locate_library(&uid, &path);
+                }
+            }
             Action::BrowseProject => {
                 if let Some(p) = rfd::FileDialog::new()
                     .set_title("Abrir obra")
@@ -680,11 +727,12 @@ impl NeoApp {
                 self.save(true);
             }
             Action::CloseProject => {
+                let what = if self.in_library() { "Biblioteca cerrada." } else { "Obra cerrada." };
                 self.session = None;
                 self.views = ViewStates::default();
                 self.close_project_views();
                 self.open_view(ViewId::Start);
-                self.log.info("Obra cerrada.");
+                self.log.info(what);
             }
             Action::Backup => self.backup(),
             Action::DeleteProjectFile => {
@@ -700,7 +748,7 @@ impl NeoApp {
             Action::Restore => self.restore(),
             Action::ProjectParams => {
                 if let Some(s) = self.session.as_ref() {
-                    self.dialogs.open_project_params(s.doc());
+                    self.dialogs.open_project_params(s.doc(), s.is_library());
                 }
             }
             Action::Exit => {
@@ -1056,10 +1104,12 @@ impl NeoApp {
             Action::ResetLayout => {
                 let theme = self.prefs.theme;
                 let recent = std::mem::take(&mut self.prefs.recent);
-                self.prefs = Prefs { theme, recent, ..Prefs::default() };
+                let libraries = std::mem::take(&mut self.prefs.libraries);
+                self.prefs = Prefs { theme, recent, libraries, ..Prefs::default() };
                 let mut dock = default_dock();
                 if self.session.is_some() {
-                    dock = DockState::new(vec![ViewId::BudgetSheet]);
+                    let home = if self.in_library() { ViewId::AllResources } else { ViewId::BudgetSheet };
+                    dock = DockState::new(vec![home]);
                 }
                 self.dock = Some(dock);
                 self.log.info("Distribución de la ventana restablecida.");
@@ -1285,7 +1335,8 @@ impl NeoApp {
                     .and_then(|p| p.file_name())
                     .map(|f| f.to_string_lossy().to_string())
                     .unwrap_or_else(|| "sin guardar".into());
-                format!("{}{} · {file} — {APP_DISPLAY_NAME}", if s.is_dirty() { "* " } else { "" }, s.title())
+                let what = if s.is_library() { "Biblioteca " } else { "" };
+                format!("{}{what}{} · {file} — {APP_DISPLAY_NAME}", if s.is_dirty() { "* " } else { "" }, s.title())
             }
             None => format!("{APP_DISPLAY_NAME} {DEVELOPMENT_STAGE}"),
         }
@@ -1436,6 +1487,7 @@ impl eframe::App for NeoApp {
         if let Some(req) = self.dialogs.take_new_project() {
             self.create_project(req);
         }
+        self.library_answers();
         match self.dialogs.take_open() {
             Some(crate::dialogs::OpenRequest::Path(p)) => self.dispatch(&ctx, Action::OpenPath(p)),
             Some(crate::dialogs::OpenRequest::Browse) => self.dispatch(&ctx, Action::BrowseProject),
@@ -1445,7 +1497,8 @@ impl eframe::App for NeoApp {
         if let Some(cmd) = self.dialogs.take_project_params()
             && self.execute(cmd).is_some()
         {
-            self.log.success("Datos de la obra actualizados.");
+            let what = if self.in_library() { "la biblioteca" } else { "la obra" };
+            self.log.success(format!("Datos de {what} actualizados."));
         }
         if let Some(answer) = self.dialogs.take_drafts_answer() {
             self.drafts_answered(&ctx, answer);

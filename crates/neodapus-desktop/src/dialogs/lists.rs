@@ -189,10 +189,15 @@ fn columns(app: &mut NeoApp, ctx: &egui::Context) {
     let Some(mut d) = app.dialogs.lists.columns.take() else { return };
     let pal = app.palette;
     let list = d.place.list();
+    let library = app.in_library();
     let (mut answer, mut fit) = (None, false);
     let title = format!("Columnas de {}", list.label());
     let esc = modal(ctx, "columnas_lista", &title, 480.0, |ui| {
-        let hint = "Se guardan con la obra: quien la abra las verá igual. La clave y la descripción siempre se ven.";
+        let hint = if library {
+            "En una biblioteca no se guardan: valen mientras esté abierta. La clave y la descripción siempre se ven."
+        } else {
+            "Se guardan con la obra: quien la abra las verá igual. La clave y la descripción siempre se ven."
+        };
         ui.label(RichText::new(hint).small().color(pal.text_muted));
         let n = d.columns.len();
         let mut swap = None;

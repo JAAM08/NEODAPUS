@@ -566,6 +566,11 @@ impl Import {
             (a, b) => format!("Copiar {a} recurso(s) y actualizar {b} precio(s)"),
         }
     }
+
+    /// Alguno llega con la liga de una biblioteca.
+    pub fn has_links(&self) -> bool {
+        self.items.iter().any(|i| i.link.is_some())
+    }
 }
 
 /// El comando de lo elegido, o `None` si no cambia nada. `links` es `false` si lo que recibe

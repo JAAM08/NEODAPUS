@@ -2,12 +2,14 @@
 //! catálogo que la obra, sin hoja, versiones ni datos de una obra
 //! (`docs/DISEÑO_M1.2.md` §4.2 y §8.5).
 //!
-//! M1.2.1 entrega el archivo (crear, leer, guardar en sitio y distinguirlo de
-//! una obra). Buscar, copiar y registrar bibliotecas es de M1.2.6.
+//! Buscar en ellas, copiar y registrarlas es de `neodapus-app` (M1.2.6), por el puerto
+//! [`LibraryStore`].
 
 use std::path::Path;
 
-use neodapus_app::{LibraryDocument, SaveReport, StoreFailure};
+use neodapus_app::{LibraryDocument, LibraryIdentity, LibraryStore, SaveReport, StoreFailure};
+
+pub use neodapus_app::OpenedLibrary;
 use neodapus_domain::{FileKind, LibraryInfo};
 use rusqlite::{Connection, Transaction, TransactionBehavior, params};
 
@@ -15,7 +17,7 @@ use crate::catalog_read::read_catalog;
 use crate::catalog_schema::{create_triggers, verify_data, verify_schema};
 use crate::catalog_write::{compare_marks, write_all, write_changes};
 use crate::conflict;
-use crate::connection::open_rw;
+use crate::connection::{open_for_reading, open_rw};
 use crate::migrations::{Upgrade, catalog_since, migrate};
 use crate::sqlite::{
     WriteMode, check_identity, clear_file, fail, full_token, meta, new_token, open_checked, write_identity, write_mode,
@@ -24,16 +26,6 @@ use crate::sqlite::{
 
 const KIND: FileKind = FileKind::Library;
 const CONTEXT: &str = "no se pudo guardar la biblioteca";
-
-/// Biblioteca leída, con su identidad, su marca de guardado y los avisos.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct OpenedLibrary {
-    pub doc: LibraryDocument,
-    /// UUID del archivo; con él la obra recuerda de dónde copió un recurso.
-    pub file_uid: String,
-    pub token: String,
-    pub notices: Vec<String>,
-}
 
 /// Almacén de bibliotecas en archivos SQLite.
 #[derive(Clone, Copy, Debug, Default)]
@@ -122,5 +114,59 @@ impl SqliteLibraryStore {
         tx.commit().map_err(fail("no se pudo confirmar el guardado"))?;
         compare_marks(&conn, &doc.catalog);
         Ok(SaveReport { incremental: mode == WriteMode::Changes, rows_written: rows, token })
+    }
+}
+
+impl LibraryStore for SqliteLibraryStore {
+    fn open(&self, path: &Path) -> Result<OpenedLibrary, StoreFailure> {
+        Self::open(self, path)
+    }
+
+    fn identity(&self, path: &Path) -> Result<LibraryIdentity, StoreFailure> {
+        if !path.is_file() {
+            return Err(StoreFailure(format!("no existe el archivo {}", path.display())));
+        }
+        let conn = open_for_reading(path)?;
+        conn.execute_batch("BEGIN").map_err(fail("no se pudo leer el archivo"))?;
+        check_identity(&conn, KIND)?;
+        let empty = || StoreFailure("el archivo no contiene datos de una biblioteca".into());
+        // Un archivo vacío pasa la revisión de tipo, pero no tiene ni tablas.
+        let tables: i64 = conn
+            .query_row("SELECT count(*) FROM sqlite_master WHERE name = 'app_meta'", [], |r| r.get(0))
+            .map_err(fail("lectura"))?;
+        if tables == 0 {
+            return Err(empty());
+        }
+        let resources: i64 =
+            conn.query_row("SELECT count(*) FROM resource", [], |r| r.get(0)).map_err(fail("lectura"))?;
+        Ok(LibraryIdentity {
+            file_uid: meta(&conn, "file_uid")?.filter(|u| neodapus_domain::is_uuid_v4(u)).ok_or_else(empty)?,
+            info: read_info(&conn)?,
+            token: full_token(&conn)?.ok_or_else(empty)?,
+            resources: usize::try_from(resources).unwrap_or_default(),
+        })
+    }
+
+    fn create(&self, path: &Path, doc: &LibraryDocument) -> Result<OpenedLibrary, StoreFailure> {
+        // Creación exclusiva: nunca sustituye un archivo, ni si aparece en este momento.
+        std::fs::File::create_new(path)
+            .map_err(|e| StoreFailure(format!("no se pudo crear {}: {e}", path.display())))?;
+        Self::save(self, path, None, doc).and_then(|_| Self::open(self, path)).inspect_err(|_| {
+            let _ = std::fs::remove_file(path);
+        })
+    }
+
+    fn save(&self, path: &Path, base: &OpenedLibrary, doc: &LibraryDocument) -> Result<OpenedLibrary, StoreFailure> {
+        // Sin esta revisión, SQLite crearía uno nuevo en su lugar.
+        if !path.is_file() {
+            return Err(StoreFailure(format!("{CONTEXT}: ya no está el archivo {}", path.display())));
+        }
+        let report = Self::save(self, path, Some(base), doc)?;
+        Ok(OpenedLibrary {
+            doc: doc.clone(),
+            file_uid: base.file_uid.clone(),
+            token: report.token,
+            notices: Vec::new(),
+        })
     }
 }

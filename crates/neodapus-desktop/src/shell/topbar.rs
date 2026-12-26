@@ -61,6 +61,10 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
                 // Obra activa
                 match app.session.as_ref() {
                     Some(s) => {
+                        let library = s.is_library();
+                        if library {
+                            crate::widgets::status_chip(ui, "BIBLIOTECA", pal.warn, pal.warn_soft);
+                        }
                         let mut text = RichText::new(s.title()).size(13.0);
                         if s.doc().info.is_demo {
                             text = text.color(egui::Color32::from_rgb(0xF0, 0xC8, 0x6A));
@@ -70,8 +74,9 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
                             .path()
                             .map(|p| p.display().to_string())
                             .unwrap_or_else(|| "Sin archivo: use Guardar como".into());
-                        if r.on_hover_text(format!("{path}\nClic para editar los datos de la obra (Ctrl+P)")).clicked()
-                        {
+                        crate::script::mark(ui.ctx(), "titulo.abierto", r.rect);
+                        let what = if library { "de la biblioteca" } else { "de la obra" };
+                        if r.on_hover_text(format!("{path}\nClic para editar los datos {what} (Ctrl+P)")).clicked() {
                             app.queue.push(Action::ProjectParams);
                         }
                         if dirty {
@@ -106,9 +111,10 @@ fn tb(ui: &mut egui::Ui, pal: &crate::theme::Palette, glyph: Icon, enabled: bool
 fn search_box(app: &mut NeoApp, ui: &mut egui::Ui) {
     let pal = app.palette;
     let id = egui::Id::unique("global_search");
+    let hint = if app.in_library() { "Buscar en la biblioteca (Ctrl+F)" } else { "Buscar en la obra (Ctrl+F)" };
     let edit = egui::TextEdit::singleline(&mut app.search_query)
         .id(id)
-        .hint_text(RichText::new("Buscar en la obra (Ctrl+F)").color(pal.titlebar_muted))
+        .hint_text(RichText::new(hint).color(pal.titlebar_muted))
         .desired_width(240.0)
         .background_color(egui::Color32::from_white_alpha(18))
         .text_color(pal.titlebar_fg);

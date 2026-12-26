@@ -66,6 +66,11 @@ pub fn pick_file(dialog: rfd::FileDialog) -> Option<PathBuf> {
     scripted().or_else(|| dialog.pick_file())
 }
 
+/// Dónde guardar: la ruta preparada por la prueba o el diálogo nativo.
+pub fn save_file(dialog: rfd::FileDialog) -> Option<PathBuf> {
+    scripted().or_else(|| dialog.save_file())
+}
+
 /// Selector de carpeta: la ruta preparada por la prueba o el diálogo nativo.
 pub fn pick_folder(dialog: rfd::FileDialog) -> Option<PathBuf> {
     scripted().or_else(|| dialog.pick_folder())

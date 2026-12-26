@@ -134,6 +134,12 @@ fn toolbar(app: &mut NeoApp, ui: &mut egui::Ui, place: ListPlace) {
     let pal = app.palette;
     let list = place.list();
     let Some(session) = app.session.as_ref() else { return };
+    // Qué catálogo se ve y de qué biblioteca se toma (§7.2).
+    let library = if session.is_library() {
+        format!("Editando la biblioteca «{}»", session.title())
+    } else {
+        crate::views::reference::active_text(app)
+    };
     let doc = session.doc();
     let st = app.views.lists.entry(place).or_insert_with(|| ResourceListState::new(list));
     let view = st.view(session, list);
@@ -173,6 +179,12 @@ fn toolbar(app: &mut NeoApp, ui: &mut egui::Ui, place: ListPlace) {
         let r = ui.checkbox(&mut s.at_start, "Al inicio");
         mark(ui.ctx(), "lista.al_inicio", r.rect);
         r.on_hover_text("Solo lo que empieza con ese texto");
+        ui.separator();
+        let r = ui.add(egui::Button::new(RichText::new(library).small().color(pal.text_muted)).frame(false).truncate());
+        mark(ui.ctx(), "lista.biblioteca", r.rect);
+        if r.on_hover_text("Ver las bibliotecas").clicked() {
+            queue.push(Action::OpenView(neodapus_app::ViewId::ReferenceLibrary));
+        }
     });
     ui.horizontal_wrapped(|ui| {
         filters_bar(ui, &pal, doc, st, place, queue);
@@ -629,7 +641,7 @@ fn empty(
     } else if total == 0 {
         let what = match place.list() {
             ResourceList::Kind(k) => format!("El catálogo de {} está vacío.", k.catalog_label().to_lowercase()),
-            ResourceList::All => "La obra no tiene recursos.".to_string(),
+            ResourceList::All => "Todavía no hay recursos.".to_string(),
         };
         let text = format!("{what} Agregue un recurso con Insert o péguelo desde Excel con Ctrl+V.");
         ui.label(RichText::new(text).color(pal.text_muted));

@@ -30,12 +30,28 @@ mod sqlite;
 pub use library::{OpenedLibrary, SqliteLibraryStore};
 pub use sqlite::SqliteStore;
 
+use neodapus_app::StoreFailure;
 use neodapus_domain::FileKind;
 
 /// Identificador de aplicación grabado en cada archivo de obra ("NEO1").
 pub const APPLICATION_ID: i32 = 0x4E45_4F31;
 /// Identificador de aplicación de una biblioteca de referencia ("NEOL").
 pub const LIBRARY_APPLICATION_ID: i32 = 0x4E45_4F4C;
+
+/// Qué es un archivo por su contenido, no por su extensión (RN‑69). `None` = no es de
+/// NEODAPUS o está vacío.
+pub fn file_kind(path: &std::path::Path) -> Result<Option<FileKind>, StoreFailure> {
+    if !path.is_file() {
+        return Err(StoreFailure(format!("no existe el archivo {}", path.display())));
+    }
+    let conn = connection::open_for_reading(path)?;
+    let id: i32 = conn.query_row("PRAGMA application_id", [], |r| r.get(0)).map_err(sqlite::fail("lectura"))?;
+    Ok(match id {
+        APPLICATION_ID => Some(FileKind::Project),
+        LIBRARY_APPLICATION_ID => Some(FileKind::Library),
+        _ => None,
+    })
+}
 
 /// Valor de `app_meta.format` para cada tipo de archivo.
 pub(crate) fn format_of(kind: FileKind) -> &'static str {

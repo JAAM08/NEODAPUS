@@ -121,6 +121,13 @@ pub enum Action {
     HideResourceColumn(neodapus_domain::ResourceColumn),
     /// Proveedores, cotizaciones y comparativo (M1.2.5).
     Purchasing(crate::views::purchasing::Ask),
+    // Biblioteca (M1.2.6)
+    /// Crear una biblioteca (pide nombre, moneda y carpeta).
+    NewLibrary,
+    /// Registrar una biblioteca que ya existe (pide el archivo).
+    RegisterLibrary,
+    /// Buscar el archivo de una biblioteca registrada que se movió.
+    LocateLibrary(String),
     /// Ir a un recurso en su catálogo.
     SelectResource(neodapus_domain::ResourceId),
     // Navegación y entorno
@@ -148,6 +155,38 @@ impl Action {
                 | Action::CloseProject
                 | Action::Exit
                 | Action::Restore
+        )
+    }
+
+    /// Acciones de la hoja de presupuesto: no hacen nada en una biblioteca (D‑150).
+    pub fn is_for_the_sheet(&self) -> bool {
+        matches!(
+            self,
+            Action::InsertGroup
+                | Action::InsertGroupChild
+                | Action::InsertConcept
+                | Action::MoveUp
+                | Action::MoveDown
+                | Action::Indent
+                | Action::Outdent
+                | Action::ExpandAll
+                | Action::CollapseAll
+                | Action::ShowLevel(_)
+                | Action::GroupsSummary
+                | Action::ExplosionOptions
+                | Action::ShowBreakdown
+                | Action::BreakdownTab
+                | Action::EditActive
+                | Action::FocusFilter
+                | Action::Recalculate
+                | Action::SelectNode(_)
+                | Action::GroupSelection
+                | Action::MassEdit
+                | Action::FindReplace
+                | Action::Renumber
+                | Action::FilterColumn(_)
+                | Action::ClearColumnFilters
+                | Action::PasteWizard
         )
     }
 }

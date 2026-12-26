@@ -51,6 +51,7 @@ impl TabViewer for Viewer<'_> {
             ViewId::Quotes if app.session.is_some() => crate::views::purchasing::quotes::show(app, ui),
             ViewId::QuoteComparison if app.session.is_some() => crate::views::purchasing::comparison::show(app, ui),
             ViewId::ProjectLibrary => crate::views::library::show(app, ui),
+            ViewId::ReferenceLibrary => crate::views::reference::show(app, ui),
             v if v.needs_project() && app.session.is_none() => {
                 ui.label(RichText::new("Abra una obra para usar esta vista.").color(app.palette.text_muted));
             }

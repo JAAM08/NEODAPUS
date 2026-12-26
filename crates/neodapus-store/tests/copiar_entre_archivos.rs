@@ -456,6 +456,41 @@ fn a_second_copy_of_the_same_library_resource_is_mentioned() {
     assert_eq!((row.outcome, row.notices), (Outcome::Copy, vec![Notice::AlreadyCopied("MIO".into())]));
 }
 
+/// La liga dice qué precio se trajo: al traer otro se renueva, y deshacer la regresa.
+#[test]
+fn a_new_price_from_the_same_library_resource_renews_its_link() {
+    let d = dir();
+    let mut lib = project("L", "MXN", ("MXN", dec!(1)), Some(("USD", dec!(0.05))));
+    for code in ["A", "B"] {
+        add(&mut lib, material(code, dec!(10)));
+    }
+    let o = as_library(&lib, &d.path().join("l.neodapuslib"), "L");
+    let mut b = obra(&d, "Destino");
+    // «B» ya estaba en la obra: no salió de la biblioteca.
+    add(&mut b, material("B", dec!(7)));
+    copy_and_check(&mut b, &o, &[o.pick("A")], "alta");
+    let link = |s: &Session, code: &str| {
+        let c = &s.doc().catalog.resources;
+        c.get(c.find_code(K::Material, code).unwrap()).unwrap().origin.clone()
+    };
+    let first = link(&b, "A").unwrap();
+    assert_eq!((first.copied_national, first.copied_foreign), (Some(Money(dec!(10))), None));
+    let o = reprice_library(&o, |_| Some(price(Some(dec!(12)), Some(dec!(3)), 40)));
+    let picks: Vec<Pick> = ["A", "B"].map(|c| Pick { update_price: true, ..o.pick(c) }).to_vec();
+    assert_eq!(copy_and_check(&mut b, &o, &picks, "precio nuevo"), [Expected::Price, Expected::Price]);
+    let second = link(&b, "A").unwrap();
+    assert_eq!((second.copied_national, second.copied_foreign), (Some(Money(dec!(12))), Some(Money(dec!(3)))));
+    assert_eq!((second.copied_price_date, &second.origin_uid), (Some(day(40)), &first.origin_uid));
+    assert_eq!(link(&b, "B"), None, "traer su precio no lo vuelve copia");
+    b.undo().unwrap();
+    assert_eq!(link(&b, "A"), Some(first));
+    b.redo().unwrap();
+    assert_eq!(link(&b, "A"), Some(second.clone()));
+    b.save(&SqliteStore).unwrap();
+    let again = Session::open(&SqliteStore, b.path().unwrap()).unwrap();
+    assert_eq!(link(&again, "A"), Some(second));
+}
+
 // ---------------------------------------------------------------- familias
 
 /// RN‑30, RN‑31 y RN‑33: por nombre, la subfamilia dentro de su familia.
@@ -539,7 +574,7 @@ fn random_files_match_the_second_calculation() {
         let mut a = some_project(&mut rng, "Origen");
         fill(&mut rng, &mut a, 14);
         let library = rng.maybe(2);
-        let o = if library {
+        let mut o = if library {
             as_library(&a, &d.path().join("o.neodapuslib"), "Mi biblioteca")
         } else {
             as_project(&mut a, &d.path().join("o.neodapus"))
@@ -594,6 +629,14 @@ fn random_files_match_the_second_calculation() {
             let path = b.path().unwrap().to_path_buf();
             b = Session::open(&SqliteStore, &path).unwrap();
             assert!(b.notices().is_empty(), "{what}: {:?}", b.notices());
+            // La biblioteca sigue su vida: lo ya copiado tiene precio nuevo allá.
+            if library {
+                o = reprice_library(&o, |r| {
+                    let p = r.price.filter(|_| rng.maybe(2))?;
+                    let more = |m: Money| Money(m.0 + dec!(1));
+                    Some(CapturedPrice { national: p.national.map(more), foreign: p.foreign.map(more), date: day(301) })
+                });
+            }
         }
     }
     // Que de verdad pase de todo.
@@ -653,7 +696,7 @@ fn two_hundred_copies_leave_two_hundred_links() {
     SqliteLibraryStore.save(&path, Some(&opened), &doc).unwrap();
     let totals = b.costs().clone();
     std::fs::remove_file(&path).unwrap();
-    let b = Session::open(&SqliteStore, &b.path().unwrap().to_path_buf()).unwrap();
+    let b = Session::open(&SqliteStore, b.path().unwrap()).unwrap();
     assert_eq!(Dump::read(b.path().unwrap()), saved);
     assert!(b.costs() == &totals && b.notices().is_empty(), "abre y calcula igual sin la biblioteca");
 }

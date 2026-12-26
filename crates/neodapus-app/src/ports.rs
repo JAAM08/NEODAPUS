@@ -3,10 +3,12 @@
 
 use std::path::Path;
 
-use neodapus_domain::{Budget, Catalog, CostFormulaSet, CurrencySet, ProjectInfo, SheetSettings, VersionList};
+use neodapus_domain::{
+    Budget, Catalog, CostFormulaSet, CurrencySet, LibraryInfo, ProjectInfo, SheetSettings, VersionList,
+};
 use rust_decimal::Decimal;
 
-use crate::document::ProjectDocument;
+use crate::document::{LibraryDocument, ProjectDocument};
 
 /// Falla de un adaptador de almacenamiento, con mensaje legible.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -155,4 +157,38 @@ pub trait ProjectStore {
         let _ = path;
         None
     }
+}
+
+/// Biblioteca leída, con su identidad, su marca de guardado y los avisos.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OpenedLibrary {
+    pub doc: LibraryDocument,
+    /// UUID del archivo; con él la obra recuerda de dónde copió un recurso.
+    pub file_uid: String,
+    pub token: String,
+    pub notices: Vec<String>,
+}
+
+/// Quién es una biblioteca, sin leer sus recursos.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LibraryIdentity {
+    pub file_uid: String,
+    pub info: LibraryInfo,
+    /// Marca del último guardado: si cambia, alguien la guardó.
+    pub token: String,
+    pub resources: usize,
+}
+
+/// Persistencia de bibliotecas de referencia (`.neodapuslib`).
+pub trait LibraryStore {
+    /// La lee completa. No la modifica, tampoco si es de un esquema anterior.
+    fn open(&self, path: &Path) -> Result<OpenedLibrary, StoreFailure>;
+    /// Su identidad. Rechaza lo mismo que [`Self::open`] por tipo y versión, pero no revisa
+    /// su contenido.
+    fn identity(&self, path: &Path) -> Result<LibraryIdentity, StoreFailure>;
+    /// Crea una vacía. Falla si ya hay un archivo con ese nombre.
+    fn create(&self, path: &Path, doc: &LibraryDocument) -> Result<OpenedLibrary, StoreFailure>;
+    /// Guarda lo que cambió respecto a `base`, todo o nada (RN‑72). Falla si otra sesión la
+    /// cambió después de leer `base` o si el archivo ya no está.
+    fn save(&self, path: &Path, base: &OpenedLibrary, doc: &LibraryDocument) -> Result<OpenedLibrary, StoreFailure>;
 }

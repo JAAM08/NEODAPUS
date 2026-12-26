@@ -69,6 +69,7 @@ pub enum Icon {
     Truck,
     Hammer,
     Family,
+    Library,
     Broom,
     Equal,
     Building,
@@ -522,6 +523,12 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
             }
             pen.line(&[(0.08, 0.88), (0.92, 0.88)]);
         }
+        // Lomos de libros en un estante.
+        Icon::Library => {
+            pen.rect(0.12, 0.16, 0.32, 0.86);
+            pen.rect(0.32, 0.28, 0.5, 0.86);
+            pen.closed(&[(0.56, 0.3), (0.72, 0.24), (0.92, 0.8), (0.76, 0.86)]);
+        }
         Icon::Balance => {
             pen.line(&[(0.5, 0.12), (0.5, 0.88)]);
             pen.line(&[(0.3, 0.88), (0.7, 0.88)]);
@@ -646,6 +653,7 @@ pub fn view_icon(view: neodapus_app::ViewId) -> Icon {
         V::Catalog(K::Matrix) => Icon::Matrix,
         V::Catalog(K::Freight) => Icon::Truck,
         V::Catalog(K::Subcontract) => Icon::Hammer,
+        V::ReferenceLibrary => Icon::Library,
         V::Families => Icon::Family,
         V::CostFormulas => Icon::Formula,
         V::Suppliers => Icon::Truck,

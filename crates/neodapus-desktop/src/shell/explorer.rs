@@ -54,9 +54,13 @@ fn tree(app: &mut NeoApp, ui: &mut egui::Ui) {
         if ui.button("Abrir obra…").clicked() {
             app.queue.push(Action::OpenProjectDialog);
         }
+        if ui.button("Biblioteca de recursos…").clicked() {
+            app.queue.push(Action::OpenView(ViewId::ReferenceLibrary));
+        }
         return;
     };
-    let name = s.doc().info.name.clone();
+    let library = s.is_library();
+    let name = if library { format!("Biblioteca {}", s.title()) } else { s.title().to_string() };
     let counts: Vec<(neodapus_domain::ResourceKind, usize)> =
         neodapus_domain::ResourceKind::ALL.iter().map(|k| (*k, s.doc().catalog.resources.count_of(*k))).collect();
     let total_resources = s.doc().catalog.resources.len();
@@ -75,7 +79,8 @@ fn tree(app: &mut NeoApp, ui: &mut egui::Ui) {
         .default_open(true)
         .icon(chevron)
         .show(ui, |ui| {
-            for g in ExplorerGroup::ALL {
+            // Una biblioteca solo tiene sus catálogos.
+            for g in ExplorerGroup::ALL.into_iter().filter(|g| !library || *g == ExplorerGroup::Resources) {
                 let label = RichText::new(g.label()).color(if g == ExplorerGroup::Execution {
                     pal.text_muted
                 } else {
@@ -86,7 +91,7 @@ fn tree(app: &mut NeoApp, ui: &mut egui::Ui) {
                     .default_open(g != ExplorerGroup::Tools)
                     .icon(chevron)
                     .show(ui, |ui| {
-                        for v in ViewId::of_group(g) {
+                        for v in ViewId::of_group(g).into_iter().filter(|v| !library || v.works_in_library()) {
                             let info = v.info();
                             let enabled = !v.is_other_module();
                             let mut title = info.title.to_string();

@@ -59,7 +59,7 @@ impl Dump {
         let mut out = BTreeMap::new();
         for name in names {
             let mut q = conn.prepare(&format!("SELECT * FROM {name} ORDER BY 1, 2")).unwrap();
-            let columns: Vec<String> = q.column_names().into_iter().map(str::to_string).collect();
+            let columns: Vec<String> = q.column_names().map(str::to_string).collect();
             let mut rows = q.query([]).unwrap();
             let mut all = Vec::new();
             while let Some(r) = rows.next().unwrap() {

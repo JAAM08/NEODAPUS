@@ -9,6 +9,7 @@ mod app;
 mod dialogs;
 mod drafts;
 mod icons;
+mod libraries;
 mod screenshot;
 mod script;
 mod shell;

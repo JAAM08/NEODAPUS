@@ -27,6 +27,8 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
         chip: (&'static str, egui::Color32, egui::Color32),
         errors: usize,
         warns: usize,
+        /// Es una biblioteca: no tiene presupuesto ni totales.
+        library: bool,
         counts: String,
         direct: String,
         file: Option<(String, String)>,
@@ -48,7 +50,12 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
             chip,
             errors,
             warns: s.issues().len() - errors,
-            counts: format!("{} conceptos · {} agrupadores", t.concept_count, t.group_count),
+            library: s.is_library(),
+            counts: if s.is_library() {
+                format!("{} recurso(s)", s.doc().catalog.resources.len())
+            } else {
+                format!("{} conceptos · {} agrupadores", t.concept_count, t.group_count)
+            },
             direct: format!(
                 "Costo directo {} {}",
                 t.direct_cost.format(2, s.doc().info.rounding.strategy),
@@ -128,7 +135,7 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
                     }
                 },
                 |ui| {
-                    if let Some(i) = &info {
+                    if let Some(i) = info.as_ref().filter(|i| !i.library) {
                         ui.label(RichText::new("Total: pendiente").color(pal.text_muted))
                             .on_hover_text("El precio de venta requiere sobrecostos (M1.6). No se muestra un total que todavía no existe.");
                         ui.separator();

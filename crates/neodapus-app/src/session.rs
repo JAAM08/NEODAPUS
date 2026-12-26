@@ -1,4 +1,8 @@
-//! Sesión de trabajo: una obra abierta con su historial, totales y validaciones.
+//! Sesión de trabajo: una obra o una biblioteca abierta, con su historial, sus totales y sus
+//! validaciones.
+//!
+//! La biblioteca usa la misma sesión para tener los mismos catálogos y el mismo deshacer
+//! (D‑150). Su documento lleva el catálogo y nada más: ni hoja, ni versiones, ni ligas.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -6,14 +10,14 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use neodapus_calc::{BudgetTotals, CostTable, CustomValues, costing};
-use neodapus_domain::{ProjectInfo, ResourceId};
+use neodapus_domain::{LibraryInfo, ProjectInfo, ResourceId};
 
 use crate::command::{Command, Effect};
-use crate::document::ProjectDocument;
+use crate::document::{LibraryDocument, ProjectDocument};
 use crate::error::AppError;
 use crate::history::History;
 use crate::messages::MessageLog;
-use crate::ports::{Opening, ProjectStore, SaveReport, SavedBase};
+use crate::ports::{LibraryStore, OpenedLibrary, Opening, ProjectStore, SaveReport, SavedBase};
 use crate::usage::{NoUsage, UsageSource};
 use crate::validation::{Issue, validate};
 
@@ -42,6 +46,8 @@ pub struct Session {
     revision: u64,
     /// Dónde se usa cada recurso. En M1.2 no hay usos reales (§9.4).
     usage: Arc<dyn UsageSource>,
+    /// Lo que se leyó o guardó por última vez, si lo abierto es una biblioteca.
+    library: Option<Box<OpenedLibrary>>,
 }
 
 impl Session {
@@ -65,6 +71,7 @@ impl Session {
             corrected: false,
             revision: 0,
             usage: Arc::new(NoUsage),
+            library: None,
         };
         s.refresh();
         s
@@ -92,32 +99,44 @@ impl Session {
         // conserva aunque el archivo no tenga marca: con ella se sabe si otra
         // sesión lo cambió.
         let base = Some(SavedBase { doc: doc.clone(), token: token.unwrap_or_default() });
-        let (fixed, left) = doc.catalog.reconcile_prices(chrono::Utc::now(), costing(doc.info.rounding.strategy));
-        if !fixed.is_empty() {
-            notices.push(format!(
-                "El precio de {} recurso(s) no coincidía con su historial ({}): se agregó un registro de corrección con lo que dice la ficha, sin cambiarla.",
-                fixed.len(),
-                sample(&fixed)
-            ));
-        }
-        if !left.is_empty() {
-            notices.push(format!(
-                "El precio de {} recurso(s) no coincide con su historial ({}) y no se pudo registrar la corrección.",
-                left.len(),
-                sample(&left)
-            ));
-        }
+        let fixed = reconcile(&mut doc, &mut notices);
         let mut s = Self::from_document(doc, Some(path.to_path_buf()));
         s.base = base;
-        s.corrected = !fixed.is_empty() || currency.is_some();
+        s.corrected = fixed || currency.is_some();
         s.notices = notices;
         s.refresh();
         Ok(s)
     }
 
+    /// Abre una biblioteca para editarla.
+    pub fn open_library(store: &dyn LibraryStore, path: &Path) -> Result<Self, AppError> {
+        Ok(Self::from_library(store.open(path)?, path))
+    }
+
+    /// Crea una biblioteca vacía en un archivo nuevo y la abre.
+    pub fn create_library(store: &dyn LibraryStore, path: &Path, doc: &LibraryDocument) -> Result<Self, AppError> {
+        if doc.info.name.trim().is_empty() {
+            return Err(AppError::Invalid(NAMELESS.into()));
+        }
+        Ok(Self::from_library(create_file(store, path, doc)?, path))
+    }
+
+    fn from_library(opened: OpenedLibrary, path: &Path) -> Self {
+        let mut doc = container(&opened.doc);
+        let mut notices = opened.notices.clone();
+        let fixed = reconcile(&mut doc, &mut notices);
+        let mut s = Self::from_document(doc, Some(path.to_path_buf()));
+        s.library = Some(Box::new(opened));
+        s.corrected = fixed;
+        s.notices = notices;
+        s.refresh();
+        s
+    }
+
     /// Guarda en el archivo actual, escribiendo solo lo que cambió desde el
     /// último guardado (si el almacén lo permite).
     pub fn save(&mut self, store: &dyn ProjectStore) -> Result<PathBuf, AppError> {
+        self.project_only()?;
         let path = self.path.clone().ok_or(AppError::NoFilePath)?;
         let report = store.save_changes(&path, self.base.as_ref(), &self.doc)?;
         self.after_save(report);
@@ -126,12 +145,63 @@ impl Session {
 
     /// Guarda en un archivo nuevo (completo) y lo adopta como archivo de la obra.
     pub fn save_as(&mut self, store: &dyn ProjectStore, path: &Path) -> Result<(), AppError> {
-        let same = self.path.as_deref().is_some_and(|own| same_file(own, path));
+        self.project_only()?;
+        let same = self.path.as_deref().is_some_and(|own| crate::libraries::same_file(own, path));
         let base = if same { self.base.as_ref() } else { None };
         let report = store.save_changes(path, base, &self.doc)?;
         self.path = Some(path.to_path_buf());
         self.after_save(report);
         Ok(())
+    }
+
+    /// Una biblioteca nunca se escribe como obra.
+    fn project_only(&self) -> Result<(), AppError> {
+        match self.library {
+            Some(_) => Err(AppError::Invalid("lo abierto es una biblioteca, no una obra".into())),
+            None => Ok(()),
+        }
+    }
+
+    /// Guarda la biblioteca en su archivo. Si otra sesión la cambió, no escribe nada.
+    pub fn save_library(&mut self, store: &dyn LibraryStore) -> Result<PathBuf, AppError> {
+        let (base, path) = self.library.as_deref().zip(self.path.clone()).ok_or(AppError::NoFilePath)?;
+        let saved = store.save(&path, base, &self.library_document())?;
+        self.library_saved(saved);
+        Ok(path)
+    }
+
+    /// Guarda la biblioteca en un archivo nuevo, que es otra biblioteca con su propia
+    /// identidad, y sigue en él. No sustituye un archivo que ya exista.
+    pub fn save_library_as(&mut self, store: &dyn LibraryStore, path: &Path) -> Result<(), AppError> {
+        if self.library.is_none() {
+            return Err(AppError::Invalid("lo abierto es una obra, no una biblioteca".into()));
+        }
+        let saved = create_file(store, path, &self.library_document())?;
+        self.path = Some(path.to_path_buf());
+        self.library_saved(saved);
+        Ok(())
+    }
+
+    fn library_saved(&mut self, saved: OpenedLibrary) {
+        self.library = Some(Box::new(saved));
+        self.corrected = false;
+        self.doc.catalog.mark_saved();
+        self.history.mark_saved();
+    }
+
+    fn library_document(&self) -> LibraryDocument {
+        let info = LibraryInfo { name: self.doc.info.name.clone(), description: self.doc.info.description.clone() };
+        LibraryDocument { info, catalog: self.doc.catalog.clone() }
+    }
+
+    /// `true` si lo abierto es una biblioteca.
+    pub fn is_library(&self) -> bool {
+        self.library.is_some()
+    }
+
+    /// Identidad del archivo de la biblioteca abierta.
+    pub fn library_uid(&self) -> Option<&str> {
+        self.library.as_deref().map(|l| l.file_uid.as_str())
     }
 
     fn after_save(&mut self, report: SaveReport) {
@@ -150,6 +220,9 @@ impl Session {
 
     /// Ejecuta una modificación registrándola en el historial.
     pub fn execute(&mut self, cmd: Command) -> Result<Effect, AppError> {
+        if self.is_library() {
+            check_library_command(&cmd, &self.doc)?;
+        }
         self.check_uses(&cmd)?;
         let effect = self.history.execute(cmd, &mut self.doc)?;
         self.refresh();
@@ -209,7 +282,7 @@ impl Session {
         self.totals = BudgetTotals::compute(&self.doc.budget, &self.doc.info.rounding);
         self.custom = CustomValues::compute(&self.doc.budget, &self.doc.sheet, &self.totals, &self.doc.info.rounding);
         self.costs = CostTable::compute(&self.doc.catalog, self.doc.info.rounding.strategy);
-        self.issues = validate(&self.doc);
+        self.issues = if self.is_library() { library_issues(&self.doc) } else { validate(&self.doc) };
         self.issues.extend(crate::resources::resource_issues(&self.doc.catalog));
         self.issues.extend(crate::quotes::quote_issues(&self.doc.catalog));
         self.issues.extend(crate::cost_ops::cost_issues(&self.doc, &self.costs));
@@ -260,17 +333,146 @@ impl Session {
         self.path.as_deref()
     }
     pub fn is_dirty(&self) -> bool {
-        self.corrected || self.history.is_dirty() || (self.path.is_none() && !self.doc.info.is_demo)
+        // Las columnas no se guardan en una biblioteca: cambiarlas no deja nada pendiente.
+        let edited = if self.is_library() { self.history.is_dirty_beyond_columns() } else { self.history.is_dirty() };
+        self.corrected || edited || (self.path.is_none() && !self.doc.info.is_demo)
     }
     pub fn title(&self) -> &str {
         &self.doc.info.name
     }
 }
 
-/// `true` si las dos rutas son el mismo archivo, aunque estén escritas distinto
-/// (mayúsculas en Windows, enlaces, `..`).
-fn same_file(a: &Path, b: &Path) -> bool {
-    a == b || matches!((a.canonicalize(), b.canonicalize()), (Ok(x), Ok(y)) if x == y)
+const NAMELESS: &str = "La biblioteca no tiene nombre.";
+
+/// Registra en el historial los precios de la ficha que no coinciden con él (RN‑19) y lo
+/// avisa. `true` si agregó algo.
+fn reconcile(doc: &mut ProjectDocument, notices: &mut Vec<String>) -> bool {
+    let (fixed, left) = doc.catalog.reconcile_prices(chrono::Utc::now(), costing(doc.info.rounding.strategy));
+    if !fixed.is_empty() {
+        notices.push(format!(
+            "El precio de {} recurso(s) no coincidía con su historial ({}): se agregó un registro de corrección con lo que dice la ficha, sin cambiarla.",
+            fixed.len(),
+            sample(&fixed)
+        ));
+    }
+    if !left.is_empty() {
+        notices.push(format!(
+            "El precio de {} recurso(s) no coincide con su historial ({}) y no se pudo registrar la corrección.",
+            left.len(),
+            sample(&left)
+        ));
+    }
+    !fixed.is_empty()
+}
+
+fn create_file(store: &dyn LibraryStore, path: &Path, doc: &LibraryDocument) -> Result<OpenedLibrary, AppError> {
+    if path.exists() {
+        return Err(AppError::Invalid(format!(
+            "ya hay un archivo en {}. Una biblioteca nueva no sustituye a otro archivo: elija otro nombre",
+            path.display()
+        )));
+    }
+    Ok(store.create(path, doc)?)
+}
+
+/// El documento con que la sesión lleva una biblioteca. Su redondeo es el habitual del
+/// programa (D‑150): la biblioteca no tiene uno propio.
+fn container(library: &LibraryDocument) -> ProjectDocument {
+    ProjectDocument {
+        info: ProjectInfo {
+            name: library.info.name.clone(),
+            description: library.info.description.clone(),
+            ..ProjectInfo::default()
+        },
+        catalog: library.catalog.clone(),
+        ..ProjectDocument::default()
+    }
+}
+
+fn library_issues(doc: &ProjectDocument) -> Vec<Issue> {
+    let nameless = doc.info.name.trim().is_empty();
+    nameless
+        .then(|| Issue { severity: crate::validation::Severity::Warning, node: None, message: NAMELESS.into() })
+        .into_iter()
+        .collect()
+}
+
+/// Una biblioteca solo tiene catálogos: lo demás no tendría dónde guardarse. Tampoco lleva
+/// ligas de origen, que son de la obra (§4.2).
+fn check_library_command(cmd: &Command, doc: &ProjectDocument) -> Result<(), AppError> {
+    let no = |why: &str| Err(AppError::Invalid(why.into()));
+    match cmd {
+        Command::Batch { commands, .. } => commands.iter().try_for_each(|c| check_library_command(c, doc)),
+        Command::SetProjectInfo(new) => {
+            let (name, description) = (new.name.clone(), new.description.clone());
+            if name.trim().is_empty() {
+                no(NAMELESS)
+            } else if **new != (ProjectInfo { name, description, ..doc.info.clone() }) {
+                no("una biblioteca solo tiene nombre y descripción, no datos de una obra")
+            } else {
+                Ok(())
+            }
+        }
+        Command::AddResource { resource, .. } if resource.origin.is_some() => {
+            no("los recursos de una biblioteca no llevan liga de origen")
+        }
+        Command::ImportResources(i) if i.has_links() => no("los recursos de una biblioteca no llevan liga de origen"),
+        Command::SetField { .. }
+        | Command::Insert { .. }
+        | Command::InsertTree { .. }
+        | Command::Remove { .. }
+        | Command::Restore(_)
+        | Command::Move { .. }
+        | Command::RestoreProjectInfo(_)
+        | Command::Wrap { .. }
+        | Command::Unwrap { .. }
+        | Command::SetExtra { .. }
+        | Command::SetSheet(_)
+        | Command::RestoreSheet(_)
+        | Command::RemoveField { .. }
+        | Command::RestoreField { .. }
+        | Command::CreateVersion(_)
+        | Command::DeleteVersion { .. }
+        | Command::RestoreVersion { .. }
+        | Command::RenameVersion { .. }
+        | Command::FreezeVersion { .. }
+        | Command::ReplaceBudget(_) => no("una biblioteca no tiene hoja de presupuesto ni versiones"),
+        // Todo lo del catálogo.
+        Command::SetCurrencies { .. }
+        | Command::RestoreCurrencies { .. }
+        | Command::SetCostFormula { .. }
+        | Command::RestoreCostFormula { .. }
+        | Command::SetResourceFormulas(_)
+        | Command::AddResource { .. }
+        | Command::SetResource { .. }
+        | Command::SetResourceStatus { .. }
+        | Command::ConvertResource { .. }
+        | Command::RemoveResource { .. }
+        | Command::SetResourceColumns { .. }
+        | Command::AddFamily { .. }
+        | Command::SetFamily(_)
+        | Command::RemoveFamily { .. }
+        | Command::ReturnFamily(_)
+        | Command::UndoFamily { .. }
+        | Command::RedoFamily(_)
+        | Command::SetFamilies { .. }
+        | Command::SetPriceNote { .. }
+        | Command::ReturnPriceNote { .. }
+        | Command::AddSupplier(_)
+        | Command::SetSupplier(_)
+        | Command::RemoveSupplier { .. }
+        | Command::ReturnSupplier { .. }
+        | Command::AddQuote { .. }
+        | Command::SetQuote { .. }
+        | Command::PutQuoteLines { .. }
+        | Command::RemoveQuoteLines { .. }
+        | Command::VoidQuote { .. }
+        | Command::RemoveQuote { .. }
+        | Command::ReturnQuote(_)
+        | Command::ApplyQuotes { .. }
+        | Command::ReturnResource(_)
+        | Command::ImportResources(_) => Ok(()),
+    }
 }
 
 /// Las primeras claves de una lista, para un aviso.

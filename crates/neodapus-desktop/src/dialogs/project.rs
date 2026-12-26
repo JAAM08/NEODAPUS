@@ -52,6 +52,10 @@ const TREE: [(&str, &[Section]); 3] = [
     ("Estimaciones", &[Section::Contract, Section::Agreement, Section::Signatures]),
 ];
 
+/// Lo que tiene una biblioteca: su nombre, su descripción y sus monedas.
+const LIBRARY_TREE: [(&str, &[Section]); 2] =
+    [("Datos", &[Section::Project]), ("Configuración", &[Section::Currencies])];
+
 impl Section {
     fn label(self) -> &'static str {
         match self {
@@ -183,6 +187,8 @@ pub struct ProjectDialog {
     pub import_requested: bool,
     /// Se pidió abrir la vista de campos personalizados.
     pub fields_requested: bool,
+    /// Los datos son de una biblioteca.
+    library: bool,
 }
 
 fn d2s(d: Option<NaiveDate>) -> String {
@@ -223,7 +229,17 @@ impl ProjectDialog {
             import_note: None,
             import_requested: false,
             fields_requested: false,
+            library: false,
         }
+    }
+
+    pub fn in_library(mut self, library: bool) -> Self {
+        self.library = library;
+        self
+    }
+
+    fn page_label(&self, s: Section) -> &'static str {
+        if self.library && s == Section::Project { "Biblioteca" } else { s.label() }
     }
 
     /// Diálogo con los datos y las monedas de una obra abierta.
@@ -256,6 +272,11 @@ impl ProjectDialog {
         let check = self.money.build().and_then(|set| preview_currencies(doc, &set).map_err(|e| vec![e.to_string()]));
         self.preview = Some((self.money.clone(), check.clone()));
         check
+    }
+
+    /// Escribe el nombre (recorrido de la interfaz).
+    pub fn set_name(&mut self, name: &str) {
+        self.draft.name = name.to_string();
     }
 
     /// Escribe el tipo de cambio de la moneda extranjera (recorrido de la interfaz).
@@ -319,10 +340,14 @@ impl ProjectDialog {
             self.imported_formulas.as_ref().unwrap_or(&doc.catalog.formulas),
             keep_amounts,
         ));
-        if commands.len() == 1 {
+        if commands.len() == 1 && !self.library {
             return Ok(commands.remove(0));
         }
-        let label = if imported { "Importar parámetros" } else { "Modificar datos de la obra" };
+        let label = match (imported, self.library) {
+            (true, _) => "Importar parámetros",
+            (_, true) => "Modificar datos de la biblioteca",
+            _ => "Modificar datos de la obra",
+        };
         Ok(Command::Batch { label: label.into(), commands })
     }
 
@@ -423,7 +448,9 @@ impl ProjectDialog {
     pub fn show(&mut self, ctx: &egui::Context, pal: &Palette, doc: &ProjectDocument) -> Outcome {
         let mut outcome = Outcome::Open;
         let mut open = true;
-        let title = format!("Parámetros generales de la obra [{}]", self.draft.name);
+        let what = if self.library { "Datos de la biblioteca" } else { "Parámetros generales de la obra" };
+        let title = format!("{what} [{}]", self.draft.name);
+        let tree: &[_] = if self.library { &LIBRARY_TREE } else { &TREE };
         egui::Window::new(title)
             .id(egui::Id::unique("project_params"))
             .open(&mut open)
@@ -438,15 +465,18 @@ impl ProjectDialog {
                     ui.vertical(|ui| {
                         ui.set_width(190.0);
                         egui::ScrollArea::vertical().id_salt("pp_tree").max_height(body.y).show(ui, |ui| {
-                            for (group, pages) in TREE {
+                            for (group, pages) in tree.iter().copied() {
                                 egui::CollapsingHeader::new(RichText::new(group).strong())
                                     .id_salt(("pp_group", group))
                                     .default_open(true)
                                     .show(ui, |ui| {
                                         for s in pages.iter().copied() {
                                             let sel = self.section == s;
-                                            let text =
-                                                RichText::new(s.label()).color(if sel { pal.brand } else { pal.text });
+                                            let text = RichText::new(self.page_label(s)).color(if sel {
+                                                pal.brand
+                                            } else {
+                                                pal.text
+                                            });
                                             let r = ui.selectable_label(sel, text);
                                             crate::script::mark(ui.ctx(), format!("datos.{}", s.label()), r.rect);
                                             if r.clicked() {
@@ -460,7 +490,7 @@ impl ProjectDialog {
                     ui.separator();
                     ui.vertical(|ui| {
                         ui.set_min_width(540.0);
-                        crate::widgets::section(ui, pal, self.section.label());
+                        crate::widgets::section(ui, pal, self.page_label(self.section));
                         egui::ScrollArea::vertical()
                             .id_salt("pp_body")
                             .max_height(body.y - 24.0)
@@ -476,7 +506,8 @@ impl ProjectDialog {
                     ui.label(RichText::new(n).small().color(pal.ok));
                 }
                 ui.horizontal(|ui| {
-                    let import = ui.button("Importar parámetros…").on_hover_text(
+                    let import = ui.add_enabled(!self.library, egui::Button::new("Importar parámetros…"));
+                    let import = import.on_disabled_hover_text("Es para una obra").on_hover_text(
                         "Copia de otra obra el concursante y sus responsables, la información financiera, \
                          las monedas y sus tipos de cambio, las fórmulas generales de costo, los decimales y \
                          el redondeo, los niveles de agrupación, los campos personalizados y los estilos por \
@@ -620,7 +651,8 @@ impl ProjectDialog {
             ui.end_row();
             let fixed = |ui: &mut egui::Ui, text: &str| ui.label(RichText::new(text).color(pal.text_muted));
             let m = &mut self.money;
-            changed_code[0] = currency_row(ui, "De la obra", "obra", &mut m.project);
+            let own = if self.library { "Principal" } else { "De la obra" };
+            changed_code[0] = currency_row(ui, own, "obra", &mut m.project);
             fixed(ui, "1 (fijo)");
             ui.end_row();
             changed_code[1] = currency_row(ui, "Nacional", "nacional", &mut m.national);
@@ -714,6 +746,15 @@ impl ProjectDialog {
     fn section_ui(&mut self, ui: &mut egui::Ui, pal: &Palette, doc: &ProjectDocument) {
         use neodapus_app::Stage;
         match self.section {
+            Section::Project if self.library => {
+                egui::Grid::new("plib").num_columns(2).spacing([10.0, 5.0]).show(ui, |ui| {
+                    Self::field(ui, "Nombre *", &mut self.draft.name, 400.0);
+                    ui.label("Descripción");
+                    let text = egui::TextEdit::multiline(&mut self.draft.description);
+                    ui.add(text.desired_width(400.0).desired_rows(3));
+                    ui.end_row();
+                });
+            }
             Section::Project => {
                 ui.horizontal(|ui| {
                     for (t, l) in [

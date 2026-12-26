@@ -84,6 +84,11 @@ impl ContextTab {
             Self::Messages => "Mensajes",
         }
     }
+
+    /// Es de un renglón de la hoja de presupuesto.
+    pub fn is_of_the_sheet(self) -> bool {
+        matches!(self, Self::Breakdown | Self::Takeoff | Self::Notes | Self::Detail)
+    }
 }
 
 /// Preferencias persistentes del usuario.
@@ -103,6 +108,8 @@ pub struct Prefs {
     pub default_dir: Option<PathBuf>,
     /// Conceptos en dos renglones («ajustar renglones a textos»).
     pub wrap_rows: bool,
+    /// Bibliotecas registradas y cuál es la activa.
+    pub libraries: neodapus_app::libraries::Registry,
 }
 
 impl Default for Prefs {
@@ -118,6 +125,7 @@ impl Default for Prefs {
             recent_access: HashMap::new(),
             default_dir: None,
             wrap_rows: true,
+            libraries: Default::default(),
         }
     }
 }
@@ -468,6 +476,7 @@ pub struct ViewStates {
     pub usage_panel: bool,
     pub versions: VersionsViewState,
     pub library: LibraryViewState,
+    pub reference: crate::views::reference::ReferenceState,
     pub fields: FieldsViewState,
     pub cost_formulas: CostFormulasState,
     /// Proveedores, cotizaciones y comparativo.

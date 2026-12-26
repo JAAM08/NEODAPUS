@@ -397,6 +397,40 @@ fn an_error_halfway_leaves_the_file_as_it_was() {
     f.save(&doc);
 }
 
+/// Lo mismo al guardar una biblioteca: ni un byte, y la sesión conserva lo suyo.
+#[test]
+fn an_error_halfway_leaves_the_library_as_it_was() {
+    use neodapus_app::{LibraryDocument, LibraryStore};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.neodapuslib");
+    let info = neodapus_domain::LibraryInfo { name: "A".into(), description: String::new() };
+    let doc = LibraryDocument { info, catalog: rich_catalog(FileKind::Library) };
+    let base = LibraryStore::create(&crate::SqliteLibraryStore, &path, &doc).unwrap();
+    let mut new = doc.clone();
+    batch(&mut new.catalog);
+    let bytes = std::fs::read(&path).unwrap();
+    for step in 1..=6 {
+        arm(Fault::Error(step));
+        let e = LibraryStore::save(&crate::SqliteLibraryStore, &path, &base, &new).unwrap_err();
+        assert!(e.0.contains(&format!("falla provocada en el paso {step}")), "{e}");
+        assert_eq!(std::fs::read(&path).unwrap(), bytes, "paso {step}: ni un byte");
+    }
+    let mut s = Session::open_library(&crate::SqliteLibraryStore, &path).unwrap();
+    s.execute(neodapus_app::Command::AddFamily { parent: None, name: "Otra".into() }).unwrap();
+    let kept = s.doc().clone();
+    arm(Fault::Error(4));
+    s.save_library(&crate::SqliteLibraryStore).unwrap_err();
+    assert!(s.is_dirty() && *s.doc() == kept);
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    s.save_library(&crate::SqliteLibraryStore).unwrap();
+    assert!(!s.is_dirty());
+    // Y al crear una: si falla, no queda un archivo a medias.
+    let other = dir.path().join("b.neodapuslib");
+    let linked = LibraryDocument { catalog: rich_catalog(FileKind::Project), ..doc };
+    let e = LibraryStore::create(&crate::SqliteLibraryStore, &other, &linked).err().unwrap();
+    assert!(e.0.contains("liga de origen") && !other.exists(), "{e}");
+}
+
 #[test]
 fn a_session_keeps_its_unsaved_changes_when_saving_fails() {
     // Una obra cuyo último registro no coincide con la ficha: abrirla agrega la

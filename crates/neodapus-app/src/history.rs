@@ -12,6 +12,8 @@ use crate::error::AppError;
 struct Entry {
     label: String,
     inverse: Command,
+    /// Solo cambió las columnas de una lista.
+    columns: bool,
 }
 
 /// Pilas de deshacer y rehacer, con marca del punto guardado.
@@ -32,6 +34,7 @@ impl History {
     /// Aplica un comando nuevo y lo registra.
     pub fn execute(&mut self, cmd: Command, doc: &mut ProjectDocument) -> Result<Effect, AppError> {
         let label = cmd.label();
+        let columns = matches!(cmd, Command::SetResourceColumns { .. });
         let (inverse, effect) = cmd.apply(doc)?;
         // Sin cambios no se gasta un paso ni se pierde lo que se podía rehacer.
         if effect.unchanged {
@@ -43,7 +46,7 @@ impl History {
             self.saved_depth = None; // el estado guardado estaba en la pila de rehacer
         }
         self.redo.clear();
-        self.undo.push(Entry { label, inverse });
+        self.undo.push(Entry { label, inverse, columns });
         Ok(effect)
     }
 
@@ -60,7 +63,7 @@ impl History {
         let entry = self.undo.pop().ok_or(AppError::NothingToUndo)?;
         match entry.inverse.clone().with_codes(codes).and_then(|c| c.apply(doc)) {
             Ok((redo, effect)) => {
-                self.redo.push(Entry { label: entry.label.clone(), inverse: redo });
+                self.redo.push(Entry { label: entry.label.clone(), inverse: redo, columns: entry.columns });
                 Ok((entry.label, effect))
             }
             Err(e) => {
@@ -74,7 +77,7 @@ impl History {
         let entry = self.redo.pop().ok_or(AppError::NothingToRedo)?;
         match entry.inverse.clone().apply(doc) {
             Ok((undo, effect)) => {
-                self.undo.push(Entry { label: entry.label.clone(), inverse: undo });
+                self.undo.push(Entry { label: entry.label.clone(), inverse: undo, columns: entry.columns });
                 Ok((entry.label, effect))
             }
             Err(e) => {
@@ -102,6 +105,22 @@ impl History {
 
     pub fn mark_saved(&mut self) {
         self.saved_depth = Some(self.undo.len());
+    }
+
+    /// Como [`Self::is_dirty`], sin contar los cambios de columnas.
+    pub(crate) fn is_dirty_beyond_columns(&self) -> bool {
+        let Some(saved) = self.saved_depth else { return true };
+        let now = self.undo.len();
+        // Lo que separa lo guardado de lo actual: hecho después, o deshecho.
+        let between = if saved <= now {
+            &self.undo[saved..]
+        } else {
+            match self.redo.len().checked_sub(saved - now) {
+                Some(from) => &self.redo[from..],
+                None => return true,
+            }
+        };
+        !between.iter().all(|e| e.columns)
     }
 
     pub fn is_dirty(&self) -> bool {

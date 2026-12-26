@@ -128,6 +128,8 @@ pub enum ViewId {
     Quotes,
     /// Comparativo de cotizaciones.
     QuoteComparison,
+    /// Bibliotecas de referencia registradas y cuál es la activa.
+    ReferenceLibrary,
     ResourceExplosion,
     ResourceLoad,
     MatrixEditor,
@@ -230,6 +232,7 @@ impl ViewId {
             ViewId::Suppliers,
             ViewId::Quotes,
             ViewId::QuoteComparison,
+            ViewId::ReferenceLibrary,
             // Análisis
             ViewId::MatrixEditor,
             ViewId::LaborFactor,
@@ -290,6 +293,13 @@ impl ViewId {
                 t,
                 Stage::M1_1,
                 "Buscar obras en una carpeta, abrirlas y respaldar varias a la vez.",
+            ),
+            ViewId::ReferenceLibrary => i(
+                "Biblioteca",
+                T::Resources,
+                Some(G::Resources),
+                Stage::M1_2,
+                "Bibliotecas de recursos propias: crear, registrar, elegir la activa y abrirlas para editarlas.",
             ),
             ViewId::Messages => i(
                 "Mensajes y auditoría",
@@ -584,6 +594,7 @@ impl ViewId {
                 | ViewId::Suppliers
                 | ViewId::Quotes
                 | ViewId::QuoteComparison
+                | ViewId::ReferenceLibrary
         )
     }
 
@@ -594,7 +605,23 @@ impl ViewId {
 
     /// Vistas que requieren una obra abierta.
     pub fn needs_project(self) -> bool {
-        !matches!(self, ViewId::Start | ViewId::Messages | ViewId::ProjectLibrary)
+        !matches!(self, ViewId::Start | ViewId::Messages | ViewId::ProjectLibrary | ViewId::ReferenceLibrary)
+    }
+
+    /// Vistas que se usan cuando lo abierto es una biblioteca: sus catálogos y las que no
+    /// son de una obra. La biblioteca no tiene hoja de presupuesto (D‑150).
+    pub fn works_in_library(self) -> bool {
+        !self.needs_project()
+            || matches!(
+                self,
+                ViewId::Catalog(_)
+                    | ViewId::AllResources
+                    | ViewId::Families
+                    | ViewId::CostFormulas
+                    | ViewId::Suppliers
+                    | ViewId::Quotes
+                    | ViewId::QuoteComparison
+            )
     }
 
     pub fn of_tab(tab: RibbonTab) -> Vec<ViewId> {
@@ -650,6 +677,7 @@ mod tests {
                     | ViewId::Suppliers
                     | ViewId::Quotes
                     | ViewId::QuoteComparison
+                    | ViewId::ReferenceLibrary
             );
             if v.has_working_content() && !partial {
                 assert!(v.info().stage.is_available(), "{v:?}");
@@ -663,6 +691,15 @@ mod tests {
         assert!(Stage::M1_0.is_available() && Stage::M1_1.is_available());
         assert!(!Stage::M1_3.is_available());
         assert!(!Stage::M2.is_available());
+    }
+
+    #[test]
+    fn a_library_only_has_its_catalogs() {
+        for v in ViewId::all().into_iter().filter(|v| v.needs_project() && v.works_in_library()) {
+            assert_eq!(v.info().group, Some(ExplorerGroup::Resources), "{v:?}");
+            assert!(v.has_working_content(), "{v:?}");
+        }
+        assert!(!ViewId::BudgetSheet.works_in_library() && !ViewId::BudgetVersions.works_in_library());
     }
 
     #[test]

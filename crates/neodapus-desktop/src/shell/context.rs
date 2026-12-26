@@ -28,9 +28,15 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
         .show(ui, |ui| {
             let edge = egui::pos2(ui.max_rect().center().x, ui.max_rect().top() - 6.0);
             crate::script::mark(ui.ctx(), "panel.borde", egui::Rect::from_center_size(edge, egui::Vec2::ZERO));
+            // Lo del concepto no existe en una biblioteca.
+            let library = app.in_library();
+            let shown = |t: &ContextTab| !library || !t.is_of_the_sheet();
+            if !shown(&app.prefs.context_tab) {
+                app.prefs.context_tab = ContextTab::Prices;
+            }
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
-                for t in ContextTab::ALL {
+                for t in ContextTab::ALL.into_iter().filter(shown) {
                     let mut label = t.label().to_string();
                     if t == ContextTab::Validation
                         && let Some(s) = &app.session
@@ -217,7 +223,8 @@ fn validation(app: &mut NeoApp, ui: &mut egui::Ui) {
             ui,
             crate::icons::Icon::Check,
             pal.ok,
-            RichText::new("El presupuesto no tiene observaciones.").color(pal.ok),
+            RichText::new(if s.is_library() { "Sin observaciones." } else { "El presupuesto no tiene observaciones." })
+                .color(pal.ok),
         );
         return;
     }

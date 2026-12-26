@@ -287,6 +287,20 @@ pub fn open_library(path: &Path) -> Origin {
     }
 }
 
+/// Cambia el precio de algunos recursos de la biblioteca, como al editarla, y la abre otra vez.
+pub fn reprice_library(o: &Origin, mut change: impl FnMut(&Resource) -> Option<CapturedPrice>) -> Origin {
+    let mut s = Session::open_library(&SqliteLibraryStore, &o.path).unwrap();
+    let new: Vec<Resource> =
+        s.doc().catalog.resources.all().iter().filter(|r| r.status == ResourceStatus::Active).cloned().collect();
+    for r in new {
+        let Some(price) = change(&r) else { continue };
+        let resource = Box::new(Resource { price: Some(price), ..r });
+        s.execute(Command::SetResource { resource, at: now(), origin: PriceChange::Captured }).unwrap();
+    }
+    s.save_library(&SqliteLibraryStore).unwrap();
+    open_library(&o.path)
+}
+
 /// Guarda la obra y la abre como origen.
 pub fn as_project(s: &mut Session, path: &Path) -> Origin {
     s.save_as(&SqliteStore, path).unwrap();

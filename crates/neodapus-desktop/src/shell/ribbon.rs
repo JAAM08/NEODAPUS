@@ -66,7 +66,13 @@ impl ViewKind {
     pub fn of(view: Option<ViewId>) -> Self {
         match view {
             Some(ViewId::BudgetSheet) => Self::Budget,
-            Some(ViewId::Catalog(_) | ViewId::AllResources | ViewId::Families | ViewId::CostFormulas) => Self::Catalog,
+            Some(
+                ViewId::Catalog(_)
+                | ViewId::AllResources
+                | ViewId::Families
+                | ViewId::CostFormulas
+                | ViewId::ReferenceLibrary,
+            ) => Self::Catalog,
             v if crate::views::purchasing::is_view(v) => Self::Purchasing,
             Some(ViewId::ResourceExplosion) => Self::Explosion,
             Some(ViewId::BudgetAnalysis) => Self::Analysis,
@@ -95,13 +101,18 @@ struct RibbonMemory {
 struct Ctx<'a> {
     pal: Palette,
     has: bool,
+    /// Lo abierto es una biblioteca: sin hoja de presupuesto.
+    library: bool,
     queue: &'a mut Vec<Action>,
 }
 
 impl Ctx<'_> {
     /// Botón que ejecuta una acción real.
     fn act(&mut self, ui: &mut egui::Ui, glyph: Icon, label: &str, action: Action, needs_project: bool, tip: &str) {
-        let enabled = !needs_project || self.has;
+        let blocked = self.library
+            && (action.is_for_the_sheet() || matches!(&action, Action::OpenView(v) if !v.works_in_library()));
+        let enabled = (!needs_project || self.has) && !blocked;
+        let tip = if blocked { "Es de una obra; lo abierto es una biblioteca" } else { tip };
         if ribbon_button(ui, &self.pal, glyph, label, enabled, tip).clicked() {
             self.queue.push(action);
         }
@@ -227,7 +238,8 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
                     ui.horizontal(|ui| {
                         let wrap = app.prefs.wrap_rows;
                         let groups_only = app.views.budget.groups_only;
-                        let mut c = Ctx { pal, has, queue: &mut app.queue };
+                        let library = app.session.as_ref().is_some_and(|s| s.is_library());
+                        let mut c = Ctx { pal, has, library, queue: &mut app.queue };
                         match mem.page {
                             Page::Home => home(&mut c, ui),
                             Page::Reports => reports(&mut c, ui),
@@ -690,6 +702,7 @@ fn principal(c: &mut Ctx<'_>, ui: &mut egui::Ui, kind: ViewKind, wrap: bool, gro
                 );
                 c.view(ui, Icon::Family, "Familias", ViewId::Families);
                 c.view(ui, Icon::Formula, "Fórmulas\nde costo", ViewId::CostFormulas);
+                c.view(ui, Icon::Library, "Biblioteca", ViewId::ReferenceLibrary);
                 c.future(ui, Icon::Broom, "Depurar", Stage::M1_2, "Eliminar recursos sin uso");
                 c.future(ui, Icon::Equal, "Homologar", Stage::M1_2, "Homologar claves repetidas");
             });
@@ -762,6 +775,7 @@ fn tools(c: &mut Ctx<'_>, ui: &mut egui::Ui, _kind: ViewKind) {
         ] {
             c.view(ui, g, k.catalog_label(), ViewId::Catalog(k));
         }
+        c.view(ui, Icon::Library, "Biblioteca", ViewId::ReferenceLibrary);
         c.view(ui, Icon::Chart, "Explosión", ViewId::ResourceExplosion);
     });
     ribbon_group(ui, &pal, "Análisis", |ui| {

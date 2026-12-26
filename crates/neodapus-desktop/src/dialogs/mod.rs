@@ -2,6 +2,7 @@
 //! confirmación de cambios sin guardar, atajos y «Acerca de».
 
 mod currency;
+pub mod library;
 pub mod lists;
 mod open;
 mod project;
@@ -76,6 +77,7 @@ pub struct Dialogs {
     drafts_result: Option<DraftsAnswer>,
     /// Obra que se va a enviar a la papelera, en espera de confirmación.
     pub delete_project: Option<std::path::PathBuf>,
+    pub library: library::LibraryDialogs,
 }
 
 impl Dialogs {
@@ -85,13 +87,17 @@ impl Dialogs {
     }
     /// Un diálogo de los recursos o de sus listas está abierto: el teclado es suyo.
     pub fn covers_lists(&self) -> bool {
-        self.resource.is_open() || self.lists.is_open() || self.search.is_some() || self.paste.is_some()
+        self.library.is_open()
+            || self.resource.is_open()
+            || self.lists.is_open()
+            || self.search.is_some()
+            || self.paste.is_some()
     }
     pub fn take_open(&mut self) -> Option<OpenRequest> {
         self.open_result.take()
     }
-    pub fn open_project_params(&mut self, doc: &neodapus_app::ProjectDocument) {
-        self.project = Some(ProjectDialog::for_doc(doc));
+    pub fn open_project_params(&mut self, doc: &neodapus_app::ProjectDocument, library: bool) {
+        self.project = Some(ProjectDialog::for_doc(doc).in_library(library));
     }
     pub fn take_new_project(&mut self) -> Option<NewProjectRequest> {
         self.new_project_result.take()
@@ -148,6 +154,7 @@ pub fn show(app: &mut NeoApp, ctx: &egui::Context) {
     resource::show(app, ctx);
     lists::show(app, ctx);
     resource_search::show(app, ctx);
+    library::show(app, ctx);
     resource_paste::show(app, ctx);
     crate::views::families::dialogs(app, ctx);
     crate::views::purchasing::dialogs(app, ctx);
