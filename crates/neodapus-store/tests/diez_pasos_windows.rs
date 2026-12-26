@@ -94,4 +94,22 @@ fn the_ten_steps_of_the_sheet_give_what_it_says() {
     assert_eq!(antes.0, ("467750.65".into(), 2, 3));
     o.guarda_y_abre();
     assert_eq!((resumen(&o), o.c().clone()), antes);
+
+    // Aparte, lo que la hoja invita a ver de Q‑29: con el Proveedor A inactivo sus $10.00 se
+    // ven, no cuentan solos y se pueden incluir; reactivado, todo queda como estaba.
+    let estado = |o: &Obra, incluidas: &[u64]| {
+        let t = compare_with(o.s.doc(), &[r], hoy, &incluidas.iter().copied().collect()).rows.remove(0);
+        let x = t.offers.iter().find(|x| x.quote == qa).unwrap().clone();
+        (t.lowest, x.in_project, x.inactive, x.counts())
+    };
+    let activo = |o: &mut Obra, active: bool| {
+        let s = Supplier { active, ..o.c().suppliers.get(a).unwrap().clone() };
+        o.haz(Command::SetSupplier(Box::new(s))).unwrap();
+    };
+    activo(&mut o, false);
+    assert_eq!(estado(&o, &[]), (vec![lc], Some(d("10")), true, false));
+    assert_eq!(estado(&o, &[qa]), (vec![lc], Some(d("10")), true, true));
+    activo(&mut o, true);
+    assert_eq!(estado(&o, &[]), (vec![lc], Some(d("10")), false, true));
+    assert_eq!(*o.c(), antes.1);
 }

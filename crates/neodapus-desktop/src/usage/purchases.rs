@@ -861,11 +861,19 @@ fn look_at_screen(app: &mut NeoApp, ctx: &egui::Context) {
     let mut all = WHOLE.lock().unwrap_or_else(|e| e.into_inner());
     let (w, h, zoom) = SCREENS[all.0];
     let mut faults = preview_faults(ctx, &["MAT-006", "MAT-007"]);
-    // El costo de siete cifras, dentro de su celda y con dos renglones donde no cabe en uno.
-    if let Some(id) = material(app, "MAT-006").map(|r| r.id.0) {
-        let at = |k: &str| crate::script::last_rect(ctx, &format!("aplicar.{k}.{id}"));
-        if !at("celda_costo").zip(at("costo")).is_some_and(|(cell, r)| cell.expand(1.0).contains_rect(r)) {
-            faults.push("el costo de siete cifras se sale de su celda".into());
+    // Los costos de siete cifras, dentro de su celda. En la ventana más chica no caben en un
+    // renglón (Q‑32): si uno mide uno solo, está cortado. MAT-008 no tiene avisos que le
+    // presten su alto (Q‑33).
+    for code in ["MAT-006", "MAT-008"] {
+        let id = material(app, code).map_or(0, |r| r.id.0);
+        let at = |k: &str| {
+            let key = format!("aplicar.{k}.{id}");
+            crate::script::last_rect(ctx, &key).filter(|_| crate::script::was_drawn(ctx, &key))
+        };
+        match at("celda_costo").zip(at("costo")) {
+            Some((cell, r)) if cell.expand(1.0).contains_rect(r) && (w > 960.0 || r.height() >= 20.0) => {}
+            None if w > 960.0 && code == "MAT-008" => {} // En las otras puede quedar abajo, con barra.
+            x => faults.push(format!("el costo de siete cifras de {code} no se ve completo: {x:?}")),
         }
     }
     let size = ctx.content_rect().size() * zoom;
@@ -916,21 +924,22 @@ fn whole_warning(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
     let Some((supplier, date)) = first else { return };
     let ids: Vec<_> = ["MAT-006", "MAT-007"].iter().filter_map(|c| material(app, c).map(|r| r.id)).collect();
     let newer = date + chrono::Days::new(1);
-    // Un precio de siete cifras no debe cortarse en la columna más angosta (Q‑32).
-    let dear = catalog(app).and_then(|cat| {
-        let (at, today) = (chrono::Utc::now(), chrono::Local::now().date_naive());
-        neodapus_app::resources::set_cell(
-            cat,
-            ids[0],
-            neodapus_app::resources::CellField::National,
-            "3209456.55",
-            at,
-            today,
-        )
-        .ok()
-        .flatten()
-    });
-    app.execute(dear.expect("precio de la prueba"));
+    // Dos precios de siete cifras, que no deben cortarse en la columna más angosta (Q‑32).
+    // El de MAT-008 se cotiza igual que hoy: su renglón no lleva avisos.
+    let plain = material(app, "MAT-008").map(|r| r.id).expect("MAT-008");
+    for id in [ids[0], plain] {
+        let dear = catalog(app).and_then(|cat| {
+            let (at, today) = (chrono::Utc::now(), chrono::Local::now().date_naive());
+            let field = neodapus_app::resources::CellField::National;
+            neodapus_app::resources::set_cell(cat, id, field, "3209456.55", at, today).ok().flatten()
+        });
+        app.execute(dear.expect("precio de la prueba"));
+    }
+    let unit = material(app, "MAT-008").map(|r| r.unit.clone()).unwrap_or_default();
+    if let Command::AddQuote { quote, mut lines } = one_line(supplier, date, "EB-4", plain, 1, &unit) {
+        lines[0].original_price = neodapus_domain::Money(Decimal::new(320_945_655, 2));
+        app.execute(Command::AddQuote { quote, lines });
+    }
     for id in ids.clone() {
         if let Command::AddQuote { mut quote, mut lines } = one_line(supplier, newer, "EB-3", id, 1, "caja") {
             quote.valid_until = Some(newer);
@@ -939,10 +948,11 @@ fn whole_warning(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
             app.execute(Command::AddQuote { quote, lines });
         }
     }
-    let lines: Vec<u64> = quote(app, "EB-1 bis")
-        .zip(catalog(app))
-        .map(|(q, cat)| cat.lines_of(q.id).into_iter().filter(|l| ids.contains(&l.resource)).map(|l| l.id).collect())
-        .unwrap_or_default();
+    let of = |folio: &str, ids: &[neodapus_domain::ResourceId]| -> Vec<u64> {
+        let lines = quote(app, folio).zip(catalog(app)).map(|(q, cat)| cat.lines_of(q.id)).unwrap_or_default();
+        lines.into_iter().filter(|l| ids.contains(&l.resource)).map(|l| l.id).collect()
+    };
+    let lines = [of("EB-1 bis", &ids), of("EB-4", &[plain])].concat();
     crate::views::purchasing::apply::open(app, lines);
     *WHOLE.lock().unwrap_or_else(|e| e.into_inner()) = (0, Vec::new());
     for _ in SCREENS {
