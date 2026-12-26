@@ -997,6 +997,7 @@ cinta. Todos los datos de las capturas son ficticios.
 
 Una lista con su ficha: nombre, RFC, ciudad y contacto. Dice cuántas cotizaciones tiene cada uno, la última y
 en cuántos recursos está asignado. No hay dos con el mismo nombre. Uno en uso se desactiva; uno libre se elimina.
+Las cotizaciones de uno inactivo se conservan y se ven con su letrero en Cotizaciones, en el comparativo y en el historial.
 Desde la ficha de un recurso también se agrega.
 
 ![Proveedores](capturas/88_proveedores.png)
@@ -1021,7 +1022,7 @@ aplicado se ve, pero no se cambia: se anula la cotización y se captura otra a p
 Antes de tocar el catálogo se ve, por recurso, el precio de hoy y el que queda. Si el recurso ya tiene costo en
 la otra moneda, pregunta si esa parte se queda o se quita. Pide aceptar aparte lo dudoso: una cotización vencida,
 una más vieja que el precio de hoy, una que tiene otra más nueva o del mismo día del mismo proveedor, un precio en
-cero, uno diez veces mayor o menor, también si cambia de moneda, o uno con el que la fórmula del recurso da error.
+cero, uno de un proveedor inactivo, uno diez veces mayor o menor, también si cambia de moneda, o uno con el que la fórmula del recurso da error.
 
 ![Vista previa al aplicar](capturas/90_aplicar_precios_vista_previa.png)
 
@@ -1043,6 +1044,15 @@ uno que ya había elegido el botón recibe después un aviso, al apretarlo otra 
 ![Dos del mismo día](capturas/97_comparativo_con_aviso.png)
 
 ![Comparativo](capturas/91_comparativo_de_cotizaciones.png)
+
+La cotización de un proveedor inactivo se ve, con «Inactivo:» en su columna, pero no cuenta ni la toma «Elegir los más
+bajos». Con un clic en su precio, o con «Incluir…» abajo, el programa dice de qué proveedor es y pregunta. Al aceptar,
+esa cotización cuenta en este comparativo y se puede elegir; el proveedor se sigue viendo inactivo. «No incluir» la deja
+fuera otra vez. No se guarda con la obra: en otro comparativo se pregunta de nuevo. Al aplicarla se avisa otra vez.
+
+![Incluir una cotización de un proveedor inactivo](capturas/99_incluir_proveedor_inactivo.png)
+
+![Incluida, con el proveedor inactivo a la vista](capturas/100_proveedor_inactivo_incluido.png)
 
 ### 20.5 Historial
 

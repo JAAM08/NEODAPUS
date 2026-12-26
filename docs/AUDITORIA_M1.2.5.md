@@ -1,7 +1,8 @@
 # Auditoría final de M1.2.5
 
 > **M1.2.5 sigue ABIERTA y sin aprobar.** Este informe prepara el dictamen de Antonio; no lo sustituye. Encargo del
-> 25/12/2026. Todo está en la rama `revision/m1.2.5-auditoria`, sin merge. `main` no cambió.
+> 25/12/2026, con el cierre pedido el 26/12/2026 (Q-29 y tipo de cambio). Todo está en la rama
+> `revision/m1.2.5-auditoria`, sin merge. `main` no cambió.
 >
 > [D] lo dice el manual de OPUS, [R] se deduce de él y [P] es decisión propia de NEODAPUS.
 
@@ -12,26 +13,46 @@
 | Entrega de la hoja anterior de Windows | `bfc5318`; Antonio todavía no la prueba |
 | Punto de partida, `main` | `39ef395`: agrega a `bfc5318` solo `docs/PROPUESTA_TIPO_DE_CAMBIO.md` |
 | Correcciones | Los commits de la rama: `git log 39ef395..revision/m1.2.5-auditoria` |
+| Primera parte de la auditoría | `a255828`, corrida [51837013311](https://github.com/JAAM08/NEODAPUS/actions/runs/51837013311): 5 de 5 en verde |
+| Código final | El último commit de la rama. Su SHA y su corrida van en el informe entregado a Antonio: un commit no puede llevar escrito su propio SHA, y anotarlo después dejaría un commit sin probar |
 | Formato de los archivos | Sin cambio: obra 8 y biblioteca 3 |
-| Reglas aprobadas y tipo de cambio | Sin cambio. La conversión sigue manual |
+| Reglas aprobadas | Sin cambio, salvo Q-29, que decidió Antonio (RN-40c) |
+| Tipo de cambio | Sin cambio. Se captura a mano, por decisión definitiva de Antonio |
 
 Dos sesiones distintas hicieron el trabajo: una corrigió y la otra buscó defectos y revisó cada corrección.
 
 ## 2. Hallazgos
 
-| Id | Severidad | Qué pasaba | Estado |
-|---|---|---|---|
-| Q-21 | Baja | Una nota escrita a mano podía sacar una cotización del comparativo | Corregido |
-| Q-23 | Baja | M1.2.4 avisa de columnas dañadas en una obra acomodada con M1.2.5 | Explicado: incompatibilidad esperada, sin corregir |
-| Q-24 | Baja | El aviso al aplicar se cortaba antes del motivo | Corregido |
-| Q-25 | Media | Un salto de diez veces no se avisaba si la cotización estaba en la otra moneda | Corregido |
-| Q-26 | Baja | Un precio que la fórmula del recurso no admite no pedía aceptarlo | Corregido |
-| Q-27 | Baja | Dos precios que se ven iguales, y uno salía como el más bajo | Corregido |
-| Q-28 | Baja | «Sus cotizaciones» abría vacía sin decir que había una anulada | Corregido |
-| Q-29 | Decisión | Un proveedor desactivado sigue ganando el comparativo | Espera a Antonio |
-| Q-30 | Baja | El comparativo no cabía en la ventana más chica con el panel abierto | Corregido |
-| Q-31 | Baja | «Falta la tasa de iva», en minúsculas | Corregido |
-| Q-32 | Baja | En la ventana más chica se cortaba un costo de siete cifras al aplicar | Corregido |
+Para comprobar cada corrección se quitó del código y se volvió a correr su prueba: tiene que fallar. Dos no servían, y
+lo encontraron por separado las dos sesiones: Q-31 no tenía prueba, solo una captura (Q-34), y la de Q-32 pasaba aunque
+el costo se volviera a cortar, porque un texto cortado también cabe en su celda (Q-33). El programa estaba bien en los
+dos casos; lo que faltaba era la prueba, y ya está.
+
+### Hallazgos corregidos
+
+| Id | Severidad | Qué pasaba | Prueba | Sin la corrección |
+|---|---|---|---|---|
+| Q-21 | Baja | Una nota escrita a mano podía sacar una cotización del comparativo | `a_note_written_by_hand_never_changes_what_a_quote_says` y `a_unit_changed_outside_is_still_found` | Falla |
+| Q-24 | Baja | El aviso al aplicar se cortaba antes del motivo | u217b | Falla |
+| Q-25 | Media | Un salto de diez veces no se avisaba si la cotización estaba en la otra moneda | `a_big_jump_is_said_also_across_currencies_and_only_once` | Falla |
+| Q-26 | Baja | Un precio que la fórmula del recurso no admite no pedía aceptarlo | `a_price_that_breaks_the_formula_is_said_before_applying` | Falla |
+| Q-27 | Baja | Dos precios que se ven iguales, y uno salía como el más bajo | `prices_that_look_the_same_are_a_tie` | Falla |
+| Q-28 | Baja | «Sus cotizaciones» abría vacía sin decir que había una anulada | u206 | Falla |
+| Q-30 | Baja | El comparativo no cabía en la ventana más chica con el panel abierto | u217b | Falla |
+| Q-31 | Baja | «Falta la tasa de iva», en minúsculas | `the_reason_keeps_its_capitals`, nueva | Falla |
+| Q-32 | Baja | En la ventana más chica se cortaba un costo de siete cifras al aplicar | u217b, reforzada | Falla |
+
+### Decisiones funcionales
+
+| Tema | Decisión de Antonio | Estado |
+|---|---|---|
+| Q-29, proveedores inactivos | Sus cotizaciones se ven, no cuentan solas y se incluyen a mano con advertencia y confirmación | Construida: RN-40c [P] |
+| Tipo de cambio | Se captura a mano, como en OPUS, de forma definitiva | Sin cambio de código; propuesta en línea descartada |
+| Q-23, columnas y M1.2.4 | Falta: se recomienda dejarlo como está | Explicado, sin corregir |
+
+### Limitaciones pendientes
+
+Están en §5. Ninguna cambia un dato guardado.
 
 Las reglas de cotizaciones y del comparativo que tocan estos hallazgos son todas [P]. El manual del módulo 1 de OPUS trae
 el proveedor como campo de la ficha [D, págs. 72 y 78] y agrupar una lista por una columna [D, págs. 66 y 67]. El de
@@ -125,21 +146,48 @@ Se recomienda A. B y C cambian lo que se guarda y son decisión de Antonio.
 - **Corrección:** el mensaje dice cuántas hay ocultas y qué marcar.
 - **Archivo:** `views/purchasing/quotes.rs`. **Prueba:** paso `u206`.
 
-### Q-29 · Un proveedor desactivado sigue contando
+### Q-29 · Cotizaciones de un proveedor inactivo
 
-No es un defecto: el programa cumple lo escrito, que al desactivar un proveedor «todo lo que ya lo usa queda igual». Pero
-su cotización puede salir como la más baja y aplicarse sin que nada diga que está inactivo. Tres opciones: dejarlo así,
-avisar en el comparativo y al aplicar, o que no se elija solo. No se cambia sin decisión de Antonio.
+- **Qué pasaba:** su cotización podía salir como la más baja y aplicarse sin que nada dijera que está inactivo.
+- **Decisión de Antonio, 26/12/2026:** separar lo que se ve de lo que participa. Es [P], regla RN-40c. En el módulo de
+  Compras de OPUS cada cotización tiene en el comparativo su propia columna «Activo»; eso se leyó en un resumen
+  automático de su manual y no se comprobó en el PDF, así que aquí no se cita como [D].
+
+| Situación | Qué hace |
+|---|---|
+| Proveedor inactivo | Su columna dice «Inactivo:» y sus precios se ven completos, en gris. No cuentan para el más bajo, los empates ni las dudas, y «Elegir los más bajos» no los toma |
+| Clic en su precio, o «Incluir…» | Dice de qué proveedor es y pregunta. Con Cancelar no cambia nada |
+| Incluida | Cuenta con las mismas reglas que las demás y se puede elegir. Dice «inactivo, incluida» y «Proveedor inactivo, incluida a mano». «No incluir» la saca |
+| Aplicarla, desde el comparativo, Cotizaciones o el panel | La vista previa avisa «el proveedor «X» está inactivo» y sin aceptarlo no se aplica. Lo exige el comando, no solo la ventana |
+| Se desactiva con un precio suyo ya elegido | Ese precio se suelta y la barra de estado lo dice |
+| Se desactiva o reactiva entre la vista previa y «Aplicar» | No se aplica nada |
+| Se reactiva | Cuenta otra vez sin incluir nada. Si se desactiva de nuevo, hay que incluirla de nuevo |
+
+- **Cuánto dura la inclusión:** solo en el comparativo abierto. No se guarda, porque pediría cambiar el formato.
+- **Historial:** después de desactivar, incluir, reactivar, guardar y abrir, las tablas de cotizaciones, renglones,
+  precios, recursos y adjuntos son iguales, dato por dato. Solo cambia si el proveedor está activo.
+- **Máximo:** el comparativo no enseña hoy un máximo. La regla está en `Offer::counts`, de donde saldría.
+- **Archivos:** `crates/neodapus-app/src/quotes.rs` y `views/purchasing/` (`comparison.rs`, `mod.rs`, `quotes.rs`,
+  `history.rs`, `suppliers.rs`).
+- **Pruebas:** `crates/neodapus-store/tests/proveedor_inactivo.rs`, doce, con dos ventanas, deshacer y rehacer, y 1 000
+  comparativos al azar contra la regla escrita aparte; y los pasos u217c a u217e. Se pusieron diez errores a propósito
+  y los diez se detectan.
+
+![Pregunta antes de incluir, a 1366 × 768](capturas/99_incluir_proveedor_inactivo.png)
 
 ### Q-30, Q-31 y Q-32 · Detalles de la ventana
 
 - **Q-30:** con la ventana en 960 × 600 y el panel inferior abierto, el comparativo calculaba para su tabla un alto
   menor que cero. **Corrección:** un alto mínimo. **Archivo:** `views/purchasing/comparison.rs`. **Prueba:** `u217b`.
+  La detiene una comprobación que egui solo trae al compilar para desarrollo: la prueba de uso en Linux la ve, y la del
+  `.exe` no.
 - **Q-31:** «Cómo se calculó» pasaba el motivo completo a minúsculas. **Corrección:** se escribe tal cual. **Archivo:**
-  `views/purchasing/comparison.rs`. **Prueba:** revisado en la captura del paso `u217b`.
+  `crates/neodapus-app/src/quotes.rs`. **Prueba:** `the_reason_keeps_its_capitals`; antes solo se había revisado
+  en una captura.
 - **Q-32:** al angostar las columnas para que cupiera el aviso (Q-24), en 960 × 600 un «Costo final $3,209,456.55»
   salía cortado. **Corrección:** también pasa al renglón siguiente. **Archivo:** `views/purchasing/apply.rs`.
-  **Prueba:** `u217b`, con ese importe.
+  **Prueba:** `u217b`, con ese importe en dos recursos; uno no tiene avisos que le presten su alto. En esa ventana exige
+  que ocupe dos renglones.
 
 ## 3. Lo que se revisó y salió bien
 
@@ -168,8 +216,9 @@ avisar en el comparativo y al aplicar, o que no se elija solo. No se cambia sin 
 ## 4. Los diez pasos en Windows
 
 `crates/neodapus-store/tests/diez_pasos_windows.rs` hace los diez pasos de la hoja con la obra de demostración y
-comprueba cada resultado que promete. Eso verifica la hoja; **no es la prueba en Windows**, que sigue pendiente de
-Antonio. Cambiaron cuatro: el 3 dice los dos importes, el 6 comprueba Q-24 y el 8, Q-21, y el 10 ya no pide una obra real.
+comprueba cada resultado que promete, y también lo que la hoja invita a ver de Q-29. Eso verifica la hoja; **no es la
+prueba en Windows**, que sigue pendiente de Antonio. Los diez son los de siempre: Q-29 no cambia ninguno. En la primera
+parte de la auditoría cambiaron cuatro: el 3 dice los dos importes, el 6 comprueba Q-24 y el 8, Q-21, y el 10 ya no pide una obra real.
 
 ## 5. Riesgos y límites
 
@@ -182,4 +231,27 @@ Antonio. Cambiaron cuatro: el 3 dice los dos importes, el 6 comprueba Q-24 y el 
 - **Cambiar el tipo de cambio** mueve el costo de hoy de los recursos en dólares, como está aprobado. El historial
   conserva el que se usó. El módulo de Compras de OPUS lleva un tipo de cambio en cada precio de proveedor [D, pág. 54 de
   ese manual]; NEODAPUS usa el de la obra [P].
+- **Si M1.2.4 abre una obra acomodada con M1.2.5**, avisa y usa el acomodo inicial (Q-23).
+- **La inclusión de un proveedor inactivo no se guarda** (Q-29): en otro comparativo hay que repetirla.
 - **Sin probar a mano:** ni esta entrega en Windows, ni la de M1.2.4 con Excel abierto.
+
+## 6. Tipo de cambio
+
+Antonio decidió el 26/12/2026 mantener la captura manual, como OPUS (D-148). El programa no consulta Banxico ni otro
+servicio y no tiene tokens, credenciales ni dependencia de internet. `PROPUESTA_TIPO_DE_CAMBIO.md` quedó marcada como
+descartada en esta rama. En `main` sigue el texto anterior, «propuesta en revisión», hasta que Antonio apruebe el merge.
+
+## 7. Verificación del código final
+
+| Grupo | Resultado en el equipo de desarrollo, Linux |
+|---|---|
+| Formato y Clippy con `-D warnings` | Sin avisos |
+| Suite automática (`cargo test --workspace --locked`) | **666 pasan, 0 fallan** y 3 que solo corren si se piden |
+| Prueba de uso | **450 de 450** |
+| Recorrido de la interfaz | **87 de 87** |
+| Mini Súper | Cuadra al centavo |
+| Correcciones quitadas a propósito | 24 de 24 hacen fallar su prueba |
+
+Lo mismo se corre en GitHub, en Linux y en Windows, sobre el último commit de la rama. El resultado va en el informe.
+**La prueba automática en Windows no sustituye abrir y usar el programa ahí:** los diez pasos a mano siguen pendientes
+de Antonio y ninguno se da por hecho.

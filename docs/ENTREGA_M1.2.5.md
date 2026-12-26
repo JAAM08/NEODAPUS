@@ -1,7 +1,7 @@
 # Entrega M1.2.5 · Historial de precios, proveedores y cotizaciones
 
 > **Estado: EN REVISIÓN.** Está construida y probada en Linux; falta la prueba de Antonio, y solo él la cierra. Diseño:
-> `DISEÑO_M1.2.md`, revisión 2.18, §10. Plan aprobado el 25/12/2026 (bitácora D-137). Decisiones: D-137 a D-147.
+> `DISEÑO_M1.2.md`, revisión 2.19, §10. Plan aprobado el 25/12/2026 (bitácora D-137). Decisiones: D-137 a D-148.
 > Auditoría final, con las correcciones posteriores a `bfc5318`: `AUDITORIA_M1.2.5.md`.
 >
 > Las páginas son las impresas del manual de OPUS. [D] lo dice el manual, [R] se deduce de él y [P] es
@@ -42,6 +42,7 @@ ratón y teclado.
 | Dos del mismo proveedor y la misma fecha se marcan y ninguna se elige sola; a mano sí (Q-08) | `two_quotes_of_the_same_day_are_both_marked_and_none_is_chosen`; u216 | Pasa |
 | Si lo que eligió el botón se vuelve dudoso, al apretarlo otra vez lo suelta y lo cuenta; lo elegido a mano se queda (Q-22) | `choosing_the_lowest_again_releases_only_what_the_button_chose`; u216 | Pasa |
 | Aplicar un precio con otra cotización que mirar avisa y hay que aceptarlo, desde cualquier ventana (Q-22) | `applying_a_doubtful_offer_says_it_and_must_be_accepted`; u217 | Pasa |
+| Un proveedor inactivo se ve pero no cuenta solo; se incluye a mano con advertencia y confirmación, y su historial no cambia (Q-29) | `proveedor_inactivo.rs`, doce pruebas; u217c, u217d y u217e | Pasa |
 | Si el recurso ya tiene costo en la otra moneda, se pregunta; si se quita, queda vacío | `the_other_part_of_the_cost_is_asked_and_removed_empty`; u199 y u200 | Pasa |
 | Lo aplicado y la unidad de un recurso cotizado no cambian | `an_applied_line_and_its_quote_do_not_change` y `the_unit_of_a_quoted_resource_does_not_change`; u201 | Pasa |
 | El precio llega al recurso del renglón, aunque haya otro con la misma descripción | `the_price_reaches_the_resource_of_the_line` | Pasa |
@@ -81,9 +82,9 @@ ratón y teclado.
 | Grupo | Resultado en el equipo de desarrollo, Linux |
 |---|---|
 | Formato y Clippy con `-D warnings` | Sin avisos |
-| Suite automática (`cargo test --workspace --locked`) | **646 pasan, 0 fallan** y 3 que solo corren si se piden |
+| Suite automática (`cargo test --workspace --locked`) | **666 pasan, 0 fallan** y 3 que solo corren si se piden |
 | Recorrido de la interfaz (`--screenshot`) | **87 de 87** |
-| Prueba de uso (`--prueba-de-uso`) | **441 de 441** |
+| Prueba de uso (`--prueba-de-uso`) | **450 de 450** |
 | Mini Súper | Cuadra al centavo |
 | Obras al azar que revisan que ningún precio cambie de unidad ni de moneda | 3 000 más 1 000, sin fallas; otras 1 000 regresan exactamente igual con Ctrl+Z y Ctrl+Y sin guardar, y 1 000 guardando a ratos |
 | Errores puestos a propósito | 27 y 12 durante la construcción, todos detectados. De los 32 que puso la revisión aparte más 13 nuevos se detectan 43; los otros dos no cambian ningún resultado |
@@ -106,9 +107,10 @@ aprobada y los decidió Antonio.
 |---|---|
 | Antonio | Probar la entrega en Windows y cerrarla |
 | Antonio | La prueba de M1.2.4 con Excel abierto en Windows |
-| Antonio | Decidir Q-29: si un proveedor desactivado debe avisar o dejar de contar en el comparativo |
+| Antonio | Q-23: elegir una de las tres alternativas de la auditoría. Se recomienda dejarlo como está |
 
-Q-21 y Q-24 quedaron corregidas en la auditoría final, junto con otras siete que ella encontró.
+Q-21 y Q-24 a Q-28 y Q-30 a Q-32 quedaron corregidas en la auditoría final, y Q-29 se construyó como la decidió Antonio.
+El tipo de cambio se queda manual, como en OPUS (D-148).
 
 Queda fuera, como dice el plan: agregar o abrir documentos adjuntos (M1.2.8), la biblioteca y F5 (M1.2.6), actualizar
 precios por porcentaje o desde Excel (M1.9), y pegar desde Excel los renglones de una cotización (sin etapa).

@@ -1,9 +1,13 @@
-# NEODAPUS: tipo de cambio y FIX de Banxico, propuesta de diseño
+# NEODAPUS: tipo de cambio y FIX de Banxico, propuesta descartada
 
-> **Propuesta en revisión, sin aprobar.** 25/12/2026. Preparada para la revisión
-> de Antonio. Se revisó contra `main` en `bfc5318` (M1.2.5).
-> **No es una entrega de código** y no cambia ninguna regla vigente: las de
-> `DISEÑO_M1.2.md` siguen como están hasta que se aprueben las once decisiones.
+> ## DESCARTADA POR DECISIÓN DEL USUARIO (26/12/2026)
+>
+> Antonio decidió, de forma definitiva, **mantener la captura manual del tipo de cambio, como OPUS** (bitácora D-148).
+> No se consulta Banxico ni otro servicio, y no hay tokens, credenciales, API ni dependencia de internet.
+>
+> **Nada de este documento está aprobado, pendiente ni programado**, y ninguna de sus once decisiones espera respuesta.
+> Se conserva solo como antecedente, tal como se escribió el 25/12/2026 sobre `bfc5318`. Lo vigente está en
+> `DISEÑO_M1.2.md`, §3.4.
 
 El tipo de cambio puede guardar su valor original, su fecha, su fuente y cada cambio sin mover un solo precio de las obras actuales. La consulta a Banxico queda como un botón opcional, y todo sigue funcionando sin internet.
 
@@ -18,9 +22,9 @@ Tres hallazgos cambian el diseño:
 2. **Un mismo día tiene tres valores.** El 24 de diciembre se determinó 19.8510, el DOF publicó 19.9072 y para pagos regía 19.9640.
 3. **No encontré en el catálogo de Banxico una serie con la fecha del DOF.** Esa fecha se tiene que deducir, y el programa debe decirlo.
 
-## Decisiones que necesitan tu aprobación
+## Decisiones que se proponían (ya no esperan respuesta)
 
-Son once. Se pueden contestar por número, por ejemplo «todas como se recomiendan, menos la 4».
+Eran once.
 
 1. **Qué valor manda en la cuenta.** Se recomienda que mande el valor tal como se capturó o se publicó: 19.8510 pesos por dólar multiplica, y 0.05 dólares por peso divide, como hoy. *Consecuencia:* la conversión da lo mismo que multiplicar en Excel por los pesos por dólar. Cambia RN‑15 y sube la versión del cálculo a 2. Una obra actual sigue dividiendo entre su factor hasta que alguien capture otro valor.
 2. **Alcance del tipo de cambio.** Se recomienda uno por obra y por moneda, con una copia congelada en cada precio aplicado. *Consecuencia:* los mismos dólares cuestan los mismos pesos en toda la obra. Un tipo de cambio pactado con un proveedor se anota en su cotización, pero no entra en la cuenta.

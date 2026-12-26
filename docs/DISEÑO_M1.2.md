@@ -5,7 +5,7 @@
 > curso: M1.2.1 a M1.2.4 cerradas (`ROADMAP_M1.md`). Esquema vigente: obra 8 y
 > biblioteca 3 (§8.5).
 >
-> Revisión 2.17 (lo que se precisó al terminar M1.2.5) · 25/12/2026. La 2.16 fue la de la corrección de su revisión aparte. La 2.15 fue la de las decisiones de su plan. La 2.14 fue la de las correcciones de la auditoría de M1.2.4 y la 2.13, la de lo que se precisó al construirla. La 2.12 asignó dos detalles a su entrega. La 2.11 corrigió la cita de la clave única. La 2.10 fue de coherencia del documento. Ninguna
+> Revisión 2.19 (proveedores inactivos en el comparativo) · 26/12/2026. La 2.18 fue la de la auditoría final de M1.2.5. La 2.17 fue la de lo que se precisó al terminar M1.2.5. La 2.16 fue la de la corrección de su revisión aparte. La 2.15 fue la de las decisiones de su plan. La 2.14 fue la de las correcciones de la auditoría de M1.2.4 y la 2.13, la de lo que se precisó al construirla. La 2.12 asignó dos detalles a su entrega. La 2.11 corrigió la cita de la clave única. La 2.10 fue de coherencia del documento. Ninguna
 > de esas tres cambia una regla. La 2.9 es la
 > de la protección del historial con todos los decimales y los pendientes con su etapa. La 2.8 definió los costos en 0.00 heredados de M1.1, Año y Ubicación actual, y
 > la ficha de matriz hasta M1.3. La 2.7 precisó que el mismo importe con otra fecha es
@@ -39,6 +39,7 @@
 | 2.16 | 25/12/2026 | Corrección de la revisión aparte de M1.2.5 (bitácora D‑140). RN‑42b dice qué pasa al deshacer si la unidad o la moneda se quedan, y qué se hace con lo que ya no corresponde. Ninguna regla aprobada cambia. Los archivos siguen en obra 8 y biblioteca 3 |
 | 2.17 | 25/12/2026 | Lo que se precisó al terminar M1.2.5 (bitácora D‑141 a D‑146): qué enseña cada registro del historial (§7.3), y en qué listas hay proveedor y cómo se pide «sin precio reciente» (§7.2). Decisión de Antonio: con una cotización más nueva que no cuenta, o dos del mismo día, el más bajo lo elige el usuario (RN‑40b, D‑144). Los archivos siguen en obra 8 y biblioteca 3 |
 | 2.18 | 25/12/2026 | Lo que se precisó en la auditoría final de M1.2.5 (bitácora D‑147). Dos precios que se ven iguales en el comparativo empatan (RN‑40a). El aviso de un salto de diez veces compara también el costo completo en la moneda de la obra, y se avisa si la fórmula del recurso no admite el precio (RN‑41). Una nota del historial es texto y no cambia si una cotización cuenta (RN‑42b). Todo es [P]. Los archivos siguen en obra 8 y biblioteca 3 |
+| 2.19 | 26/12/2026 | Decisión de Antonio sobre Q‑29 (bitácora D‑148): las cotizaciones de un proveedor inactivo se ven con todos sus datos, no cuentan solas y se incluyen a mano en un comparativo, con advertencia y confirmación (RN‑40c, nueva, y RN‑34 y RN‑41). Es [P]. También decidió que el tipo de cambio se captura a mano, sin consultas en línea (§3.4). Los archivos siguen en obra 8 y biblioteca 3 |
 
 ## Índice
 
@@ -484,6 +485,9 @@ resolverse, y que falte no autoriza a cambiar el diseño.
   orden y las variables de esas fórmulas se analizan en §3.5.
 - [D p. 240 y 241] Las monedas se pueden nombrar y presentar; el presupuesto
   se puede ver en moneda de la obra o en sus partes nacional y extranjera.
+- [P] **El tipo de cambio se captura a mano**, en la misma dirección que en OPUS.
+  El programa no lo consulta en Banxico ni en otro servicio, y no necesita
+  internet. Es la decisión definitiva de Antonio (26/12/2026, D‑148).
 
 ### 3.5 Fórmulas de costo de los recursos
 
@@ -1193,14 +1197,25 @@ Todas [P] salvo marca distinta. Las que vienen de un dictamen llevan [A].
   el usuario; anular la que sobra quita la duda. Al aplicar cualquier precio que
   tenga otra cotización así, o una más nueva que sí cuenta, se avisa y hay que
   aceptarlo, desde cualquier ventana [P] (revisión 2.17, D‑144 y D‑146).
+- **RN‑40c** La cotización de un proveedor **inactivo** se ve completa, con el
+  letrero de inactivo, pero no cuenta para el precio más bajo, para los empates
+  ni para ningún mínimo o máximo del comparativo, y no se elige sola. El usuario
+  puede **incluirla** en el comparativo abierto: antes se le advierte de qué
+  proveedor es y tiene que confirmar. Ya incluida sigue las mismas reglas que las
+  demás (RN‑40 a RN‑40b) y el proveedor se sigue viendo inactivo. La inclusión es
+  por cotización y vale solo para ese comparativo: no se guarda en el archivo y se
+  olvida al abrir otro comparativo, al cerrar la obra o al reactivar al proveedor.
+  Desactivar, incluir o reactivar no escribe nada en las cotizaciones ni en el
+  historial. Reactivado, sus cotizaciones cuentan como las de cualquiera [P]
+  (decisión de Antonio, revisión 2.19, D‑148).
 - **RN‑41** **Aplicar como vigente** pone el precio comparable en la parte del
   costo de la moneda de la cotización (`C_N` o `C_E`) con la fecha de la
   cotización. Si el recurso ya tiene costo en la otra moneda, la vista previa
   **siempre pregunta** si esa parte se queda o se quita, sin nada marcado; si se
   quita queda **vacía**, no en cero (revisión 2.15, D‑137). Se confirma aparte
   una cotización vencida o de fecha futura, una más vieja que el precio actual,
-  un precio en cero, uno diez veces mayor o menor que el actual y un recurso
-  inactivo. El salto se mide contra la misma parte del costo y, si ahí no lo
+  un precio en cero, uno diez veces mayor o menor que el actual, un recurso
+  inactivo y un proveedor inactivo (revisión 2.19, D‑148). El salto se mide contra la misma parte del costo y, si ahí no lo
   hay, contra el costo completo en la moneda de la obra. También se confirma un
   precio con el que la fórmula del recurso da error (revisión 2.18, D‑147).
   Varios precios se aplican juntos, todos o ninguno, y un recurso
