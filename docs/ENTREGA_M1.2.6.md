@@ -1,8 +1,9 @@
 # Entrega M1.2.6 · Biblioteca de recursos y F5
 
-> **Estado: construida, en revisión.** Está en la rama `revision/m1.2.6` y no ha pasado a `main`. Falta la prueba manual
-> de Antonio y su autorización expresa para el merge. Plan: `PLAN_M1.2.6.md`, con catorce decisiones suyas del 26/12/2026.
-> Diseño: `DISEÑO_M1.2.md`, revisión 2.22, §4.2, §6.4 y §6.9. Decisiones: D-150 a D-158.
+> **Estado: APROBADA Y CERRADA por Antonio el 26/12/2026** (bitácora D-159). Código aprobado: `a129b06`, que está en
+> `main` y pasó completo en Linux y en Windows. El cierre está en `CIERRE_M1.2.6.md`. **Quedan pendientes sus once pasos
+> a mano en Windows;** lo que salga se corrige. Plan: `PLAN_M1.2.6.md`, con catorce decisiones suyas del 26/12/2026.
+> Diseño: `DISEÑO_M1.2.md`, revisión 2.22, §4.2, §6.4 y §6.9. Decisiones: D-150 a D-159.
 >
 > Las páginas son las impresas del manual de OPUS, Módulo 1. [D] lo dice el manual, [R] es un requisito técnico y [P] es
 > regla propia de NEODAPUS.
@@ -91,22 +92,23 @@ Las pruebas son de `crates/neodapus-store/tests`; las `u` son pasos de la prueba
 | Errores puestos a propósito | Más de 120 en la construcción. Los que pasaban sin notarse ya tienen prueba; queda uno que no cambia ningún resultado |
 
 Con las correcciones de las dos revisiones, `7cfebbf` pasó 5 de 5 trabajos en GitHub, en Linux y en Windows, también con
-el `.exe` ([corrida 51987115578](https://github.com/JAAM08/NEODAPUS/actions/runs/51987115578)). La última se hace sobre el
-commit final de la rama. No se quitó ninguna prueba anterior.
+el `.exe` ([corrida 51987115578](https://github.com/JAAM08/NEODAPUS/actions/runs/51987115578)). Las del código
+aprobado, `a129b06`, están en `CIERRE_M1.2.6.md`, §2. No se quitó ninguna prueba anterior.
 
 ### Revisión aparte
 
-Otra sesión, que no construyó, revisó la entrega en tres vueltas, con sus propias pruebas y errores puestos a propósito.
+Otra sesión, que no construyó, revisó la entrega en cuatro vueltas, con sus propias pruebas y errores puestos a propósito.
 En la primera, sobre `aa0c9ed`, encontró nueve puntos y un caso por decidir; en la segunda, sobre `9c9dfc6`, siete; en
 la tercera, sobre `7cfebbf`, dos. Todos están corregidos, cada uno con su prueba (D‑151, D‑152 y D‑154 a D‑158). Los
 más serios eran perder un importe en dólares sin aviso, copiar otro recurso si se sustituía el archivo de la biblioteca,
-borrar un precio completo al comparar y dejar un precio leído en otra unidad.
+borrar un precio completo al comparar y dejar un precio leído en otra unidad. La cuarta, sobre `a129b06`, la
+aprobó sin fallas abiertas.
 
-## 6. Riesgos y lo que queda pendiente
+## 6. Riesgos y lo que queda pendiente después del cierre
 
 | Quién | Qué |
 |---|---|
-| Antonio | La prueba manual de la sección 7 y, si está conforme, autorizar el merge |
+| Antonio | Los once pasos a mano de la sección 7, en Windows. Ninguno está hecho |
 | Antonio | Los pendientes de M1.2.4 (Excel abierto) y M1.2.5 (diez pasos), en Windows |
 
 - **OneDrive o carpetas de red:** dentro de un mismo archivo la segunda sesión se rechaza. Si OneDrive crea dos copias,

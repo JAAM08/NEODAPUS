@@ -1,6 +1,6 @@
 # Diseño de interfaz y experiencia de usuario: M1 (Presupuesto programable)
 
-Versión del documento: M1.2.5, cerrada · 25 de diciembre de 2026 · producto NEODAPUS (antes neoøpus).
+Versión del documento: M1.2.6, cerrada · 26 de diciembre de 2026 · producto NEODAPUS (antes neoøpus).
 Primera versión: M1.0, 18 de diciembre de 2026.
 
 Este documento define **todas** las pantallas de M1, aunque la mayoría se
@@ -9,7 +9,7 @@ etapa con una insignia `[M1.x]`. Las capturas reales de lo ya construido están
 en `docs/capturas/`: salen del programa, con la obra de demostración o de la prueba de uso, y
 sus datos son ficticios. Hasta la 87 son de M1.2.4 y de la 88 a la 100, de M1.2.5, salvo la 39, 40, 41, 44, 45, 46, 47, 52, 58
 y 59, que se conservan como quedaron en las entregas ya cerradas que las citan. Las de
-`docs/capturas/prueba-de-uso` son de M1.1 a M1.2.3.
+`docs/capturas/prueba-de-uso` son de M1.1 a M1.2.3 y de M1.2.6.
 
 ## 0. Fuentes y criterio de sala limpia
 
@@ -1088,7 +1088,7 @@ tienen precio salen aparte.
 | Aceptar una ventana de cotizaciones | Ctrl+Intro |
 | Cerrar una lista abierta sin cerrar la ventana | Esc |
 
-## 21. Lo que agregó M1.2.6 (en revisión, 26/12/2026)
+## 21. Lo que agregó M1.2.6 (cerrada el 26/12/2026)
 
 ### 21.1 Bibliotecas
 

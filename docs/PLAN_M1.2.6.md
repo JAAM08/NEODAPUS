@@ -1,7 +1,7 @@
 # M1.2.6: biblioteca de recursos y F5
 
-> **Estado: aprobado; en construcción.** Antonio aprobó empezar M1.2.6 y resolvió las once decisiones el 26/12/2026.
-> Toda la entrega se queda en la rama `revision/m1.2.6`. Pasarla a `main` espera su autorización expresa.
+> **Estado: construido y cerrado el 26/12/2026** (`CIERRE_M1.2.6.md`, D-159). Antonio aprobó empezar M1.2.6 y resolvió las
+> once decisiones ese día. La entrega se hizo en la rama `revision/m1.2.6` y pasó a `main` con su autorización expresa.
 
 Al terminar esta entrega vas a poder guardar tus recursos en una biblioteca propia, buscarlos con F5 desde los catálogos de cualquier obra, copiarlos y poner al día sus precios viendo antes qué cambia.
 

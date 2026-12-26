@@ -9,7 +9,7 @@ cuando M1 se cierre.
 |-------|--------|--------|
 | M1.0 | Aplicación base | Aprobada (19/12/2026) |
 | M1.1 | Obra y hoja de presupuesto | **APROBADA Y CERRADA** (21/12/2026) |
-| M1.2 | Catálogos de recursos | En curso: M1.2.1 y M1.2.2 cerradas (23/12/2026); M1.2.3 cerrada (24/12/2026); M1.2.4 y M1.2.5 cerradas (25/12/2026) |
+| M1.2 | Catálogos de recursos | En curso: M1.2.1 y M1.2.2 cerradas (23/12/2026); M1.2.3 cerrada (24/12/2026); M1.2.4 y M1.2.5 cerradas (25/12/2026); M1.2.6 cerrada (26/12/2026) |
 | M1.3 | Matrices y análisis de precios unitarios | — |
 | M1.4 | Mano de obra: salario real y cuadrillas | — |
 | M1.5 | Maquinaria: costo horario | — |
@@ -84,7 +84,7 @@ orden, cada una con la revisión de Antonio antes de la siguiente:
 | M1.2.3 Ficha, alta, edición, estados y eliminación segura | **APROBADA Y CERRADA** (24/12/2026), `1f034e7` (`ENTREGA_M1.2.3.md`, `CIERRE_M1.2.3.md`) |
 | M1.2.4 Familias, vista Todos, buscador, filtros y pegado | **APROBADA Y CERRADA** (25/12/2026), `30bddce` (`ENTREGA_M1.2.4.md`, `CIERRE_M1.2.4.md`). Queda pendiente la prueba con Excel abierto en Windows |
 | M1.2.5 Historial de precios, proveedores y cotizaciones | **APROBADA Y CERRADA** (25/12/2026), `1dc018e` (`ENTREGA_M1.2.5.md`, `AUDITORIA_M1.2.5.md`, `CIERRE_M1.2.5.md`). Quedan pendientes los diez pasos a mano en Windows |
-| M1.2.6 Biblioteca y F5 | **Construida, en revisión** en la rama `revision/m1.2.6` (`PLAN_M1.2.6.md`, `ENTREGA_M1.2.6.md`, D‑150 a D‑157). Faltan la prueba manual de Antonio y su autorización expresa para pasar a `main` |
+| M1.2.6 Biblioteca y F5 | **APROBADA Y CERRADA** (26/12/2026), `a129b06` (`PLAN_M1.2.6.md`, `ENTREGA_M1.2.6.md`, `CIERRE_M1.2.6.md`). Quedan pendientes los once pasos a mano en Windows |
 | M1.2.7 a M1.2.9 | Sin iniciar |
 
 El catálogo de **proveedores** ya se captura en Insumos › Proveedores y desde la ficha del recurso.
@@ -108,6 +108,16 @@ corrige. La lista y las limitaciones vigentes están en `CIERRE_M1.2.5.md`, §4 
 |---|---|
 | Los diez pasos a mano en Windows, con la obra de demostración | Antonio |
 | Pegar desde Excel los renglones de una cotización, sin etapa | Por decidir |
+
+### Qué queda pendiente de M1.2.6
+
+Antonio la cerró sin hacer todavía los once pasos a mano en Windows; ninguno está hecho. Lo que salga de ellos se
+corrige. La lista y las limitaciones vigentes están en `CIERRE_M1.2.6.md`, §4 y §6.
+
+| Qué | Quién |
+|---|---|
+| Los once pasos a mano en Windows, con copias de dos obras | Antonio |
+| Una biblioteca guardada en OneDrive o en una carpeta de red: no se ha probado | Por decidir |
 
 ### Lo que se dejó para otra etapa
 
