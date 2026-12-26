@@ -13,7 +13,7 @@ use egui_extras::{Column, TableBuilder};
 use neodapus_app::compare::{self, Answers, Choice, Datum, Difference, Found, Row};
 use neodapus_app::send::{self, Item, Sent};
 use neodapus_app::sources::{ALL_DATED, Book};
-use neodapus_app::transfer::{Lost, MissingPart, Outcome, Pick, PreviewRow, Source, SourceName};
+use neodapus_app::transfer::{Lost, MissingPart, Notice, Outcome, Pick, PreviewRow, Source, SourceName};
 use neodapus_domain::{CurrencySet, ResourceId, takes_supplier};
 
 use super::resource::{capitalized, modal};
@@ -193,7 +193,7 @@ impl CompareDraft {
         self.note = None;
         let again = !matches!(asked, Asked::Datum(..) | Asked::Answer(..) | Asked::AnswerAll(_) | Asked::MarkPrices);
         let available = |s: &Self, i: usize| match &s.items[i].item {
-            Item::There(r) => r.available().collect(),
+            Item::There(r) => r.at_once().collect(),
             _ => BTreeSet::new(),
         };
         match asked {
@@ -730,7 +730,8 @@ fn table(ui: &mut egui::Ui, app: &NeoApp, d: &mut CompareDraft, height: f32, ask
                     let (can, on) = match &s.item {
                         Item::New(r) => (!matches!(r.outcome, Outcome::Refused(_)), r.acts()),
                         Item::There(r) => {
-                            (r.available().next().is_some(), d.choice.get(&r.target).is_some_and(|c| !c.is_empty()))
+                            let on = d.choice.get(&r.target).is_some_and(|c| !c.is_empty());
+                            (on || r.at_once().next().is_some(), on)
                         }
                         Item::Repeated { .. } => (false, false),
                     };
@@ -746,7 +747,7 @@ fn table(ui: &mut egui::Ui, app: &NeoApp, d: &mut CompareDraft, height: f32, ask
                         let mut value = on;
                         // Marcados solo algunos de sus datos, la casilla sale a medias.
                         let half = matches!(&s.item, Item::There(r) if on
-                            && d.choice.get(&r.target).is_some_and(|c| c.len() < r.available().count()));
+                            && d.choice.get(&r.target).is_some_and(|c| r.at_once().any(|x| !c.contains(&x))));
                         let r = ui.add_enabled(can, egui::Checkbox::without_text(&mut value).indeterminate(half));
                         mark(ui.ctx(), format!("comparar.marca.{code}"), r.rect);
                         if r.changed() {
@@ -796,7 +797,7 @@ fn detail(ui: &mut egui::Ui, app: &NeoApp, d: &CompareDraft, project: &str, aske
             }
             // El precio va primero y su pregunta, justo debajo.
             let (price, rest) = r.differences().split_at(r.differences().partition_point(|x| x.datum == Datum::Price));
-            differences(ui, d, i, r, project, price, asked);
+            differences(ui, d, i, r, (project, pal.warn), price, asked);
             if let Some(lost) = r.lost().filter(|_| priced(d, r)) {
                 let who = match d.way {
                     Way::Update => ("la obra", "la biblioteca"),
@@ -806,7 +807,7 @@ fn detail(ui: &mut egui::Ui, app: &NeoApp, d: &CompareDraft, project: &str, aske
                     *asked = Some(Asked::Answer(i, m));
                 }
             }
-            differences(ui, d, i, r, project, rest, asked);
+            differences(ui, d, i, r, (project, pal.warn), rest, asked);
             for n in &r.notices {
                 ui.label(RichText::new(format!("• {}", capitalized(n))).color(pal.warn));
             }
@@ -845,7 +846,7 @@ fn differences(
     d: &CompareDraft,
     i: usize,
     r: &Row,
-    project: &str,
+    (project, warn): (&str, egui::Color32),
     some: &[Difference],
     asked: &mut Option<Asked>,
 ) {
@@ -897,7 +898,11 @@ fn differences(
             // Con su ancho fijo: si no, el renglón crece hasta llenar el detalle.
             ui.scope(|ui| {
                 ui.set_width(notes_width);
-                ui.add(egui::Label::new(RichText::new(notes.join(". ")).small().color(muted)).wrap());
+                // Lo que quedaría distinto de como se lee hoy, con el color de los avisos.
+                let changes = x.notices.iter().any(|n| matches!(n, Notice::PriceInOtherUnit { .. }));
+                let color = if changes { warn } else { muted };
+                let l = ui.add(egui::Label::new(RichText::new(notes.join(". ")).small().color(color)).wrap());
+                mark(ui.ctx(), format!("comparar.nota.{}", x.datum.label()), l.rect);
             });
             ui.end_row();
         }

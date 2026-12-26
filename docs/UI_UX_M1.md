@@ -1139,7 +1139,8 @@ columna para la obra y otra para la biblioteca. Nada viene marcado. El botón di
 
 ![Comparar con la biblioteca](capturas/prueba-de-uso/u254_comparar_con_la_biblioteca.png)
 
-Lo que no se puede pasar sale apagado y con su motivo. Con otra unidad, el precio se conserva:
+Lo que no se puede pasar sale apagado y con su motivo. Con otra unidad el precio se conserva, «Marcar todo» no cambia la
+unidad y junto a ella se dice en qué quedaría el precio si se marca a mano:
 
 ![Otra unidad](capturas/prueba-de-uso/u266_con_otra_unidad_no_pasa_el_precio.png)
 

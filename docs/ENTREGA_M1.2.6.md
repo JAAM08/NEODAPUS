@@ -2,7 +2,7 @@
 
 > **Estado: construida, en revisión.** Está en la rama `revision/m1.2.6` y no ha pasado a `main`. Falta la prueba manual
 > de Antonio y su autorización expresa para el merge. Plan: `PLAN_M1.2.6.md`, con catorce decisiones suyas del 26/12/2026.
-> Diseño: `DISEÑO_M1.2.md`, revisión 2.22, §4.2, §6.4 y §6.9. Decisiones: D-150 a D-157.
+> Diseño: `DISEÑO_M1.2.md`, revisión 2.22, §4.2, §6.4 y §6.9. Decisiones: D-150 a D-158.
 >
 > Las páginas son las impresas del manual de OPUS, Módulo 1. [D] lo dice el manual, [R] es un requisito técnico y [P] es
 > regla propia de NEODAPUS.
@@ -57,7 +57,7 @@ Las pruebas son de `crates/neodapus-store/tests`; las `u` son pasos de la prueba
 | Dos sesiones sobre la misma biblioteca no se pisan | `two_sessions_never_overwrite_each_other`; `a_library_that_changed_is_not_written`; u239 y u258 | Pasa |
 | Si otra biblioteca ocupa el archivo registrado, no se usa | `another_library_in_its_place_is_noticed`; `writing_checks_that_it_is_the_same_library`; u249 y u250 | Pasa |
 | Deshacer regresa todo como estaba | `undoing_before_saving_leaves_no_trace`; `copiar_al_azar.rs` | Pasa |
-| Se ve completo a 1366 × 768 y a 960 × 600 | u229, u248, u254, u265 y u267 | Pasa |
+| Se ve completo a 1366 × 768 y a 960 × 600 | u229, u248, u254, u265, u267 y u269 | Pasa |
 | El presupuesto real de aceptación sigue cuadrando al centavo | `presupuesto_real_cuadra_al_centavo` | Pasa |
 
 ## 3. Contra el manual
@@ -77,15 +77,16 @@ Las pruebas son de `crates/neodapus-store/tests`; las `u` son pasos de la prueba
 
 - **La identidad de la biblioteca se comprueba en cada lectura y antes de escribir.** El diseño solo pedía registrarla.
 - **Un precio vacío en el otro archivo nunca quita el que hay** (D‑155). El plan solo lo decía para el costo obligatorio.
-- **Con «Unidad» y «Precio» marcados juntos** pasa solo la unidad. Se compara otra vez para tomar el precio.
+- **La unidad de un recurso con precio de otra unidad solo se cambia a mano.** «Marcar todo» no la toca, y junto a
+  ella se dice en qué unidad quedaría leído el precio (D‑158). Después se compara otra vez para tomar el precio.
 
 ## 5. Verificación
 
 | Grupo | Resultado en el equipo de desarrollo, Linux |
 |---|---|
 | Formato y Clippy con `-D warnings` | Sin avisos |
-| Suite automática | **771 pasan, 0 fallan** y las que solo corren si se piden |
-| Prueba de uso (`--prueba-de-uso`) | **543 de 543**; el recorrido de la interfaz, 87 de 87 |
+| Suite automática | **773 pasan, 0 fallan** y las que solo corren si se piden |
+| Prueba de uso (`--prueba-de-uso`) | **545 de 545**; el recorrido de la interfaz, 87 de 87 |
 | Mini Súper | Cuadra al centavo |
 | Errores puestos a propósito | Más de 120 en la construcción. Los que pasaban sin notarse ya tienen prueba; queda uno que no cambia ningún resultado |
 
@@ -95,10 +96,11 @@ commit final de la rama. No se quitó ninguna prueba anterior.
 
 ### Revisión aparte
 
-Otra sesión, que no construyó, revisó la entrega en dos vueltas, con sus propias pruebas y errores puestos a propósito.
-En la primera, sobre `aa0c9ed`, encontró nueve puntos y un caso por decidir; en la segunda, sobre `9c9dfc6`, siete. Todos
-están corregidos, cada uno con su prueba (D‑151, D‑152 y D‑154 a D‑157). Los más serios eran perder un importe en dólares
-sin aviso, copiar otro recurso si se sustituía el archivo de la biblioteca y borrar un precio completo al comparar.
+Otra sesión, que no construyó, revisó la entrega en tres vueltas, con sus propias pruebas y errores puestos a propósito.
+En la primera, sobre `aa0c9ed`, encontró nueve puntos y un caso por decidir; en la segunda, sobre `9c9dfc6`, siete; en
+la tercera, sobre `7cfebbf`, dos. Todos están corregidos, cada uno con su prueba (D‑151, D‑152 y D‑154 a D‑158). Los
+más serios eran perder un importe en dólares sin aviso, copiar otro recurso si se sustituía el archivo de la biblioteca,
+borrar un precio completo al comparar y dejar un precio leído en otra unidad.
 
 ## 6. Riesgos y lo que queda pendiente
 
@@ -110,7 +112,7 @@ sin aviso, copiar otro recurso si se sustituía el archivo de la biblioteca y bo
 - **OneDrive o carpetas de red:** dentro de un mismo archivo la segunda sesión se rechaza. Si OneDrive crea dos copias,
   el programa no puede juntarlas. No se ha probado en una carpeta de esas.
 - **Enviar a la biblioteca no tiene Ctrl+Z desde la obra.** Se corrige editando la biblioteca.
-- **«m2» y «m²» cuentan como unidades distintas,** así que el precio no pasa entre ellas.
+- **«m2», «m²» y «m 2» cuentan como unidades distintas,** así que el precio no pasa entre ellas.
 - **Dos recursos distintos con la misma clave:** la comparación enseña los dos; decidir si son el mismo es tuyo.
 - Las matrices y los compuestos se copian sin su composición, que llega en M1.3. La vista previa lo dice.
 
@@ -129,7 +131,7 @@ Con el `.exe` de la rama y copias de dos obras.
 | 4 | Márcalos y cópialos | Llegan con su precio. Un Ctrl+Z los quita y Ctrl+Y los regresa |
 | 5 | Busca otra vez uno que ya copiaste | No se repite: ofrece conservarlo o actualizar solo su precio |
 | 6 | Abre la biblioteca para editar, cambia un precio y guarda. En la obra usa Actualizar desde ella | Sale solo ese recurso. Marca el precio y cambia nada más eso |
-| 7 | En la biblioteca cambia la unidad de otro y su precio, y vuelve a actualizar | El precio no se puede marcar y se dicen las dos unidades |
+| 7 | En la biblioteca cambia la unidad de otro y su precio, y vuelve a actualizar con «Marcar todo» | El precio no se puede marcar y se dicen las dos unidades. La unidad queda sin marcar, y dice en qué quedaría el precio |
 | 8 | En la obra ponle a uno pesos y dólares, y en la biblioteca déjalo solo en pesos. Actualiza su precio | Pregunta si los dólares se conservan o quedan en cero |
 | 9 | Insert en Materiales, escribe algo y presiona «Catálogo». Cancela la búsqueda | La caja sigue abierta con lo que escribiste |
 | 10 | Copia el archivo de la biblioteca en el Explorador y regístralo | Enseña los dos archivos y no cambia nada hasta que elijas |

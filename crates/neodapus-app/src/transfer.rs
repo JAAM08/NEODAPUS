@@ -190,7 +190,6 @@ pub enum Notice {
     AlreadyCopied(String),
     /// No tiene precio y viene de otra obra: su historial no puede decir de cuál (RN‑21).
     NoRecord,
-    /// El que ya existe se mide en otra unidad.
     /// El que ya existe está inactivo.
     ExistingInactive,
     /// El precio de origen es cero (D‑150: solo se avisa).
@@ -199,6 +198,8 @@ pub enum Notice {
     OlderPrice { there: NaiveDate, here: NaiveDate },
     /// Su archivo no dice de cuándo es el precio: queda con la fecha del día (D‑054).
     UndatedPrice,
+    /// Si pasa la unidad, el precio que ya hay queda leído en ella (D‑158).
+    PriceInOtherUnit { price: String, was: String, unit: String },
 }
 
 impl Notice {
@@ -244,6 +245,9 @@ impl fmt::Display for Notice {
             }
             Self::UndatedPrice => {
                 f.write_str("su archivo no dice de cuándo es el precio: quedaría con la fecha de hoy")
+            }
+            Self::PriceInOtherUnit { price, was, unit } => {
+                write!(f, "si la cambia, su precio de {price} queda por {unit}; hoy es por {was}")
             }
         }
     }

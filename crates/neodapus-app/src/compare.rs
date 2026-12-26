@@ -11,7 +11,7 @@ use chrono::{DateTime, Utc};
 use neodapus_calc::costing;
 use neodapus_domain::{
     CapturedPrice, Catalog, CostPart, CurrencySet, FormField, KindData, MAX_INPUT_DECIMALS, PriceChange, PriceMeta,
-    Resource, ResourceId, ResourceKind, ResourceOrigin, ResourceStatus, RoundingPolicy, norm_v1,
+    Resource, ResourceId, ResourceKind, ResourceOrigin, ResourceStatus, RoundingPolicy, norm_v1, same_unit,
 };
 use serde::{Deserialize, Serialize};
 
@@ -203,6 +203,15 @@ impl Row {
         self.differences().iter().filter(|d| d.blocked.is_none()).map(|d| d.datum)
     }
 
+    /// Los que se marcan de una vez. Si el precio no pasa porque es de otra unidad, la unidad
+    /// tampoco: el precio que hay quedaría leído en ella. Se puede marcar a mano (D‑158).
+    pub fn at_once(&self) -> impl Iterator<Item = Datum> {
+        let of = |datum| self.differences().iter().find(|d| d.datum == datum);
+        let stays = |d: &Difference| d.notices.iter().any(|n| matches!(n, Notice::PriceInOtherUnit { .. }));
+        let apart = of(Datum::Price).is_some_and(|d| d.blocked.is_some()) && of(Datum::Unit).is_some_and(stays);
+        self.available().filter(move |d| !(apart && *d == Datum::Unit))
+    }
+
     /// La parte del costo por la que hay que preguntar si se pasa el precio.
     pub fn lost(&self) -> Option<&Lost> {
         self.differences().iter().filter(|d| d.blocked.is_none()).find_map(|d| d.lost.as_ref())
@@ -320,6 +329,14 @@ fn differences(
                 }
                 None
             }
+            Datum::Unit if !same_unit(&x.unit, &r.unit) => {
+                if let Some(p) = x.price.as_ref() {
+                    let shown = |r: &Resource| if r.unit.trim().is_empty() { "ninguna".into() } else { r.unit.clone() };
+                    let price = amounts_text(p, &here.currencies, &decimals);
+                    notices.push(Notice::PriceInOtherUnit { price, was: shown(x), unit: shown(r) });
+                }
+                None
+            }
             Datum::Family => {
                 if let Some(name) = transfer::new_family(here, theirs.family.as_ref()) {
                     notices.push(Notice::NewFamily(name));
@@ -417,12 +434,15 @@ fn text(datum: Datum, r: &Resource, c: &Catalog, rounding: &RoundingPolicy, has_
 /// Los dos costos de un precio, cada uno en su moneda, y su fecha.
 pub fn price_text(p: Option<&CapturedPrice>, set: &CurrencySet, r: &RoundingPolicy) -> String {
     let Some(p) = p else { return "sin precio".into() };
+    format!("{}, {}", amounts_text(p, set, r), p.date.format("%d/%m/%Y"))
+}
+
+fn amounts_text(p: &CapturedPrice, set: &CurrencySet, r: &RoundingPolicy) -> String {
     let amount =
         |c: &neodapus_domain::Currency, m| format!("{} {}", c.format(m, r.unit_price_decimals, r.strategy), c.code);
     let national = p.national.map(|m| amount(&set.national, m));
     let foreign = p.foreign.map(|m| set.foreign.as_ref().map_or(m.to_string(), |c| amount(c, m)));
-    let both: Vec<String> = national.into_iter().chain(foreign).collect();
-    format!("{}, {}", both.join(" + "), p.date.format("%d/%m/%Y"))
+    national.into_iter().chain(foreign).collect::<Vec<_>>().join(" + ")
 }
 
 fn data_text(data: &KindData) -> String {

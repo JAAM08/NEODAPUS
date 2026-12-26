@@ -63,9 +63,9 @@ Es de Antonio, del 26/12/2026 (bitácora D‑154), [P] aprobado: es una decisió
 5. El bloqueo es de ese recurso. Los demás se actualizan normalmente.
 6. No se cambia la descripción, la unidad ni otro dato para resolverlo.
 
-Si en la comparación se marcan juntas la unidad y el precio, pasa solo la unidad. Al comparar otra vez, las unidades ya coinciden y el precio se puede marcar.
+En la comparación, «Marcar todo» y la casilla del recurso tampoco cambian la unidad cuando el precio está bloqueado por ella: el precio de aquí quedaría leído en otra unidad. La unidad se puede marcar a mano, y junto al dato se dice en qué queda, por ejemplo «su precio de $18.50 MXN queda por rollo; hoy es por m» (D‑158). Al comparar otra vez, las unidades ya coinciden y el precio se puede marcar.
 
-Vale igual al copiar, al comparar con la biblioteca y al enviarle. Dos unidades son la misma con el criterio que ya usan las cotizaciones: no cuentan mayúsculas, acentos ni espacios («PZA» y «pza»). «m2» y «m²» son distintas [R].
+Vale igual al copiar, al comparar con la biblioteca y al enviarle. Dos unidades son la misma con el criterio que ya usan las cotizaciones: no cuentan mayúsculas, acentos ni espacios de sobra («PZA» y «pza»). «m2», «m²» y «m 2» son distintas [R].
 
 ### Decisión 14: aclaración al filtrar por costo
 

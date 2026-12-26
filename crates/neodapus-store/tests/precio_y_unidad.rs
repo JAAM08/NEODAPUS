@@ -92,8 +92,8 @@ fn copying_updates_only_those_with_the_same_unit() {
     assert_eq!(b.doc().catalog.resources, before.catalog.resources);
 }
 
-/// Comparar con la biblioteca de la que se copió: igual, aunque se marque todo. Si además se
-/// marca la unidad, pasa la unidad y el precio no.
+/// Comparar con la biblioteca de la que se copió: igual. «Marcar todo» no cambia la unidad de
+/// uno cuyo precio no pasa; marcada a mano sí, y se dice en qué queda leído el precio.
 #[test]
 fn comparing_updates_only_those_with_the_same_unit() {
     let d = dir();
@@ -132,9 +132,29 @@ fn comparing_updates_only_those_with_the_same_unit() {
     };
     only_the_same_unit_changed(&without_link(&before), &without_link(b.doc()));
     b.undo().unwrap();
+    // De una vez: ni la unidad ni el precio de CHAPA.
+    let all: Choice = rows.iter().map(|r| (r.target, r.at_once().collect())).collect();
+    assert!(all[&rows[1].target].is_empty() && all[&rows[2].target].contains(&Datum::Price), "{all:?}");
+    // «M» y «m» son la misma: esa sí se marca.
+    assert_eq!(all[&rows[0].target], [Datum::Price, Datum::Unit].into(), "{all:?}");
+    let cmd = compare::command(b.doc(), &o.source(), &rows, &all, &Answers::new(), false, now()).unwrap();
+    b.execute(cmd).unwrap();
+    let x = get(b.doc(), "CHAPA");
+    assert_eq!((x.unit.as_str(), x.price), ("m", both(dec!(100), dec!(5), 10)));
+    b.undo().unwrap();
+    // A mano: antes dice cómo quedaría. «M» y «m» son la misma y no se dice nada.
+    let said = |i: usize| {
+        let unit = rows[i].differences().iter().find(|d| d.datum == Datum::Unit);
+        unit.map(|d| d.notices.iter().map(ToString::to_string).collect::<Vec<_>>())
+    };
+    let text = "si la cambia, su precio de $100.00 MXN + US$5.00 USD queda por kg; hoy es por m";
+    assert_eq!((said(0), said(1), said(2)), (Some(vec![]), Some(vec![text.to_string()]), None));
     run(&mut b, &[Datum::Price, Datum::Unit]);
     let x = get(b.doc(), "CHAPA");
     assert_eq!((x.unit.as_str(), x.price), ("kg", both(dec!(100), dec!(5), 10)));
+    // Comparado otra vez, la unidad ya coincide y el precio se puede tomar.
+    let again = compare::linked(b.doc(), &o.source());
+    assert_eq!(again[1].at_once().collect::<Vec<_>>(), [Datum::Price]);
 }
 
 /// Enviar a la biblioteca: los que ya tiene, igual.
@@ -156,6 +176,7 @@ fn sending_updates_only_those_with_the_same_unit() {
     let Item::There(row) = &sent[1].item else { unreachable!() };
     assert_eq!(row.available().count(), 0, "{row:?}");
     says_both_units(row.differences()[0].blocked.as_deref().unwrap());
+    assert!(row.at_once().next().is_none());
     let before = lib.doc().clone();
     for c in send::commands(lib.doc(), &o.source(), &sent, &choice, &Answers::new(), false, now()) {
         lib.execute(c).unwrap();

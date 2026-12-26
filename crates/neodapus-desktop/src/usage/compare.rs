@@ -11,7 +11,7 @@ use super::search::{M, day, doc, found_codes, library, press, project, put, reso
 use super::*;
 use crate::dialogs::resource_compare::{CompareDraft, Way};
 
-pub(super) const STEPS: [(&str, Setup, Setup); 20] = [
+pub(super) const STEPS: [(&str, Setup, Setup); 21] = [
     ("u249_otra_biblioteca_en_su_lugar", replaced, replaced_check),
     ("u250_f5_con_otra_biblioteca_en_su_lugar", replaced_search, replaced_search_check),
     ("u251_segunda_formula_con_importe_fijo", second_fixed, second_fixed_check),
@@ -32,6 +32,7 @@ pub(super) const STEPS: [(&str, Setup, Setup); 20] = [
     ("u266_con_otra_unidad_no_pasa_el_precio", other_unit, other_unit_check),
     ("u267_la_pregunta_se_ve_a_960x600", twelve, twelve_check),
     ("u268_cada_formula_se_acepta_aparte", each_formula, each_formula_check),
+    ("u269_el_motivo_cabe_a_960x600", long_reason, long_reason_check),
 ];
 
 fn draft(app: &NeoApp) -> Option<&CompareDraft> {
@@ -578,10 +579,11 @@ fn other_unit(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
     click(app, "comparar.renglon.LIB-CABLE");
     click(app, "comparar.precios");
     click(app, "comparar.dato.Precio");
+    click(app, "comparar.todo");
     idle(app, 5);
 }
 
-fn other_unit_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+fn other_unit_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
     use neodapus_app::compare::Datum;
     let own = find(app, M, "LIB-CABLE");
     let why = draft(app).and_then(|d| {
@@ -596,12 +598,21 @@ fn other_unit_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
         "Con otra unidad el precio no se puede marcar, ni con «Marcar los precios», y se dicen las dos unidades",
         why.is_some_and(|w| w.contains("«m»") && w.contains("«kg»") && w.contains("no son compatibles")),
     );
+    let unit = draft(app).is_some_and(|d| d.choice.values().any(|x| x.contains(&Datum::Unit)));
+    let some = draft(app).is_some_and(|d| d.choice.values().any(|x| x.contains(&Datum::Description)));
+    check(
+        c,
+        "«Marcar todo» marca lo demás y no cambia la unidad; junto a ella se dice en qué quedaría el precio",
+        some && !unit && crate::script::was_drawn(ctx, "comparar.nota.Unidad"),
+    );
     check(
         c,
         "Y el recurso de la obra conserva sus pesos y sus dólares",
         own.is_some_and(|r| r.unit == "m" && r.price == price(dec!(100), Some(dec!(5)), 1)),
     );
 }
+
+const MOTORS: &str = "Precios unitarios de motores del Bajío 2026 (copia)";
 
 /// Doce motores en pesos y dólares. Su biblioteca, en dólares, ya no trae los dólares y cambió
 /// sus fórmulas por otras con importe fijo.
@@ -617,7 +628,7 @@ fn twelve(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
         national: Currency::described("MXN", dec!(20)),
         foreign: Some(Currency::described("USD", dec!(1))),
     };
-    let info = neodapus_domain::LibraryInfo { name: "Motores del Bajío 2026".into(), ..Default::default() };
+    let info = neodapus_domain::LibraryInfo { name: MOTORS.into(), ..Default::default() };
     let catalog = neodapus_domain::Catalog { currencies, ..Default::default() };
     let empty = neodapus_app::LibraryDocument { info, catalog };
     let mut s = Session::create_library(&app.libraries, &path, &empty).expect("biblioteca de motores");
@@ -695,4 +706,32 @@ fn each_formula_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
     );
     app.dialogs.compare = None;
     app.dispatch(ctx, Action::Save);
+}
+
+/// Copiar uno que ya existe con otra unidad, desde una biblioteca de nombre largo.
+fn long_reason(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(960.0, 600.0)));
+    let mut s = Session::open_library(&app.libraries, &paths().0.join("Motores.neodapuslib")).expect("motores");
+    change(&mut s, "MOTOR-00", |r| r.unit = "juego de 12".into());
+    s.save_library(&app.libraries).expect("guardada");
+    app.dispatch(ctx, Action::OpenView(ViewId::Catalog(M)));
+    app.search_in = Default::default();
+    idle(app, 15);
+    click(app, "renglon.material.DOS-1");
+    press(app, Key::F5);
+    settle(app);
+    press(app, Key::Enter);
+    // Con más de 0.3 segundos, para que no cuente como tercer clic.
+    app.injected.push_back(Injected::Call(|_, _| std::thread::sleep(std::time::Duration::from_millis(700))));
+    double_click(app, &format!("buscador.renglon.{MOTORS}.material.MOTOR-00"));
+    idle(app, 8);
+}
+
+fn long_reason_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    let keys = ["copia.no_se_puede", "copia.actualizar", "copia.cancelar", "copia.aceptar"];
+    check(
+        c,
+        "A 960 × 600, al copiar se leen completos el motivo de la unidad y los botones",
+        app.dialogs.copy.is_some() && fits(ctx, &keys),
+    );
 }

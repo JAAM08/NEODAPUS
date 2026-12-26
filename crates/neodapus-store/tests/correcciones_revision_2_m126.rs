@@ -272,3 +272,42 @@ fn keeping_the_same_price_is_not_a_change() {
     };
     assert!(run(MissingPart::Keep).is_none() && run(MissingPart::Zero).is_some());
 }
+
+/// T‑19: lo que se marca junto y dejaría un costo fuera de rango se dice antes de aplicar.
+#[test]
+fn a_cost_out_of_range_with_the_kept_part_is_said() {
+    let d = dir();
+    let max = dec!(999999999999);
+    let own = Resource { price: Some(price(Some(max), Some(dec!(1)), 10)), ..material("X", dec!(1)) };
+    let (o, mut b) = copied(&d, vec![Resource { price: Some(price(Some(dec!(1)), None, 10)), ..own.clone() }]);
+    set(&mut b, "X", |r| r.price = Some(price(Some(dec!(1)), Some(dec!(1)), 10)));
+    let set_big = |r: &mut Resource| r.price = Some(price(Some(max), None, 20));
+    let o = edit(&o, "X", set_big);
+    // Los dólares que se conservan, a un tipo de cambio de aquí muy alto.
+    let currencies = CurrencySet {
+        project: Currency::described("MXN", dec!(1)),
+        national: Currency::described("MXN", dec!(1)),
+        foreign: Some(Currency::described("USD", dec!(0.000000000002))),
+    };
+    b.execute(Command::SetCurrencies { set: Box::new(currencies), keep_amounts: true }).unwrap();
+    let rows = compare::linked(b.doc(), &o.source());
+    let why = |m| {
+        let data: BTreeSet<Datum> = [Datum::Price].into();
+        compare::conflicts(b.doc(), &o.source(), &rows[0], &data, Some(m))
+    };
+    assert!(why(MissingPart::Keep).iter().any(|w| w.contains("tipos de cambio")), "{:?}", why(MissingPart::Keep));
+    assert!(why(MissingPart::Zero).is_empty(), "{:?}", why(MissingPart::Zero));
+}
+
+/// T‑20: al actualizar, la liga tiene que ser del archivo del que se toma.
+#[test]
+fn an_update_with_the_link_of_another_file_is_refused() {
+    let d = dir();
+    let (o, mut b) = copied(&d, vec![material("X", dec!(3))]);
+    let o = edit(&o, "X", |r| r.price = Some(price(Some(dec!(4)), None, 20)));
+    let rows = compare::linked(b.doc(), &o.source());
+    let mut u = update(&b, &o, &rows, &[Datum::Price], false);
+    let link = u.items[0].link.as_mut().expect("se renueva con el precio");
+    link.library_file_uid = "00000000-0000-4000-a000-00000000000b".into();
+    refused(&mut b, u, "la liga no es del archivo");
+}

@@ -410,7 +410,7 @@ pub fn supplier_choice(
     here: &str,
 ) -> Option<Option<u64>> {
     let mut value = row.pick.supplier;
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         ui.label(match &row.supplier {
             Some(s) => format!("Proveedor en su archivo: «{s}». {here} queda"),
             None => format!("Sin proveedor en su archivo. {here} queda"),
@@ -679,10 +679,13 @@ fn detail(ui: &mut egui::Ui, app: &NeoApp, d: &CopyDraft, change: &mut Option<Ch
                 if r.clicked() {
                     *change = Some(Change::Price(i, true));
                 }
-                if let Some(why) = cannot_update {
-                    ui.label(RichText::new(format!("No se puede: {why}.")).small().color(pal.text_muted));
-                }
             });
+            // Aparte, para que se parta en renglones: junto a los botones ensancha la ventana.
+            if let Some(why) = cannot_update {
+                let text = RichText::new(format!("No se puede actualizar: {why}.")).color(pal.text_muted);
+                let r = ui.add(egui::Label::new(text).wrap());
+                mark(ui.ctx(), "copia.no_se_puede", r.rect);
+            }
             if let (true, Some(lost), Some(new)) = (row.pick.update_price, &row.lost, row.price) {
                 let who = (if app.in_library() { "la biblioteca" } else { "la obra" }, "la fuente");
                 let (own, set, answer) = (x.price, &c.currencies, row.pick.missing);
