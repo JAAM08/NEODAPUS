@@ -28,7 +28,7 @@ use crate::price::{
 use crate::purchasing::{Attachment, AttachmentOwner, Quote, QuoteLine, Supplier};
 use crate::quotes::same_unit;
 use crate::resource::{
-    Resource, ResourceCatalog, ResourceId, ResourceKind, ResourceStatus, ResourceSubkind, ResourceValue,
+    Resource, ResourceCatalog, ResourceId, ResourceKind, ResourceOrigin, ResourceStatus, ResourceSubkind, ResourceValue,
 };
 use crate::table::{Entity, Table};
 
@@ -481,12 +481,21 @@ impl Catalog {
         at: DateTime<Utc>,
         costing: Costing,
     ) -> Result<ResourceId, DomainError> {
-        let mut r = r;
+        self.add_noted(r, at, costing, "")
+    }
+
+    fn add_noted(
+        &mut self,
+        mut r: Resource,
+        at: DateTime<Utc>,
+        costing: Costing,
+        note: &str,
+    ) -> Result<ResourceId, DomainError> {
         r.id = ResourceId(self.resources.next_id());
         r.created = Some(whole_second(r.created.unwrap_or(at)));
         r.updated = Some(whole_second(r.updated.unwrap_or(at)));
         self.check_links(&r)?;
-        let meta = PriceMeta::new(PriceChange::Created, at, costing);
+        let meta = PriceMeta { note, ..PriceMeta::new(PriceChange::Created, at, costing) };
         let record = r.price.map(|p| self.record(&r, Some(p), None, meta)).transpose()?;
         let id = self.resources.add(r)?;
         if let Some(rec) = record {
@@ -518,10 +527,23 @@ impl Catalog {
     /// [`Self::add_resource`] solo exige lo indispensable.
     pub fn create_resource(
         &mut self,
-        mut r: Resource,
+        r: Resource,
         at: DateTime<Utc>,
         costing: Costing,
     ) -> Result<ResourceId, DomainError> {
+        self.create_resource_noted(r, at, costing, "")
+    }
+
+    /// Como [`Self::create_resource`], con una nota en su registro inicial: de qué obra se
+    /// copió. Sin precio no hay registro, y la nota no tiene dónde quedar (RN‑21).
+    pub fn create_resource_noted(
+        &mut self,
+        mut r: Resource,
+        at: DateTime<Utc>,
+        costing: Costing,
+        note: &str,
+    ) -> Result<ResourceId, DomainError> {
+        crate::form::check_price_note(note)?;
         r.id = ResourceId(self.resources.next_id());
         if r.status == ResourceStatus::Merged {
             return Err(FormProblem { field: FormField::Status, reason: "un alta no entra homologada".into() }.into());
@@ -529,7 +551,7 @@ impl Catalog {
         if let Some(p) = self.resource_problems(&r).into_iter().next() {
             return Err(self.refuse(&r, p));
         }
-        self.add_resource(r, at, costing)
+        self.add_noted(r, at, costing, note)
     }
 
     /// Modifica una ficha, con su precio. Es la única regla de edición: la usan la
@@ -539,6 +561,18 @@ impl Catalog {
     /// fotografía de las fórmulas e índices que quedan (RN‑18). Devuelve `false` si no hay nada que
     /// cambiar. Si falla, nada cambia.
     pub fn update_resource(&mut self, new: Resource, meta: PriceMeta<'_>) -> Result<bool, DomainError> {
+        let origin = self.resources.get(new.id).and_then(|r| r.origin.clone());
+        self.update_linked(new, origin, meta)
+    }
+
+    /// Como [`Self::update_resource`], y deja la liga como se da: actualizar un recurso
+    /// desde su biblioteca cambia sus datos y con qué se comparará la próxima vez.
+    pub fn update_linked(
+        &mut self,
+        new: Resource,
+        origin: Option<ResourceOrigin>,
+        meta: PriceMeta<'_>,
+    ) -> Result<bool, DomainError> {
         let old = self.resources.get(new.id).ok_or(DomainError::NotFound { what: "recursos", id: new.id.0 })?;
         let fail = |field, reason: &str| Err(FormProblem { field, reason: reason.into() }.into());
         if old.status == ResourceStatus::Merged {
@@ -560,7 +594,7 @@ impl Catalog {
             uid: old.uid.clone(),
             created: old.created,
             updated: old.updated,
-            origin: old.origin.clone(),
+            origin,
             cost_origin: old.cost_origin,
             ..new
         };

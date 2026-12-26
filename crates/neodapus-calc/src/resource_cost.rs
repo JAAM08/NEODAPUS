@@ -238,16 +238,20 @@ impl CostTable {
     }
 }
 
-/// Fórmulas generales y particulares con algún número que está en la moneda de la
-/// obra, como el mínimo de `max(costo, 60)`: al cambiar de moneda dirían otra
-/// cosa. Una que no se puede leer también cuenta, porque no se sabe.
+/// `true` si una fórmula tiene algún número que está en la moneda de la obra, como el
+/// mínimo de `max(costo, 60)`: con otra moneda diría otra cosa. Una que no se puede leer
+/// también cuenta, porque no se sabe.
+pub fn is_tied_to_the_currency(part: CostPart, text: &str) -> bool {
+    let amount = |v: &CostVar| matches!(v, CostVar::Cost | CostVar::NationalCost);
+    !text.trim().is_empty() && !parse_cost_formula(part, text).is_ok_and(|f| f.is_proportional(&amount))
+}
+
+/// Fórmulas generales y particulares que dependen de la moneda de la obra
+/// ([`is_tied_to_the_currency`]).
 pub fn formulas_tied_to_the_currency(catalog: &Catalog) -> usize {
-    let tied = |part: CostPart, text: &str| {
-        let amount = |v: &CostVar| matches!(v, CostVar::Cost | CostVar::NationalCost);
-        !text.trim().is_empty() && !parse_cost_formula(part, text).is_ok_and(|f| f.is_proportional(&amount))
-    };
     let own = catalog.resources.all().iter().flat_map(|r| CostPart::ALL.map(|p| (p, r.own_formula(p).unwrap_or(""))));
-    catalog.formulas.iter().map(|(_, p, e)| (p, e)).chain(own).filter(|(p, e)| tied(*p, e)).count()
+    let all = catalog.formulas.iter().map(|(_, p, e)| (p, e)).chain(own);
+    all.filter(|(p, e)| is_tied_to_the_currency(*p, e)).count()
 }
 
 /// Fórmulas generales que no se pueden leer, con el motivo. Desde la interfaz no

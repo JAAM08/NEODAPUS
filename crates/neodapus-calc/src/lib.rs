@@ -35,4 +35,6 @@ pub use amounts::{BudgetTotals, concept_amount};
 pub use custom::{CustomValues, check_formula, formula_problems};
 pub use formula::{Formula, FormulaError};
 pub use quote::{QuoteError, QuotedCost, line_matches, quoted_cost};
-pub use resource_cost::{CostSteps, CostTable, DerivedCost, cost_steps, cost_words, costing, parse_cost_formula};
+pub use resource_cost::{
+    CostSteps, CostTable, DerivedCost, cost_steps, cost_words, costing, is_tied_to_the_currency, parse_cost_formula,
+};

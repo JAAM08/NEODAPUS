@@ -8,7 +8,7 @@
 //! La composición de matrices, el salario real y el costo horario llegan en
 //! etapas posteriores.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
@@ -424,6 +424,11 @@ pub struct ResourceOrigin {
     pub copied_price_date: Option<NaiveDate>,
 }
 
+/// El número de un uid ya revisado con [`is_uuid_v4`].
+fn uid_number(uid: &str) -> u128 {
+    uid.chars().filter_map(|c| c.to_digit(16)).fold(0, |n, d| n << 4 | u128::from(d))
+}
+
 /// `true` si es un UUID v4 en minúsculas con guiones, como lo guarda el programa.
 pub fn is_uuid_v4(s: &str) -> bool {
     let b = s.as_bytes();
@@ -679,6 +684,8 @@ pub struct ResourceCatalog {
     /// que se pueden volver a poner (RN‑05). No es contenido de la obra.
     in_file: BTreeSet<ResourceId>,
     keys: BTreeMap<(ResourceKind, String), BTreeSet<ResourceId>>,
+    /// Los uid que ya hay, para no recorrer todo el catálogo en cada alta.
+    uids: HashSet<u128>,
 }
 
 /// Dos catálogos son iguales si tienen lo mismo; lo que se sabe del archivo no cuenta.
@@ -714,7 +721,14 @@ impl Default for ResourceCatalog {
 
 impl ResourceCatalog {
     pub fn new() -> Self {
-        Self { items: Vec::new(), next_id: 1, legacy: BTreeSet::new(), in_file: BTreeSet::new(), keys: BTreeMap::new() }
+        Self {
+            items: Vec::new(),
+            next_id: 1,
+            legacy: BTreeSet::new(),
+            in_file: BTreeSet::new(),
+            keys: BTreeMap::new(),
+            uids: HashSet::new(),
+        }
     }
 
     /// Reconstruye el catálogo desde almacenamiento, con las marcas de
@@ -724,14 +738,14 @@ impl ResourceCatalog {
     pub fn from_stored(mut items: Vec<Resource>, legacy: BTreeSet<ResourceId>) -> Result<Self, DomainError> {
         items.sort_by_key(|r| r.id);
         let mut keys: BTreeMap<(ResourceKind, String), BTreeSet<ResourceId>> = BTreeMap::new();
-        let mut uids = BTreeSet::new();
+        let mut uids = HashSet::with_capacity(items.len());
         for (i, r) in items.iter().enumerate() {
             check_id("recurso", r.id.0)?;
             if i > 0 && items[i - 1].id == r.id {
                 return Err(DomainError::DuplicateResource(r.id));
             }
             r.check_stored()?;
-            if !uids.insert(r.uid.as_str()) {
+            if !uids.insert(uid_number(&r.uid)) {
                 return Err(DomainError::InvalidResource {
                     label: format!("«{}»", r.code),
                     reason: "su uid ya lo tiene otro recurso".into(),
@@ -754,7 +768,7 @@ impl ResourceCatalog {
         }
         // `check_id` garantiza que el máximo + 1 no se desborda.
         let next_id = items.last().map_or(0, |r| r.id.0) + 1;
-        Ok(Self { items, next_id, in_file: legacy.clone(), legacy, keys })
+        Ok(Self { items, next_id, in_file: legacy.clone(), legacy, keys, uids })
     }
 
     /// Recurso que ya ocupa esa clave en esa naturaleza. Cuentan todos los
@@ -822,7 +836,7 @@ impl ResourceCatalog {
     }
 
     fn check_uid_free(&self, r: &Resource) -> Result<(), DomainError> {
-        if self.items.iter().any(|x| x.uid == r.uid) {
+        if self.uids.contains(&uid_number(&r.uid)) {
             return Err(DomainError::InvalidResource {
                 label: format!("«{}»", r.code),
                 reason: "su uid ya lo tiene otro recurso".into(),
@@ -922,6 +936,8 @@ impl ResourceCatalog {
         let key = (r.kind, r.code_norm());
         // Si su clave no cambia, su grupo tampoco: las marcas se quedan.
         if let Some(i) = at.filter(|i| (self.items[*i].kind, self.items[*i].code_norm()) == key) {
+            self.uids.remove(&uid_number(&self.items[i].uid));
+            self.uids.insert(uid_number(&r.uid));
             return Ok(Some(std::mem::replace(&mut self.items[i], r)));
         }
         let before = self.legacy.clone();
@@ -964,6 +980,7 @@ impl ResourceCatalog {
     }
 
     fn enter(&mut self, r: Resource) {
+        self.uids.insert(uid_number(&r.uid));
         self.keys.entry((r.kind, r.code_norm())).or_default().insert(r.id);
         let at = self.items.partition_point(|x| x.id < r.id);
         self.items.insert(at, r);
@@ -972,6 +989,7 @@ impl ResourceCatalog {
     /// Saca un recurso de su grupo y promueve el ancla si hace falta.
     fn leave(&mut self, i: usize) -> Resource {
         let r = self.items.remove(i);
+        self.uids.remove(&uid_number(&r.uid));
         let key = (r.kind, r.code_norm());
         let was_anchor = !self.legacy.remove(&r.id);
         if let Some(ids) = self.keys.get_mut(&key) {

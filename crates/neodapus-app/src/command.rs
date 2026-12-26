@@ -172,6 +172,8 @@ pub enum Command {
     /// Inverso de los anteriores: regresa un recurso a como estaba. Si el archivo ya
     /// guarda el cambio, deja constancia en lugar de borrarla (RN‑20, §8.7).
     ReturnResource(Box<ResourceState>),
+    /// Copia recursos de otro archivo o toma de ahí sus precios, todos o ninguno.
+    ImportResources(Box<crate::transfer::Import>),
 }
 
 /// Efecto visible de un comando, útil para que la interfaz ajuste la selección.
@@ -265,6 +267,7 @@ impl Command {
             Command::ConvertResource { kind, .. } => format!("Convertir recurso a {}", kind.catalog_label()),
             Command::RemoveResource { .. } => "Eliminar recurso".into(),
             Command::ReturnResource(_) => "Restaurar recurso".into(),
+            Command::ImportResources(i) => i.label(),
             Command::SetResourceColumns { list, .. } => format!("Cambiar columnas de {}", list.label()),
             Command::AddFamily { parent, name } => {
                 format!("Agregar {} «{}»", if parent.is_none() { "familia" } else { "subfamilia" }, name.trim())
@@ -733,6 +736,7 @@ impl Command {
                 let unchanged = commands.is_empty();
                 (Command::Batch { label, commands }, Effect { resources, notices, unchanged, ..Effect::default() })
             }
+            Command::ImportResources(import) => crate::transfer::apply(doc, *import)?,
             Command::RemoveResource { id } => {
                 let before = doc.catalog.state_of(id);
                 doc.catalog.remove_resource(id)?;

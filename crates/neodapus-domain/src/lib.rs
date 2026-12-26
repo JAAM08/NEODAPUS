@@ -37,7 +37,7 @@ pub use budget::{
 };
 pub use catalog::{
     Catalog, FileKind, LibraryInfo, MergeRecord, MergeSource, PriceBook, PriceMeta, RelatedInfo, ResourceFamily,
-    ResourceField, ResourceFieldKind, ResourceState, Returned,
+    ResourceField, ResourceFieldKind, ResourceState, Returned, whole_second,
 };
 pub use columns::{
     MIN_RESOURCE_COLUMN, ResourceColumn, ResourceColumnSpec, ResourceColumns, ResourceList, check_columns,

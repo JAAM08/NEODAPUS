@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use neodapus_domain::{Budget, CostFormulaSet, CurrencySet, ProjectInfo, SheetSettings, VersionList};
+use neodapus_domain::{Budget, Catalog, CostFormulaSet, CurrencySet, ProjectInfo, SheetSettings, VersionList};
 use rust_decimal::Decimal;
 
 use crate::document::ProjectDocument;
@@ -102,6 +102,11 @@ impl Peek {
     }
     pub fn formulas(&self) -> &CostFormulaSet {
         &self.doc.catalog.formulas
+    }
+    /// Sus recursos, para buscarlos o copiarlos. Si la obra no dice su moneda, las del
+    /// catálogo no son suyas: pregunte antes con [`Self::currencies`].
+    pub fn catalog(&self) -> &Catalog {
+        &self.doc.catalog
     }
     /// `None` si la obra no dice su moneda.
     pub fn currencies(&self) -> Option<&CurrencySet> {

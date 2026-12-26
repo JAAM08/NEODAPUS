@@ -132,3 +132,15 @@ pub fn cheaper(a: &str, ta: &str, b: &str, tb: &str) -> Ordering {
     let right = bn.times(&tbd).times(&ad).times(&tan);
     left.compare(&right)
 }
+
+/// `true` si `base` es la suma de las dos partes, cada una dividida entre su factor (RN‑15),
+/// con un solo redondeo a 12 decimales. Una parte sin capturar es `None`.
+pub fn base_cost(parts: [Option<(&str, &str)>; 2], base: &str, how: Round) -> bool {
+    let (mut n, mut d) = (Big::small(0), Big::small(1));
+    for (cost, factor) in parts.into_iter().flatten() {
+        let ((cn, cd), (fnum, fd)) = (fraction(cost), fraction(factor));
+        let (pn, pd) = (cn.times(&fd), cd.times(&fnum));
+        (n, d) = (n.times(&pd).plus(&pn.times(&d)), d.times(&pd));
+    }
+    is_rounded(&n, &d, base, how)
+}
