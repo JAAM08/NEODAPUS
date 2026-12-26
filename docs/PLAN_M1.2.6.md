@@ -1,46 +1,57 @@
 # M1.2.6: biblioteca de recursos y F5
 
-> **Estado: propuesta corregida, sin aprobar; nada construido.** Plan del 25/12/2026, corregido el mismo día según la revisión de Antonio.
+> **Estado: aprobado; en construcción.** Antonio aprobó empezar M1.2.6 y resolvió las once decisiones el 26/12/2026.
+> Toda la entrega se queda en la rama `revision/m1.2.6`. Pasarla a `main` espera su autorización expresa.
 
-Plan de trabajo para tu aprobación. Revisado sobre el código que cerraste, commit 1dc018e.
-
-**Todavía no se construye nada.** El programa no se tocó y no se subió código. Al terminar esta entrega vas a poder guardar tus recursos en una biblioteca propia, buscarlos con F5 desde los catálogos de cualquier obra, copiarlos y poner al día sus precios viendo antes qué cambia.
+Al terminar esta entrega vas a poder guardar tus recursos en una biblioteca propia, buscarlos con F5 desde los catálogos de cualquier obra, copiarlos y poner al día sus precios viendo antes qué cambia.
 
 La referencia funcional es el manual original de OPUS, Módulo 1. Las páginas son las impresas (en el PDF, súmale 2). Cada punto lleva una marca:
 
 - **[D]** Comportamiento documentado en OPUS, con su página.
 - **[R]** Requisito técnico para que funcione bien, sin cambiar lo que ve o espera el usuario.
 - **[P] aprobado** Regla propia de NEODAPUS que ya aprobaste en `DISEÑO_M1.2.md` o en la bitácora. Se conserva como está.
-- **[P] pendiente** Propuesta propia sin aprobar. Está en la sección 1 y no se construye hasta que la decidas.
 
-## 1. Decisiones pendientes
+«Decisión 4» y las parecidas se refieren a la tabla de la sección 1. Son [P] aprobado, menos la 11, que es [D].
 
-El manual no especifica ninguno de estos casos, salvo el 11. El diseño aprobado tampoco los resuelve, o dice dos cosas distintas. Todos son [P] pendiente, con excepción del 11, que es una función [D] sin etapa.
+## 1. Decisiones aprobadas
 
-| # | Qué falta decidir | Qué dicen el manual y el diseño | Mi recomendación |
-|---|---|---|---|
-| 1 | En qué ventana se edita la biblioteca | El manual pide mantener al día el catálogo de referencia, pero no explica cómo se edita (pág. 147). El diseño dice «abre su archivo para escribir» (§6.9), sin decir dónde | Abrirla en lugar de la obra, con los catálogos y Ctrl+Z que ya existen y sin la hoja |
-| 2 | Si lo copiado de **otra obra** lleva liga | El manual no describe ligas. El diseño liga solo con bibliotecas en §4.2 y §8.1, y con cualquier origen en §6.4 | Liga solo con bibliotecas. De otra obra, una nota en el historial que diga de cuál vino |
-| 3 | Qué pasa con una biblioteca hecha con un NEODAPUS más nuevo | No aplica en el manual. El diseño la abre solo para consulta en §7.7 y la rechaza en §8.5. El programa de hoy la rechaza | Rechazarla con un aviso, como a las obras |
-| 4 | Qué se puede hacer cuando la clave ya existe en esa naturaleza | El manual no dice qué pasa al transferir con F5. El diseño ofrece comparar precios (§6.4) y prohíbe claves repetidas (RN‑05). No dice qué sigue después | Dejar el de la obra, tomar solo el precio o copiarlo con otra clave |
-| 5 | Qué pasa con el proveedor del recurso | El manual lo trata como un dato del material (pág. 72) y no dice qué pasa al copiar. El diseño no lo menciona | Usar el de la obra si tiene el mismo nombre. Si no, el recurso entra sin proveedor y la vista previa lo dice |
-| 6 | Fórmula propia con un importe fijo, como «mínimo 60», cuando los dos archivos usan distinta moneda de obra | El manual no lo contempla. El diseño copia las fórmulas propias (RN‑28) y no habla de este caso | Avisarlo y copiar solo si se acepta, igual que ya se hace al cambiar la moneda de una obra (D‑070) |
-| 7 | Copiar desde una obra de M1.1 que no dice su moneda | El manual no lo contempla. La regla aprobada es preguntar la moneda y nunca suponerla (D‑072), pero habla de abrir la obra, no de copiar de ella | Que se pueda buscar en ella y, antes de copiar, pedir que se abra y se le ponga moneda |
-| 8 | Si la comparación avisa aparte cuando el precio de la biblioteca es cero o más viejo que el de la obra | El manual no describe esta comparación. El diseño pide mostrar las diferencias, elegir y confirmar (§4.2), sin avisos especiales | Agregar los dos avisos. No bloquean ni desmarcan nada |
-| 9 | Qué hacer con dos archivos de biblioteca que tienen la misma identidad, porque uno se copió en Windows | No aplica en el manual. El diseño identifica la biblioteca por su identificador (§9.3) y no prevé copias | Registrar solo una y explicar por qué |
-| 10 | Con qué redondeo se muestra el costo final dentro de una biblioteca | El manual no lo dice. El redondeo es un parámetro de la obra y la biblioteca no lo tiene | El criterio normal del programa. Al copiar, siempre manda el de la obra |
-| 11 | En qué etapa va el botón «Catálogo» de la caja de alta | **[D] pág. 61:** al agregar un recurso, ese botón abre la búsqueda para insertar uno existente. El diseño aprobado no lo incluye ni le da etapa | No agregarlo a M1.2.6 y dejarlo para la revisión de la interfaz. F5 ya hace esa búsqueda en el mismo catálogo |
+Todas son de Antonio, del 26/12/2026 (bitácora D‑150). El manual no especifica ninguno de estos casos, salvo el 11.
 
-Lo que no apruebes de esta tabla no se construye. La 1 hace falta para poder editar la biblioteca, y las 2, 4 y 5 para poder copiar. Las demás solo afectan al caso que describen.
+| # | Asunto | Lo que se decidió |
+|---|---|---|
+| 1 | Editar la biblioteca | Se abre en lugar de la obra, con los catálogos, las operaciones y el deshacer que ya existen. No tiene hoja de presupuesto |
+| 2 | Liga de origen | Solo la llevan los recursos copiados de una biblioteca. Lo copiado de otra obra anota en el historial de cuál vino, sin liga |
+| 3 | Biblioteca de una versión más nueva | Se rechaza con un aviso claro. No se modifica ni se abre |
+| 4 | Clave que ya existe en esa naturaleza | Nunca se crea una repetida. Se muestra el recurso existente y se elige entre conservarlo o actualizar su precio. Su descripción, su unidad y lo demás no se tocan |
+| 5 | Proveedor | No se asigna por coincidencia de nombre. Se muestra el de origen y se puede elegir uno que ya exista en el destino. Si no se elige, el recurso queda sin proveedor |
+| 6 | Fórmula propia con un importe fijo, entre archivos con distinta moneda de obra | Se advierte que el resultado puede cambiar y se pide confirmarlo antes de copiar. La fórmula no se convierte ni se modifica |
+| 7 | Obra antigua sin moneda | Se puede buscar en ella. Para copiar, primero hay que abrirla y configurar su moneda. Nunca se supone |
+| 8 | Precio en cero o más viejo | Aviso informativo en la comparación. No bloquea, no desmarca y no cambia lo elegido |
+| 9 | Dos archivos de biblioteca con la misma identidad | Se detecta, se muestran los dos archivos y se pide resolverlo. Ninguno se registra ni se descarta solo, y nada se sobrescribe ni se fusiona |
+| 10 | Redondeo | La biblioteca muestra sus costos con la precisión habitual de NEODAPUS. Lo copiado usa el redondeo de la obra de destino |
+| 11 | Botón «Catálogo» | Entra en M1.2.6, en la caja de alta, junto a la clave. **[D] pág. 61:** abre la búsqueda de F5 en el catálogo desde donde se llamó, o en todos desde Todos, para insertar un recurso existente |
+
+### Lo que se precisó al aplicarlas
+
+Son consecuencias directas de esas decisiones o de una regla ya aprobada [R].
+
+- **4 y 2.** Actualizar el precio de un recurso que ya estaba en la obra no le pone liga, porque no se copió. Si ya tenía la liga con ese mismo recurso de la biblioteca, sí se renueva: es la actualización del diseño (§4.2).
+- **2.** El historial solo existe si el recurso tiene precio (RN‑21). Uno sin precio copiado de otra obra no tiene dónde anotar de cuál vino, y la vista previa lo dice. Guardarlo en otro lugar pediría cambiar el formato.
+- **2.** Enviar a la biblioteca tampoco pone liga en el recurso de la obra. En el historial de la biblioteca queda de qué obra vino.
+- **5.** El proveedor no entra en la comparación con la biblioteca: los dos archivos tienen listas distintas y no se inventan equivalencias.
+- **6.** Se confirma una vez por copia, y la ventana dice qué recursos son. Si no se confirma, se pueden desmarcar y copiar los demás.
+- **9.** Si el archivo registrado ya no está en su lugar y se encuentra otro con la misma identidad, es la misma biblioteca movida. También ahí se pregunta antes de cambiar la ruta.
 
 ### Se retiró del plan
 
 - **Copias automáticas de la biblioteca y «Regresar a la copia anterior».** Eran un mecanismo de recuperación nuevo, que no está en el manual ni en el diseño.
 - **Pasar el arrastre a M1.3.** El diseño aprobado ya lo tiene como una forma de transferir desde el buscador (§6.4) y así se queda.
+- **Copiar con otra clave** cuando la clave ya existe. No está entre las opciones que se aprobaron en la decisión 4.
+- **Usar el proveedor de la obra con el mismo nombre.** La decisión 5 lo descarta.
 
-### Cómo se sube
+### Cómo se entrega
 
-No es una función, es la forma de trabajo. Recomiendo lo mismo que en M1.2.5: **dos subidas directas a main**, una a la mitad y otra al final, cada una después de las pruebas completas en Linux y de la revisión de una sesión que no construyó. GitHub corre Linux y Windows en las dos. Subir no cierra: M1.2.6 queda abierta hasta que tú lo digas.
+**Nada se sube a `main`.** Todo M1.2.6, incluido este plan, se queda en `revision/m1.2.6`, que sale de `f380b4d`. Las pruebas de GitHub se lanzan a mano sobre la rama. El merge espera la autorización expresa de Antonio, después de cuatro cosas: la implementación completa, Linux y Windows en verde sobre el mismo commit, la auditoría independiente y su prueba manual.
 
 ## 2. Qué entra
 
@@ -55,6 +66,7 @@ El alcance es el del diseño, §10, sin cambios.
 | **Copiar al catálogo** con el botón, Intro, doble clic o arrastrando | [D] págs. 60, 61 y 63: copiar desde otra obra con F5 y transferir a la vista donde se llamó. Arrastrar a un catálogo: [P] aprobado, §6.4; el manual lo describe para la hoja (pág. 64) |
 | **Vista previa** antes de copiar, y un solo Ctrl+Z | [P] aprobado, §6.9 y RN‑71 |
 | **Alta por clave.** Al teclear una clave nueva, se busca en la obra y luego en la biblioteca, y se ofrece copiarla | [D] pág. 55. Ofrecer en lugar de copiar directo: [P] aprobado, §6.1 |
+| **Botón «Catálogo» en la caja de alta.** Abre el mismo buscador, en el catálogo desde donde se llamó. «Agregar recursos» los transfiere a la vista | [D] pág. 61. Decisión 11 |
 | **Filtro «precio de hace más de N días»** en el buscador | [P] aprobado, §6.4. No es de OPUS; ver la sección 4 |
 | **Comparar y actualizar desde la biblioteca.** Enseña qué cambió en cada recurso ligado; marcas recursos y datos, y confirmas | [P] aprobado, DP‑1 y §4.2. No sustituye a «Actualizar precios» de OPUS; ver la sección 4 |
 | **Enviar a la biblioteca** recursos de la obra, con la misma comparación | [P] aprobado, §4.2 |
@@ -87,20 +99,22 @@ Hasta M1.3, F5 en la hoja sigue siendo la búsqueda global de NEODAPUS. Es una d
 
 ## 3. Cómo se copia un recurso
 
-El manual documenta que un recurso se copia desde otra obra con F5 (pág. 60) o desde el catálogo de referencia (págs. 55 y 147). **No detalla qué datos viajan ni cómo se resuelven las diferencias entre los dos archivos.** Lo que sigue es la regla aprobada en el diseño o un requisito técnico. Lo que no tiene regla está en la sección 1.
+El manual documenta que un recurso se copia desde otra obra con F5 (pág. 60) o desde el catálogo de referencia (págs. 55 y 147). **No detalla qué datos viajan ni cómo se resuelven las diferencias entre los dos archivos.** Lo que sigue es la regla aprobada en el diseño o en la sección 1, o un requisito técnico.
 
 | Dato | Qué pasa al copiar | Origen |
 |---|---|---|
 | Clave, descripción, unidad, subtipo y datos del tipo | Se copian iguales | [P] aprobado, §4.2 |
-| Fórmulas propias e índices | Se copian iguales | [P] aprobado, RN‑28. Importe fijo y otra moneda de obra: decisión 6 |
+| Fórmulas propias e índices | Se copian iguales | [P] aprobado, RN‑28. Con un importe fijo y otra moneda de obra se advierte y se pide confirmar: decisión 6 |
 | Costo nacional, costo extranjero y fecha | Se copian iguales, cada uno en su moneda y sin convertir | Dos costos por recurso: [D] págs. 46, 47 y 239. Copiarlos por su moneda: [P] aprobado, §6.9 |
-| Monedas que no coinciden | Si la obra no tiene la extranjera que usa el recurso, o la nacional es otra, ese recurso no se copia y la vista previa dice por qué | [P] aprobado, §6.9. El manual no define este caso. No se agrega ningún otro bloqueo |
+| Monedas que no coinciden | Si la obra no tiene la extranjera que usa el recurso, o la nacional es otra, ese recurso no se copia y la vista previa dice por qué | [P] aprobado, §6.9. El manual no define este caso. No se agrega ningún otro bloqueo: un recurso sin precio no tiene nada que leer en otra moneda y sí se copia |
+| Origen que no dice su moneda (obra de M1.1) | Sale en la búsqueda, pero no se copia hasta abrirla y configurar su moneda | [P] aprobado, decisión 7 y D‑072 |
 | Tipo de cambio y fórmulas generales | No se copian: manda la obra. La vista previa dice cuándo cambia el costo final | Son configuración de cada proyecto: [D] págs. 237 y 238. [P] aprobado, RN‑28 |
 | Familia y subfamilia | Se busca por nombre en la obra y se crea si no existe | [P] aprobado, RN‑33 |
-| Proveedor | Decisión 5 | [P] pendiente |
+| Proveedor | La vista previa muestra el de origen. Se puede elegir uno activo del destino; si no, queda sin proveedor | [P] aprobado, decisión 5 |
+| De dónde vino | De una biblioteca, la liga. De otra obra, una nota en su registro inicial | [P] aprobado, decisión 2 |
 | Historial, cotizaciones y homologaciones | Se quedan en su archivo. El recurso empieza con su registro inicial | [P] aprobado, §4.2, §6.1 y RN‑21 |
 | Recurso inactivo | Se ve si pides «incluir inactivos», pero no se copia. Un homologado no aparece | [P] aprobado, RN‑49 y D‑086 |
-| Clave que ya existe en esa naturaleza | Nunca se crea una repetida. Se ofrece comparar precios | [P] aprobado, RN‑05 y §6.4. Lo que sigue: decisión 4 |
+| Clave que ya existe en esa naturaleza | Nunca se crea una repetida. Se enseña el existente junto al de origen, con sus precios. Se conserva, que es lo que viene elegido, o se actualiza su precio | [P] aprobado, RN‑05, §6.4 y decisión 4 |
 
 ### Familias y subfamilias
 
@@ -114,6 +128,7 @@ El manual documenta que un recurso se copia desde otra obra con F5 (pág. 60) o 
 - Se muestran las diferencias, marcas qué recursos y qué datos, y confirmas. Lo que no marcas no cambia [P aprobado, §4.2].
 - Donde el costo es obligatorio (RN‑08), un costo vacío en la biblioteca no quita el de la obra.
 - La unidad no cambia si el recurso tiene cotizaciones: es el candado de M1.2.5 (D‑137).
+- Si el precio de la biblioteca es cero o su fecha es anterior a la de la obra, se avisa. El aviso no cambia lo que marcaste (decisión 8).
 - El cambio queda en el historial con origen «biblioteca» (RN‑18), y un Ctrl+Z lo regresa completo (RN‑71).
 
 ## 4. Precios y fechas: qué es de OPUS y qué es de NEODAPUS
@@ -139,6 +154,7 @@ El flujo aprobado se conserva: el encabezado del catálogo ya lleva la bibliotec
 | Catálogo | La biblioteca activa, o que no hay ninguna |
 | Buscador | La fuente de cada resultado y a qué obra se va a copiar |
 | Comparación | Una columna para la obra y otra para la biblioteca, con sus nombres |
+| Dos bibliotecas con la misma identidad | Los dos archivos, con su ruta, su nombre, su fecha y cuántos recursos tienen |
 | Confirmación | Cuántos recursos, de dónde y hacia dónde. «Copiar 3 a la obra…» o «Enviar 3 a la biblioteca…» |
 
 ## 6. Huecos entre el diseño y el programa
@@ -150,7 +166,7 @@ Lo revisé en el código y con pruebas en una copia aparte. Todo es [R]: cómo s
 | **Copiar tal cual mezcla los datos y nadie protesta.** Pasé un recurso de una obra a otra: su familia «Eléctrico» quedó como «Plomería», su proveedor pasó a ser otro y 5 dólares se leyeron como 5 euros | La copia pasa por una sola función que no arrastra números internos de otro archivo y aplica las reglas de la sección 3 |
 | **Actualizar no renovaría la liga.** El programa ignora una liga nueva al modificar un recurso, así que la siguiente comparación usaría el precio viejo como referencia | Un comando propio cambia los datos y la liga juntos, y los deshace juntos |
 | **Los resultados se guardan por número interno,** que se repite entre archivos | Cada resultado lleva su fuente y su identidad |
-| **La biblioteca no se puede editar todavía.** Los comandos, Ctrl+Z y las pantallas solo conocen obras | Se adaptan sin cambiar su comportamiento en la obra. La ventana es la decisión 1 |
+| **La biblioteca no se puede editar todavía.** Los comandos, Ctrl+Z y las pantallas solo conocen obras | Se adaptan sin cambiar su comportamiento en la obra (decisión 1) |
 | **La lista de obras recientes guarda ocho.** El manual lista todas las abiertas al menos una vez [D, pág. 65] | La lista de fuentes se guarda aparte, en tu equipo, sin ese tope |
 | **Una biblioteca grande tarda en abrir.** Con 50 000 recursos medí 1.4 s para abrirla y entre 0.02 y 0.04 s para buscar. Agregar muchos de golpe se hace cada vez más lento | Se abre en segundo plano, como pide el diseño (§7.7), y se acelera el alta en bloque |
 
@@ -193,6 +209,14 @@ Se escriben antes que el programa, como en M1.2.5. Un segundo cálculo, hecho ap
 | Cambiar la biblioteca con la vista previa abierta | Se detiene y se vuelve a comparar. No se aplica lo que ya no es |
 | Dos ventanas enviando a la misma biblioteca | La segunda se rechaza completa y dice qué cambió. No se pierde nada de la primera |
 | Biblioteca dañada, vacía, borrada a mitad de la búsqueda, en una carpeta sin permiso, o una obra con la extensión cambiada | Un aviso claro. La obra sigue abierta y sin cambios |
+| Una biblioteca del esquema siguiente al del programa | Se rechaza con un aviso claro y el archivo queda igual (decisión 3) |
+| Registrar una copia de una biblioteca ya registrada; moverla; que otro archivo ocupe su ruta | Se muestran los dos archivos y no cambia nada hasta que se elija (decisión 9) |
+| Mismo proveedor escrito igual en los dos archivos; proveedor elegido que se elimina con la vista previa abierta | No se asigna solo. Si el elegido ya no está, se detiene y se vuelve a comparar (decisión 5) |
+| Fórmula «mínimo 60» entre una obra en pesos y otra en dólares, y la misma con la misma moneda | Solo en el primer caso se pide confirmar. La fórmula llega igual (decisión 6) |
+| Obra de M1.1 sin moneda, con precios y sin ellos | Se encuentra. No se copia y se dice cómo resolverlo (decisión 7) |
+| Clave existente: conservar, actualizar el precio, con otra unidad, inactivo o con cotizaciones | Solo cambia el precio y solo si se pidió. Lo demás queda igual, comparado campo por campo (decisión 4) |
+| Precio en cero o más viejo, con todo marcado | Se avisa y todo sigue marcado (decisión 8) |
+| «Catálogo» desde un catálogo y desde Todos; cancelar la búsqueda con la caja de alta a medio llenar | Busca donde dice la pág. 61. Al cancelar, la caja sigue abierta con lo escrito (decisión 11) |
 | Biblioteca de los esquemas 1 y 2 | Abren y se puede buscar en ellas sin guardarles nada |
 | Corte de luz o disco lleno a mitad de un envío | Los dos archivos conservan los datos de su último guardado completo |
 | Copiar, guardar, deshacer, rehacer, cerrar y abrir en cualquier orden | Se cumplen las reglas de deshacer del diseño (RN‑20 y §9.2), también con las familias que se crearon |
@@ -200,20 +224,22 @@ Se escriben antes que el programa, como en M1.2.5. Un segundo cálculo, hecho ap
 | F5 con el foco en la lista, en un filtro, en una celda, en la ficha y con el buscador abierto | Solo abre desde la lista. Se prueba con teclas reales |
 | Cancelar en cualquier paso | Se cumple la sección 8 |
 
-Cada decisión de la sección 1 que apruebes agrega sus propios casos.
-
 ## 10. Orden de trabajo
+
+No se pasa a un paso si el anterior tiene defectos críticos o altos abiertos. Los casos de cada flujo se escriben antes que el flujo.
 
 | Paso | Qué se construye | Se da por bueno cuando |
 |---|---|---|
-| 1. Casos y reglas | Los casos de la sección 9, el segundo cálculo y la función única que copia un recurso entre archivos | Los dos cálculos coinciden y se detectan los errores puestos a propósito |
-| 2. Bibliotecas | Crear, registrar, elegir la activa, ubicar una que se movió, consultar y editar | La biblioteca se edita con los mismos catálogos y no se confunde con una obra |
-| 3. Buscador y F5 | Fuentes, columna «Fuente», filtros y carga en segundo plano | Da lo mismo que una consulta de referencia, fuente por fuente |
-| 4. Copiar | Vista previa, claves que ya existen y alta por clave | Pasan todos los casos de copia |
-| **Revisión 1** | Otra sesión intenta romper los pasos 1 a 4. Se corrige junto | Sin defectos críticos ni altos. Primera subida |
-| 5. Actualizar | Comparación, selección y confirmación | Detecta exactamente lo que cambió y aplica solo lo marcado |
-| 6. Enviar | Comparación, confirmación y propuesta de recursos nuevos | Si algo falla, se cumple la sección 8 |
-| 7. Cierre | Pantallas de 1366 × 768 y 960 × 600, documentos y revisión 2 | Segunda subida. Linux y Windows pasan sobre el mismo commit |
+| 1. Casos, reglas y segundo cálculo | Los casos de la sección 9, el segundo cálculo independiente y la función única que copia un recurso entre archivos | Los dos cálculos coinciden y se detectan los errores puestos a propósito |
+| 2. Bibliotecas | Crear, registrar, seleccionar, localizar una que se movió, consultar y editar | La biblioteca se edita con los mismos catálogos y no se confunde con una obra |
+| 3. Buscador F5 | Fuentes, columna «Fuente», filtros, resultados y carga en segundo plano | Da lo mismo que una consulta de referencia, fuente por fuente |
+| 4. Copiar | Vista previa, claves que ya existen, alta por clave y botón «Catálogo» | Pasan todos los casos de copia |
+| **5. Primera revisión independiente** | Otra sesión intenta romper los pasos 1 a 4. Se corrige junto | Sin defectos críticos ni altos |
+| 6. Comparar y actualizar | Comparación con la biblioteca, selección y confirmación | Detecta exactamente lo que cambió y aplica solo lo marcado |
+| 7. Enviar | Comparación, confirmación y propuesta de recursos nuevos | Si algo falla, se cumple la sección 8 |
+| **8. Revisión final** | Pantallas de 1366 × 768 y 960 × 600, documentos, auditoría independiente y pruebas de aceptación | Linux y Windows pasan sobre el mismo commit final |
+
+Después se entrega la rama para la prueba manual y el dictamen. Ahí se espera la autorización del merge.
 
 Se tocan sobre todo app/ports.rs, app/resource_search.rs, app/command.rs, store/library.rs, desktop/app.rs y dialogs/resource_search.rs. Son nuevos el módulo que copia entre archivos y la vista Biblioteca.
 
@@ -235,7 +261,7 @@ Se tocan sobre todo app/ports.rs, app/resource_search.rs, app/command.rs, store/
 
 ### Qué pruebas tú
 
-Con el .exe y copias de dos obras: crea una biblioteca, envíale recursos de la primera, abre la segunda, tráelos con F5, cambia un precio en la biblioteca y actualiza. En Windows interesa además guardar la biblioteca en la carpeta donde de verdad la vas a tener.
+Con el .exe de la rama y copias de dos obras: crea una biblioteca, envíale recursos de la primera, abre la segunda, tráelos con F5, cambia un precio en la biblioteca y actualiza. Prueba también el botón «Catálogo» de la caja de alta y registrar una copia de la biblioteca hecha en el Explorador. En Windows interesa además guardar la biblioteca en la carpeta donde de verdad la vas a tener.
 
 ## 12. Riesgos que quedan
 
@@ -245,6 +271,7 @@ Con el .exe y copias de dos obras: crea una biblioteca, envíale recursos de la 
 | Enviar algo equivocado a la biblioteca | La confirmación dice cuántos, qué y hacia cuál. Se corrige editando la biblioteca |
 | Un precio bien copiado pero viejo | La fecha se ve en el buscador y en la vista previa |
 | Dos recursos distintos con la misma clave en la obra y en la biblioteca | La comparación enseña las dos descripciones y unidades. Decidir si son el mismo es tuyo |
+| Un recurso sin precio copiado de otra obra no deja anotado de cuál vino | El historial empieza con el primer precio (RN‑21). La vista previa lo dice |
 | Matrices y compuestos sin su composición | La vista previa lo dice hasta M1.3 |
 
 ## 13. Referencias al manual de OPUS, Módulo 1
@@ -255,7 +282,7 @@ Con el .exe y copias de dos obras: crea una biblioteca, envíale recursos de la 
 | Costo en dos monedas, moneda de la obra y tipo de cambio | 3.1.2.1 | 46 a 48 (48 a 50) |
 | Alta por clave: primero la obra, luego el catálogo de referencia, luego la captura | 3.1.3.4 | 55 (57) |
 | Los recursos se dan de alta copiándolos desde otra obra con F5 | 3.4 | 60 (62) |
-| Botón «Catálogo», búsqueda en el catálogo desde donde se llama y «Agregar recursos» | 3.4.2 | 61 (63) |
+| Caja «Inserción de recurso»: clave, botón «Catálogo», búsqueda en el catálogo desde donde se llama y «Agregar recursos» | 3.4.2 | 61 (63) |
 | F5 depende del lugar; desde la hoja busca matrices | 3.4.3.1 | 62 (64) |
 | Doble clic transfiere a la vista donde se llamó; se transfieren varios | 3.4.3.1 | 63 (65) |
 | Arrastrar a la hoja, desglosar un resultado, opciones de búsqueda | 3.4.3.1 | 64 (66) |

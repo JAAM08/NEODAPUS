@@ -5,7 +5,7 @@
 > curso: M1.2.1 a M1.2.5 cerradas (`ROADMAP_M1.md`). Esquema vigente: obra 8 y
 > biblioteca 3 (§8.5).
 >
-> Revisión 2.19 (proveedores inactivos en el comparativo) · 25/12/2026. La 2.18 fue la de la auditoría final de M1.2.5. La 2.17 fue la de lo que se precisó al terminar M1.2.5. La 2.16 fue la de la corrección de su revisión aparte. La 2.15 fue la de las decisiones de su plan. La 2.14 fue la de las correcciones de la auditoría de M1.2.4 y la 2.13, la de lo que se precisó al construirla. La 2.12 asignó dos detalles a su entrega. La 2.11 corrigió la cita de la clave única. La 2.10 fue de coherencia del documento. Ninguna
+> Revisión 2.20 (decisiones del plan de M1.2.6) · 26/12/2026. La 2.19 fue la de los proveedores inactivos en el comparativo. La 2.18 fue la de la auditoría final de M1.2.5. La 2.17 fue la de lo que se precisó al terminar M1.2.5. La 2.16 fue la de la corrección de su revisión aparte. La 2.15 fue la de las decisiones de su plan. La 2.14 fue la de las correcciones de la auditoría de M1.2.4 y la 2.13, la de lo que se precisó al construirla. La 2.12 asignó dos detalles a su entrega. La 2.11 corrigió la cita de la clave única. La 2.10 fue de coherencia del documento. Ninguna
 > de esas tres cambia una regla. La 2.9 es la
 > de la protección del historial con todos los decimales y los pendientes con su etapa. La 2.8 definió los costos en 0.00 heredados de M1.1, Año y Ubicación actual, y
 > la ficha de matriz hasta M1.3. La 2.7 precisó que el mismo importe con otra fecha es
@@ -40,6 +40,7 @@
 | 2.17 | 25/12/2026 | Lo que se precisó al terminar M1.2.5 (bitácora D‑141 a D‑146): qué enseña cada registro del historial (§7.3), y en qué listas hay proveedor y cómo se pide «sin precio reciente» (§7.2). Decisión de Antonio: con una cotización más nueva que no cuenta, o dos del mismo día, el más bajo lo elige el usuario (RN‑40b, D‑144). Los archivos siguen en obra 8 y biblioteca 3 |
 | 2.18 | 25/12/2026 | Lo que se precisó en la auditoría final de M1.2.5 (bitácora D‑147). Dos precios que se ven iguales en el comparativo empatan (RN‑40a). El aviso de un salto de diez veces compara también el costo completo en la moneda de la obra, y se avisa si la fórmula del recurso no admite el precio (RN‑41). Una nota del historial es texto y no cambia si una cotización cuenta (RN‑42b). Todo es [P]. Los archivos siguen en obra 8 y biblioteca 3 |
 | 2.19 | 25/12/2026 | Decisión de Antonio sobre Q‑29 (bitácora D‑148): las cotizaciones de un proveedor inactivo se ven con todos sus datos, no cuentan solas y se incluyen a mano en un comparativo, con advertencia y confirmación (RN‑40c, nueva, y RN‑34 y RN‑41). Es [P]. También decidió que el tipo de cambio se captura a mano, sin consultas en línea (§3.4). Los archivos siguen en obra 8 y biblioteca 3 |
+| 2.20 | 26/12/2026 | Decisiones de Antonio para M1.2.6 (bitácora D‑150). La liga de origen es solo de lo copiado de una biblioteca; lo de otra obra se anota en el historial (§4.2, §6.4). Una biblioteca de una versión posterior se rechaza: §7.7 decía otra cosa que §8.5. Qué se puede hacer con una clave que ya existe, qué pasa con el proveedor y cuándo se confirma una fórmula con importe fijo (§6.9). Dos archivos con la misma identidad los resuelve el usuario (§4.2). El botón «Catálogo» de la caja de alta entra en M1.2.6 [D p. 61] (§6.1). Los archivos siguen en obra 8 y biblioteca 3 |
 
 ## Índice
 
@@ -737,10 +738,16 @@ se compararon con las páginas del PDF original (§0.2).
    - su propio nombre, descripción y `file_uid`.
 3. Se pueden **registrar varias bibliotecas**; una es la **activa** (la que se
    usa por omisión en F5 y en el alta por clave). El registro y la activa viven
-   en las preferencias del programa (`Prefs`).
+   en las preferencias del programa (`Prefs`). Si dos archivos tienen la misma
+   identidad, porque uno es copia del otro, se muestran los dos y el usuario
+   decide cuál queda registrado; ninguno se elige, se sobrescribe ni se fusiona
+   solo (D‑150). La biblioteca **se edita** abriéndola en lugar de la obra, con
+   los mismos catálogos y el mismo deshacer, sin hoja de presupuesto.
 4. **Copiar** de la biblioteca a la obra crea recursos propios de la obra con
    **liga de origen** (`file_uid` de la biblioteca, `uid` del recurso, precio y
-   fecha al copiar). Los recursos copiados son independientes.
+   fecha al copiar). Los recursos copiados son independientes. La liga es solo
+   de lo copiado de una biblioteca: lo que se copia de **otra obra** anota en su
+   registro inicial de cuál vino y no lleva liga (D‑150).
 5. La biblioteca **nunca** modifica la obra por sí sola. **Actualizar desde la
    biblioteca** requiere: comparación (tabla de diferencias), selección (el
    usuario marca qué recursos y qué datos) y confirmación; se aplica en un solo
@@ -1433,6 +1440,7 @@ flowchart TD
     B -->|No| D[Ventana de alta de la naturaleza]
     C --> D
     D --> E[Capturar clave]
+    E -->|Botón Catálogo| Q[Buscador de F5: insertar uno existente]
     E --> F{¿La clave existe en esa naturaleza en la obra?}
     F -->|Sí| G[Aviso: ya existe · ir al recurso]
     F -->|No| H{¿Existe en esa naturaleza en la biblioteca activa?}
@@ -1478,7 +1486,8 @@ menús.
 
 | Desde | Cómo se abre | Busca en | Al aceptar | Etapa |
 |---|---|---|---|---|
-| Vista de un catálogo o Todos, con el foco en la tabla | **F5**, botón o menú | Biblioteca activa (por omisión), otras obras elegidas, la obra | Copia los marcados a la obra con liga de origen; si la clave ya existe en esa naturaleza, ofrece comparar precios | M1.2 |
+| Vista de un catálogo o Todos, con el foco en la tabla | **F5**, botón o menú | Biblioteca activa (por omisión), otras obras elegidas, la obra | Copia los marcados a la obra, con liga si vienen de una biblioteca; si la clave ya existe en esa naturaleza, la muestra y ofrece conservarla o actualizar su precio (§6.9) | M1.2 |
+| Caja de alta | Botón **«Catálogo»** junto a la clave [D p. 61] | Lo mismo, en la naturaleza desde donde se llamó; desde Todos, en todas | «Agregar recursos» los transfiere a la vista; al cancelar, la caja sigue como estaba | M1.2 |
 | Renglones de una cotización | Botón «Agregar renglones…» (Insert) | La obra (o la biblioteca si se edita la biblioteca) | Agrega renglones | M1.2 |
 | Ficha, campo Proveedor por omisión | Botón junto al campo | Proveedores | Asigna proveedor | M1.2 |
 | Desglose de una matriz | F5 (a definir en M1.3) | Obra, biblioteca, otras obras | Agrega componentes [D p. 10 y 64] | M1.3 |
@@ -1615,6 +1624,23 @@ flowchart TD
 Al copiar entre archivos, las partes del costo se copian por su moneda: si la
 obra no tiene la moneda extranjera que usa el recurso, o los códigos de moneda
 nacional difieren, ese recurso no se copia y la vista previa dice por qué.
+
+Decisiones de Antonio del 26/12/2026 para copiar (D‑150), todas [P]:
+
+- **Clave que ya existe en esa naturaleza:** nunca se crea otra. Se muestra el
+  recurso existente y se elige conservarlo, que es lo que viene elegido, o
+  actualizar su precio. Lo demás de su ficha no se toca.
+- **Proveedor:** no se asigna por coincidencia de nombre. Se muestra el de origen
+  y se puede elegir uno activo del destino; si no, el recurso queda sin proveedor.
+- **Fórmula particular con un importe fijo** (como «mínimo 60») entre archivos con
+  distinta moneda de obra: se advierte y se pide confirmar antes de copiar. La
+  fórmula se copia igual.
+- **Obra que no dice su moneda:** se puede buscar en ella, pero no copiar hasta
+  abrirla y configurarla (D‑072).
+- **Precio en cero o más viejo que el de la obra:** aviso informativo en la
+  comparación; no cambia lo elegido.
+- **Redondeo:** una biblioteca muestra sus costos con el criterio normal del
+  programa; lo copiado usa el de la obra.
 
 ---
 
@@ -1755,7 +1781,7 @@ Aceptar y nuevo (Ctrl+Enter). Errores junto al campo y en lenguaje claro
 - Vacío por filtro: «Ningún recurso cumple los filtros. Quitar filtros.»
 - Biblioteca no encontrada: aviso no bloqueante con «Buscar archivo…»; las
   ligas siguen y se marcan «biblioteca no disponible»; la obra funciona igual.
-- Biblioteca de una versión futura: se abre solo en lectura con aviso.
+- Biblioteca de una versión futura: se rechaza con un aviso claro, igual que una obra (§8.5, D‑150).
 - Archivo del tipo equivocado: «Este archivo es una biblioteca de NEODAPUS.
   Ábrala desde Insumos › Biblioteca.» (y al revés). Ese menú llega en M1.2.6; hasta
   entonces el aviso dice que esta versión todavía no abre bibliotecas.
