@@ -44,7 +44,7 @@ pub struct CompareDraft {
     pub way: Way,
     library: Library,
     /// Los elegidos en la lista; ninguno = todos los que tienen liga con la biblioteca.
-    ids: Option<Vec<ResourceId>>,
+    ids: Option<BTreeSet<ResourceId>>,
     /// Lo que se leyó de la biblioteca y se está comparando.
     pub book: Option<Arc<Book>>,
     pub items: Vec<Sent>,
@@ -84,7 +84,7 @@ impl CompareDraft {
         Self {
             way,
             library,
-            ids,
+            ids: ids.map(|i| i.into_iter().collect()),
             book: None,
             items: Vec::new(),
             picks: Vec::new(),
@@ -160,8 +160,7 @@ impl CompareDraft {
     }
 
     fn unanswered(&self) -> Vec<ResourceId> {
-        let rows: Vec<Row> = self.rows().cloned().collect();
-        compare::unanswered(&rows, &self.choice, &self.answers).iter().map(|r| r.target).collect()
+        compare::unanswered(self.rows(), &self.choice, &self.answers).iter().map(|r| r.target).collect()
     }
 
     fn mark(&mut self, i: usize, data: BTreeSet<Datum>) {
@@ -189,6 +188,7 @@ impl CompareDraft {
 
     fn apply(&mut self, app: &NeoApp, asked: Asked) {
         self.note = None;
+        let again = !matches!(asked, Asked::Datum(..) | Asked::Answer(..) | Asked::AnswerAll(_) | Asked::MarkPrices);
         let available = |s: &Self, i: usize| match &s.items[i].item {
             Item::There(r) => r.available().collect(),
             _ => BTreeSet::new(),
@@ -247,7 +247,10 @@ impl CompareDraft {
                 (0..self.items.len()).for_each(|i| self.include(i, false));
             }
         }
-        self.refresh(app);
+        // Marcar datos no cambia la comparación; elegir qué se envía como nuevo, sí.
+        if again && self.way == Way::Send {
+            self.refresh(app);
+        }
     }
 
     /// Lo elegido de un recurso que no se admite junto.
@@ -308,10 +311,10 @@ impl NeoApp {
             self.log.info("Seleccione los recursos que quiere enviar a la biblioteca.");
             return;
         }
+        // En el orden en que se eligieron.
+        let picks = ids.iter().flatten().filter(|_| way == Way::Send).map(|id| Pick::new(0, *id)).collect();
         let mut d = CompareDraft::new(way, library, ids);
-        if way == Way::Send {
-            d.picks = d.ids.iter().flatten().map(|id| Pick::new(0, *id)).collect();
-        }
+        d.picks = picks;
         self.books.ask_library(ctx, &d.library.path, &d.library.uid);
         self.dialogs.compare = Some(d);
     }
@@ -364,7 +367,14 @@ pub fn show(app: &mut NeoApp, ctx: &egui::Context) {
             ui.separator();
             let fixed = d.needs_consent();
             let to = if d.way == Way::Update { "la obra" } else { "la biblioteca" };
-            consent(ui, "comparar.acepto", &fixed, &mut d.accepted, to);
+            let code = |s: &'_ Sent| match &s.item {
+                Item::New(r) => r.code.clone(),
+                Item::There(r) => r.code.clone(),
+                Item::Repeated { code, .. } => code.clone(),
+            };
+            let codes: Vec<String> = d.items.iter().filter(|s| fixed.contains(&s.id)).map(code).collect();
+            let codes: Vec<&str> = codes.iter().map(String::as_str).collect();
+            consent(ui, "comparar.acepto", &fixed, &mut d.accepted, &codes, to);
             let waiting = d.unanswered().len();
             if let Some(m) = answer_all(ui, &pal, "comparar", waiting) {
                 asked = Some(Asked::AnswerAll(m));

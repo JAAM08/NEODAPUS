@@ -127,7 +127,9 @@ fn open_f5(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
     let cable = resource("LIB-CABLE", "Cable de la biblioteca maestra", dec!(12.50), day(2026, 6, 1));
     put(&mut s, Resource { family, supplier, ..cable });
     put(&mut s, resource("LIB-VIEJO", "Cable con precio de hace años", dec!(5), day(2020, 1, 1)));
-    put(&mut s, resource("MAT-001", "Cemento de la biblioteca", dec!(4321), day(2026, 6, 1)));
+    // En la misma unidad que el de la obra: con otra, su precio no pasa.
+    let cement = resource("MAT-001", "Cemento de la biblioteca", dec!(4321), day(2026, 6, 1));
+    put(&mut s, Resource { unit: "ton".into(), ..cement });
     let off = resource("LIB-BAJA", "Cable dado de baja", dec!(5), day(2026, 1, 1));
     put(&mut s, Resource { status: ResourceStatus::Inactive, ..off });
     s.save_library(&app.libraries).expect("biblioteca guardada");
@@ -616,6 +618,11 @@ fn unreadable_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
         c,
         "Aceptado, llega con la fórmula tal cual y sin convertir su costo",
         r.is_some_and(|r| r.formula_national == "max(costo, 60)" && r.national_cost().0 == dec!(100)),
+    );
+    check(
+        c,
+        "Con una obra que no dice su moneda entre las fuentes, se aclara que los costos no se convierten",
+        crate::script::was_drawn(ctx, "buscador.nota_moneda"),
     );
     let kept = std::fs::read(paths().0.join(ext("Danada"))).ok() == Some(vec![7u8; 4000]);
     check(

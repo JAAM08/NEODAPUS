@@ -297,7 +297,7 @@ fn differences(
         let mut blocked = match datum {
             Datum::Price => {
                 price_notices(x, source, r, &mut notices);
-                price_block(x, r, source, &theirs, &codes)
+                price_block(target, x, r, source, &theirs, &codes)
             }
             Datum::Formula(_) => {
                 if let Some(t) = &theirs.codes {
@@ -350,18 +350,25 @@ fn differences(
     out
 }
 
-const NO_PRICE: &str = "el otro no tiene precio, y donde el costo es obligatorio se conserva el que hay";
+const NO_PRICE: &str = "el otro no tiene precio: no hay nada que actualizar y se conserva el que hay";
 
 /// Por qué el precio no se puede pasar.
-fn price_block(x: &Resource, r: &Resource, source: &Source<'_>, theirs: &Carried, codes: &Codes) -> Option<String> {
-    if let Some(why) = currency_refusal(source.name, theirs.codes.as_ref(), codes, r.price.as_ref()) {
+fn price_block(
+    target: &ProjectDocument,
+    x: &Resource,
+    r: &Resource,
+    source: &Source<'_>,
+    theirs: &Carried,
+    codes: &Codes,
+) -> Option<String> {
+    if let Some(why) = transfer::other_unit(x, source.name, r) {
         return Some(why);
     }
-    if let Some(why) = r.price.and_then(|p| transfer::nothing_to_take(x.price, p, codes)) {
-        return Some(why);
-    }
-    // Donde el costo es obligatorio, uno vacío no quita el que hay (RN‑08).
-    (r.price.is_none() && x.needs_cost()).then(|| NO_PRICE.into())
+    // Uno vacío no quita el que hay, sea o no obligatorio (D‑155).
+    let Some(price) = r.price else { return Some(NO_PRICE.into()) };
+    currency_refusal(source.name, theirs.codes.as_ref(), codes, Some(&price))
+        .or_else(|| transfer::nothing_to_take(x.price, price, codes))
+        .or_else(|| transfer::out_of_range(target, x, Some(price)))
 }
 
 fn same_family(a: &Catalog, x: &Resource, b: &Catalog, r: &Resource) -> bool {
@@ -470,7 +477,12 @@ pub fn conflicts(
     else {
         return Vec::new();
     };
-    crate::resources::problems(here, &updated(x, r, data, answer)).iter().map(ToString::to_string).collect()
+    let after = updated(x, r, data, answer);
+    let mut out: Vec<String> = crate::resources::problems(here, &after).iter().map(ToString::to_string).collect();
+    if data.contains(&Datum::Price) {
+        out.extend(transfer::out_of_range(target, &after, after.price));
+    }
+    out
 }
 
 /// `true` si lo elegido lleva una fórmula con importe fijo a otra moneda.
@@ -484,12 +496,12 @@ pub fn needs_consent(rows: &[Row], choice: &Choice) -> bool {
 }
 
 /// Los renglones en los que falta contestar qué pasa con la parte que el otro no trae.
-pub fn unanswered<'a>(rows: &'a [Row], choice: &Choice, answers: &Answers) -> Vec<&'a Row> {
+pub fn unanswered<'a>(rows: impl IntoIterator<Item = &'a Row>, choice: &Choice, answers: &Answers) -> Vec<&'a Row> {
     let asks = |r: &&Row| {
         let price = choice.get(&r.target).is_some_and(|d| d.contains(&Datum::Price));
         price && r.lost().is_some() && !answers.contains_key(&r.target)
     };
-    rows.iter().filter(asks).collect()
+    rows.into_iter().filter(asks).collect()
 }
 
 /// Un recurso y los datos que se le van a cambiar.
@@ -572,14 +584,20 @@ pub(crate) fn apply(doc: &mut ProjectDocument, update: Update) -> Result<(Comman
                 return fail("cambió mientras se veía la comparación; revísela otra vez".into());
             }
             let Carried { from, codes: theirs, resource, family } = carried;
+            if link.as_ref().is_some_and(|l| !transfer::is_link_of(l, &from)) {
+                return fail("la liga no es del archivo del que se toma".into());
+            }
             if resource.kind != expected.kind {
                 return fail("en el otro archivo es de otra naturaleza".into());
             }
             if data.contains(&Datum::Price) {
+                if let Some(why) = transfer::other_unit(&expected, &from, &resource) {
+                    return fail(why);
+                }
                 if let Some(why) = currency_refusal(&from, theirs.as_ref(), &codes, resource.price.as_ref()) {
                     return fail(why);
                 }
-                if resource.price.is_none() && expected.needs_cost() {
+                if resource.price.is_none() {
                     return fail(NO_PRICE.into());
                 }
                 if transfer::lost(expected.price, resource.price, &codes).is_some() && missing.is_none() {
@@ -610,7 +628,7 @@ pub(crate) fn apply(doc: &mut ProjectDocument, update: Update) -> Result<(Comman
             let state = doc.catalog.state_of(id);
             let origin = link.or_else(|| expected.origin.clone());
             let meta = PriceMeta { note: &note, ..PriceMeta::new(change, at, costing) };
-            doc.catalog.update_linked(r, origin, meta)?;
+            doc.catalog.update_linked(r, origin, meta).map_err(|e| transfer::named(&expected.code, e))?;
             inverses.push(Command::ReturnResource(Box::new(state)));
             resources.push(id);
         }

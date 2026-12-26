@@ -97,6 +97,12 @@ impl SqliteLibraryStore {
         let rows = if mode == WriteMode::Replace {
             clear_file(&tx, KIND).map_err(fail(CONTEXT))?;
             write_identity(&tx, KIND, &token).map_err(fail(CONTEXT))?;
+            if let Some(b) = base {
+                // El archivo quedó vacío por fuera: sigue siendo la misma biblioteca y las
+                // ligas de las obras la reconocen.
+                tx.execute("UPDATE app_meta SET value = ?1 WHERE key = 'file_uid'", [&b.file_uid])
+                    .map_err(fail(CONTEXT))?;
+            }
             let rows = write_all(&tx, &doc.catalog).map_err(|e| e.into_failure(CONTEXT))?;
             create_triggers(&tx, KIND).map_err(fail(CONTEXT))?;
             verify_schema(&tx, KIND)?;

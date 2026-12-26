@@ -8,7 +8,7 @@ mod copia_datos;
 
 use std::collections::BTreeSet;
 
-use copia_aparte::{Dump, From, Update, asks, differences, linked, verify_update};
+use copia_aparte::{Dump, From, Update, asks, differences, linked, no_price_from, verify_update};
 use copia_datos::*;
 use neodapus_app::Session;
 use neodapus_app::command::Command;
@@ -230,7 +230,9 @@ fn what_cannot_change_says_why() {
         let mut set = s.doc().catalog.currencies.clone();
         set.foreign = Some(Currency::described("EUR", dec!(0.04)));
         s.execute(Command::SetCurrencies { set: Box::new(set), keep_amounts: true }).unwrap();
-        self::set(s, "A", |r| (r.price, r.specs) = (Some(price(Some(dec!(1)), Some(dec!(1)), 40)), "x".into()));
+        self::set(s, "A", |r| {
+            (r.unit, r.price, r.specs) = ("m".into(), Some(price(Some(dec!(1)), Some(dec!(1)), 40)), "x".into());
+        });
     });
     let all = rows(&b, &o);
     assert!(block(&all[0], Datum::Price).contains("EUR"), "{:?}", all[0]);
@@ -305,6 +307,55 @@ fn a_fixed_amount_needs_consent_here_too() {
     assert_eq!(get(&b, "A").formula_national, "max(costo, 60)");
 }
 
+/// Una obra con 50 000 recursos de la biblioteca se compara, y se envía, sin detener la
+/// ventana. El límite es amplio: lo que se busca es que no crezca con el cuadrado.
+#[test]
+fn fifty_thousand_are_compared_at_once() {
+    let empty = || Catalog { currencies: mxn("x").doc().catalog.currencies.clone(), ..Default::default() };
+    let resources = |change: &dyn Fn(&mut Resource)| {
+        let all = (0..50_000u64).map(|i| {
+            let mut r = material(&format!("M{i:05}"), dec!(1));
+            (r.id, r.uid) = (ResourceId(i + 1), format!("00000000-0000-4000-8000-{i:012}"));
+            change(&mut r);
+            r
+        });
+        ResourceCatalog::from_stored(all.collect(), Default::default()).unwrap()
+    };
+    let c = Catalog { resources: resources(&|_| {}), ..empty() };
+    let library = neodapus_app::transfer::SourceName::Library {
+        file_uid: "00000000-0000-4000-a000-000000000001".into(),
+        name: "L".into(),
+    };
+    let name = neodapus_app::transfer::SourceName::Project { name: "O".into() };
+    let copied = |r: &mut Resource| {
+        r.origin = neodapus_app::transfer::link(&library, r, now());
+        (r.uid, r.description) = (format!("00000000-0000-4000-9000-{:012}", r.id.0), "Otra".into());
+    };
+    let o = Catalog { resources: resources(&copied), ..empty() };
+    let source = |name, catalog| neodapus_app::transfer::Source {
+        name,
+        catalog,
+        has_currency: true,
+        rounding: Default::default(),
+        undated: &neodapus_app::sources::ALL_DATED,
+    };
+    let doc = |catalog: &Catalog| neodapus_app::ProjectDocument { catalog: catalog.clone(), ..Default::default() };
+    let (obra, lib) = (doc(&o), doc(&c));
+    let start = std::time::Instant::now();
+    let rows = compare::linked(&obra, &source(&library, &c));
+    let compared = start.elapsed();
+    assert!(rows.len() == 50_000 && rows.iter().all(|r| r.differences().len() == 1));
+    let picks: Vec<Pick> = o.resources.all().iter().map(|r| Pick::new(0, r.id)).collect();
+    let start = std::time::Instant::now();
+    let sent = neodapus_app::send::review(&lib, "00000000-0000-4000-a000-000000000001", &source(&name, &o), &picks);
+    let reviewed = start.elapsed();
+    assert_eq!(sent.len(), 50_000);
+    println!("comparar {compared:?}, revisar el envío {reviewed:?}");
+    if !cfg!(debug_assertions) {
+        assert!(compared.as_secs() < 5 && reviewed.as_secs() < 5, "{compared:?} {reviewed:?}");
+    }
+}
+
 /// Los que solo coinciden por clave no se actualizan más que en su precio (decisión 4).
 #[test]
 fn by_code_only_the_price_can_pass() {
@@ -329,7 +380,7 @@ fn by_code_only_the_price_can_pass() {
 /// aplicar una elección al azar cambia eso y nada más, también después de deshacer.
 #[test]
 fn random_updates_match_the_second_calculation() {
-    let (mut seen, mut applied, mut refused) = (0, 0, 0);
+    let (mut seen, mut applied, mut refused, mut units) = (0, 0, 0, 0);
     for round in 0..90 {
         let mut rng = Rng(31_000 + round);
         let d = dir();
@@ -379,6 +430,9 @@ fn random_updates_match_the_second_calculation() {
                     "{what}: {}",
                     row.code
                 );
+                let refuses = r.is_some_and(|r| no_price_from(r, x));
+                assert!(!(refuses && free(row)), "{what}: {}", row.code);
+                units += usize::from(refuses && changed(row).contains("Precio"));
                 if row.lost().is_some() {
                     answers.insert(row.target, if rng.maybe(2) { MissingPart::Keep } else { MissingPart::Zero });
                 }
@@ -417,6 +471,7 @@ fn random_updates_match_the_second_calculation() {
         }
     }
     assert!(seen > 1500 && applied > 150 && refused > 5, "{seen} diferencias, {applied} aplicadas, {refused} no");
+    assert!(units > 100, "{units} de otra unidad o sin precio");
 }
 
 /// El precio sale en la comparación y se puede pasar.

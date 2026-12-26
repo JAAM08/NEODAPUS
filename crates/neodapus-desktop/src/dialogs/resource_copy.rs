@@ -132,7 +132,8 @@ pub fn show(app: &mut NeoApp, ctx: &egui::Context) {
                 });
             ui.separator();
             let fixed = d.needs_consent();
-            consent(ui, "copia.acepto", &fixed, &mut d.accepted, "este archivo");
+            let codes: Vec<&str> = d.rows.iter().filter(|r| r.needs_consent()).map(|r| r.code.as_str()).collect();
+            consent(ui, "copia.acepto", &fixed, &mut d.accepted, &codes, "este archivo");
             if let Some(answer) = answer_all(ui, &pal, "copia", d.unanswered()) {
                 change = Some(Change::MissingForAll(answer));
             }
@@ -212,7 +213,7 @@ fn finish(app: &mut NeoApp, d: &mut CopyDraft) -> bool {
         return true;
     }
     d.checking = false;
-    let mut changed = Vec::new();
+    let (mut changed, before) = (Vec::new(), d.picks.len());
     for (i, p) in paths.iter().enumerate() {
         match app.books.get(p) {
             Some(b) if Arc::ptr_eq(b, &d.books[i]) => {}
@@ -234,8 +235,13 @@ fn finish(app: &mut NeoApp, d: &mut CopyDraft) -> bool {
         d.accepted.clear();
         d.picks.iter_mut().for_each(|p| p.missing = None);
         d.refresh(app);
+        let gone = match before - d.picks.len() {
+            0 => String::new(),
+            1 => " Se quitó 1 recurso que ya no está o que ahora es otro.".into(),
+            n => format!(" Se quitaron {n} recursos que ya no están o que ahora son otros."),
+        };
         d.note = Some(format!(
-            "{} cambió mientras lo revisaba y no se copió nada. Esto es lo que dice ahora: revíselo otra vez.",
+            "{} cambió mientras lo revisaba y no se copió nada.{gone} Esto es lo que dice ahora: revíselo otra vez.",
             changed.join(" y ")
         ));
         return true;
@@ -297,17 +303,21 @@ pub fn consent<K: Ord + Clone>(
     key: &str,
     fixed: &BTreeSet<K>,
     accepted: &mut BTreeSet<K>,
+    codes: &[&str],
     to: &str,
 ) {
     if fixed.is_empty() {
         return;
     }
+    let few: Vec<String> = codes.iter().take(6).map(|c| format!("«{c}»")).collect();
+    let more = codes.len().checked_sub(few.len()).filter(|n| *n > 0).map(|n| format!(" y {n} más"));
+    let which = format!("{}{}", few.join(", "), more.unwrap_or_default());
     let text = match fixed.len() {
-        1 => format!("Entiendo que la fórmula con importe fijo se leerá en la moneda de {to}"),
-        n => format!("Entiendo que las {n} fórmulas con importe fijo se leerán en la moneda de {to}"),
+        1 => format!("Entiendo que la fórmula con importe fijo de {which} se leerá en la moneda de {to}"),
+        _ => format!("Entiendo que las fórmulas con importe fijo de {which} se leerán en la moneda de {to}"),
     };
     let mut on = fixed.is_subset(accepted);
-    let r = ui.checkbox(&mut on, text);
+    let r = ui.checkbox(&mut on, text).on_hover_text(codes.join(", "));
     mark(ui.ctx(), key, r.rect);
     if r.changed() {
         *accepted = if on { fixed.clone() } else { BTreeSet::new() };
@@ -541,6 +551,9 @@ fn table(ui: &mut egui::Ui, app: &NeoApp, d: &mut CopyDraft, height: f32, change
                 cell(&mut line, &mut |ui| text(ui, &source.doc.info.name));
                 cell(&mut line, &mut |ui| {
                     let (mut what, color) = outcome_text(row, &pal);
+                    if row.needs_consent() {
+                        what.push_str(" · importe fijo");
+                    }
                     if !row.notices.is_empty() && !refused {
                         let n = row.notices.len();
                         what.push_str(&format!(" · {n} aviso{}", if n == 1 { "" } else { "s" }));

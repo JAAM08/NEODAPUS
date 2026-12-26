@@ -13,7 +13,8 @@ use neodapus_app::filters::ListFilter;
 use neodapus_app::resource_list::OldPrices;
 use neodapus_app::resource_search::{ResourceQuery, SearchField};
 use neodapus_app::sources::{
-    ALL_DATED, Book, FamilyChoice, Hit, Shelf, SortBy, SourceQuery, family_names, search, without_price,
+    ALL_DATED, Book, FamilyChoice, Hit, MIXED_CURRENCIES, Shelf, SortBy, SourceQuery, family_names, mixed_currencies,
+    search, without_price,
 };
 use neodapus_app::transfer::Pick;
 use neodapus_calc::CostTable;
@@ -230,6 +231,13 @@ fn own_shelf(app: &NeoApp) -> Option<Shelf<'_>> {
     })
 }
 
+/// Los catálogos de los lugares elegidos que ya se leyeron.
+fn chosen_shelves<'a>(app: &'a NeoApp, places: &'a [Place]) -> Vec<Shelf<'a>> {
+    let own = own_shelf(app).filter(|_| places.iter().any(|p| p.on && p.from == From::Own));
+    let others = places.iter().filter(|p| p.on).filter_map(|p| p.book.as_ref()).map(|b| b.shelf());
+    own.into_iter().chain(others).collect()
+}
+
 /// El documento y los costos de un lugar.
 fn contents<'a>(app: &'a NeoApp, p: &'a Place) -> Option<(&'a ProjectDocument, &'a CostTable)> {
     match &p.book {
@@ -362,7 +370,12 @@ pub fn show(app: &mut NeoApp, ctx: &egui::Context) {
         });
         options(ui, app, &mut d, &mut asked);
         ui.separator();
-        let height = (screen.y - 330.0).clamp(120.0, 300.0);
+        let mixed = d.target != Target::Quote && mixed_currencies(&chosen_shelves(app, &d.places));
+        if mixed {
+            let r = ui.label(RichText::new(format!("{MIXED_CURRENCIES}.")).small().color(pal.text_muted));
+            mark(ui.ctx(), "buscador.nota_moneda", r.rect);
+        }
+        let height = (screen.y - if mixed { 360.0 } else { 330.0 }).clamp(120.0, 300.0);
         results(ui, app, &mut d, height, &mut asked);
         ui.add_space(6.0);
         footer(ui, app, &d, &mut asked);
@@ -714,13 +727,11 @@ fn options(ui: &mut egui::Ui, app: &NeoApp, d: &mut ResourceSearchDraft, asked: 
             });
             q.subkind = chosen;
         }
+        let shelves = chosen_shelves(app, &d.places);
         let family = &mut d.query.family;
         let r = egui::ComboBox::from_id_salt("familia").selected_text(family.label()).width(150.0).show_ui(ui, |ui| {
             ui.selectable_value(family, FamilyChoice::All, FamilyChoice::All.label());
             ui.selectable_value(family, FamilyChoice::None, FamilyChoice::None.label());
-            let own = own_shelf(app).filter(|_| d.places.iter().any(|p| p.on && p.from == From::Own));
-            let others = d.places.iter().filter(|p| p.on).filter_map(|p| p.book.as_ref()).map(|b| b.shelf());
-            let shelves: Vec<_> = own.into_iter().chain(others).collect();
             for (name, subs) in family_names(&shelves) {
                 let r = ui.selectable_value(family, FamilyChoice::Family(name.clone()), &name);
                 mark(ui.ctx(), format!("buscador.familia.{name}"), r.rect);

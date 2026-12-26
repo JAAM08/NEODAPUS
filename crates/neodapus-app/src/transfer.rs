@@ -191,7 +191,6 @@ pub enum Notice {
     /// No tiene precio y viene de otra obra: su historial no puede decir de cuál (RN‑21).
     NoRecord,
     /// El que ya existe se mide en otra unidad.
-    OtherUnit { here: String, there: String },
     /// El que ya existe está inactivo.
     ExistingInactive,
     /// El precio de origen es cero (D‑150: solo se avisa).
@@ -238,7 +237,6 @@ impl fmt::Display for Notice {
             }
             Self::AlreadyCopied(code) => write!(f, "ya se había copiado: aquí es «{code}»"),
             Self::NoRecord => f.write_str("no tiene precio: el historial no podrá decir de qué obra vino"),
-            Self::OtherUnit { here, there } => write!(f, "la unidad es distinta: aquí {here}, allá {there}"),
             Self::ExistingInactive => f.write_str("el que ya existe está inactivo"),
             Self::ZeroPrice => f.write_str("el precio de origen es cero"),
             Self::OlderPrice { there, here } => {
@@ -440,6 +438,13 @@ fn final_cost(catalog: &Catalog, r: &Resource, rounding: RoundingStrategy) -> Op
     Some(result.map_err(|e| e.to_string()).and_then(|c| c.final_cost))
 }
 
+/// Por qué ese precio no cabe con los tipos de cambio de `target`, si es el caso.
+pub(crate) fn out_of_range(target: &ProjectDocument, r: &Resource, price: Option<CapturedPrice>) -> Option<String> {
+    let snapshot = target.catalog.price_snapshot(r, target.info.rounding.strategy);
+    let e = snapshot.base_cost(&price?).err()?;
+    Some(format!("con los tipos de cambio de este archivo su costo no se puede calcular: {e}"))
+}
+
 /// Las familias que habría que crear para `family`, como se verían.
 pub(crate) fn new_family(catalog: &Catalog, family: Option<&(String, Option<String>)>) -> Option<String> {
     let (name, sub) = family?;
@@ -489,10 +494,17 @@ fn row(target: &ProjectDocument, source: &Source<'_>, r: &Resource, pick: Pick) 
         compare(x, source, r, &mut notices);
         missing = lost(x.price, r.price, &codes);
         unchanged = missing.is_some() && x.price == r.price.map(|p| joined(x.price, p, pick.missing));
-        Outcome::Exists { id, cannot_update: cannot_update(x, r, same.len(), money, &codes) }
+        let too_big = || out_of_range(target, x, r.price.map(|p| joined(x.price, p, pick.missing)));
+        Outcome::Exists {
+            id,
+            cannot_update: cannot_update(x, source.name, r, same.len(), money, &codes).or_else(too_big),
+        }
     } else {
-        refused.extend(money);
         let candidate = Resource { supplier: pick.supplier, ..(*carried.resource).clone() };
+        if money.is_none() {
+            refused.extend(out_of_range(target, &candidate, r.price));
+        }
+        refused.extend(money);
         for p in crate::resources::problems(here, &candidate) {
             // La clave ya se revisó: aquí solo puede faltar porque está mal escrita.
             refused.push(p.to_string());
@@ -530,9 +542,6 @@ fn compare(x: &Resource, source: &Source<'_>, r: &Resource, notices: &mut Vec<No
     if x.status == ResourceStatus::Inactive {
         notices.push(Notice::ExistingInactive);
     }
-    if !same_unit(&x.unit, &r.unit) {
-        notices.push(Notice::OtherUnit { here: x.unit.clone(), there: r.unit.clone() });
-    }
     price_notices(x, source, r, notices);
 }
 
@@ -549,13 +558,38 @@ pub fn price_notices(x: &Resource, source: &Source<'_>, r: &Resource, notices: &
     }
 }
 
+/// Por qué el precio de uno no sirve para el otro: es de otra unidad, y nada se convierte
+/// (D‑154). «PZA» y «pza» son la misma.
+pub(crate) fn other_unit(own: &Resource, from: &SourceName, theirs: &Resource) -> Option<String> {
+    let shown =
+        |r: &Resource| if r.unit.trim().is_empty() { "sin unidad".into() } else { format!("en «{}»", r.unit) };
+    (!same_unit(&own.unit, &theirs.unit)).then(|| {
+        format!(
+            "la unidad es distinta: el que se actualizaría está {} y el de {from}, {}. Los precios no son compatibles y \
+             se conserva el que hay",
+            shown(own),
+            shown(theirs)
+        )
+    })
+}
+
 /// Por qué no se puede poner el precio de `r` en el que ya existe.
-fn cannot_update(x: &Resource, r: &Resource, same: usize, money: Option<String>, codes: &Codes) -> Option<String> {
+fn cannot_update(
+    x: &Resource,
+    from: &SourceName,
+    r: &Resource,
+    same: usize,
+    money: Option<String>,
+    codes: &Codes,
+) -> Option<String> {
     if same > 1 {
         return Some(format!("aquí hay {same} con esa clave: actualice a mano el que corresponda"));
     }
     if x.status == ResourceStatus::Merged {
         return Some("el que ya existe está homologado: use el que lo sustituye".into());
+    }
+    if let Some(why) = other_unit(x, from, r) {
+        return Some(why);
     }
     let Some(price) = r.price else { return Some("el de origen no tiene precio".into()) };
     if x.percent_base.is_some() {
@@ -704,6 +738,18 @@ pub fn same_link(a: &ResourceOrigin, b: &ResourceOrigin) -> bool {
     (&a.library_file_uid, &a.origin_uid) == (&b.library_file_uid, &b.origin_uid)
 }
 
+/// La liga dice que viene de ese mismo archivo.
+pub(crate) fn is_link_of(link: &ResourceOrigin, from: &SourceName) -> bool {
+    matches!(from, SourceName::Library { file_uid, .. } if *file_uid == link.library_file_uid)
+}
+
+/// Un rechazo del catálogo, con el recurso del que habla.
+pub(crate) fn named(code: &str, e: DomainError) -> AppError {
+    let text = e.to_string();
+    let label = format!("«{code}»");
+    AppError::Invalid(if text.contains(&label) { text } else { format!("{label}: {text}") })
+}
+
 /// Aplica la copia. Si algo falla, el catálogo queda igual, contadores incluidos.
 pub(crate) fn apply(doc: &mut ProjectDocument, import: Import) -> Result<(Command, Effect), AppError> {
     let label = import.label();
@@ -746,6 +792,9 @@ fn apply_all(
         if let Some(why) = currency_refusal(&from, theirs.as_ref(), &codes, resource.price.as_ref()) {
             return fail(why);
         }
+        if link.as_ref().is_some_and(|l| !is_link_of(l, &from)) {
+            return fail("la liga no es del archivo del que se copia".into());
+        }
         match action {
             ImportAction::Create { supplier } => {
                 if let Some(f) = theirs.as_ref().and_then(|t| fixed_amounts(&resource, t, &codes).first().copied())
@@ -770,7 +819,9 @@ fn apply_all(
                     from => format!("Copiado de {from}"),
                 };
                 let state = doc.catalog.state_of(ResourceId(doc.catalog.resources.next_id()));
-                let id = doc.catalog.create_resource_noted(r, at, costing, &note)?;
+                let resource_code = r.code.clone();
+                let id =
+                    doc.catalog.create_resource_noted(r, at, costing, &note).map_err(|e| named(&resource_code, e))?;
                 inverses.push(Command::ReturnResource(Box::new(state)));
                 resources.push(id);
             }
@@ -779,11 +830,18 @@ fn apply_all(
                 if doc.catalog.resources.get(id) != Some(&*expected) {
                     return fail("cambió mientras se veía la comparación; revísela otra vez".into());
                 }
+                if (expected.kind, norm_v1(&expected.code)) != (resource.kind, norm_v1(&resource.code)) {
+                    return fail(format!("no es el mismo recurso que «{}»", expected.code));
+                }
+                if let Some(why) = other_unit(&expected, &from, &resource) {
+                    return fail(why);
+                }
                 let Some(price) = resource.price else { return fail("el de origen no tiene precio".into()) };
                 if lost(expected.price, Some(price), &codes).is_some() && missing.is_none() {
                     return fail(UNANSWERED.into());
                 }
                 let origin = link.or_else(|| expected.origin.clone());
+                let code = expected.code.clone();
                 let r = Resource { price: Some(joined(expected.price, price, missing)), ..*expected };
                 let note = format!("Precio de {from}");
                 let change = match from {
@@ -792,7 +850,7 @@ fn apply_all(
                 };
                 let state = doc.catalog.state_of(id);
                 let meta = PriceMeta { note: &note, ..PriceMeta::new(change, at, costing) };
-                doc.catalog.update_linked(r, origin, meta)?;
+                doc.catalog.update_linked(r, origin, meta).map_err(|e| named(&code, e))?;
                 inverses.push(Command::ReturnResource(Box::new(state)));
                 resources.push(id);
             }

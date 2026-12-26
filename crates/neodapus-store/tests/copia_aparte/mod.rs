@@ -183,7 +183,9 @@ pub fn expected(source: &Dump, target: &Dump, a: &Asked, tied: impl Fn(&str) -> 
     let here = target.resource(&a.kind, &a.code);
     if let Some(x) = here.first() {
         let same = price_after(r, x, a.keep) == PRICE.map(|c| col(x, c));
-        let free = here.len() == 1 && col(x, "percent_base").is_none() && text(x, "status") != "homologado";
+        // La unidad es la misma, aunque se escriba distinto (D‑154).
+        let unit = plain(&text(x, "unit")) == plain(&text(r, "unit"));
+        let free = unit && here.len() == 1 && col(x, "percent_base").is_none() && text(x, "status") != "homologado";
         return if a.update && money && priced && free && !same { Expected::Price } else { Expected::Nothing };
     }
     let fixed = source.code("obra") != target.code("obra")
@@ -475,6 +477,12 @@ pub fn linked<'a>(source: &'a Dump, target: &'a Dump) -> Vec<(&'a Row, Option<&'
         .collect();
     out.sort_by_key(|(x, _)| text(x, "id").parse::<u64>().unwrap());
     out
+}
+
+/// Lo que impide tomar el precio de `r`, sin contar las monedas: que no traiga ninguno o que
+/// sea de otra unidad (D‑154 y D‑155).
+pub fn no_price_from(r: &Row, x: &Row) -> bool {
+    col(r, "cost_date").is_none() || plain(&text(x, "unit")) != plain(&text(r, "unit"))
 }
 
 /// Lo que se pide para un recurso que ya está en el destino.

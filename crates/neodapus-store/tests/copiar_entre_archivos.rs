@@ -308,7 +308,7 @@ fn general_formulas_stay_in_their_file() {
 fn an_existing_code_is_never_repeated() {
     let d = dir();
     let mut a = obra(&d, "A");
-    add(&mut a, Resource { description: "Otra cosa".into(), unit: "kg".into(), ..material("acido", dec!(50)) });
+    add(&mut a, Resource { description: "Otra cosa".into(), unit: "M".into(), ..material("acido", dec!(50)) });
     add(&mut a, Resource { price: Some(price(Some(dec!(7)), None, 1)), ..res(K::Labor, "Ácido", "jor") });
     let o = as_project(&mut a, &d.path().join("a2.neodapus"));
     let mut b = obra(&d, "B");
@@ -318,7 +318,6 @@ fn an_existing_code_is_never_repeated() {
     // Conservar es lo que viene elegido: no hay nada que hacer.
     let row = one(&b, &o, "acido");
     assert_eq!(row.outcome, Outcome::Exists { id: mine, cannot_update: None });
-    assert!(row.notices.contains(&Notice::OtherUnit { here: "m".into(), there: "kg".into() }));
     assert_eq!(copy_and_check(&mut b, &o, &[o.pick("acido")], "conservar"), [Expected::Nothing]);
     // Actualizar cambia el precio y nada más.
     let pick = Pick { update_price: true, ..o.pick("acido") };

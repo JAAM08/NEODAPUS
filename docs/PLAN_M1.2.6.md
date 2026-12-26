@@ -52,6 +52,23 @@ Condiciones que puso Antonio:
 6. Ningún otro dato del recurso cambia por esta decisión.
 7. Cuenta si la parte **existe**, no si es distinta de cero. Un $0.00 escrito es un precio, también los heredados de M1.1: si el otro archivo dice 0 USD, se toma ese cero; si aquí hay 0 USD y allá nada, el cero se queda.
 
+### Decisión 13: el precio de otra unidad no pasa
+
+Es de Antonio, del 26/12/2026 (bitácora D‑154), [P] aprobado: es una decisión propia de NEODAPUS, no una regla del manual de OPUS. Por ejemplo, la obra mide el cable por metro y la biblioteca por kilo.
+
+1. Si las unidades coinciden, el precio se actualiza con las reglas monetarias ya aprobadas.
+2. Si son distintas, no cambia ninguna parte del precio, ni la nacional ni la extranjera, y el de destino se conserva completo.
+3. La vista previa enseña las dos unidades y explica que la actualización está bloqueada por incompatibilidad.
+4. No se puede forzar, tampoco con un comando armado a mano.
+5. El bloqueo es de ese recurso. Los demás se actualizan normalmente.
+6. No se cambia la descripción, la unidad ni otro dato para resolverlo.
+
+Vale igual al copiar, al comparar con la biblioteca y al enviarle. Dos unidades son la misma con el criterio que ya usan las cotizaciones: no cuentan mayúsculas, acentos ni espacios («PZA» y «pza»). «m2» y «m²» son distintas [R].
+
+### Decisión 14: aclaración al filtrar por costo
+
+Es de Antonio, del 26/12/2026 (bitácora D‑156), [P]: una aclaración de interfaz, sin reglas de cálculo nuevas. Cuando las fuentes elegidas en F5 tienen monedas distintas, o alguna no dice la suya, el buscador enseña: «Los costos se filtran por su valor numérico. No se realizan conversiones entre monedas. Los importes de distintas monedas no son directamente comparables». El filtro, sus límites y sus resultados no cambian, y cada resultado conserva su moneda.
+
 ### Lo que se precisó al aplicarlas
 
 Son consecuencias directas de esas decisiones o de una regla ya aprobada [R].
@@ -148,7 +165,7 @@ El manual documenta que un recurso se copia desde otra obra con F5 (pág. 60) o 
 ### Al comparar y actualizar
 
 - Se muestran las diferencias, marcas qué recursos y qué datos, y confirmas. Lo que no marcas no cambia [P aprobado, §4.2].
-- Donde el costo es obligatorio (RN‑08), un costo vacío en la biblioteca no quita el de la obra.
+- Un precio vacío en el otro archivo no quita el que hay: no hay nada que actualizar, sea el costo obligatorio o no (D‑155).
 - La unidad no cambia si el recurso tiene cotizaciones: es el candado de M1.2.5 (D‑137).
 - Si el precio de la biblioteca es cero o su fecha es anterior a la de la obra, se avisa. El aviso no cambia lo que marcaste (decisión 8).
 - El cambio queda en el historial con origen «biblioteca» (RN‑18), y un Ctrl+Z lo regresa completo (RN‑71).
@@ -236,7 +253,10 @@ Se escriben antes que el programa, como en M1.2.5. Un segundo cálculo, hecho ap
 | Mismo proveedor escrito igual en los dos archivos; proveedor elegido que se elimina con la vista previa abierta | No se asigna solo. Si el elegido ya no está, se detiene y se vuelve a comparar (decisión 5) |
 | Fórmula «mínimo 60» entre una obra en pesos y otra en dólares, y la misma con la misma moneda | Solo en el primer caso se pide confirmar. La fórmula llega igual (decisión 6) |
 | Obra de M1.1 sin moneda, con precios y sin ellos | Se encuentra. No se copia y se dice cómo resolverlo (decisión 7) |
-| Clave existente: conservar, actualizar el precio, con otra unidad, inactivo o con cotizaciones | Solo cambia el precio y solo si se pidió. Lo demás queda igual, comparado campo por campo (decisión 4) |
+| Clave existente: conservar, actualizar el precio, inactivo o con cotizaciones | Solo cambia el precio y solo si se pidió. Lo demás queda igual, comparado campo por campo (decisión 4) |
+| Clave existente con la misma unidad, con otra, y varios a la vez de los dos casos; al copiar, comparar, enviar y con un comando armado a mano | Con otra unidad se conserva el precio completo y se dicen las dos; los demás se actualizan (decisión 13) |
+| Compuesto, matriz o equipo de costo horario con precio aquí y sin ninguno en el otro archivo | Se conserva el precio de aquí (D‑155) |
+| Filtrar por costo US$60 y $200 MXN | Se comparan 60 y 200, sin convertir, y se aclara (decisión 14) |
 | Precio en cero o más viejo, con todo marcado | Se avisa y todo sigue marcado (decisión 8) |
 | «Catálogo» desde un catálogo y desde Todos; cancelar la búsqueda con la caja de alta a medio llenar | Busca donde dice la pág. 61. Al cancelar, la caja sigue abierta con lo escrito (decisión 11) |
 | Biblioteca de los esquemas 1 y 2 | Abren y se puede buscar en ellas sin guardarles nada |

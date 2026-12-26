@@ -3,7 +3,7 @@
 //! Los que la biblioteca no tiene entran como nuevos; los que ya tiene se comparan y pasa
 //! solo lo que se elige. La obra no cambia: ni siquiera se le pone la liga (D‑150).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 
 use chrono::{DateTime, Utc};
@@ -39,16 +39,18 @@ pub struct Sent {
 /// dice qué se hace con los nuevos.
 pub fn review(library: &ProjectDocument, file_uid: &str, project: &Source<'_>, picks: &[Pick]) -> Vec<Sent> {
     let there = &library.catalog.resources;
+    let by_uid: HashMap<&str, &Resource> =
+        there.all().iter().filter(|x| x.status != ResourceStatus::Merged).map(|x| (x.uid.as_str(), x)).collect();
     // Los que se copiaron de esta biblioteca se reconocen por su liga, aunque aquí o allá
     // hayan cambiado de clave.
     let linked = |r: &Resource| {
         let o = r.origin.as_ref().filter(|o| o.library_file_uid == file_uid)?;
-        there.all().iter().find(|x| x.uid == o.origin_uid && x.status != ResourceStatus::Merged)
+        by_uid.get(o.origin_uid.as_str()).copied()
     };
     let resource = |p: &Pick| project.catalog.resources.get(p.id);
     let rest: Vec<Pick> = picks.iter().filter(|p| resource(p).is_some_and(|r| linked(r).is_none())).copied().collect();
     let mut new = transfer::preview(library, &[*project], &rest).into_iter();
-    let mut used: Vec<(ResourceId, String)> = Vec::new();
+    let mut used: HashMap<ResourceId, String> = HashMap::new();
     let mut out = Vec::with_capacity(picks.len());
     for pick in picks {
         let Some(r) = resource(pick) else { continue };
@@ -65,12 +67,12 @@ pub fn review(library: &ProjectDocument, file_uid: &str, project: &Source<'_>, p
                 }
             }
         };
-        let item = match used.iter().find(|(id, _)| *id == x.id) {
-            Some((_, with)) => {
+        let item = match used.get(&x.id) {
+            Some(with) => {
                 Item::Repeated { code: r.code.clone(), description: r.description.clone(), with: with.clone() }
             }
             None => {
-                used.push((x.id, r.code.clone()));
+                used.insert(x.id, r.code.clone());
                 Item::There(compare::pair(library, project, x, Some(r), identified))
             }
         };

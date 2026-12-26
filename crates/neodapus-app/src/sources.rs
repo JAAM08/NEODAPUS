@@ -283,6 +283,22 @@ fn currency(s: &Shelf<'_>, column: ResourceColumn) -> Option<String> {
     s.has_currency.then(|| code.trim().to_uppercase())
 }
 
+/// Lo que se dice al filtrar por costo en archivos de distinta moneda (D‑156).
+pub const MIXED_CURRENCIES: &str = "Los costos se filtran por su valor numérico. No se realizan conversiones entre \
+                                    monedas. Los importes de distintas monedas no son directamente comparables";
+
+/// `true` si algún costo de esos archivos está en otra moneda que el de otro, o si alguno no
+/// dice en cuál está.
+pub fn mixed_currencies(shelves: &[Shelf<'_>]) -> bool {
+    use ResourceColumn as C;
+    let differs = |column| {
+        let codes = shelves.iter().filter(|s| column != C::ForeignCost || s.catalog.currencies.foreign.is_some());
+        codes.map(|s| currency(s, column)).collect::<BTreeSet<_>>().len() > 1
+    };
+    let undeclared = shelves.len() > 1 && shelves.iter().any(|s| !s.has_currency);
+    undeclared || [C::FinalCost, C::NationalCost, C::ForeignCost].into_iter().any(differs)
+}
+
 /// Cuántos de los resultados no tienen precio y cuántos tienen uno sin fecha.
 pub fn without_price(shelves: &[Shelf<'_>], hits: &[Hit]) -> (usize, usize) {
     let no_price = |h: &&Hit| shelves[h.source].catalog.resources.get(h.id).is_none_or(|r| r.price.is_none());

@@ -11,7 +11,7 @@ use super::search::{M, day, doc, found_codes, library, press, project, put, reso
 use super::*;
 use crate::dialogs::resource_compare::{CompareDraft, Way};
 
-pub(super) const STEPS: [(&str, Setup, Setup); 17] = [
+pub(super) const STEPS: [(&str, Setup, Setup); 18] = [
     ("u249_otra_biblioteca_en_su_lugar", replaced, replaced_check),
     ("u250_f5_con_otra_biblioteca_en_su_lugar", replaced_search, replaced_search_check),
     ("u251_segunda_formula_con_importe_fijo", second_fixed, second_fixed_check),
@@ -29,6 +29,7 @@ pub(super) const STEPS: [(&str, Setup, Setup); 17] = [
     ("u263_proponer_los_nuevos", propose, propose_check),
     ("u264_sin_bibliotecas", none, none_check),
     ("u265_comparacion_a_960x600", small, small_check),
+    ("u266_con_otra_unidad_no_pasa_el_precio", other_unit, other_unit_check),
 ];
 
 fn draft(app: &NeoApp) -> Option<&CompareDraft> {
@@ -562,4 +563,40 @@ fn small_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
     );
     app.dispatch(ctx, Action::Save);
     check(c, "La obra se guarda", project().is_file() && !app.is_dirty());
+}
+
+/// La biblioteca vende el cable por kilo y la obra lo tiene en metros.
+fn other_unit(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    app.dialogs.compare = None;
+    low_screen(ctx);
+    edit_library(app, |s| change(s, "LIB-CABLE", |r| (r.unit, r.price) = ("kg".into(), price(dec!(140), None, 29))));
+    app.dispatch(ctx, Action::CompareWithLibrary { selected: false });
+    settle(app);
+    idle(app, 15);
+    click(app, "comparar.renglon.LIB-CABLE");
+    click(app, "comparar.precios");
+    click(app, "comparar.dato.Precio");
+    idle(app, 5);
+}
+
+fn other_unit_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    use neodapus_app::compare::Datum;
+    let own = find(app, M, "LIB-CABLE");
+    let why = draft(app).and_then(|d| {
+        let id = own.as_ref()?.id;
+        let neodapus_app::send::Item::There(row) = &d.items.iter().find(|i| i.id == id)?.item else { return None };
+        let marked = d.choice.get(&row.target).is_some_and(|x| x.contains(&Datum::Price));
+        let price = row.differences().iter().find(|x| x.datum == Datum::Price)?;
+        (!marked).then(|| price.blocked.clone())?
+    });
+    check(
+        c,
+        "Con otra unidad el precio no se puede marcar, ni con «Marcar los precios», y se dicen las dos unidades",
+        why.is_some_and(|w| w.contains("«m»") && w.contains("«kg»") && w.contains("no son compatibles")),
+    );
+    check(
+        c,
+        "Y el recurso de la obra conserva sus pesos y sus dólares",
+        own.is_some_and(|r| r.unit == "m" && r.price == price(dec!(100), Some(dec!(5)), 1)),
+    );
 }

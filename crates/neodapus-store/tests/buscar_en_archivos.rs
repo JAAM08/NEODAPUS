@@ -11,8 +11,8 @@ use neodapus_app::filters::{FilterOp, ListFilter};
 use neodapus_app::resource_list::OldPrices;
 use neodapus_app::resource_search::{ResourceQuery, SearchField};
 use neodapus_app::sources::{
-    ALL_DATED, Book, FamilyChoice, Hit, Shelf, SortBy, SourceQuery, SourceStore, distinct, family_names, search,
-    without_price,
+    ALL_DATED, Book, FamilyChoice, Hit, Shelf, SortBy, SourceQuery, SourceStore, distinct, family_names,
+    mixed_currencies, search, without_price,
 };
 use neodapus_app::transfer::{Notice, Outcome, Pick, SourceName, preview};
 use neodapus_app::{ProjectStore, Session};
@@ -192,6 +192,39 @@ fn costs_of_different_currencies_are_not_mixed() {
     };
     assert_eq!(order(true), ["A", "B", "A-USD", "B-USD"]);
     assert_eq!(order(false), ["B-USD", "A-USD", "B", "A"]);
+}
+
+/// Filtrar por costo compara números: US$60 y $200 MXN no se convierten, cada resultado
+/// conserva su moneda y se avisa solo si los archivos elegidos tienen monedas distintas.
+#[test]
+fn a_cost_filter_compares_numbers_without_converting() {
+    let mut pesos = mxn("Pesos");
+    // Con el tipo de cambio puesto: 60 dólares serían más de 1000 pesos.
+    let mut dollars = project("Dólares", "USD", ("MXN", dec!(20)), Some(("USD", Decimal::ONE)));
+    let sixty = Some(price(None, Some(dec!(60)), 1));
+    add(&mut dollars, Resource { price: sixty, ..material("SESENTA-USD", dec!(1), 1) });
+    add(&mut pesos, material("DOSCIENTOS-MXN", dec!(200), 1));
+    let shelves = [shelf(&dollars), shelf(&pesos)];
+    let found = |op, value: &str, second: &str| {
+        let filters = vec![ListFilter { column: C::FinalCost, op, value: value.into(), second: second.into() }];
+        let hits = search(&shelves, &SourceQuery { filters, ..Default::default() }, BY_CODE);
+        codes(&shelves, &hits).into_iter().map(|(_, c)| c).collect::<Vec<_>>()
+    };
+    assert_eq!(found(FilterOp::Greater, "100", ""), ["DOSCIENTOS-MXN"]);
+    assert_eq!(found(FilterOp::Less, "100", ""), ["SESENTA-USD"]);
+    assert_eq!(found(FilterOp::Between, "60", "200"), ["DOSCIENTOS-MXN", "SESENTA-USD"]);
+    assert_eq!(found(FilterOp::Greater, "200", ""), [""; 0]);
+    let code = |s: &Session| s.doc().catalog.currencies.project.code.clone();
+    assert_eq!((code(&dollars), code(&pesos)), ("USD".into(), "MXN".into()));
+    let other = mxn("Otra en pesos");
+    let undeclared = Shelf { has_currency: false, ..shelf(&other) };
+    assert!(mixed_currencies(&shelves));
+    assert!(!mixed_currencies(&shelves[..1]) && !mixed_currencies(&[shelf(&pesos), shelf(&other)]));
+    assert!(mixed_currencies(&[shelf(&pesos), undeclared]), "no se sabe en cuál está");
+    let euros = project("Euros", "MXN", ("MXN", Decimal::ONE), Some(("EUR", dec!(20))));
+    let national = project("Sin extranjera", "MXN", ("MXN", Decimal::ONE), None);
+    assert!(mixed_currencies(&[shelf(&pesos), shelf(&euros)]), "la extranjera es otra");
+    assert!(!mixed_currencies(&[shelf(&pesos), shelf(&national)]), "no hay costos que comparar");
 }
 
 /// La familia se busca por su nombre, porque su número cambia de un archivo a otro.

@@ -42,6 +42,7 @@
 | 2.19 | 25/12/2026 | Decisión de Antonio sobre Q‑29 (bitácora D‑148): las cotizaciones de un proveedor inactivo se ven con todos sus datos, no cuentan solas y se incluyen a mano en un comparativo, con advertencia y confirmación (RN‑40c, nueva, y RN‑34 y RN‑41). Es [P]. También decidió que el tipo de cambio se captura a mano, sin consultas en línea (§3.4). Los archivos siguen en obra 8 y biblioteca 3 |
 | 2.20 | 26/12/2026 | Decisiones de Antonio para M1.2.6 (bitácora D‑150). La liga de origen es solo de lo copiado de una biblioteca; lo de otra obra se anota en el historial (§4.2, §6.4). Una biblioteca de una versión posterior se rechaza: §7.7 decía otra cosa que §8.5. Qué se puede hacer con una clave que ya existe, qué pasa con el proveedor y cuándo se confirma una fórmula con importe fijo (§6.9). Dos archivos con la misma identidad los resuelve el usuario (§4.2). El botón «Catálogo» de la caja de alta entra en M1.2.6 [D p. 61] (§6.1). Los archivos siguen en obra 8 y biblioteca 3 |
 | 2.21 | 26/12/2026 | Decisión de Antonio sobre la parte del costo que el otro archivo no trae (bitácora D‑151): se pregunta si se conserva o queda en cero, y un cero escrito cuenta como precio (§6.9). En cada lectura se comprueba que el archivo de una biblioteca registrada siga siendo el suyo (§4.2, D‑152) |
+| 2.22 | 26/12/2026 | Decisiones de Antonio después de la primera revisión de M1.2.6, las dos [P]: el precio de otra unidad no pasa a un recurso que ya existe (D‑154) y el buscador aclara que los costos se filtran sin convertir (D‑156). Un precio vacío en el otro archivo no quita el que hay (D‑155). Todo en §6.9 |
 
 ## Índice
 
@@ -1645,6 +1646,13 @@ Decisiones de Antonio del 26/12/2026 para copiar (D‑150), todas [P]:
   una moneda y allá no viene, se pregunta si se conserva o queda en cero. Un cero
   escrito cuenta como precio, no como parte que falta. Vale igual al copiar, al
   actualizar desde la biblioteca y al enviar a ella.
+- **Otra unidad** (D‑154): el precio de un recurso que ya existe no se actualiza si
+  la unidad del otro archivo es distinta. Se conserva completo, se dicen las dos
+  unidades y no se puede forzar. Es por recurso: los demás sí se actualizan.
+- **Precio vacío en el otro archivo** (D‑155): no hay nada que actualizar y se
+  conserva el que hay, también en compuestos, matrices y equipo de costo horario.
+- **Filtro por costo en el buscador** (D‑156): compara números y no convierte. Si
+  las fuentes elegidas tienen monedas distintas, o alguna no dice la suya, se aclara.
 - **Redondeo:** una biblioteca muestra sus costos con el criterio normal del
   programa; lo copiado usa el de la obra.
 
