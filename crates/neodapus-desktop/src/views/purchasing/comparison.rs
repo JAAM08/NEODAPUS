@@ -2,17 +2,21 @@
 //! moneda de la obra (RN‑39 y RN‑40; diseño §7.9). El más bajo se señala; elegir y
 //! aplicar siempre lo hace el usuario.
 
+use std::collections::BTreeSet;
+
 use egui::{Align, Layout, RichText, Sense};
 use egui_extras::{Column, TableBuilder};
-use neodapus_app::quotes::{Comparison, Offer, Picks, compare, exact_money, line_summary, quote_code};
+use neodapus_app::quotes::{
+    Comparison, Offer, Picks, compare_with, exact_money, line_summary, quote_code, supplier_inactive,
+};
 use neodapus_app::{ProjectDocument, ViewId};
-use neodapus_domain::{Money, ResourceId, RoundingStrategy, norm_v1};
+use neodapus_domain::{Catalog, Money, ResourceId, RoundingStrategy, norm_v1};
 
 use super::quotes::code_of;
-use super::{Ask, arrows, cell, count, number};
+use super::{Ask, Dialog, arrows, cell, count, number};
 use crate::actions::Action;
 use crate::app::NeoApp;
-use crate::dialogs::resource::{capitalized, today};
+use crate::dialogs::resource::{buttons, capitalized, modal, today};
 use crate::icons::Icon;
 use crate::script::mark;
 use crate::theme::Palette;
@@ -24,6 +28,7 @@ struct Cached {
     revision: u64,
     day: chrono::NaiveDate,
     ids: Option<Vec<ResourceId>>,
+    included: BTreeSet<u64>,
     result: std::rc::Rc<Comparison>,
 }
 
@@ -35,6 +40,9 @@ pub struct ComparisonState {
     pub active: Option<ResourceId>,
     /// El renglón de cotización elegido para cada recurso.
     pub picks: Picks,
+    /// Cotizaciones de proveedores inactivos que el usuario incluyó. Solo en este
+    /// comparativo: no se guarda y otro empieza sin ninguna (RN‑40c).
+    pub included: BTreeSet<u64>,
     scroll: bool,
     cached: Option<Cached>,
     /// Veces que se ha comparado, para la prueba de uso.
@@ -47,6 +55,7 @@ impl ComparisonState {
         if let Some(c) = &self.cached
             && (c.revision, c.day) == (revision, day)
             && c.ids == self.ids
+            && c.included == self.included
         {
             return c.result.clone();
         }
@@ -62,9 +71,16 @@ impl ComparisonState {
             ids
         });
         self.builds += 1;
-        let result = std::rc::Rc::new(compare(doc, &ids, day));
-        self.cached = Some(Cached { revision, day, ids: self.ids.clone(), result: result.clone() });
+        let result = std::rc::Rc::new(compare_with(doc, &ids, day, &self.included));
+        let (ids, included) = (self.ids.clone(), self.included.clone());
+        self.cached = Some(Cached { revision, day, ids, included, result: result.clone() });
         result
+    }
+
+    /// Reactivado su proveedor, una cotización ya cuenta sola: la inclusión se olvida. Si se
+    /// vuelve a desactivar, hay que confirmarla otra vez.
+    pub fn forget_active(&mut self, catalog: &Catalog) {
+        self.included.retain(|id| catalog.quotes.get(*id).is_some_and(|q| supplier_inactive(catalog, q)));
     }
 }
 
@@ -84,7 +100,7 @@ pub fn open(app: &mut NeoApp) {
                 .filter(|l| st.lines.is_empty() || st.lines.contains(&l.id))
                 .map(|l| l.resource)
                 .collect();
-            let mut seen = std::collections::BTreeSet::new();
+            let mut seen = BTreeSet::new();
             ids.retain(|id| seen.insert(*id));
             ids
         })
@@ -97,6 +113,7 @@ pub fn open(app: &mut NeoApp) {
     st.ids = ids.filter(|v| !v.is_empty());
     st.text.clear();
     st.picks.clear();
+    st.included.clear();
     st.active = st.ids.as_ref().and_then(|v| v.first().copied());
     app.open_view(ViewId::QuoteComparison);
 }
@@ -125,7 +142,11 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
     let st = &mut app.views.purchasing.comparison;
     let result = st.comparison(doc, session.revision());
     // Lo que ya no se puede elegir deja de estarlo.
-    st.picks.keep_offered(&result);
+    let left_out = st.picks.keep_offered(&result);
+    if left_out > 0 {
+        let text = count(left_out, "precio", "precios");
+        app.log.warn(format!("Se soltó {text} de lo elegido: su proveedor está inactivo."));
+    }
     let words: Vec<String> = norm_v1(&st.text).split_whitespace().map(str::to_string).collect();
     let rows: Vec<_> = result
         .rows
@@ -199,7 +220,7 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
     let scroll = std::mem::take(&mut st.scroll).then_some(at).flatten();
     let height = ui.available_height();
     let detail_h = (height * 0.36).clamp(110.0, 230.0);
-    let mut pick: Option<(ResourceId, u64)> = None;
+    let mut pick: Option<Chosen> = None;
     let mut active = None;
     let picks = st.picks.lines();
     let current = st.active;
@@ -225,9 +246,20 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
                 t = t.scroll_to_row(i, None);
             }
             t.header(20.0, |mut h| {
-                let names = result.suppliers.iter().map(|id| c.suppliers.get(*id).map_or("", |s| s.name.as_str()));
-                let titles: Vec<&str> =
-                    ["Clave", "Descripción", "Unidad", ">Costo de hoy"].into_iter().chain(names).collect();
+                // Lo de inactivo va primero: un nombre largo se corta.
+                let names: Vec<String> = result
+                    .suppliers
+                    .iter()
+                    .filter_map(|id| c.suppliers.get(*id))
+                    .map(|s| match s.active {
+                        true => s.name.clone(),
+                        false => format!("Inactivo: {}", s.name),
+                    })
+                    .collect();
+                let titles: Vec<&str> = ["Clave", "Descripción", "Unidad", ">Costo de hoy"]
+                    .into_iter()
+                    .chain(names.iter().map(String::as_str))
+                    .collect();
                 super::header(&mut h, &pal, &titles);
             })
             .body(|body| {
@@ -258,8 +290,9 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
                         if let Some(o) = o {
                             let name = c.suppliers.get(*s).map_or("", |s| s.name.as_str());
                             mark(&resp.ctx, format!("comparativo.precio.{}.{name}", r.code), rect);
-                            if resp.clicked() {
-                                pick = Some((x.resource, o.line));
+                            // Una que ni incluida se puede elegir solo selecciona el renglón.
+                            if resp.clicked() && (o.can_include() || !o.left_out()) {
+                                pick = Some(Chosen { resource: x.resource, line: o.line, include: include_for(o) });
                             }
                         }
                     }
@@ -277,10 +310,14 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
         let chosen = picks.get(&x.resource).copied();
         detail(ui, doc, x, chosen, &pal, &mut pick);
     }
-    if let Some((id, line)) = pick {
-        active = Some(id);
-        // Otro clic en lo elegido lo quita.
-        st.picks.toggle(id, line);
+    let mut include = None;
+    if let Some(p) = pick {
+        active = Some(p.resource);
+        match p.include {
+            Include::No => st.picks.toggle(p.resource, p.line), // Otro clic en lo elegido lo quita.
+            Include::Ask(quote) => include = Some(quote),
+            Include::Undo(quote) => drop(st.included.remove(&quote)),
+        }
     }
     if let Some(i) = arrows(app, ui.ctx(), ViewId::QuoteComparison, rows.len(), at) {
         active = Some(rows[i].resource);
@@ -291,6 +328,74 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
     }
     if let Some(a) = ask {
         app.queue.push(Action::Purchasing(a));
+    }
+    if let Some(quote) = include {
+        app.views.purchasing.dialog = Some(Dialog::Include(quote));
+    }
+}
+
+/// Lo que se pulsó en una oferta.
+#[derive(Clone, Copy, Debug)]
+pub struct Chosen {
+    pub resource: ResourceId,
+    pub line: u64,
+    pub include: Include,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Include {
+    /// Elegir ese precio.
+    No,
+    /// Es de un proveedor inactivo: hay que confirmar antes de incluir su cotización.
+    Ask(u64),
+    /// Dejar de incluirla.
+    Undo(u64),
+}
+
+fn include_for(o: &Offer) -> Include {
+    if o.left_out() { Include::Ask(o.quote) } else { Include::No }
+}
+
+/// Antes de incluir una cotización de un proveedor inactivo: de quién es y qué pasa.
+pub fn include_dialog(app: &mut NeoApp, ctx: &egui::Context, quote: u64) -> Option<Dialog> {
+    let pal = app.palette;
+    let doc = app.session.as_ref()?.doc();
+    let c = &doc.catalog;
+    let q = c.quotes.get(quote).filter(|q| supplier_inactive(c, q))?;
+    let name = c.suppliers.get(q.supplier)?.name.clone();
+    let label = c.quote_label(q);
+    let st = &app.views.purchasing.comparison;
+    // Qué pasaría: en cuántos de los recursos que se comparan contaría.
+    let shown: Vec<ResourceId> = st.cached.iter().flat_map(|c| c.result.rows.iter().map(|r| r.resource)).collect();
+    let mut with = st.included.clone();
+    with.insert(quote);
+    let table = compare_with(doc, &shown, today(), &with);
+    let offers: Vec<_> = table.rows.iter().flat_map(|r| &r.offers).filter(|o| o.quote == quote).collect();
+    let n = offers.iter().filter(|o| o.counts()).count();
+    let effect = match (n, offers.iter().find_map(|o| o.why_not())) {
+        (0, Some(why)) => format!("Podrá elegirla a mano, pero no contará para el precio más bajo: {why}."),
+        _ => format!("Contará para el precio más bajo en {} de este comparativo.", count(n, "recurso", "recursos")),
+    };
+    let mut answer = None;
+    let esc = modal(ctx, "incluir_inactivo", "Incluir una cotización de un proveedor inactivo", 480.0, |ui| {
+        let r = ui.label(RichText::new(format!("El proveedor «{name}» está inactivo.")).strong().color(pal.warn));
+        mark(ui.ctx(), "comparativo.incluir.aviso", r.rect);
+        ui.label(format!("¿Incluir en este comparativo su cotización de {label}? {effect}"));
+        ui.add_space(4.0);
+        let text = "El proveedor sigue inactivo y no cambia ningún precio. Vale solo para este comparativo: no se guarda \
+                    con la obra.";
+        ui.label(RichText::new(text).small().color(pal.text_muted));
+        answer = buttons(ui, "comparativo.incluir", "Incluir", true);
+    });
+    match answer {
+        Some(true) => {
+            app.views.purchasing.comparison.included.insert(quote);
+            app.log.warn(format!("Se incluyó en el comparativo la cotización de {label}. «{name}» sigue inactivo."));
+            None
+        }
+        Some(false) => None,
+        None if esc => None,
+        None => Some(Dialog::Include(quote)),
     }
 }
 
@@ -335,6 +440,10 @@ fn offer(
             // La fecha se lee abajo; aquí importa que se alcance a leer el aviso.
             under = d.short();
         }
+        if o.inactive && o.included {
+            // Incluirla no lo hace un proveedor activo.
+            under = format!("inactivo, incluida · {under}");
+        }
         if o.currency == neodapus_domain::CostPart::Foreign {
             under += &format!(" · en {}", code_of(doc, o.currency));
         }
@@ -350,7 +459,7 @@ fn detail(
     x: &neodapus_app::quotes::CompareRow,
     chosen: Option<u64>,
     pal: &Palette,
-    pick: &mut Option<(ResourceId, u64)>,
+    pick: &mut Option<Chosen>,
 ) {
     let c = &doc.catalog;
     let Some(r) = c.resources.get(x.resource) else { return };
@@ -388,7 +497,7 @@ pub fn offers(
     chosen: Option<u64>,
     pal: &Palette,
     key: &str,
-    pick: &mut Option<(ResourceId, u64)>,
+    pick: &mut Option<Chosen>,
 ) {
     let c = &doc.catalog;
     let rounding = doc.info.rounding.strategy;
@@ -400,27 +509,49 @@ pub fn offers(
         ui.end_row();
         for (i, o) in x.offers.iter().enumerate() {
             let (Some(q), Some(l)) = (c.quotes.get(o.quote), c.quote_lines.get(o.line)) else { continue };
-            let ready = o.state.why_not().is_none();
+            let comparing = key == "comparativo.elegir";
             let on = chosen == Some(o.line);
-            let label = match key {
-                "comparativo.elegir" if on => "Elegido",
-                "comparativo.elegir" => "Elegir",
-                _ => "Aplicar…",
+            // En el panel se abre la vista previa, que avisa del proveedor inactivo y pide
+            // aceptarlo; aquí primero hay que incluirla.
+            let ready = if comparing { o.can_pick() || o.can_include() } else { o.state.why_not().is_none() };
+            let label = match comparing {
+                true if o.can_include() => "Incluir…",
+                true if on => "Elegido",
+                true => "Elegir",
+                false => "Aplicar…",
             };
-            let b = ui.add_enabled(ready, egui::Button::new(label).small().selected(on));
-            mark(ui.ctx(), format!("{key}.{i}"), b.rect);
-            if b.clicked() {
-                *pick = Some((x.resource, o.line));
-            }
-            ui.label(c.quote_label(q));
+            let include = if comparing { include_for(o) } else { Include::No };
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                let b = ui.add_enabled(ready, egui::Button::new(label).small().selected(on));
+                mark(ui.ctx(), format!("{key}.{i}"), b.rect);
+                if b.clicked() {
+                    *pick = Some(Chosen { resource: x.resource, line: o.line, include });
+                }
+                if comparing && o.inactive && o.included {
+                    let b = ui.add(egui::Button::new("No incluir").small());
+                    mark(ui.ctx(), format!("comparativo.no_incluir.{i}"), b.rect);
+                    if b.clicked() {
+                        *pick = Some(Chosen { resource: x.resource, line: o.line, include: Include::Undo(o.quote) });
+                    }
+                }
+            });
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 1.0;
+                // Que quepa en uno o dos renglones, con lo que se diga del proveedor debajo.
+                ui.set_min_width(230.0);
+                ui.label(c.quote_label(q));
+                if o.inactive {
+                    let text = if o.included { "Proveedor inactivo, incluida a mano" } else { "Proveedor inactivo" };
+                    let r = ui.label(RichText::new(text).small().color(pal.warn));
+                    mark(ui.ctx(), format!("{key}.inactivo.{i}"), r.rect);
+                }
+            });
             let lowest = x.lowest.contains(&o.line);
             let t = RichText::new(amount(o, rounding)).color(if lowest { pal.ok } else { pal.text });
             ui.label(if lowest { t.strong() } else { t });
             ui.label(change_text(x.change(o)));
-            let mut how = line_summary(l, &r.unit, &quote_code(c, o.currency), rounding);
-            if let Some(why) = o.why_not() {
-                how = format!("{how}. No cuenta: {why}");
-            }
+            let how = o.explained(line_summary(l, &r.unit, &quote_code(c, o.currency), rounding));
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 1.0;
                 if let Some(d) = &o.doubt {

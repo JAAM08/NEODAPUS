@@ -144,8 +144,7 @@ pub fn dialog(app: &mut NeoApp, ctx: &egui::Context, mut d: ApplyDialog) -> Opti
                         });
                         row.col(|ui| {
                             ui.vertical(|ui| {
-                                let name = c.suppliers.get(q.supplier).map_or("", |s| s.name.as_str());
-                                cell(ui, name, pal.text);
+                                cell(ui, super::supplier_label(c, q.supplier), pal.text);
                                 small(ui, format!("{} {}", q.date.format("%d/%m/%Y"), q.folio));
                             });
                         });

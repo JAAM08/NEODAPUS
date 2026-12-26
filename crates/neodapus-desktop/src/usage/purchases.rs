@@ -17,7 +17,7 @@ use super::*;
 use crate::state::ListPlace;
 use crate::views::purchasing::Dialog;
 
-pub(super) const STEPS: [(&str, Setup, Setup); 30] = [
+pub(super) const STEPS: [(&str, Setup, Setup); 33] = [
     ("u192_proveedor_con_el_teclado", supplier_add, supplier_add_check),
     ("u193_proveedor_repetido_y_rfc", supplier_wrong, supplier_wrong_check),
     ("u194_cotizacion_lo_que_falta", quote_missing, quote_missing_check),
@@ -45,6 +45,9 @@ pub(super) const STEPS: [(&str, Setup, Setup); 30] = [
     ("u216_dos_cotizaciones_del_mismo_dia", same_day, same_day_check),
     ("u217_aplicar_un_precio_dudoso", doubtful, doubtful_check),
     ("u217b_el_aviso_completo", whole_warning, whole_warning_check),
+    ("u217c_proveedor_inactivo_se_pregunta", inactive_ask, inactive_ask_check),
+    ("u217d_proveedor_inactivo_incluido", inactive_in, inactive_in_check),
+    ("u217e_proveedor_reactivado", inactive_back, inactive_back_check),
     ("u218_compras_a_1366x768", small, small_check),
     ("u219_diez_mil_renglones", many, many_check),
     ("u220_deshacer_dice_lo_que_se_queda", undo_kept, undo_kept_check),
@@ -956,6 +959,113 @@ fn whole_warning_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
         format!("Q-24: el aviso se lee completo, con su motivo, en 7 pantallas y escalas {}", faults.join(" | ")),
         seen == SCREENS.len() && faults.is_empty() && matches!(app.views.purchasing.dialog, Some(Dialog::Apply(_))),
     );
+}
+
+const OFF: &str = "Eléctrica del Bajío";
+
+fn set_supplier(app: &mut NeoApp, active: bool) {
+    let s = catalog(app).and_then(|c| c.suppliers.all().iter().find(|s| s.name == OFF)).cloned();
+    app.execute(Command::SetSupplier(Box::new(neodapus_domain::Supplier { active, ..s.expect("proveedor") })));
+}
+
+fn picked(app: &NeoApp, code: &str) -> bool {
+    let picks = app.views.purchasing.comparison.picks.lines();
+    material(app, code).is_some_and(|r| picks.contains_key(&r.id))
+}
+
+/// Q‑29: con el precio ya elegido se desactiva a su proveedor. Lo elegido se suelta, el
+/// botón no lo toma y un clic en su precio pregunta antes de incluirlo.
+fn inactive_ask(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    low_screen(ctx);
+    idle(app, 20);
+    app.views.purchasing.dialog = None;
+    app.views.purchasing.comparison.picks.clear();
+    app.dispatch(ctx, Action::OpenView(ViewId::QuoteComparison));
+    idle(app, 5);
+    click(app, "comparativo.precio.MAT-009.Eléctrica del Bajío");
+    app.injected.push_back(Injected::Call(|app, _| {
+        note(picked(app, "MAT-009"));
+        set_supplier(app, false);
+    }));
+    idle(app, 5);
+    app.injected.push_back(Injected::Call(|app, _| {
+        let said = app.log.last().is_some_and(|m| m.text.contains("su proveedor está inactivo"));
+        note(noted() && said && !picked(app, "MAT-009"));
+    }));
+    click(app, "comparativo.mas_bajos");
+    app.injected.push_back(Injected::Call(|app, _| note(noted() && !picked(app, "MAT-009"))));
+    // Cancelar no incluye nada.
+    click(app, "comparativo.precio.MAT-009.Eléctrica del Bajío");
+    click(app, "comparativo.incluir.cancelar");
+    app.injected.push_back(Injected::Call(|app, _| {
+        note(noted() && app.views.purchasing.comparison.included.is_empty() && app.views.purchasing.dialog.is_none());
+    }));
+    click(app, "comparativo.elegir.0");
+    idle(app, 5);
+}
+
+fn inactive_ask_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    check(c, "Q-29: al desactivar un proveedor se suelta lo elegido suyo y el botón ya no lo toma", noted());
+    let asks = matches!(app.views.purchasing.dialog, Some(Dialog::Include(_)))
+        && fits(ctx, &["comparativo.incluir.aviso", "comparativo.incluir.aceptar", "comparativo.incluir.cancelar"]);
+    check(c, "Q-29: incluir una cotización suya pregunta antes y dice de quién es", asks);
+}
+
+fn inactive_in(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    click(app, "comparativo.incluir.aceptar");
+    idle(app, 5);
+    click(app, "comparativo.elegir.0");
+    click(app, "comparativo.aplicar");
+    idle(app, 5);
+    app.injected.push_back(Injected::Call(|app, ctx| {
+        let warned = crate::script::was_drawn(ctx, "aplicar.acepta.MAT-009");
+        note(warned && matches!(app.views.purchasing.dialog, Some(Dialog::Apply(_))));
+    }));
+    click(app, "aplicar.aceptar");
+    app.injected.push_back(Injected::Call(|app, _| {
+        note(noted() && matches!(app.views.purchasing.dialog, Some(Dialog::Apply(_))));
+        app.views.purchasing.dialog = None;
+    }));
+    idle(app, 5);
+}
+
+fn inactive_in_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    check(c, "Q-29: aplicarla vuelve a avisar y sin aceptarlo no pasa", noted());
+    let drawn = |k: &str| crate::script::was_drawn(ctx, k);
+    let off = catalog(app).is_some_and(|c| c.suppliers.all().iter().any(|s| s.name == OFF && !s.active));
+    let marked = drawn("comparativo.elegir.inactivo.0") && drawn("comparativo.no_incluir.0");
+    check(c, "Q-29: incluida cuenta, y el proveedor se sigue viendo inactivo", off && marked && picked(app, "MAT-009"));
+}
+
+/// Al reactivarlo, sus precios cuentan otra vez sin incluir nada y la inclusión se olvida.
+fn inactive_back(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    app.views.purchasing.comparison.picks.clear();
+    click(app, "comparativo.no_incluir.0");
+    app.injected.push_back(Injected::Call(|app, _| {
+        note(app.views.purchasing.comparison.included.is_empty());
+        app.views.purchasing.comparison.picks.clear();
+        set_supplier(app, true);
+    }));
+    idle(app, 5);
+    click(app, "comparativo.mas_bajos");
+    idle(app, 5);
+}
+
+fn inactive_back_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "Q-29: «No incluir» la deja fuera otra vez, sin preguntar", noted());
+    check(c, "Q-29: reactivado, su precio cuenta sin incluir nada", picked(app, "MAT-009"));
+    let quote = catalog(app).and_then(|c| {
+        let s = c.suppliers.all().iter().find(|s| s.name == OFF)?.id;
+        c.quotes.all().iter().find(|q| q.supplier == s).map(|q| q.id)
+    });
+    let quote = quote.expect("cotización");
+    set_supplier(app, false);
+    app.views.purchasing.comparison.included.insert(quote);
+    set_supplier(app, true);
+    set_supplier(app, false);
+    let forgotten = app.views.purchasing.comparison.included.is_empty();
+    check(c, "Q-29: si se desactiva otra vez, la inclusión de antes ya no vale", forgotten);
+    set_supplier(app, true);
 }
 
 fn small(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {

@@ -332,6 +332,7 @@ impl NeoApp {
     fn after_change(&mut self, effect: &Effect) {
         self.after_resources(effect);
         let Some(session) = self.session.as_ref() else { return };
+        self.views.purchasing.comparison.forget_active(&session.doc().catalog);
         let budget = &session.doc().budget;
         // Pestañas de desglose de elementos que ya no existen.
         if let Some(d) = self.dock.as_mut() {

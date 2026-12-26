@@ -7,7 +7,7 @@ use egui::{Align, Layout, RichText, Sense};
 use egui_extras::{Column, TableBuilder};
 use neodapus_app::quotes::{
     LineState, QuoteForm, QuoteStatus, copied_lines, exact_money, is_small_rate, line_change, outdated_lines,
-    quote_status, state_in, still_priced_by, tax_label,
+    quote_status, state_in, still_priced_by, supplier_inactive, tax_label,
 };
 use neodapus_app::{Command, ProjectDocument, ViewId};
 use neodapus_domain::{CostPart, Quantity, Quote, QuoteLine, TaxMode, norm_v1, same_unit};
@@ -321,7 +321,7 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
                     let until = q.valid_until.map_or("Sin vigencia".into(), |d| d.format("%d/%m/%Y").to_string());
                     let texts = [
                         q.date.format("%d/%m/%Y").to_string(),
-                        x.supplier.clone(),
+                        super::supplier_label(c, q.supplier),
                         q.folio.clone(),
                         code_of(doc, q.currency),
                         capital(&tax_label(q.default_tax_mode, q.default_tax_rate)),
@@ -399,7 +399,8 @@ fn lines_table(
     let lines = c.lines_of(q.id);
     marked.retain(|id| lines.iter().any(|l| l.id == *id));
     ui.horizontal_wrapped(|ui| {
-        ui.label(RichText::new(format!("Renglones de {}", c.quote_label(q))).strong());
+        let off = if supplier_inactive(c, q) { " · proveedor inactivo" } else { "" };
+        ui.label(RichText::new(format!("Renglones de {}{off}", c.quote_label(q))).strong());
         ui.label(RichText::new(count(lines.len(), "renglón", "renglones")).small().color(pal.text_muted));
         if !marked.is_empty() {
             let r = ui.small_button(format!("Quitar {}…", count(marked.len(), "marcado", "marcados")));

@@ -328,7 +328,8 @@ pub fn removal(app: &mut NeoApp, ctx: &egui::Context, id: u64) -> Option<Dialog>
             format!("Desactivar «{name}»"),
             format!(
                 "No se puede eliminar porque {why}. Se desactiva: no se podrá elegir en fichas ni cotizaciones \
-                 nuevas, y todo lo que ya lo usa queda igual."
+                 nuevas. Sus cotizaciones y el historial de precios quedan igual, pero en el comparativo solo cuentan \
+                 si usted las incluye."
             ),
             "Desactivar",
         ),
@@ -372,7 +373,7 @@ pub fn picker(
         let current = value.and_then(|id| catalog.suppliers.get(id));
         let shown = current.map_or(none.to_string(), |s| match s.active {
             true => s.name.clone(),
-            false => format!("{} (inactivo)", s.name),
+            false => super::supplier_label(catalog, s.id),
         });
         let r = egui::ComboBox::from_id_salt(("selector_proveedor", key)).selected_text(shown).width(230.0).show_ui(
             ui,

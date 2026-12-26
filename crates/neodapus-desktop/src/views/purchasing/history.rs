@@ -4,7 +4,7 @@
 
 use chrono::Local;
 use egui::RichText;
-use neodapus_app::quotes::exact_money;
+use neodapus_app::quotes::{compare_with, exact_money, supplier_inactive};
 use neodapus_app::{Command, ProjectDocument, ViewId};
 use neodapus_domain::{
     CapturedPrice, FormulaSource, Money, PriceChange, PriceRecord, PriceSnapshot, ResourceId, RoundingStrategy,
@@ -218,7 +218,9 @@ fn parameters(ui: &mut egui::Ui, doc: &ProjectDocument, x: &PriceRecord, pal: &P
             && let Some(q) = doc.catalog.quotes.get(l.quote)
         {
             let voided = if q.voided { " (anulada)" } else { "" };
-            row(ui, "cotizacion", "Salió de la cotización", format!("{}{voided}", doc.catalog.quote_label(q)));
+            // Es como está hoy el proveedor; el registro no guarda ni cambia eso.
+            let off = if supplier_inactive(&doc.catalog, q) { " · proveedor inactivo" } else { "" };
+            row(ui, "cotizacion", "Salió de la cotización", format!("{}{voided}{off}", doc.catalog.quote_label(q)));
         }
         let one = |code: &str, factor: rust_decimal::Decimal| {
             format!("1 {} = {} {code}", s.currency_project, factor.normalize())
@@ -340,7 +342,8 @@ pub fn quotes_tab(app: &mut NeoApp, ui: &mut egui::Ui) {
     let pal = app.palette;
     let Some(id) = title(ui, app) else { return };
     let Some(doc) = app.session.as_ref().map(|s| s.doc()) else { return };
-    let result = neodapus_app::quotes::compare(doc, &[id], today());
+    // Con las incluidas a mano, para decir lo mismo que el comparativo abierto.
+    let result = compare_with(doc, &[id], today(), &app.views.purchasing.comparison.included);
     let Some(row) = result.rows.first() else { return };
     if row.offers.is_empty() {
         let text = "Nadie lo ha cotizado. Capture una cotización en Insumos › Cotizaciones.";
@@ -349,7 +352,7 @@ pub fn quotes_tab(app: &mut NeoApp, ui: &mut egui::Ui) {
     }
     let mut pick = None;
     super::comparison::offers(ui, doc, row, None, &pal, "panel.cotizado", &mut pick);
-    if let Some((_, line)) = pick {
+    if let Some(line) = pick.map(|p| p.line) {
         app.queue.push(Action::Purchasing(Ask::ApplyLine(line)));
     }
 }

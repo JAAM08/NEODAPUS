@@ -78,6 +78,8 @@ pub enum Dialog {
         error: Option<String>,
     },
     Apply(apply::ApplyDialog),
+    /// Incluir en el comparativo una cotización de un proveedor inactivo.
+    Include(u64),
     History(Box<history::HistoryDialog>),
 }
 
@@ -145,12 +147,21 @@ pub fn dialogs(app: &mut NeoApp, ctx: &egui::Context) {
         Dialog::EndQuote { id, void, error } => quotes::end_dialog(app, ctx, id, void, error),
         Dialog::RemoveLines { quote, ids, error } => quotes::remove_lines_dialog(app, ctx, quote, ids, error),
         Dialog::Apply(d) => apply::dialog(app, ctx, d),
+        Dialog::Include(quote) => comparison::include_dialog(app, ctx, quote),
         Dialog::History(d) => history::dialog(app, ctx, d),
     };
     // Al aceptar una cotización nueva se abren sus renglones: eso no se pisa.
     if back.is_some() {
         app.views.purchasing.dialog = back;
     }
+}
+
+/// El nombre de un proveedor donde se ve una cotización suya, y si está inactivo.
+pub fn supplier_label(catalog: &neodapus_domain::Catalog, id: u64) -> String {
+    catalog.suppliers.get(id).map_or(String::new(), |s| match s.active {
+        true => s.name.clone(),
+        false => format!("{} (inactivo)", s.name),
+    })
 }
 
 /// Hace lo que se pidió.

@@ -225,3 +225,18 @@ fn prices_that_look_the_same_are_a_tie() {
         assert_eq!(o.precio(r), (None, Some(d("5"))));
     }
 }
+
+/// Q‑31: el motivo se lee como se escribió, con «IVA» en mayúsculas.
+#[test]
+fn the_reason_keeps_its_capitals() {
+    let mut o = Obra::nueva(false);
+    let r = o.recurso("A", "m", Some("10"), None);
+    let p = o.proveedor("P");
+    let mut l = renglon(r, "116", "m", "1", None);
+    l.tax_mode = neodapus_domain::TaxMode::Included;
+    l.tax_rate = None;
+    o.cotiza(p, f(5), NAT, vec![l]);
+    let t = compare(o.s.doc(), &[r], hoy());
+    let text = t.rows[0].offers[0].explained("Así".into());
+    assert!(text.starts_with("Así. No cuenta: ") && text.contains("IVA") && !text.contains("iva"), "{text}");
+}

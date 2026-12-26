@@ -686,9 +686,21 @@ pub struct Offer {
     pub superseded: bool,
     /// Cuenta, pero no se elige sola.
     pub doubt: Option<Doubt>,
+    /// Su proveedor está inactivo. Se ve, pero no cuenta si no se incluye (RN‑40c).
+    pub inactive: bool,
+    /// El usuario la incluyó en este comparativo. El proveedor sigue inactivo.
+    pub included: bool,
 }
 
 impl Offer {
+    /// «Cómo se calculó», y por qué no cuenta si no cuenta. El motivo se escribe tal cual (Q‑31).
+    pub fn explained(&self, how: String) -> String {
+        match self.why_not() {
+            Some(why) => format!("{how}. No cuenta: {why}"),
+            None => how,
+        }
+    }
+
     /// El precio en la moneda de la obra con las cifras que se enseñan. Dos que se ven
     /// iguales empatan, aunque el tipo de cambio escrito al revés los separe en la décima
     /// cifra (Q‑27). Solo sirve para comparar: lo que se aplica es el precio completo.
@@ -696,10 +708,25 @@ impl Offer {
         self.in_project.map(|v| v.round_dp(4))
     }
 
-    /// `true` si entra al precio más bajo: vigente, completa, mayor que cero y la última
-    /// de ese proveedor (RN‑38 a RN‑40).
+    /// `true` si entra al precio más bajo: vigente, completa, mayor que cero, la última de
+    /// ese proveedor (RN‑38 a RN‑40) y de un proveedor activo o incluida a mano (RN‑40c).
     pub fn counts(&self) -> bool {
-        self.is_live() && !self.superseded
+        self.is_live() && !self.superseded && !self.left_out()
+    }
+
+    /// Es de un proveedor inactivo y nadie la ha incluido en este comparativo.
+    pub fn left_out(&self) -> bool {
+        self.inactive && !self.included
+    }
+
+    /// Se puede elegir a mano: tiene un precio y no está fuera por su proveedor.
+    pub fn can_pick(&self) -> bool {
+        self.state.why_not().is_none() && !self.left_out()
+    }
+
+    /// Se puede incluir a mano.
+    pub fn can_include(&self) -> bool {
+        self.state.why_not().is_none() && self.left_out()
     }
 
     fn is_live(&self) -> bool {
@@ -719,6 +746,7 @@ impl Offer {
             (QuoteStatus::Future, _) => Some("su fecha todavía no llega"),
             (_, LineState::Ready(p)) if p.is_zero() => Some("precio en cero"),
             _ if self.in_project.is_none() => Some("no se puede convertir a la moneda de la obra"),
+            _ if self.left_out() => Some("proveedor inactivo, sin incluir"),
             _ if self.superseded => Some("hay una más reciente del mismo proveedor"),
             _ => None,
         }
@@ -776,12 +804,18 @@ impl Picks {
         }
     }
 
-    /// Suelta los renglones que ya no salen en el comparativo.
-    pub fn keep_offered(&mut self, table: &Comparison) {
+    /// Suelta los renglones que ya no salen en el comparativo y los de un proveedor que se
+    /// desactivó. Devuelve cuántos de estos: hay que decirlo.
+    pub fn keep_offered(&mut self, table: &Comparison) -> usize {
+        let mut left_out = 0;
         self.lines.retain(|id, line| {
-            table.rows.iter().any(|r| r.resource == *id && r.offers.iter().any(|o| o.line == *line))
+            let mut offers = table.rows.iter().filter(|r| r.resource == *id).flat_map(|r| &r.offers);
+            let Some(o) = offers.find(|o| o.line == *line) else { return false };
+            left_out += usize::from(o.left_out());
+            !o.left_out()
         });
         self.by_button.retain(|id| self.lines.contains_key(id));
+        left_out
     }
 
     /// «Elegir los más bajos» de los recursos que se ven. Suelta lo que el botón eligió
@@ -836,6 +870,7 @@ fn offers_for(
     wanted: &BTreeSet<ResourceId>,
     today: NaiveDate,
     outdated: &BTreeMap<u64, String>,
+    included: &BTreeSet<u64>,
 ) -> BTreeMap<ResourceId, Vec<Offer>> {
     let c = &doc.catalog;
     let mut by_resource: BTreeMap<ResourceId, Vec<Offer>> = BTreeMap::new();
@@ -857,16 +892,35 @@ fn offers_for(
             in_project,
             superseded: false,
             doubt: None,
+            inactive: supplier_inactive(c, q),
+            included: included.contains(&q.id),
         });
     }
     by_resource
 }
 
+/// `true` si el proveedor de esa cotización está inactivo hoy.
+pub fn supplier_inactive(catalog: &Catalog, q: &Quote) -> bool {
+    catalog.suppliers.get(q.supplier).is_some_and(|s| !s.active)
+}
+
 /// Compara lo que cotizó cada proveedor para esos recursos. Los que no tienen ninguna
-/// cotización salen sin ofertas. Las anuladas no salen.
+/// cotización salen sin ofertas. Las anuladas no salen. Las de un proveedor inactivo salen
+/// y no cuentan.
 pub fn compare(doc: &ProjectDocument, ids: &[ResourceId], today: NaiveDate) -> Comparison {
+    compare_with(doc, ids, today, &BTreeSet::new())
+}
+
+/// [`compare`], con las cotizaciones de proveedores inactivos que el usuario incluyó. No
+/// cambia nada en la obra: `included` es del comparativo y no se guarda (RN‑40c).
+pub fn compare_with(
+    doc: &ProjectDocument,
+    ids: &[ResourceId],
+    today: NaiveDate,
+    included: &BTreeSet<u64>,
+) -> Comparison {
     let c = &doc.catalog;
-    let mut by_resource = offers_for(doc, &ids.iter().copied().collect(), today, &outdated_lines(c));
+    let mut by_resource = offers_for(doc, &ids.iter().copied().collect(), today, &outdated_lines(c), included);
     let mut suppliers = BTreeSet::new();
     let rows = ids
         .iter()
@@ -1018,7 +1072,7 @@ pub fn preview_apply(doc: &ProjectDocument, picks: &[(u64, Option<OtherPart>)], 
         *times.entry(l.resource).or_default() += 1;
     }
     let outdated = outdated_lines(c);
-    let offers = offers_for(doc, &times.keys().copied().collect(), today, &outdated);
+    let offers = offers_for(doc, &times.keys().copied().collect(), today, &outdated, &BTreeSet::new());
     picks
         .iter()
         .filter_map(|(id, choice)| {
@@ -1091,6 +1145,10 @@ fn apply_row(
     };
     if row.problem.is_some() {
         return row;
+    }
+    // Desde donde se aplique: el proveedor sigue inactivo aunque se haya incluido (RN‑40c).
+    if let Some(s) = c.suppliers.get(q.supplier).filter(|s| !s.active) {
+        row.warnings.push(format!("el proveedor «{}» está inactivo", s.name));
     }
     match status {
         QuoteStatus::Expired => {
