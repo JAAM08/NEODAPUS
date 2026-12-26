@@ -10,14 +10,16 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use egui::{Align, Key, Layout, RichText, Sense};
 use egui_extras::{Column, TableBuilder};
-use neodapus_app::compare::{self, Answers, Choice, Datum, Found, Row};
+use neodapus_app::compare::{self, Answers, Choice, Datum, Difference, Found, Row};
 use neodapus_app::send::{self, Item, Sent};
 use neodapus_app::sources::{ALL_DATED, Book};
 use neodapus_app::transfer::{Lost, MissingPart, Outcome, Pick, PreviewRow, Source, SourceName};
-use neodapus_domain::{ResourceId, takes_supplier};
+use neodapus_domain::{CurrencySet, ResourceId, takes_supplier};
 
 use super::resource::{capitalized, modal};
-use super::resource_copy::{Asking, answer_all, consent, missing_part, supplier_choice};
+use super::resource_copy::{
+    Asking, Waiting, answer_all, consent, detail_area, lost_text, missing_part, supplier_choice,
+};
 use crate::app::NeoApp;
 use crate::script::mark;
 
@@ -52,7 +54,8 @@ pub struct CompareDraft {
     picks: Vec<Pick>,
     pub choice: Choice,
     pub answers: Answers,
-    pub accepted: BTreeSet<ResourceId>,
+    /// Lo que ya se aceptó: cada fórmula por separado. `None` es el recurso nuevo completo.
+    pub accepted: BTreeSet<(ResourceId, Option<Datum>)>,
     /// Lugar en `items` del que se ve con detalle.
     pub active: usize,
     /// Esconder los que no tienen diferencias.
@@ -150,13 +153,13 @@ impl CompareDraft {
     }
 
     /// Los que llevan una fórmula con importe fijo a otra moneda.
-    fn needs_consent(&self) -> BTreeSet<ResourceId> {
-        let needs = |s: &&Sent| match &s.item {
-            Item::New(r) => r.needs_consent(),
-            Item::There(r) => compare::needs_consent(std::slice::from_ref(r), &self.choice),
-            Item::Repeated { .. } => false,
+    fn needs_consent(&self) -> BTreeSet<(ResourceId, Option<Datum>)> {
+        let needs = |s: &Sent| match &s.item {
+            Item::New(r) => r.needs_consent().then_some((s.id, None)).into_iter().collect(),
+            Item::There(r) => compare::consents(r, &self.choice).map(|d| (s.id, Some(d))).collect::<Vec<_>>(),
+            Item::Repeated { .. } => Vec::new(),
         };
-        self.items.iter().filter(needs).map(|s| s.id).collect()
+        self.items.iter().flat_map(needs).collect()
     }
 
     fn unanswered(&self) -> Vec<ResourceId> {
@@ -355,13 +358,14 @@ pub fn show(app: &mut NeoApp, ctx: &egui::Context) {
     let esc = modal(ctx, "comparar_con_biblioteca", &title, 1000.0_f32.min(screen.x - 40.0), |ui| {
         ui.add_enabled_ui(!busy, |ui| {
             top(ui, app, &mut d, &mut asked);
-            let height = (screen.y - 440.0).clamp(80.0, 230.0);
+            let waiting = waiting(app, &d);
+            // La pregunta para todos ocupa dos renglones.
+            let less = if waiting.is_empty() { 0.0 } else { 24.0 };
+            let height = (screen.y - 440.0 - less).clamp(80.0, 230.0);
             table(ui, app, &mut d, height, &mut asked);
             ui.separator();
             let height = (screen.y - 400.0).clamp(150.0, 230.0);
-            egui::ScrollArea::vertical().id_salt("comparar_detalle").max_height(height).show(ui, |ui| {
-                ui.set_min_height(height.min(170.0));
-                ui.set_min_width(ui.available_width());
+            detail_area(ui, "comparar_detalle", height, height.min(170.0), |ui| {
                 detail(ui, app, &d, &project, &mut asked);
             });
             ui.separator();
@@ -372,11 +376,11 @@ pub fn show(app: &mut NeoApp, ctx: &egui::Context) {
                 Item::There(r) => r.code.clone(),
                 Item::Repeated { code, .. } => code.clone(),
             };
-            let codes: Vec<String> = d.items.iter().filter(|s| fixed.contains(&s.id)).map(code).collect();
+            let codes: Vec<String> =
+                d.items.iter().filter(|s| fixed.iter().any(|(id, _)| *id == s.id)).map(code).collect();
             let codes: Vec<&str> = codes.iter().map(String::as_str).collect();
             consent(ui, "comparar.acepto", &fixed, &mut d.accepted, &codes, to);
-            let waiting = d.unanswered().len();
-            if let Some(m) = answer_all(ui, &pal, "comparar", waiting) {
+            if let Some(m) = answer_all(ui, &pal, "comparar", &waiting) {
                 asked = Some(Asked::AnswerAll(m));
             }
             if let Some(n) = &d.note {
@@ -388,7 +392,7 @@ pub fn show(app: &mut NeoApp, ctx: &egui::Context) {
                 mark(ui.ctx(), "comparar.resumen", r.rect);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let (change, new) = d.counts();
-                    let ready = change + new > 0 && waiting == 0 && fixed.is_subset(&d.accepted);
+                    let ready = change + new > 0 && waiting.is_empty() && fixed.is_subset(&d.accepted);
                     let label = match (d.way, change + new) {
                         (Way::Update, 0) => "Actualizar la obra".to_string(),
                         (Way::Update, n) => format!("Actualizar {n} de la obra"),
@@ -486,9 +490,9 @@ fn finish(app: &mut NeoApp, ctx: &egui::Context, d: &mut CompareDraft) -> bool {
             return true;
         }
         let (tell, listen) = channel();
-        let (store, path, ctx) = (app.libraries, d.library.path.clone(), ctx.clone());
+        let (store, path, uid, ctx) = (app.libraries, d.library.path.clone(), d.library.uid.clone(), ctx.clone());
         std::thread::spawn(move || {
-            let _ = tell.send(send::write(&store, &path, commands).map_err(|e| e.to_string()));
+            let _ = tell.send(send::write(&store, &path, &uid, commands).map_err(|e| e.to_string()));
             ctx.request_repaint();
         });
         d.writing = Some(listen);
@@ -628,6 +632,19 @@ fn unregistered(app: &NeoApp, d: &CompareDraft) -> Vec<String> {
     out.into_iter().map(|(_, n)| n).collect()
 }
 
+/// Los importes por los que falta preguntar, con la clave de su recurso.
+fn waiting(app: &NeoApp, d: &CompareDraft) -> Vec<Waiting> {
+    let missing = compare::unanswered(d.rows(), &d.choice, &d.answers);
+    let one = |r: &Row| Some(Waiting::new(app, receiving(app, d)?, &r.code, r.lost()?));
+    missing.into_iter().filter_map(one).collect()
+}
+
+/// Las monedas del archivo que recibe.
+fn receiving<'a>(app: &'a NeoApp, d: &'a CompareDraft) -> Option<&'a CurrencySet> {
+    let doc = if d.way == Way::Update { app.session.as_ref()?.doc() } else { &d.book.as_ref()?.file.doc };
+    Some(&doc.catalog.currencies)
+}
+
 /// Qué pasa con un recurso, en pocas palabras.
 fn what_happens(item: &Item) -> String {
     match item {
@@ -641,8 +658,13 @@ fn what_happens(item: &Item) -> String {
             Found::OtherKind(k) => format!("En la biblioteca es {}", k.label().to_lowercase()),
             Found::Differences(d) if d.is_empty() => "Sin diferencias".into(),
             Found::Differences(d) => {
-                let names: Vec<&str> = d.iter().map(|d| d.datum.label()).collect();
-                format!("Cambia: {}", names.join(", "))
+                let names = |blocked: bool, what: &str| {
+                    let some = d.iter().filter(|d| d.blocked.is_some() == blocked).map(|d| d.datum.label());
+                    let some = some.collect::<Vec<_>>().join(", ");
+                    (!some.is_empty()).then(|| format!("{what}: {some}"))
+                };
+                let both = [names(false, "Cambia"), names(true, "Distinto y no se puede pasar")];
+                both.into_iter().flatten().collect::<Vec<_>>().join(". ")
             }
         },
     }
@@ -699,6 +721,12 @@ fn table(ui: &mut egui::Ui, app: &NeoApp, d: &mut CompareDraft, height: f32, ask
                         Item::There(r) => (&r.code, &r.description, r.kind.label()),
                         Item::Repeated { code, description, .. } => (code, description, ""),
                     };
+                    let asks = match &s.item {
+                        Item::There(r) if priced(d, r) && !d.answers.contains_key(&r.target) => {
+                            r.lost().zip(receiving(app, d)).map(|(l, set)| lost_text(l, set, app))
+                        }
+                        _ => None,
+                    };
                     let (can, on) = match &s.item {
                         Item::New(r) => (!matches!(r.outcome, Outcome::Refused(_)), r.acts()),
                         Item::There(r) => {
@@ -729,7 +757,13 @@ fn table(ui: &mut egui::Ui, app: &NeoApp, d: &mut CompareDraft, height: f32, ask
                     cell(&mut line, &mut |ui| text(ui, description));
                     cell(&mut line, &mut |ui| text(ui, kind));
                     let what = what_happens(&s.item);
-                    cell(&mut line, &mut |ui| text(ui, &what));
+                    cell(&mut line, &mut |ui| match &asks {
+                        Some(amount) => {
+                            let t = format!("Falta elegir sobre {amount}. {what}");
+                            ui.add(egui::Label::new(RichText::new(t).color(pal.warn)).truncate());
+                        }
+                        None => text(ui, &what),
+                    });
                     let r = line.response();
                     mark(&r.ctx, format!("comparar.renglon.{code}"), r.rect);
                     if clicked || r.clicked() {
@@ -760,12 +794,10 @@ fn detail(ui: &mut egui::Ui, app: &NeoApp, d: &CompareDraft, project: &str, aske
             if r.source.is_none() {
                 ui.label("Se borró de la biblioteca o su archivo es otro. El de la obra se queda como está.");
             }
-            differences(ui, d, i, r, project, asked);
-            for n in &r.notices {
-                ui.label(RichText::new(format!("• {}", capitalized(n))).color(pal.warn));
-            }
-            let chosen = d.choice.get(&r.target);
-            if let Some(lost) = r.lost().filter(|_| chosen.is_some_and(|c| c.contains(&Datum::Price))) {
+            // El precio va primero y su pregunta, justo debajo.
+            let (price, rest) = r.differences().split_at(r.differences().partition_point(|x| x.datum == Datum::Price));
+            differences(ui, d, i, r, project, price, asked);
+            if let Some(lost) = r.lost().filter(|_| priced(d, r)) {
                 let who = match d.way {
                     Way::Update => ("la obra", "la biblioteca"),
                     Way::Send => ("la biblioteca", "la obra"),
@@ -773,6 +805,10 @@ fn detail(ui: &mut egui::Ui, app: &NeoApp, d: &CompareDraft, project: &str, aske
                 if let Some(m) = asking(ui, app, d, r, lost, who) {
                     *asked = Some(Asked::Answer(i, m));
                 }
+            }
+            differences(ui, d, i, r, project, rest, asked);
+            for n in &r.notices {
+                ui.label(RichText::new(format!("• {}", capitalized(n))).color(pal.warn));
             }
             for why in d.conflicts(app, r) {
                 let text = format!("Con lo marcado no se puede: {why}");
@@ -799,12 +835,27 @@ fn asking(
     missing_part(ui, app, "comparar", &Asking { lost, own, new, set: &to.catalog.currencies, who, answer })
 }
 
-fn differences(ui: &mut egui::Ui, d: &CompareDraft, i: usize, r: &Row, project: &str, asked: &mut Option<Asked>) {
-    if r.differences().is_empty() {
-        return;
-    }
+/// `true` si se eligió pasar su precio.
+fn priced(d: &CompareDraft, r: &Row) -> bool {
+    d.choice.get(&r.target).is_some_and(|c| c.contains(&Datum::Price))
+}
+
+fn differences(
+    ui: &mut egui::Ui,
+    d: &CompareDraft,
+    i: usize,
+    r: &Row,
+    project: &str,
+    some: &[Difference],
+    asked: &mut Option<Asked>,
+) {
+    let Some(first) = some.first() else { return };
+    let titles = r.differences().first() == Some(first);
     let chosen = d.choice.get(&r.target);
-    let width = ((ui.available_width() - 190.0) / 3.0).clamp(150.0, 260.0);
+    // Las cuatro columnas miden lo mismo en las dos partes de la lista.
+    let name = 150.0;
+    let width = ((ui.available_width() - name - 40.0) / 3.0).clamp(150.0, 260.0);
+    let notes_width = (ui.available_width() - name - 2.0 * width - 40.0).max(120.0);
     let cell = |ui: &mut egui::Ui, text: &str, strong: bool, whole: bool| {
         ui.scope(|ui| {
             ui.set_width(width);
@@ -815,15 +866,23 @@ fn differences(ui: &mut egui::Ui, d: &CompareDraft, i: usize, r: &Row, project: 
         });
     };
     let muted = ui.visuals().weak_text_color();
-    egui::Grid::new(("comparar_datos", r.target)).num_columns(4).spacing([12.0, 4.0]).striped(true).show(ui, |ui| {
-        ui.label("");
-        cell(ui, &format!("En la obra «{project}»"), true, false);
-        cell(ui, &format!("En la biblioteca «{}»", d.library.name), true, false);
-        ui.label("");
-        ui.end_row();
-        for x in r.differences() {
+    let id = ("comparar_datos", r.target, titles);
+    egui::Grid::new(id).num_columns(4).spacing([12.0, 4.0]).striped(true).show(ui, |ui| {
+        if titles {
+            ui.label("");
+            cell(ui, &format!("En la obra «{project}»"), true, false);
+            cell(ui, &format!("En la biblioteca «{}»", d.library.name), true, false);
+            ui.label("");
+            ui.end_row();
+        }
+        for x in some {
             let mut on = chosen.is_some_and(|c| c.contains(&x.datum));
-            let c = ui.add_enabled(x.blocked.is_none(), egui::Checkbox::new(&mut on, x.datum.label()));
+            let c = ui
+                .scope(|ui| {
+                    ui.set_width(name);
+                    ui.add_enabled(x.blocked.is_none(), egui::Checkbox::new(&mut on, x.datum.label()))
+                })
+                .inner;
             mark(ui.ctx(), format!("comparar.dato.{}", x.datum.label()), c.rect);
             if c.changed() {
                 *asked = Some(Asked::Datum(i, x.datum, on));
@@ -835,7 +894,11 @@ fn differences(ui: &mut egui::Ui, d: &CompareDraft, i: usize, r: &Row, project: 
             cell(ui, library, false, whole);
             let mut notes: Vec<String> = x.blocked.iter().map(|b| format!("No se puede: {b}")).collect();
             notes.extend(x.notices.iter().map(|n| capitalized(&n.to_string())));
-            ui.add(egui::Label::new(RichText::new(notes.join(". ")).small().color(muted)).wrap());
+            // Con su ancho fijo: si no, el renglón crece hasta llenar el detalle.
+            ui.scope(|ui| {
+                ui.set_width(notes_width);
+                ui.add(egui::Label::new(RichText::new(notes.join(". ")).small().color(muted)).wrap());
+            });
             ui.end_row();
         }
     });

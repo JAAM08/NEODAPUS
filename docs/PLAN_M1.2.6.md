@@ -63,6 +63,8 @@ Es de Antonio, del 26/12/2026 (bitácora D‑154), [P] aprobado: es una decisió
 5. El bloqueo es de ese recurso. Los demás se actualizan normalmente.
 6. No se cambia la descripción, la unidad ni otro dato para resolverlo.
 
+Si en la comparación se marcan juntas la unidad y el precio, pasa solo la unidad. Al comparar otra vez, las unidades ya coinciden y el precio se puede marcar.
+
 Vale igual al copiar, al comparar con la biblioteca y al enviarle. Dos unidades son la misma con el criterio que ya usan las cotizaciones: no cuentan mayúsculas, acentos ni espacios («PZA» y «pza»). «m2» y «m²» son distintas [R].
 
 ### Decisión 14: aclaración al filtrar por costo

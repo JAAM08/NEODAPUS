@@ -287,6 +287,12 @@ fn differences(
     for datum in Datum::ALL {
         let same = match datum {
             Datum::Family => same_family(here, x, source.catalog, r),
+            // El mismo número en otra moneda no es el mismo precio.
+            Datum::Price => {
+                x.price == r.price
+                    && (r.price.is_none()
+                        || currency_refusal(source.name, theirs.codes.as_ref(), &codes, r.price.as_ref()).is_none())
+            }
             d => d.same(x, r),
         };
         if same {
@@ -485,14 +491,17 @@ pub fn conflicts(
     out
 }
 
+/// Los datos elegidos de un recurso que llevan un importe fijo a otra moneda: cada fórmula
+/// se acepta por separado.
+pub fn consents<'a>(row: &'a Row, choice: &'a Choice) -> impl Iterator<Item = Datum> + 'a {
+    let data = choice.get(&row.target);
+    let chosen = row.differences().iter().filter(move |d| data.is_some_and(|c| c.contains(&d.datum)));
+    chosen.filter(|d| d.notices.iter().any(Notice::needs_consent)).map(|d| d.datum)
+}
+
 /// `true` si lo elegido lleva una fórmula con importe fijo a otra moneda.
 pub fn needs_consent(rows: &[Row], choice: &Choice) -> bool {
-    rows.iter().any(|row| {
-        choice.get(&row.target).is_some_and(|data| {
-            let chosen = row.differences().iter().filter(|d| data.contains(&d.datum));
-            chosen.flat_map(|d| &d.notices).any(Notice::needs_consent)
-        })
-    })
+    rows.iter().any(|row| consents(row, choice).next().is_some())
 }
 
 /// Los renglones en los que falta contestar qué pasa con la parte que el otro no trae.

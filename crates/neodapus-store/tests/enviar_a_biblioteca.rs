@@ -76,7 +76,7 @@ fn send_all(s: &Session, o: &Origin, picks: &[Pick], data: &[Datum]) -> Result<O
     let choice: Choice = rows.map(|r| (r.target, data.iter().copied().collect())).collect();
     let commands = send::commands(&doc, &src, &sent, &choice, &Answers::new(), true, now());
     assert!(!commands.is_empty(), "hay algo que enviar");
-    send::write(&SqliteLibraryStore, &o.path, commands).map_err(|e| e.to_string())?;
+    send::write(&SqliteLibraryStore, &o.path, uid(o), commands).map_err(|e| e.to_string())?;
     Ok(open_library(&o.path))
 }
 
@@ -190,7 +190,7 @@ fn a_library_that_changed_is_not_written() {
     other.execute(Command::SetResource { resource: Box::new(r), at: now(), origin: PriceChange::Captured }).unwrap();
     other.save_library(&SqliteLibraryStore).unwrap();
     let before = std::fs::read(&o.path).unwrap();
-    let e = send::write(&SqliteLibraryStore, &o.path, commands).unwrap_err().to_string();
+    let e = send::write(&SqliteLibraryStore, &o.path, uid(&o), commands).unwrap_err().to_string();
     assert!(e.contains("cambió mientras"), "{e}");
     assert_eq!(std::fs::read(&o.path).unwrap(), before, "el archivo queda igual");
 }
@@ -209,6 +209,7 @@ fn a_library_that_cannot_be_written_stays_the_same() {
         send::write(
             &SqliteLibraryStore,
             p,
+            uid(&o),
             send::commands(&doc, &src, &sent, &Choice::new(), &Answers::new(), false, now()),
         )
     };
@@ -246,7 +247,7 @@ fn currency_rules_hold_when_sending() {
     assert!(new(2).needs_consent());
     let run = |accepted| {
         let c = send::commands(&doc, &src, &sent, &Choice::new(), &Answers::new(), accepted, now());
-        send::write(&SqliteLibraryStore, &o.path, c)
+        send::write(&SqliteLibraryStore, &o.path, uid(&o), c)
     };
     assert!(run(false).unwrap_err().to_string().contains("importe fijo"));
     assert_eq!(open_library(&o.path).catalog.resources.all().len(), 0);
@@ -273,7 +274,12 @@ fn a_part_the_project_lacks_is_asked_for() {
         assert_eq!(row.lost().unwrap().code, "USD");
         let choice: Choice = [(row.target, [Datum::Price].into())].into();
         let go = |answers: &Answers| {
-            send::write(&SqliteLibraryStore, &o.path, send::commands(&doc, &src, &sent, &choice, answers, true, now()))
+            send::write(
+                &SqliteLibraryStore,
+                &o.path,
+                uid(&o),
+                send::commands(&doc, &src, &sent, &choice, answers, true, now()),
+            )
         };
         let before = std::fs::read(&o.path).unwrap();
         assert!(go(&Answers::new()).unwrap_err().to_string().contains("falta elegir"));
@@ -378,7 +384,7 @@ fn random_sends_match_the_second_calculation() {
         let mut last = before;
         for c in commands {
             let is_update = matches!(c, Command::UpdateResources(_));
-            send::write(&SqliteLibraryStore, &o.path, vec![c]).unwrap_or_else(|e| panic!("{what}: {e}"));
+            send::write(&SqliteLibraryStore, &o.path, uid(&o), vec![c]).unwrap_or_else(|e| panic!("{what}: {e}"));
             let now = Dump::read(&o.path);
             if is_update {
                 verify_update(&src_dump, &last, &now, &asked, &from, &what);

@@ -11,7 +11,7 @@ use super::search::{M, day, doc, found_codes, library, press, project, put, reso
 use super::*;
 use crate::dialogs::resource_compare::{CompareDraft, Way};
 
-pub(super) const STEPS: [(&str, Setup, Setup); 18] = [
+pub(super) const STEPS: [(&str, Setup, Setup); 20] = [
     ("u249_otra_biblioteca_en_su_lugar", replaced, replaced_check),
     ("u250_f5_con_otra_biblioteca_en_su_lugar", replaced_search, replaced_search_check),
     ("u251_segunda_formula_con_importe_fijo", second_fixed, second_fixed_check),
@@ -30,6 +30,8 @@ pub(super) const STEPS: [(&str, Setup, Setup); 18] = [
     ("u264_sin_bibliotecas", none, none_check),
     ("u265_comparacion_a_960x600", small, small_check),
     ("u266_con_otra_unidad_no_pasa_el_precio", other_unit, other_unit_check),
+    ("u267_la_pregunta_se_ve_a_960x600", twelve, twelve_check),
+    ("u268_cada_formula_se_acepta_aparte", each_formula, each_formula_check),
 ];
 
 fn draft(app: &NeoApp) -> Option<&CompareDraft> {
@@ -599,4 +601,98 @@ fn other_unit_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
         "Y el recurso de la obra conserva sus pesos y sus dólares",
         own.is_some_and(|r| r.unit == "m" && r.price == price(dec!(100), Some(dec!(5)), 1)),
     );
+}
+
+/// Doce motores en pesos y dólares. Su biblioteca, en dólares, ya no trae los dólares y cambió
+/// sus fórmulas por otras con importe fijo.
+fn twelve(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    use neodapus_app::transfer::{Pick, command};
+    use neodapus_domain::Currency;
+    app.dialogs.compare = None;
+    ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(960.0, 600.0)));
+    let path = paths().0.join("Motores.neodapuslib");
+    std::fs::remove_file(&path).ok();
+    let currencies = neodapus_domain::CurrencySet {
+        project: Currency::described("USD", dec!(1)),
+        national: Currency::described("MXN", dec!(20)),
+        foreign: Some(Currency::described("USD", dec!(1))),
+    };
+    let info = neodapus_domain::LibraryInfo { name: "Motores del Bajío 2026".into(), ..Default::default() };
+    let catalog = neodapus_domain::Catalog { currencies, ..Default::default() };
+    let empty = neodapus_app::LibraryDocument { info, catalog };
+    let mut s = Session::create_library(&app.libraries, &path, &empty).expect("biblioteca de motores");
+    let codes: Vec<String> = (0..12).map(|i| format!("MOTOR-{i:02}")).collect();
+    for code in &codes {
+        let mut r = resource(code, "Motor trifásico jaula de ardilla de 7.5 HP, 220/440 V", dec!(1), day(2026, 6, 1));
+        r.price = price(dec!(123456.78), Some(dec!(98765.43)), 1);
+        put(&mut s, r);
+    }
+    s.save_library(&app.libraries).expect("guardada");
+    let book = neodapus_app::sources::Book::read(&neodapus_store::SqliteSourceStore, &path).expect("leída");
+    let picks: Vec<Pick> = book.file.doc.catalog.resources.all().iter().map(|r| Pick::new(0, r.id)).collect();
+    let all = doc(app).and_then(|d| command(&d, true, &[book.source()], &picks, true, chrono::Utc::now()));
+    app.execute(all.expect("doce motores"));
+    for code in &codes {
+        change(&mut s, code, |r| {
+            r.price = price(dec!(120000), None, 9);
+            (r.formula_national, r.formula_foreign) = ("max(costo, 60)".into(), "costo + 5".into());
+        });
+    }
+    s.save_library(&app.libraries).expect("guardada otra vez");
+    app.register_library(&path);
+    let uid = s.library_uid().map(str::to_string);
+    app.prefs.libraries.set_active(uid.as_deref());
+    app.dispatch(ctx, Action::CompareWithLibrary { selected: false });
+    settle(app);
+    idle(app, 15);
+    click(app, "comparar.precios");
+    idle(app, 5);
+}
+
+/// Se dibujó completo dentro del detalle, sin tener que bajar.
+fn in_detail(ctx: &egui::Context, keys: &[&str]) -> bool {
+    let Some(area) = crate::script::last_rect(ctx, "comparar_detalle") else { return false };
+    keys.iter()
+        .all(|k| crate::script::last_rect(ctx, k).is_some_and(|r| area.top() <= r.top() && r.bottom() <= area.bottom()))
+}
+
+fn twelve_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    let answers = ["comparar.dato.Precio", "comparar.pregunta", "comparar.parte.conserva", "comparar.parte.cero"];
+    check(
+        c,
+        "A 960 × 600 la pregunta por los dólares y sus dos respuestas se ven junto al precio, sin bajar",
+        in_detail(ctx, &answers) && draft(app).is_some_and(|d| d.counts() == (12, 0) && d.answers.is_empty()),
+    );
+    check(
+        c,
+        "Se ven también los importes que faltan, cómo contestarlos juntos y los botones",
+        fits(ctx, &["comparar.falta", "comparar.todos.conserva", "comparar.todos.cero", "comparar.aceptar"]),
+    );
+}
+
+fn each_formula(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    low_screen(ctx);
+    idle(app, 15);
+    click(app, "comparar.nada");
+    click(app, "comparar.dato.Fórmula nacional");
+    idle(app, 3);
+    click(app, "comparar.acepto");
+    idle(app, 3);
+    note_midway(app, |app| draft(app).is_some_and(|d| d.accepted.len() == 1));
+    click(app, "comparar.dato.Fórmula extranjera");
+    idle(app, 3);
+    click(app, "comparar.aceptar");
+    settle(app);
+}
+
+fn each_formula_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    check(c, "Aceptar la fórmula nacional vale solo para ella", midway());
+    let same = (0..12).all(|i| find(app, M, &format!("MOTOR-{i:02}")).is_some_and(|r| r.formula_foreign.is_empty()));
+    check(
+        c,
+        "Marcar después la extranjera vuelve a pedirlo, y mientras tanto no cambia nada",
+        same && draft(app).is_some(),
+    );
+    app.dialogs.compare = None;
+    app.dispatch(ctx, Action::Save);
 }

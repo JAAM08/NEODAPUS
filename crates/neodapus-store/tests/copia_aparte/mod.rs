@@ -457,6 +457,12 @@ pub fn differences(source: &Dump, target: &Dump, r: &Row, x: &Row) -> BTreeSet<S
     let same = |c: &[&str]| c.iter().all(|c| col(r, c) == col(x, c));
     let columns = PARTS.iter().filter(|(_, c)| !same(c)).map(|(n, _)| *n);
     let mut out: BTreeSet<String> = columns.map(str::to_string).collect();
+    // El mismo número en otra moneda es otro precio.
+    let other = |c: &str, role| col(r, c).is_some() && source.code(role) != target.code(role);
+    let priced = col(r, "cost_date").is_some();
+    if priced && source.code("nacional") != target.code("nacional") || other("cost_foreign", "extranjera") {
+        out.insert("Precio".into());
+    }
     if source.family(r) != target.family(x) {
         out.insert("Familia".into());
     }

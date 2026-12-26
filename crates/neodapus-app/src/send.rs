@@ -101,9 +101,12 @@ pub fn commands(
 }
 
 /// Aplica los comandos al archivo de la biblioteca y lo guarda una sola vez. Si algo falla,
-/// o alguien la guardó mientras tanto, el archivo queda como estaba.
-pub fn write(store: &dyn LibraryStore, path: &Path, commands: Vec<Command>) -> Result<(), AppError> {
+/// si alguien la guardó mientras tanto o si en su lugar hay otra, el archivo queda como estaba.
+pub fn write(store: &dyn LibraryStore, path: &Path, file_uid: &str, commands: Vec<Command>) -> Result<(), AppError> {
     let mut s = Session::open_library(store, path)?;
+    if s.library_uid() != Some(file_uid) {
+        return Err(AppError::Invalid("en su lugar hay otra biblioteca".into()));
+    }
     for c in commands {
         s.execute(c)?;
     }
