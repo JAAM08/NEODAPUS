@@ -1,7 +1,9 @@
 # Entrega M1.2.5 · Historial de precios, proveedores y cotizaciones
 
-> **Estado: EN REVISIÓN.** Está construida y probada en Linux; falta la prueba de Antonio, y solo él la cierra. Diseño:
-> `DISEÑO_M1.2.md`, revisión 2.19, §10. Plan aprobado el 25/12/2026 (bitácora D-137). Decisiones: D-137 a D-148.
+> **Estado: APROBADA Y CERRADA por Antonio el 25/12/2026, hora de México** (bitácora D-149). Código aprobado: `1dc018e`,
+> probado completo en Linux y en Windows (corrida 51875206932, 5 de 5). El cierre está en `CIERRE_M1.2.5.md`. **Quedan
+> pendientes sus diez pasos a mano en Windows;** lo que salga se corrige. Diseño:
+> `DISEÑO_M1.2.md`, revisión 2.19, §10. Plan aprobado el 25/12/2026 (bitácora D-137). Decisiones: D-137 a D-149.
 > Auditoría final, con las correcciones posteriores a `bfc5318`: `AUDITORIA_M1.2.5.md`.
 >
 > Las páginas son las impresas del manual de OPUS. [D] lo dice el manual, [R] se deduce de él y [P] es
@@ -91,7 +93,8 @@ ratón y teclado.
 
 La corrida completa en Linux y Windows se hace en GitHub sobre el commit que se sube. La primera mitad, `e229db1`, pasó
 5 de 5 trabajos: 621 pruebas en cada sistema, prueba de uso 419 de 419 y recorrido 87 de 87, también con el `.exe`
-([corrida 51753757655](https://github.com/JAAM08/NEODAPUS/actions/runs/51753757655)).
+([corrida 51753757655](https://github.com/JAAM08/NEODAPUS/actions/runs/51753757655)). Las del código aprobado están en
+`CIERRE_M1.2.5.md`, §2.
 
 ### Revisión aparte
 
@@ -101,15 +104,15 @@ Q-19 y Q-20. En la segunda mitad encontró tres: Q-21, Q-22 y Q-23. Los de la pr
 mitad y Q-22 están corregidos, cada uno con su prueba (D-140 y D-143 a D-146). Q-07 y Q-08 cambiaban una regla
 aprobada y los decidió Antonio.
 
-## 6. Lo que queda pendiente
+## 6. Lo que queda pendiente después del cierre
 
 | Quién | Qué |
 |---|---|
-| Antonio | Probar la entrega en Windows y cerrarla |
+| Antonio | Los diez pasos a mano en Windows. Ninguno está hecho |
 | Antonio | La prueba de M1.2.4 con Excel abierto en Windows |
-| Antonio | Q-23: elegir una de las tres alternativas de la auditoría. Se recomienda dejarlo como está |
 
 Q-21 y Q-24 a Q-28 y Q-30 a Q-32 quedaron corregidas en la auditoría final, y Q-29 se construyó como la decidió Antonio.
+Q-23 se queda como está (D-149). Las limitaciones vigentes están en `CIERRE_M1.2.5.md`, §6.
 El tipo de cambio se queda manual, como en OPUS (D-148).
 
 Queda fuera, como dice el plan: agregar o abrir documentos adjuntos (M1.2.8), la biblioteca y F5 (M1.2.6), actualizar

@@ -9,7 +9,7 @@ cuando M1 se cierre.
 |-------|--------|--------|
 | M1.0 | Aplicación base | Aprobada (19/12/2026) |
 | M1.1 | Obra y hoja de presupuesto | **APROBADA Y CERRADA** (21/12/2026) |
-| M1.2 | Catálogos de recursos | En curso: M1.2.1 y M1.2.2 cerradas (23/12/2026); M1.2.3 cerrada (24/12/2026); M1.2.4 cerrada (25/12/2026) |
+| M1.2 | Catálogos de recursos | En curso: M1.2.1 y M1.2.2 cerradas (23/12/2026); M1.2.3 cerrada (24/12/2026); M1.2.4 y M1.2.5 cerradas (25/12/2026) |
 | M1.3 | Matrices y análisis de precios unitarios | — |
 | M1.4 | Mano de obra: salario real y cuadrillas | — |
 | M1.5 | Maquinaria: costo horario | — |
@@ -83,8 +83,8 @@ orden, cada una con la revisión de Antonio antes de la siguiente:
 | M1.2.2 Tres monedas y fórmulas de costo | **APROBADA Y CERRADA** (23/12/2026), `89bf675` (`ENTREGA_M1.2.2.md`) |
 | M1.2.3 Ficha, alta, edición, estados y eliminación segura | **APROBADA Y CERRADA** (24/12/2026), `1f034e7` (`ENTREGA_M1.2.3.md`, `CIERRE_M1.2.3.md`) |
 | M1.2.4 Familias, vista Todos, buscador, filtros y pegado | **APROBADA Y CERRADA** (25/12/2026), `30bddce` (`ENTREGA_M1.2.4.md`, `CIERRE_M1.2.4.md`). Queda pendiente la prueba con Excel abierto en Windows |
-| M1.2.5 Historial de precios, proveedores y cotizaciones | **En construcción** desde el 25/12/2026, con su plan aprobado (D-137). Todo su alcance está construido (`ENTREGA_M1.2.5.md`) y auditado, con Q-29 resuelta (`AUDITORIA_M1.2.5.md`); falta que Antonio la pruebe y la cierre |
-| M1.2.6 a M1.2.9 | Sin iniciar |
+| M1.2.5 Historial de precios, proveedores y cotizaciones | **APROBADA Y CERRADA** (25/12/2026), `1dc018e` (`ENTREGA_M1.2.5.md`, `AUDITORIA_M1.2.5.md`, `CIERRE_M1.2.5.md`). Quedan pendientes los diez pasos a mano en Windows |
+| M1.2.6 a M1.2.9 | Sin iniciar. El plan de M1.2.6 está en revisión (`PLAN_M1.2.6.md`) |
 
 El catálogo de **proveedores** ya se captura en Insumos › Proveedores y desde la ficha del recurso.
 
@@ -97,6 +97,16 @@ riesgos conocidos del pegado están en `CIERRE_M1.2.4.md`, §5.
 |---|---|
 | Copiar y pegar con Excel abierto en Windows, sobre una copia de una obra | Antonio |
 | Tres mejoras del pegado, sin etapa (`CIERRE_M1.2.4.md`, §6) | Por decidir |
+
+### Qué queda pendiente de M1.2.5
+
+Antonio la cerró sin hacer todavía los diez pasos a mano en Windows; ninguno está hecho. Lo que salga de ellos se
+corrige. La lista y las limitaciones vigentes están en `CIERRE_M1.2.5.md`, §4 y §6.
+
+| Qué | Quién |
+|---|---|
+| Los diez pasos a mano en Windows, con la obra de demostración | Antonio |
+| Pegar desde Excel los renglones de una cotización, sin etapa | Por decidir |
 
 ### Lo que se dejó para otra etapa
 

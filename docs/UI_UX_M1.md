@@ -1,13 +1,13 @@
 # Diseño de interfaz y experiencia de usuario: M1 (Presupuesto programable)
 
-Versión del documento: M1.2.5, en revisión · 25 de diciembre de 2026 · producto NEODAPUS (antes neoøpus).
+Versión del documento: M1.2.5, cerrada · 25 de diciembre de 2026 · producto NEODAPUS (antes neoøpus).
 Primera versión: M1.0, 18 de diciembre de 2026.
 
 Este documento define **todas** las pantallas de M1, aunque la mayoría se
 implemente en etapas posteriores (ver `ROADMAP_M1.md`). Cada pantalla indica su
 etapa con una insignia `[M1.x]`. Las capturas reales de lo ya construido están
 en `docs/capturas/`: salen del programa, con la obra de demostración o de la prueba de uso, y
-sus datos son ficticios. Hasta la 87 son de M1.2.4 y de la 88 a la 97, de M1.2.5, salvo la 39, 40, 41, 44, 45, 46, 47, 52, 58
+sus datos son ficticios. Hasta la 87 son de M1.2.4 y de la 88 a la 100, de M1.2.5, salvo la 39, 40, 41, 44, 45, 46, 47, 52, 58
 y 59, que se conservan como quedaron en las entregas ya cerradas que las citan. Las de
 `docs/capturas/prueba-de-uso` son de M1.1 a M1.2.3.
 
@@ -988,7 +988,7 @@ Pasar a otro renglón o a otra fórmula con algo escrito pregunta: aplicar, desc
 
 Capturas 60 a 80 en `docs/capturas`.
 
-## 20. Lo que agregó M1.2.5 (en revisión)
+## 20. Lo que agregó M1.2.5 (cerrada el 25/12/2026)
 
 Proveedores, cotizaciones y comparativo están en Insumos, en el explorador, y en el grupo Compras de la
 cinta. Todos los datos de las capturas son ficticios.

@@ -2,10 +2,10 @@
 
 > Documento de análisis funcional y especificación técnica. **No es una entrega
 > de código.** Aprobado el 22/12/2026 (revisión 2.4), antes de programar M1.2.1. M1.2 está en
-> curso: M1.2.1 a M1.2.4 cerradas (`ROADMAP_M1.md`). Esquema vigente: obra 8 y
+> curso: M1.2.1 a M1.2.5 cerradas (`ROADMAP_M1.md`). Esquema vigente: obra 8 y
 > biblioteca 3 (§8.5).
 >
-> Revisión 2.19 (proveedores inactivos en el comparativo) · 26/12/2026. La 2.18 fue la de la auditoría final de M1.2.5. La 2.17 fue la de lo que se precisó al terminar M1.2.5. La 2.16 fue la de la corrección de su revisión aparte. La 2.15 fue la de las decisiones de su plan. La 2.14 fue la de las correcciones de la auditoría de M1.2.4 y la 2.13, la de lo que se precisó al construirla. La 2.12 asignó dos detalles a su entrega. La 2.11 corrigió la cita de la clave única. La 2.10 fue de coherencia del documento. Ninguna
+> Revisión 2.19 (proveedores inactivos en el comparativo) · 25/12/2026. La 2.18 fue la de la auditoría final de M1.2.5. La 2.17 fue la de lo que se precisó al terminar M1.2.5. La 2.16 fue la de la corrección de su revisión aparte. La 2.15 fue la de las decisiones de su plan. La 2.14 fue la de las correcciones de la auditoría de M1.2.4 y la 2.13, la de lo que se precisó al construirla. La 2.12 asignó dos detalles a su entrega. La 2.11 corrigió la cita de la clave única. La 2.10 fue de coherencia del documento. Ninguna
 > de esas tres cambia una regla. La 2.9 es la
 > de la protección del historial con todos los decimales y los pendientes con su etapa. La 2.8 definió los costos en 0.00 heredados de M1.1, Año y Ubicación actual, y
 > la ficha de matriz hasta M1.3. La 2.7 precisó que el mismo importe con otra fecha es
@@ -39,7 +39,7 @@
 | 2.16 | 25/12/2026 | Corrección de la revisión aparte de M1.2.5 (bitácora D‑140). RN‑42b dice qué pasa al deshacer si la unidad o la moneda se quedan, y qué se hace con lo que ya no corresponde. Ninguna regla aprobada cambia. Los archivos siguen en obra 8 y biblioteca 3 |
 | 2.17 | 25/12/2026 | Lo que se precisó al terminar M1.2.5 (bitácora D‑141 a D‑146): qué enseña cada registro del historial (§7.3), y en qué listas hay proveedor y cómo se pide «sin precio reciente» (§7.2). Decisión de Antonio: con una cotización más nueva que no cuenta, o dos del mismo día, el más bajo lo elige el usuario (RN‑40b, D‑144). Los archivos siguen en obra 8 y biblioteca 3 |
 | 2.18 | 25/12/2026 | Lo que se precisó en la auditoría final de M1.2.5 (bitácora D‑147). Dos precios que se ven iguales en el comparativo empatan (RN‑40a). El aviso de un salto de diez veces compara también el costo completo en la moneda de la obra, y se avisa si la fórmula del recurso no admite el precio (RN‑41). Una nota del historial es texto y no cambia si una cotización cuenta (RN‑42b). Todo es [P]. Los archivos siguen en obra 8 y biblioteca 3 |
-| 2.19 | 26/12/2026 | Decisión de Antonio sobre Q‑29 (bitácora D‑148): las cotizaciones de un proveedor inactivo se ven con todos sus datos, no cuentan solas y se incluyen a mano en un comparativo, con advertencia y confirmación (RN‑40c, nueva, y RN‑34 y RN‑41). Es [P]. También decidió que el tipo de cambio se captura a mano, sin consultas en línea (§3.4). Los archivos siguen en obra 8 y biblioteca 3 |
+| 2.19 | 25/12/2026 | Decisión de Antonio sobre Q‑29 (bitácora D‑148): las cotizaciones de un proveedor inactivo se ven con todos sus datos, no cuentan solas y se incluyen a mano en un comparativo, con advertencia y confirmación (RN‑40c, nueva, y RN‑34 y RN‑41). Es [P]. También decidió que el tipo de cambio se captura a mano, sin consultas en línea (§3.4). Los archivos siguen en obra 8 y biblioteca 3 |
 
 ## Índice
 
@@ -487,7 +487,7 @@ resolverse, y que falte no autoriza a cambiar el diseño.
   se puede ver en moneda de la obra o en sus partes nacional y extranjera.
 - [P] **El tipo de cambio se captura a mano**, en la misma dirección que en OPUS.
   El programa no lo consulta en Banxico ni en otro servicio, y no necesita
-  internet. Es la decisión definitiva de Antonio (26/12/2026, D‑148).
+  internet. Es la decisión definitiva de Antonio (25/12/2026, D‑148).
 
 ### 3.5 Fórmulas de costo de los recursos
 
@@ -3061,6 +3061,7 @@ siguiente.
 
 ### M1.2.5 · Historial de precios, proveedores y cotizaciones con IVA
 
+- **Estado:** aprobada y cerrada el 25/12/2026 (`CIERRE_M1.2.5.md`).
 - **Objetivo:** saber de dónde sale cada precio y comparar proveedores sin IVA.
 - **Incluye:** historial visible en ficha y panel, con factores; proveedores;
   cotizaciones con moneda, IVA por omisión, renglones con precio original, IVA,

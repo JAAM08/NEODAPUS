@@ -1,8 +1,8 @@
 # Auditoría final de M1.2.5
 
-> **M1.2.5 sigue ABIERTA y sin aprobar.** Este informe prepara el dictamen de Antonio; no lo sustituye. Encargo del
-> 25/12/2026, con el cierre pedido el 26/12/2026 (Q-29 y tipo de cambio). Todo está en la rama
-> `revision/m1.2.5-auditoria`, sin merge. `main` no cambió.
+> **Estado: terminada.** Antonio cerró M1.2.5 el 25/12/2026, hora de México (`CIERRE_M1.2.5.md`, D-149). Este informe
+> se escribió antes, para su dictamen: donde dice que algo espera su decisión, vale lo que dice el cierre. Se hizo en la
+> rama `revision/m1.2.5-auditoria`, que se conserva, y llegó a `main` con el mismo commit que se probó.
 >
 > [D] lo dice el manual de OPUS, [R] se deduce de él y [P] es decisión propia de NEODAPUS.
 
@@ -14,7 +14,7 @@
 | Punto de partida, `main` | `39ef395`: agrega a `bfc5318` solo `docs/PROPUESTA_TIPO_DE_CAMBIO.md` |
 | Correcciones | Los commits de la rama: `git log 39ef395..revision/m1.2.5-auditoria` |
 | Primera parte de la auditoría | `a255828`, corrida [51837013311](https://github.com/JAAM08/NEODAPUS/actions/runs/51837013311): 5 de 5 en verde |
-| Código final | El último commit de la rama. Su SHA y su corrida van en el informe entregado a Antonio: un commit no puede llevar escrito su propio SHA, y anotarlo después dejaría un commit sin probar |
+| Código final | `1dc018ea7c2442b0f794f2ca4ae528c82f735b09`, corrida [51875206932](https://github.com/JAAM08/NEODAPUS/actions/runs/51875206932): 5 de 5 en verde. Se anotó aquí después, en el commit de cierre, que es solo de documentos |
 | Formato de los archivos | Sin cambio: obra 8 y biblioteca 3 |
 | Reglas aprobadas | Sin cambio, salvo Q-29, que decidió Antonio (RN-40c) |
 | Tipo de cambio | Sin cambio. Se captura a mano, por decisión definitiva de Antonio |
@@ -48,7 +48,7 @@ dos casos; lo que faltaba era la prueba, y ya está.
 |---|---|---|
 | Q-29, proveedores inactivos | Sus cotizaciones se ven, no cuentan solas y se incluyen a mano con advertencia y confirmación | Construida: RN-40c [P] |
 | Tipo de cambio | Se captura a mano, como en OPUS, de forma definitiva | Sin cambio de código; propuesta en línea descartada |
-| Q-23, columnas y M1.2.4 | Falta: se recomienda dejarlo como está | Explicado, sin corregir |
+| Q-23, columnas y M1.2.4 | Se queda como está (D-149) | Explicado, sin corregir |
 
 ### Limitaciones pendientes
 
@@ -97,7 +97,7 @@ encontró que elija solo el más barato. Ese manual se leyó del texto extraído
 | B. Guardar la columna nueva en otro lugar del archivo | M1.2.4 abre sin aviso | Es un dato más en el formato, y habría que repetirlo con cada columna nueva |
 | C. No guardar la columna mientras esté oculta | M1.2.4 abre sin aviso si no se usa Proveedor | Se pierde su lugar en la lista, que el usuario pudo haber elegido |
 
-Se recomienda A. B y C cambian lo que se guarda y son decisión de Antonio.
+Se recomendó A, y así quedó decidido (D-149). B y C cambiaban lo que se guarda.
 
 ### Q-24 · El aviso al aplicar se cortaba antes del motivo
 
@@ -149,7 +149,7 @@ Se recomienda A. B y C cambian lo que se guarda y son decisión de Antonio.
 ### Q-29 · Cotizaciones de un proveedor inactivo
 
 - **Qué pasaba:** su cotización podía salir como la más baja y aplicarse sin que nada dijera que está inactivo.
-- **Decisión de Antonio, 26/12/2026:** separar lo que se ve de lo que participa. Es [P], regla RN-40c. En el módulo de
+- **Decisión de Antonio, 25/12/2026, hora de México:** separar lo que se ve de lo que participa. Es [P], regla RN-40c. En el módulo de
   Compras de OPUS cada cotización tiene en el comparativo su propia columna «Activo»; eso se leyó en un resumen
   automático de su manual y no se comprobó en el PDF, así que aquí no se cita como [D].
 
@@ -240,9 +240,9 @@ parte de la auditoría cambiaron cuatro: el 3 dice los dos importes, el 6 compru
 
 ## 6. Tipo de cambio
 
-Antonio decidió el 26/12/2026 mantener la captura manual, como OPUS (D-148). El programa no consulta Banxico ni otro
+Antonio decidió el 25/12/2026, hora de México, mantener la captura manual, como OPUS (D-148). El programa no consulta Banxico ni otro
 servicio y no tiene tokens, credenciales ni dependencia de internet. `PROPUESTA_TIPO_DE_CAMBIO.md` quedó marcada como
-descartada en esta rama. En `main` sigue el texto anterior, «propuesta en revisión», hasta que Antonio apruebe el merge.
+descartada.
 
 ## 7. Verificación del código final
 
@@ -255,6 +255,6 @@ descartada en esta rama. En `main` sigue el texto anterior, «propuesta en revis
 | Mini Súper | Cuadra al centavo |
 | Correcciones quitadas a propósito | 26 de 26 hacen fallar su prueba |
 
-Lo mismo se corre en GitHub, en Linux y en Windows, sobre el último commit de la rama. El resultado va en el informe.
+Lo mismo se corrió en GitHub, en Linux y en Windows, sobre `1dc018e`, y pasó completo (`CIERRE_M1.2.5.md`, §2).
 **La prueba automática en Windows no sustituye abrir y usar el programa ahí:** los diez pasos a mano siguen pendientes
 de Antonio y ninguno se da por hecho.

@@ -1,6 +1,6 @@
 # NEODAPUS: tipo de cambio y FIX de Banxico, propuesta descartada
 
-> ## DESCARTADA POR DECISIÓN DEL USUARIO (26/12/2026)
+> ## DESCARTADA POR DECISIÓN DEL USUARIO (25/12/2026)
 >
 > Antonio decidió, de forma definitiva, **mantener la captura manual del tipo de cambio, como OPUS** (bitácora D-148).
 > No se consulta Banxico ni otro servicio, y no hay tokens, credenciales, API ni dependencia de internet.
