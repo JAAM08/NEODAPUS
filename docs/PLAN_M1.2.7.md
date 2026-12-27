@@ -1,6 +1,6 @@
 # M1.2.7: duplicados y homologación de recursos
 
-> **Estado: siete decisiones aprobadas y tres dictámenes incorporados, todo de Antonio, del 26/12/2026.** No se ha construido nada. Antes de programar, el plan pasa una nueva revisión independiente y espera la aprobación expresa de Antonio.
+> **Estado: siete decisiones aprobadas y tres dictámenes incorporados, todo de Antonio, del 26/12/2026.** El diseño ya dice lo mismo en Depurar y en aislamiento y pared (revisión 2.23). No se ha construido nada. Antes de programar, el plan pasa una nueva revisión independiente y espera la aprobación expresa de Antonio.
 > Revisado sobre el código de M1.2.6 (`a129b06`). Las reglas RN, DP y § están en `DISEÑO_M1.2.md`, y las D en `BITACORA.md`.
 
 Al terminar esta entrega vas a poder encontrar recursos repetidos en tus catálogos, quedarte con uno y sustituir a los demás, viendo antes qué cambia y pudiendo regresarlo después.
@@ -17,7 +17,7 @@ En este plan, «el que se queda» es el recurso que se conserva y «los sustitui
 
 ## 1. Decisiones aprobadas
 
-Son de Antonio, del 26/12/2026 a las 20:30, hora de México. A las 20:39 dio tres dictámenes que precisan la 1, la 5 y la 6; donde difieren, manda el dictamen. Todas son **[P]**: el manual no define ninguno de estos casos. Lo que se agrega para poder aplicarlas dice **[R]**.
+Son de Antonio, del 26/12/2026 a las 20:30, hora de México. A las 20:39 dio tres dictámenes que precisan la 1, la 5 y la 6; donde difieren, manda el dictamen, como confirmó a las 20:47. Todas son **[P]**: el manual no define ninguno de estos casos. Lo que se agrega para poder aplicarlas dice **[R]**.
 
 | # | Asunto | Lo que se decidió |
 |---|---|---|
@@ -39,13 +39,15 @@ El diseño junta descripciones que comparten al menos 80 % de sus palabras (§6.
 2. **Si uno de los dos no lo especifica, no hay contradicción.** Se pueden proponer y se resalta el dato que falta.
 3. **Todo lo demás solo se resalta,** sin descartar: calibre, amperaje, voltaje, longitud, capacidad, marca, color, modelo y otros datos.
 
-**Para qué sirven los números con su unidad.** Ya no descartan. Sirven para decir bien la diferencia: la ventana enseña «calibre 10» frente a «calibre 12», o «10 A y 5 m» frente a «5 A y 10 m», aunque las palabras sean las mismas. Nada se convierte.
+Estos tres puntos ya están en §6.7 del diseño.
+
+**Para qué sirven los números con su unidad.** La resolución de las 20:30 los tomaba en cuenta para detectar parecidos. Prevalece el dictamen: no descartan nada. Sirven para decir bien la diferencia: la ventana enseña «calibre 10» frente a «calibre 12», o «10 A y 5 m» frente a «5 A y 10 m», aunque las palabras sean las mismas. Nada se convierte.
 
 **La unidad del recurso es otra cosa.** Para homologar, RN‑51 sigue pidiendo la misma naturaleza y la misma unidad normalizada. Una medida escrita en la descripción no es la unidad del recurso. Por eso un cable calibre 10 y uno calibre 12, los dos por metro, se proponen y se podrían homologar: la diferencia queda resaltada y quien decide es el usuario.
 
 Repetí el ensayo con esta regla, fuera del programa. El porcentaje de la derecha ya no cuenta las palabras de enlace:
 
-| Descripciones | Con la regla del diseño | Con la decisión 1 |
+| Descripciones | Solo con el 80 % | Con la decisión 1 |
 |---|---|---|
 | Cable de cobre suave con aislamiento THW-LS 75 grados 600 V **calibre 10** AWG, y el mismo en **calibre 12** | 88 %: los propone | 86 %: sí, con el calibre resaltado |
 | Interruptor termomagnético tipo QO 1 polo **20 A** 120/240 V 10 kA Square D, y el mismo de **30 A** | 87 %: los propone | 86 %: sí, con el amperaje resaltado |
@@ -89,7 +91,7 @@ Tu obra trae el cable X, ligado a la biblioteca, y ahí X quedó sustituido por 
 
 ### Decisión 5. Depurar
 
-La selección empieza completamente vacía siempre, antes y después de que existan las matrices en M1.3. No recuerda lo que se marcó en otra ocasión. «Marcar todos» marca solo lo que cumple las condiciones de eliminación. Sin nada marcado, la depuración no se ejecuta.
+Ya está en RN‑47 del diseño. La selección empieza completamente vacía siempre, antes y después de que existan las matrices en M1.3. No recuerda lo que se marcó en otra ocasión. «Marcar todos» marca solo lo que cumple las condiciones de eliminación. Sin nada marcado, la depuración no se ejecuta.
 
 La confirmación dice cuántos son y avisa que, hasta M1.3, el programa no sabe cuáles usarán las matrices (RN‑47). Lo que se usa en matrices o tiene información relacionada sigue protegido (RN‑44 y RN‑45).
 
@@ -97,7 +99,12 @@ En una biblioteca no se ofrece, porque no tiene hoja y todo saldría como «sin 
 
 ### Decisión 6. Sin cadenas de homologación
 
-Un sustituido no puede ser destino: esa restricción es de RN‑51, la regla de homologación, que no cambia. Para que no se formen cadenas, el que ya sustituye a otros tampoco puede ser sustituido mientras esa homologación siga vigente (§8.6). RN‑37 es el precio neto sin IVA y el precio comparable de las cotizaciones; no tiene que ver con esto y tampoco cambia.
+Lo impiden dos reglas del diseño que se complementan. Ninguna cambia:
+
+- **RN‑51:** ni el que se queda ni los sustituidos pueden estar ya homologados.
+- **§8.6:** el recurso al que apunta un sustituido no puede estar homologado. Por eso, el que ya sustituye a otros no puede ser sustituido mientras esa homologación siga vigente. RN‑51 sola no lo dice.
+
+RN‑37 es el precio neto sin IVA y el precio comparable de las cotizaciones; no tiene que ver con esto y tampoco cambia.
 
 Ejemplo: A está homologado en B y quieres que los dos queden en C.
 
@@ -127,7 +134,8 @@ Todo queda en la rama `revision/m1.2.7`, que sale de `main` en `8f0da95`, ya con
 | Solo se homologan recursos de la misma naturaleza y la misma unidad. Con otra unidad se bloquea. Nada se convierte | DP‑6, RN‑51 |
 | Dos unidades son la misma sin contar mayúsculas, acentos ni espacios de sobra. «m2» y «m²» son distintas | Plan de M1.2.6, decisión 13 |
 | El precio del que se queda no cambia. Los sustituidos conservan ficha, historial, cotizaciones y documentos | RN‑53 |
-| Ni el que se queda ni los sustituidos pueden estar ya homologados. Un recurso no se homologa en sí mismo | RN‑51 y §8.6 |
+| Ni el que se queda ni los sustituidos pueden estar ya homologados. Un recurso no se homologa en sí mismo | RN‑51 |
+| El que ya sustituye a otros no puede ser sustituido hasta revertir esa homologación | §8.6, que complementa a RN‑51 |
 | Vista previa obligatoria antes de homologar | RN‑52 |
 | Se propone que se quede el de precio más reciente y tú eliges otro si quieres | RN‑55 |
 | Un inactivo no puede ser el que se queda. Sí puede ser sustituido | RN‑49, D‑086 |
@@ -264,7 +272,7 @@ No se pasa a un paso si el anterior tiene fallas graves abiertas. Al terminar ca
 
 | Paso | Qué se construye | Se da por bueno cuando |
 |---|---|---|
-| Antes de empezar | Después de la nueva revisión independiente del plan y de la aprobación expresa de Antonio: las siete decisiones y los tres dictámenes en `BITACORA.md`, y las líneas de la sección 12 en `DISEÑO_M1.2.md` y `ROADMAP_M1.md` | Los documentos dicen lo mismo |
+| Antes de empezar | Después de la nueva revisión independiente del plan y de la aprobación expresa de Antonio: las siete decisiones y los tres dictámenes en `BITACORA.md`, y lo que falte de la sección 12 en `DISEÑO_M1.2.md` y en `ROADMAP_M1.md` | Los documentos dicen lo mismo |
 | 1. Casos, reglas y segundo cálculo | Homologar y revertir, sin pantallas, con sus candados, sin cadenas y con usos inventados | Los dos cálculos coinciden y se detectan los errores puestos a propósito |
 | 2. Claves, listas y biblioteca | Los huecos de la sección 5 | Pasan los casos de claves repetidas, pegado, copia y comparación |
 | 3. Duplicados posibles | Los cinco criterios, el aislamiento y la pared que descartan, y la ventana con las diferencias resaltadas | Encuentra los 40 sembrados y ninguno de otra naturaleza o unidad |
@@ -327,16 +335,25 @@ Con el .exe de la rama y una copia de una obra tuya:
 
 ## 12. Qué líneas del diseño se actualizan
 
-Se hace antes de construir, junto con el registro de las decisiones en la bitácora. En esta revisión solo cambia este plan.
+**Ya está en la revisión 2.23,** por indicación de Antonio:
 
-| Línea | Qué cambia | Por qué |
+| Línea | Qué dice ahora | Por qué |
 |---|---|---|
-| §6.7, criterio 4 | Aislamiento y pared distintos descartan; las demás diferencias se resaltan; las palabras de enlace no cuentan | Decisión 1 |
+| RN‑47 | La selección empieza vacía siempre, no se recuerda y no se ejecuta sin nada marcado | Decisión 5 |
+| §6.7, criterio 4 | Aislamiento y pared distintos descartan; las demás diferencias se resaltan | Decisión 1 |
+| §6.7 | RN‑51 y §8.6 se complementan para que no haya cadenas | Decisión 6 |
+| §9, §10, §11.2 y §12 | El comando de Depurar, la aceptación y los casos de prueba dicen lo mismo | Decisiones 1, 5 y 6 |
+
+**Falta.** No se tocó, porque no venía en esa indicación. Este plan lo dice y el diseño todavía no:
+
+| Línea | Qué cambiaría | Por qué |
+|---|---|---|
+| §6.7, criterio 4 | Las palabras de enlace no cuentan para el 80 % | Decisión 1 |
 | §6.7, criterios 1 y 5 | Con otra unidad salen aparte y sin poder homologarse. El criterio de aceptación de §10 ya pedía no juntarlas | [R], sección 3 |
-| RN‑47 | La selección empieza vacía siempre, no se recuerda y no se ofrece en la biblioteca. Se agrega la entrada desde Validación [D, pág. 40] | Decisión 5 |
+| RN‑47 | Depurar no se ofrece en la biblioteca [R] y también se abre desde Validación [D, pág. 40] | Decisión 5 |
 | §6.8 | Faltan dos columnas que el manual sí trae: C (compuesto) y Tipo | [D] pág. 120 |
 
-**No cambian** RN‑37, RN‑44, RN‑45, RN‑51 a RN‑55 ni §8.6. La decisión 6 aplica RN‑51 y §8.6 tal como están.
+**No cambian** RN‑37, RN‑44, RN‑45, RN‑51 a RN‑55 ni §8.6. La decisión 6 aplica RN‑51 y §8.6 tal como están, y lo que falta se hace antes de construir, con el registro en la bitácora.
 
 ## 13. Qué dice el manual de OPUS
 

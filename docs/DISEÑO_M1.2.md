@@ -5,7 +5,7 @@
 > curso: M1.2.1 a M1.2.6 cerradas (`ROADMAP_M1.md`). Esquema vigente: obra 8 y
 > biblioteca 3 (§8.5).
 >
-> Revisión 2.22 (decisiones sobre M1.2.6 después de sus revisiones) · 26/12/2026. La 2.20 fue la de las decisiones del plan de M1.2.6. La 2.19 fue la de los proveedores inactivos en el comparativo. La 2.18 fue la de la auditoría final de M1.2.5. La 2.17 fue la de lo que se precisó al terminar M1.2.5. La 2.16 fue la de la corrección de su revisión aparte. La 2.15 fue la de las decisiones de su plan. La 2.14 fue la de las correcciones de la auditoría de M1.2.4 y la 2.13, la de lo que se precisó al construirla. La 2.12 asignó dos detalles a su entrega. La 2.11 corrigió la cita de la clave única. La 2.10 fue de coherencia del documento. Ninguna
+> Revisión 2.23 (selección vacía en Depurar, y aislamiento y pared en los parecidos) · 26/12/2026. La 2.22 fue la de las decisiones sobre M1.2.6 después de sus revisiones. La 2.20 fue la de las decisiones del plan de M1.2.6. La 2.19 fue la de los proveedores inactivos en el comparativo. La 2.18 fue la de la auditoría final de M1.2.5. La 2.17 fue la de lo que se precisó al terminar M1.2.5. La 2.16 fue la de la corrección de su revisión aparte. La 2.15 fue la de las decisiones de su plan. La 2.14 fue la de las correcciones de la auditoría de M1.2.4 y la 2.13, la de lo que se precisó al construirla. La 2.12 asignó dos detalles a su entrega. La 2.11 corrigió la cita de la clave única. La 2.10 fue de coherencia del documento. Ninguna
 > de esas tres cambia una regla. La 2.9 es la
 > de la protección del historial con todos los decimales y los pendientes con su etapa. La 2.8 definió los costos en 0.00 heredados de M1.1, Año y Ubicación actual, y
 > la ficha de matriz hasta M1.3. La 2.7 precisó que el mismo importe con otra fecha es
@@ -43,6 +43,7 @@
 | 2.20 | 26/12/2026 | Decisiones de Antonio para M1.2.6 (bitácora D‑150). La liga de origen es solo de lo copiado de una biblioteca; lo de otra obra se anota en el historial (§4.2, §6.4). Una biblioteca de una versión posterior se rechaza: §7.7 decía otra cosa que §8.5. Qué se puede hacer con una clave que ya existe, qué pasa con el proveedor y cuándo se confirma una fórmula con importe fijo (§6.9). Dos archivos con la misma identidad los resuelve el usuario (§4.2). El botón «Catálogo» de la caja de alta entra en M1.2.6 [D p. 61] (§6.1). Los archivos siguen en obra 8 y biblioteca 3 |
 | 2.21 | 26/12/2026 | Decisión de Antonio sobre la parte del costo que el otro archivo no trae (bitácora D‑151): se pregunta si se conserva o queda en cero, y un cero escrito cuenta como precio (§6.9). En cada lectura se comprueba que el archivo de una biblioteca registrada siga siendo el suyo (§4.2, D‑152) |
 | 2.22 | 26/12/2026 | Decisiones de Antonio después de la primera revisión de M1.2.6, las dos [P]: el precio de otra unidad no pasa a un recurso que ya existe (D‑154) y el buscador aclara que los costos se filtran sin convertir (D‑156). Un precio vacío en el otro archivo no quita el que hay (D‑155). «Marcar todo» no cambia la unidad de un recurso cuyo precio no pasa (D‑158). Todo en §6.9 |
+| 2.23 | 26/12/2026 | Decisiones de Antonio sobre el plan de M1.2.7, todas [P]. Depurar empieza siempre sin nada marcado, también cuando existan matrices, y no recuerda selecciones (RN‑47). Dos aislamientos de cable distintos, o dos paredes de tubo distintas, descartan una descripción parecida; toda otra diferencia solo se resalta (§6.7). §6.7 explica cómo RN‑51 y §8.6 impiden las cadenas de homologación, sin cambiar ninguna de las dos. M1.2.7 no se ha construido: falta otra revisión y la autorización expresa de Antonio |
 
 ## Índice
 
@@ -1302,10 +1303,15 @@ Todas [P] salvo marca distinta. Las que vienen de un dictamen llevan [A].
   vista previa («se eliminan 3, se desactivan 5, se bloquean 2») y un solo
   comando.
 - **RN‑47** **Depurar catálogo** [D p. 117]: lista los recursos sin usos y sin
-  información relacionada, permite desmarcar y los elimina en un solo comando;
+  información relacionada, permite marcarlos y desmarcarlos, y elimina los
+  marcados en un solo comando;
   los que tienen información relacionada solo se pueden desactivar desde ahí.
   En M1.2, sin usos reales, Depurar advierte que todavía no puede saber qué
   usarán las matrices y pide una confirmación reforzada.
+  **La selección empieza siempre vacía** [P]: también cuando existan matrices
+  (M1.3), y sin recordar selecciones anteriores. «Marcar todos» marca solo los
+  recursos que cumplen las condiciones de eliminación (RN‑45). Sin recursos
+  marcados, la depuración no se ejecuta.
 - **RN‑48** No hay en M1.2 ninguna herramienta que borre historial (salvo los
   registros de un único precio, junto con su recurso), cotizaciones con renglones aplicados,
   renglones de cotización de un recurso, registros de homologación vigentes o
@@ -1581,8 +1587,30 @@ Criterios de «Duplicados posibles» (siempre dentro de la misma naturaleza):
 2. Misma descripción normalizada y misma unidad.
 3. Misma clave de usuario y misma unidad.
 4. Descripciones parecidas: coeficiente de Jaccard sobre palabras
-   normalizadas ≥ 0.8 (ajustable) y misma unidad.
+   normalizadas ≥ 0.8 (ajustable) y misma unidad. Aislamiento del cable y pared
+   del tubo pueden descartar la coincidencia, como se dice abajo.
 5. Mismo `origin_uid` (el mismo recurso de biblioteca copiado dos veces).
+
+**Atributos técnicos en las descripciones parecidas (criterio 4)** [P]. Es una
+decisión propia de NEODAPUS; el manual no lo dice.
+
+- **Solo dos atributos descartan una coincidencia:** el aislamiento del cable y la
+  pared del tubo (delgada o gruesa), cuando los dos recursos lo especifican y es
+  distinto.
+- **Si uno de los dos no lo especifica, no hay contradicción:** se puede proponer y
+  se resalta el dato que falta.
+- **Las demás diferencias solo se resaltan,** sin descartar: calibre, amperaje,
+  voltaje, longitud, capacidad, marca, color, modelo y otros datos.
+
+Estos atributos no son la unidad del recurso. Para homologar se sigue exigiendo la
+misma naturaleza y la misma unidad normalizada (RN‑51).
+
+**Sin cadenas de homologación** [P]. Lo impiden dos reglas que se complementan:
+
+- RN‑51: ni el destino ni un origen pueden estar ya homologados.
+- §8.6: el recurso al que apunta `merged_into` no puede estar homologado. Por eso
+  uno que ya sustituye a otros no se puede homologar en un tercero mientras esa
+  homologación siga vigente. Primero se revierte (RN‑54) y después se hace la nueva.
 
 ```mermaid
 flowchart TD
@@ -2816,7 +2844,7 @@ registro), `SetCurrencies`, `SetCostFormula`, `AddFamily` / `RenameFamily` /
 `UpdateSupplier` / `SetSupplierActive` / `RemoveSupplier`, `AddQuote` /
 `UpdateQuote` / `VoidQuote` / `RemoveQuote` / `RestoreQuote`,
 `ApplyQuoteLines`, `MergeResources` / `RevertMerge`, `PurgeResources` (la
-acción de Depurar: solo recursos sin usos ni información relacionada),
+acción de Depurar: solo recursos marcados, sin usos ni información relacionada),
 `AddResourceField` / `UpdateResourceField` / `RemoveResourceField` /
 `RestoreResourceField`, `SetResourceValue`, `AddAttachment` /
 `RemoveAttachment`, `ImportResources` (copiar de biblioteca u obra),
@@ -3161,12 +3189,16 @@ siguiente.
 - **Aceptación:** con un catálogo preparado de 500 recursos y 40 duplicados
   sembrados (incluidos pares con la misma clave en naturalezas distintas, que
   **no** deben agruparse), se encuentran los 40 y ningún grupo junta naturalezas
-  o unidades distintas; homologar mueve los usos simulados al destino, conserva
+  o unidades distintas; dos descripciones parecidas con otro aislamiento u otra
+  pared no se proponen, y con otro calibre o amperaje sí, con la diferencia
+  resaltada (§6.7); homologar mueve los usos simulados al destino, conserva
   todo en los orígenes y se revierte después de guardar y volver a abrir,
   dejando el documento igual (comparación completa) salvo el registro, que se
   conserva marcado como revertido; después de revertir, pedir eliminar el
   destino o un origen los desactiva (no los elimina), por la interfaz y por
-  SQL directo; unidades o naturalezas distintas se bloquean con mensaje; depurar no elimina recursos con usos
+  SQL directo; unidades o naturalezas distintas se bloquean con mensaje; un recurso que
+  ya sustituye a otros no se homologa hasta revertir (§8.6); depurar empieza sin nada
+  marcado, también con usos simulados, y no se ejecuta sin selección (RN‑47); depurar no elimina recursos con usos
   simulados ni con información relacionada; el panel muestra los usos
   simulados y el mensaje correcto sin ellos; un inactivo no se admite como destino
   de una homologación, porque recibiría usos nuevos (RN‑49).
@@ -3236,7 +3268,7 @@ siguiente.
 | Biblioteca | Crear, registrar dos, cambiar la activa; copiar con clave existente en la misma naturaleza (ofrece comparar) y en otra (copia normal); moneda extranjera ausente en la obra (no copia, con motivo); fórmulas e índices copiados; obra sin biblioteca; biblioteca futura; tipo de archivo cruzado |
 | Historial | Cada origen; fotografía completa en cada registro; registro con error de fórmula (motivo en lugar del costo final); cambiar `TC_N`, `TC_E`, una fórmula general, una particular o un índice no agrega registros ni produce correcciones, antes y después de cerrar y abrir; invariante de datos capturados roto en un archivo preparado (agrega `correccion`); deshacer antes de guardar quita el registro y después agrega `deshacer`; cambiar o borrar un registro por SQL (rechazado) |
 | Cotizaciones | Sin IVA; con IVA al 16 %; con IVA sin tasa (incompleto); tasa 0 %; tasa 100 %; factor 0 o negativo rechazado; moneda extranjera; vencida; anular aplicada; aplicar con y sin «otra parte en cero» |
-| Homologación | Naturalezas distintas; unidades distintas; origen = destino; ya homologado; destino homologado; revertir tras guardar (el registro se conserva); revertir dos veces (rechazado); deshacer una reversión guardada (homologación nueva); eliminar el destino o un origen después de revertir (se desactivan); usos simulados movidos y regresados |
+| Homologación | Naturalezas distintas; unidades distintas; origen = destino; ya homologado; destino homologado; origen que ya sustituye a otros (bloqueado hasta revertir, §8.6); revertir tras guardar (el registro se conserva); revertir dos veces (rechazado); deshacer una reversión guardada (homologación nueva); eliminar el destino o un origen después de revertir (se desactivan); usos simulados movidos y regresados |
 | Referencias históricas | Homologar, eliminar y cambiar factores no cambian versiones congeladas (comparación del árbol de versiones) |
 | Adjuntos | Adjunto sin dueño o con dos (rechazado por `CHECK`); cambiar su dueño (rechazado); eliminar un proveedor con adjuntos (se desactiva; por SQL, rechazado); eliminar una cotización sin renglones aplicados con adjuntos (adjuntos, bytes, renglones y cotización se borran en una transacción; fallo provocado entre pasos deja todo igual); borrar por SQL los bytes de un adjunto existente (rechazado); deshacer la eliminación de la cotización después de guardar (regresa con sus adjuntos y los mismos ids); 0 bytes; 25 MB exactos; 25 MB + 1; firma que no coincide con la extensión; documento con macros; nombre reservado; blob alterado; respaldo y restauración; copia temporal borrada |
 | Campos | Nombre que choca con un campo fijo; calculado sobre costo final; calculado usado en fórmula de costo (rechazado); borrar con valores |
@@ -3302,9 +3334,9 @@ impresa (PDF = impresa + 2, comprobado en el PDF original).
 | T30 | Familias de dos niveles compartidas | 116–117 (118–119) | Familia y subfamilia, catálogo único | Igual | Sin tercer nivel ni árbol por tipo | D/R + A |
 | T31 | Eliminar familia | 116 (118) | Elimina familia y subfamilias | Pide destino de los recursos | Recursos nunca se borran | D + P |
 | T32 | Cambiar familia en lote | 119 (121) | Dos listas | Igual + arrastrar | Un comando | D |
-| T33 | Depurar catálogo | 117 (119) | Quita no usados | Solo sin usos ni información relacionada | No borra con usos simulados | D + A |
+| T33 | Depurar catálogo | 117 (119) | Quita no usados | Solo sin usos ni información relacionada; empieza sin nada marcado [P] | No borra con usos simulados; no se ejecuta sin selección | D + A + P |
 | T34 | Homologar | 117–118 (119–120) | Elegir el que se conserva; advierte unidades | Misma naturaleza y unidad, vista previa, reversible, conserva historia | 40 duplicados sembrados | D + A |
-| T35 | Duplicados posibles | — | — | Cinco criterios dentro de la naturaleza | Sin grupos entre naturalezas | P |
+| T35 | Duplicados posibles | — | — | Cinco criterios dentro de la naturaleza; en el 4, aislamiento y pared distintos descartan | Sin grupos entre naturalezas; otro calibre se propone, resaltado | P |
 | T36 | Insertar componente | 118–119 (120–121) | En matrices de tipos elegidos | M1.3 | — | D (M1.3) |
 | T37 | Matrices donde se usa | 120 (122), 10 (12) | Lista con cantidad, rendimiento, total; navegar; editar | M1.2: contrato, panel y fuente simulada; M1.3: datos reales | Panel con fuente simulada | D + A |
 | T38 | Adjuntar archivo | 121 (123) | Cualquier formato; columna; abrir con su aplicación | Dentro del archivo; límites; hash; tipos permitidos por firma; copia temporal | §10 M1.2.8 | D + A |
