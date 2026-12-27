@@ -15,8 +15,9 @@ use std::fmt;
 use chrono::{DateTime, NaiveDate, Utc};
 use neodapus_calc::{costing, is_tied_to_the_currency};
 use neodapus_domain::{
-    CapturedPrice, Catalog, CostOrigin, CostPart, CurrencySet, DomainError, Money, PriceChange, PriceMeta, Resource,
-    ResourceId, ResourceKind, ResourceOrigin, ResourceStatus, RoundingStrategy, norm_v1, same_unit, takes_supplier,
+    CapturedPrice, Catalog, CodeOwner, CostOrigin, CostPart, CurrencySet, DomainError, Money, PriceChange, PriceMeta,
+    Resource, ResourceId, ResourceKind, ResourceOrigin, ResourceStatus, RoundingStrategy, norm_v1, same_unit,
+    takes_supplier,
 };
 use serde::{Deserialize, Serialize};
 
@@ -487,13 +488,21 @@ fn row(target: &ProjectDocument, source: &Source<'_>, r: &Resource, pick: Pick) 
     match r.status {
         ResourceStatus::Active => {}
         ResourceStatus::Inactive => refused.push("está inactivo en su archivo".to_string()),
-        ResourceStatus::Merged => refused.push("está homologado en su archivo: copie el que lo sustituye".into()),
+        ResourceStatus::Merged => {
+            let by = source.catalog.replacement_text(r).unwrap_or_default();
+            refused.push(format!("está homologado en su archivo: {by}. Copie ese"));
+        }
     }
     let money = currency_refusal(source.name, carried.codes.as_ref(), &codes, r.price.as_ref());
-    let same = here.resources.with_code(r.kind, &r.code);
+    // A quién lleva la clave: la de un sustituido puede ser también la del que se quedó.
+    let (exists, same) = match here.code_owner(r.kind, &r.code) {
+        CodeOwner::Free => (None, 0),
+        CodeOwner::One { id, own: true } => (Some(id), 1),
+        CodeOwner::One { own: false, .. } => (here.resources.with_code(r.kind, &r.code).first().copied(), 1),
+        CodeOwner::Several(ids) => (here.resources.find_code(r.kind, &r.code), ids.len()),
+    };
     let (mut missing, mut unchanged) = (None, false);
-    let outcome = if let (Some(first), true) = (same.first(), refused.is_empty()) {
-        let id = here.resources.find_code(r.kind, &r.code).unwrap_or(*first);
+    let outcome = if let (Some(id), true) = (exists, refused.is_empty()) {
         let x = here.resources.get(id).expect("está en el catálogo");
         compare(x, source, r, &mut notices);
         missing = lost(x.price, r.price, &codes);
@@ -501,7 +510,7 @@ fn row(target: &ProjectDocument, source: &Source<'_>, r: &Resource, pick: Pick) 
         let too_big = || out_of_range(target, x, r.price.map(|p| joined(x.price, p, pick.missing)));
         Outcome::Exists {
             id,
-            cannot_update: cannot_update(x, source.name, r, same.len(), money, &codes).or_else(too_big),
+            cannot_update: cannot_update(here, x, source.name, r, same, money, &codes).or_else(too_big),
         }
     } else {
         let candidate = Resource { supplier: pick.supplier, ..(*carried.resource).clone() };
@@ -579,6 +588,7 @@ pub(crate) fn other_unit(own: &Resource, from: &SourceName, theirs: &Resource) -
 
 /// Por qué no se puede poner el precio de `r` en el que ya existe.
 fn cannot_update(
+    here: &Catalog,
     x: &Resource,
     from: &SourceName,
     r: &Resource,
@@ -589,8 +599,8 @@ fn cannot_update(
     if same > 1 {
         return Some(format!("aquí hay {same} con esa clave: actualice a mano el que corresponda"));
     }
-    if x.status == ResourceStatus::Merged {
-        return Some("el que ya existe está homologado: use el que lo sustituye".into());
+    if let Some(by) = here.replacement_text(x) {
+        return Some(format!("el que ya existe está homologado: {by}"));
     }
     if let Some(why) = other_unit(x, from, r) {
         return Some(why);

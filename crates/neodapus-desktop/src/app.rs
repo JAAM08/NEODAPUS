@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use egui_dock::DockState;
+use neodapus_app::resource_list::StatusFilter;
 use neodapus_app::{
     APP_DISPLAY_NAME, AppError, Command, DEVELOPMENT_STAGE, Effect, MessageLog, PROJECT_FILE_EXTENSION, Session,
     ViewId, budget_ops, clipboard,
@@ -286,7 +287,9 @@ impl NeoApp {
         let keep = st.query.status;
         st.query.clear_filters();
         if found.iter().all(|(_, _, status)| keep.accepts(*status)) {
-            st.query.status = keep;
+            st.query.set_status(keep);
+        } else if found.iter().all(|(_, _, status)| StatusFilter::Merged.accepts(*status)) {
+            st.query.set_status(StatusFilter::Merged);
         }
         st.query.collapsed.clear();
         let ids: Vec<ResourceId> = found.iter().map(|(id, ..)| *id).collect();
@@ -1223,7 +1226,8 @@ impl NeoApp {
         }
         let Some(s) = self.session.as_ref() else { return };
         let doc = s.doc();
-        let mut columns = crate::views::catalog::visible_columns(doc, place);
+        let status = self.views.lists.get(&place).map_or(StatusFilter::All, |st| st.query.status);
+        let mut columns = crate::views::catalog::visible_columns(doc, place, status);
         if place.list() == ResourceList::All && !columns.contains(&ResourceColumn::Kind) {
             columns.push(ResourceColumn::Kind);
         }
@@ -1246,7 +1250,7 @@ impl NeoApp {
     pub fn paste_resources(&mut self, text: &str) {
         let Some(place) = self.list_place() else { return };
         let Some(s) = self.session.as_ref() else { return };
-        let columns = crate::views::catalog::visible_columns(s.doc(), place);
+        let columns = crate::views::catalog::visible_columns(s.doc(), place, StatusFilter::All);
         let st = self.views.lists.entry(place).or_insert_with(|| ResourceListState::new(place.list()));
         let view = st.view(s, place.list());
         let targets = neodapus_app::resource_paste::targets(&view.ids, &st.selection);

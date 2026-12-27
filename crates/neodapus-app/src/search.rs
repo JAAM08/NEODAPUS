@@ -74,7 +74,8 @@ pub fn search(doc: &ProjectDocument, query: &str, limit: usize, include_inactive
                 context: if r.status == ResourceStatus::Active {
                     format!("Catálogo · {}", r.kind.catalog_label())
                 } else {
-                    format!("Catálogo · {} · {}", r.kind.catalog_label(), r.status.label().to_lowercase())
+                    let by = doc.catalog.replacement_text(r).map(|t| format!(": {t}")).unwrap_or_default();
+                    format!("Catálogo · {} · {}{by}", r.kind.catalog_label(), r.status.label().to_lowercase())
                 },
             });
             if out.len() >= limit {

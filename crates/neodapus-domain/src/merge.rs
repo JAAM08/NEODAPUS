@@ -247,6 +247,20 @@ impl Catalog {
         })
     }
 
+    /// Quién sustituye a un homologado, para decirlo: «lo sustituye «B»». `None` si no lo está.
+    pub fn replacement_text(&self, r: &Resource) -> Option<String> {
+        let t = self.resources.get(r.merged_into?)?;
+        let off = if t.status == ResourceStatus::Inactive { ", que está inactivo" } else { "" };
+        Some(format!("lo sustituye «{}»{off}", t.code))
+    }
+
+    /// Los que tienen la misma clave que otro vigente desde una obra anterior. Un sustituido
+    /// ya no cuenta: su clave lleva al que se quedó.
+    pub fn repeats_code(&self, r: &Resource) -> bool {
+        let current = |id: ResourceId| self.resources.get(id).is_some_and(|x| x.status != ResourceStatus::Merged);
+        current(r.id) && self.resources.same_code(r.id).into_iter().any(current)
+    }
+
     fn merged_reason(&self, r: &Resource) -> String {
         let by = r.merged_into.map_or_else(String::new, |t| format!(" en {}", self.label_of(t)));
         format!("«{}» ya está homologado{by}", r.code)

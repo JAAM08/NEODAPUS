@@ -12,8 +12,8 @@ use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use neodapus_calc::CostTable;
 use neodapus_domain::text::fold;
 use neodapus_domain::{
-    Catalog, CostPart, CurrencySet, FormField, Money, PercentBase, PriceChange, Resource, ResourceColumn as C,
-    ResourceId, ResourceKind, ResourceList, ResourceStatus, ResourceSubkind, norm_v1,
+    Catalog, CodeOwner, CostPart, CurrencySet, FormField, Money, PercentBase, PriceChange, Resource,
+    ResourceColumn as C, ResourceId, ResourceKind, ResourceList, ResourceStatus, ResourceSubkind, norm_v1,
 };
 
 use crate::clipboard::{clean, is_blank, split_rows};
@@ -1057,10 +1057,30 @@ fn row_kind(s: &Setup, cells: &[String]) -> Result<Option<ResourceKind>, String>
     }
 }
 
+/// Por qué no entra el renglón de un sustituido, y cuál es el vigente.
+fn replaced(catalog: &Catalog, id: ResourceId, by: ResourceId) -> String {
+    let name = catalog.resources.get(by).map(name_of).unwrap_or_default();
+    let off = catalog.resources.get(by).is_some_and(|r| r.status == ResourceStatus::Inactive);
+    let own = catalog.resources.get(id).map(|r| r.code.clone()).unwrap_or_default();
+    format!("«{own}» está homologado; el vigente es «{name}»{}", if off { ", que está inactivo" } else { "" })
+}
+
+/// Una clave repetida desde M1.1 que no dice de cuál es el dato: no se adivina.
+fn ambiguous(catalog: &Catalog, kind: ResourceKind, code: &str, ids: &[ResourceId]) -> String {
+    let same = catalog.resources.with_code(kind, code);
+    if same.iter().all(|id| catalog.resources.get(*id).is_some_and(|r| r.merged_into.is_none())) {
+        return format!("hay {} recursos con esa clave en la obra; corrija la clave repetida", same.len());
+    }
+    let names: Vec<String> =
+        ids.iter().take(3).filter_map(|id| catalog.resources.get(*id)).map(|r| format!("«{}»", name_of(r))).collect();
+    let more = if ids.len() > 3 { "…" } else { "" };
+    format!("esa clave puede ser de {} recursos: {}{more}; no se elige ninguno", ids.len(), names.join(", "))
+}
+
 fn find(catalog: &Catalog, s: &Setup, kind: ResourceKind, cells: &[String]) -> Option<ResourceId> {
     let code = cell(s, cells, Target::Cell(CellField::Code))?.trim();
-    match catalog.resources.with_code(kind, code).as_slice() {
-        [one] if !code.is_empty() => Some(*one),
+    match catalog.code_owner(kind, code) {
+        CodeOwner::One { id, own: true } if !code.is_empty() => Some(id),
         _ => None,
     }
 }
@@ -1123,18 +1143,23 @@ fn read_row(
         if let Some(first) = seen.get(&(kind, norm_v1(code))) {
             return Err(format!("la clave se repite; se usa el renglón {first}"));
         }
-        let same = catalog.resources.with_code(kind, code);
-        if same.len() > 1 {
-            // Una repetición de M1.1: no se adivina de cuál es el dato.
-            return Err(format!("hay {} recursos con esa clave en la obra; corrija la clave repetida", same.len()));
-        }
-        old = same.first().and_then(|id| catalog.resources.get(*id));
+        old = match catalog.code_owner(kind, code) {
+            CodeOwner::Free => None,
+            // Con las repetidas de M1.1, la de un sustituido puede ser también la del que se
+            // quedó: entra a él por su propia clave (dictamen 1 de M1.2.7).
+            CodeOwner::One { id, own: true } => catalog.resources.get(id),
+            // Se rechaza y se dice cuál es; nunca se cambia de recurso solo (decisión A).
+            CodeOwner::One { id, own: false } => {
+                return Err(replaced(catalog, catalog.resources.with_code(kind, code)[0], id));
+            }
+            CodeOwner::Several(ids) => return Err(ambiguous(catalog, kind, code, &ids)),
+        };
     }
     row.kind = Some(kind);
     row.id = old.map(|r| r.id);
     row.target = old.map(name_of).unwrap_or_default();
-    if old.is_some_and(|r| r.status == ResourceStatus::Merged) {
-        return Err("está homologado en otro recurso".into());
+    if let Some((id, by)) = old.and_then(|r| Some((r.id, r.merged_into?))) {
+        return Err(replaced(catalog, id, by));
     }
     let mut form = match old {
         Some(r) => ResourceForm::for_edit(r),

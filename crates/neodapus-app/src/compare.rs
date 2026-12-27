@@ -261,7 +261,10 @@ pub fn pair(
             match r.status {
                 ResourceStatus::Active => {}
                 ResourceStatus::Inactive => notices.push(format!("está inactivo en {}", source.name)),
-                ResourceStatus::Merged => notices.push(format!("está homologado en {}", source.name)),
+                ResourceStatus::Merged => notices.extend(replaced_there(source, r)),
+            }
+            if let Some(why) = replaced_here(target, source, x) {
+                notices.push(why);
             }
             if x.status == ResourceStatus::Inactive {
                 let here = if matches!(source.name, SourceName::Library { .. }) { "la obra" } else { "la biblioteca" };
@@ -368,12 +371,27 @@ fn differences(
             // La fecha que trae es la del día en que se leyó.
             other = other.rsplit_once(", ").map_or(other.clone(), |(p, _)| format!("{p}, sin fecha"));
         }
+        // Un sustituido no se cambia mientras lo esté.
+        if let Some(why) = replaced_here(target, source, x) {
+            blocked = Some(why);
+        }
         out.push(Difference { datum, here: own, there: other, blocked, lost, notices });
     }
     out
 }
 
 const NO_PRICE: &str = "el otro no tiene precio: no hay nada que actualizar y se conserva el que hay";
+
+/// «En la biblioteca «Maestra» lo sustituye «Y»», si allá está homologado (decisión 4).
+fn replaced_there(source: &Source<'_>, r: &Resource) -> Option<String> {
+    source.catalog.replacement_text(r).map(|by| format!("en {} {by}", source.name))
+}
+
+/// Lo mismo, si el homologado es el del archivo que recibe.
+fn replaced_here(target: &ProjectDocument, source: &Source<'_>, x: &Resource) -> Option<String> {
+    let here = if matches!(source.name, SourceName::Library { .. }) { "la obra" } else { "la biblioteca" };
+    target.catalog.replacement_text(x).map(|by| format!("en {here} {by}"))
+}
 
 /// Por qué el precio no se puede pasar.
 fn price_block(
@@ -384,6 +402,10 @@ fn price_block(
     theirs: &Carried,
     codes: &Codes,
 ) -> Option<String> {
+    // El precio de un sustituido no se ofrece: se copia el que lo sustituye.
+    if let Some(why) = replaced_there(source, r) {
+        return Some(why);
+    }
     if let Some(why) = transfer::other_unit(x, source.name, r) {
         return Some(why);
     }

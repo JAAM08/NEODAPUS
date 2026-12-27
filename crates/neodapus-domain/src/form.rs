@@ -345,9 +345,11 @@ impl Catalog {
         }
         // Una clave ocupada nunca se hereda: la marca la lleva el catálogo.
         if let Some(x) = self.resources.occupant(r) {
+            let by = self.resources.get(x).and_then(|x| self.replacement_text(x));
+            let by = by.map(|t| format!("; está homologado: {t}")).unwrap_or_default();
             out.push(FormProblem {
                 field: FormField::Code,
-                reason: format!("«{}» ya existe en {} («{}»)", r.code, r.kind.catalog_label(), self.code_of(x)),
+                reason: format!("«{}» ya existe en {} («{}»){by}", r.code, r.kind.catalog_label(), self.code_of(x)),
             });
         }
         out

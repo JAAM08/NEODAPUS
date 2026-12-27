@@ -7,7 +7,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 
 use chrono::{DateTime, Utc};
-use neodapus_domain::{Resource, ResourceId, ResourceStatus};
+use neodapus_domain::{Resource, ResourceId};
 
 use crate::command::Command;
 use crate::compare::{self, Answers, Choice, Row};
@@ -39,8 +39,8 @@ pub struct Sent {
 /// dice qué se hace con los nuevos.
 pub fn review(library: &ProjectDocument, file_uid: &str, project: &Source<'_>, picks: &[Pick]) -> Vec<Sent> {
     let there = &library.catalog.resources;
-    let by_uid: HashMap<&str, &Resource> =
-        there.all().iter().filter(|x| x.status != ResourceStatus::Merged).map(|x| (x.uid.as_str(), x)).collect();
+    // También los homologados allá: se reconoce y se dice cuál lo sustituye.
+    let by_uid: HashMap<&str, &Resource> = there.all().iter().map(|x| (x.uid.as_str(), x)).collect();
     // Los que se copiaron de esta biblioteca se reconocen por su liga, aunque aquí o allá
     // hayan cambiado de clave.
     let linked = |r: &Resource| {

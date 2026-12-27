@@ -4,6 +4,7 @@
 //! [`crate::dialogs::resource`].
 
 use egui::{Align, Key, Layout, RichText, Sense};
+use neodapus_app::resource_list::StatusFilter;
 use neodapus_app::resources::{
     CellField, cell_text, date_notice, parse_date, set_cell, switches_percent, undo_warning,
 };
@@ -109,13 +110,16 @@ pub fn status_ui(
         }
     }
     let mut notes: Vec<String> = r.form_problems().iter().map(ToString::to_string).collect();
-    if !doc.catalog.resources.same_code(r.id).is_empty() {
+    if doc.catalog.repeats_code(r) {
         notes.push("clave repetida desde una obra anterior".into());
     }
     if let Some(e) = costs.get(r.id).and_then(|c| c.final_cost.as_ref().err()) {
         notes.push(e.clone());
     }
     let mut text = r.status.label().to_string();
+    if let Some(by) = doc.catalog.replacement_text(r) {
+        text = format!("{text}: {by}");
+    }
     if !notes.is_empty() {
         crate::icons::icon(ui, crate::icons::Icon::Warning, 12.0, pal.warn).on_hover_text(notes.join("\n"));
         text = format!("{text}\n{}", notes.join("\n"));
@@ -143,20 +147,28 @@ pub fn start_edit(app: &mut NeoApp, place: ListPlace, id: ResourceId, column: Re
 /// descripción.
 pub fn column_to_edit(app: &mut NeoApp, place: ListPlace) -> ResourceColumn {
     let Some(s) = app.session.as_ref() else { return ResourceColumn::Description };
-    let shown = visible_columns(s.doc(), place);
+    let shown = visible_columns(s.doc(), place, StatusFilter::All);
     let last = app.views.list(place).column;
     last.filter(|c| shown.contains(c) && CellField::from_column(*c).is_some()).unwrap_or(ResourceColumn::Description)
 }
 
 /// Columnas que se ven en esa lista. Sin moneda extranjera en la obra, su costo no se
 /// muestra.
-pub fn visible_columns(doc: &ProjectDocument, place: ListPlace) -> Vec<ResourceColumn> {
+///
+/// Con el filtro «Homologados» sale también cuál sustituye a cada uno.
+pub fn visible_columns(doc: &ProjectDocument, place: ListPlace, status: StatusFilter) -> Vec<ResourceColumn> {
     let foreign = doc.catalog.currencies.foreign.is_some();
     let list = doc.resource_columns.of(place.list());
-    list.iter()
+    let mut out: Vec<_> = list
+        .iter()
         .filter(|c| c.visible && (foreign || c.column != ResourceColumn::ForeignCost))
         .map(|c| c.column)
-        .collect()
+        .collect();
+    if status == StatusFilter::Merged {
+        let at = out.iter().position(|c| *c == ResourceColumn::Description).map_or(out.len(), |i| i + 1);
+        out.insert(at, ResourceColumn::ReplacedBy);
+    }
+    out
 }
 
 /// Aplica la celda en edición con las reglas de la ficha. `true` si terminó.

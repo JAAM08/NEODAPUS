@@ -8,7 +8,7 @@ use egui::{Align, Layout, Rect, RichText, Sense, vec2};
 use egui_extras::{Column, TableBuilder};
 use neodapus_app::resource_list::{
     FamilyFilter, GroupBy, ListQuery, ListRow, ListView, OldPrices, StatusFilter, SupplierFilter, family_names,
-    supplier_name,
+    replaced_by, supplier_name,
 };
 use neodapus_app::resources::CellField;
 use neodapus_app::{Command, ProjectDocument};
@@ -85,6 +85,7 @@ fn column_help(list: ResourceList, c: C) -> &'static str {
         C::FinalCost => "Costo base con sus fórmulas de costo",
         C::PriceDate => "De cuándo es el costo capturado",
         C::Supplier => "El de la ficha del recurso",
+        C::ReplacedBy => "El recurso que se usa en su lugar",
         C::Date => "De creación o actualización del recurso",
         C::Index(_) => "Se usa en las fórmulas de costo",
         _ => "",
@@ -264,8 +265,11 @@ fn filters_bar(
     }
     old_prices_filter(ui, pal, q);
     let options = StatusFilter::ALL.map(|s| (s, s.label().to_string()));
-    let shown = q.status.label();
-    combo(ui, "estado", &mut q.status, shown, &options);
+    let mut status = q.status;
+    combo(ui, "estado", &mut status, q.status.label(), &options);
+    if status != q.status {
+        q.set_status(status);
+    }
     let text = match q.filters.len() {
         0 => "Por columna…".to_string(),
         n => format!("Por columna ({n})…"),
@@ -470,7 +474,7 @@ fn table(app: &mut NeoApp, ui: &mut egui::Ui, place: ListPlace) {
         empty(ui, &pal, st, place, view.total, &mut app.queue);
         return;
     }
-    let columns = visible_columns(doc, place);
+    let columns = visible_columns(doc, place, st.query.status);
     let specs = doc.resource_columns.of(list);
     let width_of = |c: C| {
         let w = specs.iter().find(|s| s.column == c).and_then(|s| s.width).unwrap_or(c.default_width());
@@ -641,6 +645,11 @@ fn empty(
     if place == ListPlace::Families && total > 0 {
         let text = "Esta familia no tiene recursos con esos filtros. Arrastre los que le correspondan hasta su nombre, a la izquierda.";
         ui.label(RichText::new(text).color(pal.text_muted));
+    } else if st.query.status == StatusFilter::Merged && total == 0 {
+        ui.label(RichText::new("No hay recursos homologados.").color(pal.text_muted));
+        if ui.button("Quitar filtros").clicked() {
+            st.query.clear_filters();
+        }
     } else if total == 0 {
         let what = match place.list() {
             ResourceList::Kind(k) => format!("El catálogo de {} está vacío.", k.catalog_label().to_lowercase()),
@@ -786,6 +795,7 @@ fn cell(
         C::Family => text(ui, family_names(&doc.catalog, r.family).0),
         C::Subfamily => text(ui, family_names(&doc.catalog, r.family).1),
         C::Supplier => text(ui, supplier_name(&doc.catalog, r.supplier)),
+        C::ReplacedBy => text(ui, &replaced_by(&doc.catalog, r)),
         C::Date | C::PriceDate => {
             let d = if c == C::Date { r.date } else { r.cost_date() };
             text(ui, &d.map(|d| d.format("%d/%m/%Y").to_string()).unwrap_or_default());
@@ -1011,6 +1021,7 @@ pub fn shown_text(doc: &ProjectDocument, costs: &CostTable, r: &Resource, c: C) 
         C::Family => family_names(&doc.catalog, r.family).0.to_string(),
         C::Subfamily => family_names(&doc.catalog, r.family).1.to_string(),
         C::Supplier => supplier_name(&doc.catalog, r.supplier).to_string(),
+        C::ReplacedBy => replaced_by(&doc.catalog, r),
         C::Date => date(r.date),
         C::PriceDate => date(r.cost_date()),
         C::Index(n) => r.indices.get(usize::from(n) - 1).copied().flatten().map(|v| v.to_string()).unwrap_or_default(),

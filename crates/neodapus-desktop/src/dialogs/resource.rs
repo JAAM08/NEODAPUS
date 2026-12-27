@@ -13,8 +13,8 @@ use neodapus_app::resources::{COMMON_UNITS, RemovalPlan, ResourceForm, problems,
 use neodapus_app::{CURRENCIES_PATH, Command, ProjectDocument, Session, cost_ops};
 use neodapus_domain::text::natural_cmp;
 use neodapus_domain::{
-    CostPart, FormField, FormProblem, Ownership, PercentBase, Provenance, ResourceId, ResourceKind, ResourceStatus,
-    ResourceSubkind, takes_supplier,
+    Catalog, CodeOwner, CostPart, FormField, FormProblem, Ownership, PercentBase, Provenance, Resource, ResourceId,
+    ResourceKind, ResourceStatus, ResourceSubkind, takes_supplier,
 };
 
 use crate::app::NeoApp;
@@ -354,8 +354,8 @@ fn form(app: &mut NeoApp, ctx: &egui::Context) {
             });
         });
         ui.separator();
-        if merged {
-            ui.label(RichText::new("Este recurso está homologado en otro: solo se consulta.").color(pal.warn));
+        if let Some(r) = current {
+            merges(ui, &pal, catalog, r, &mut dlg.go_to);
         }
         if let Some(e) = &dlg.error {
             ui.label(RichText::new(e).color(pal.error));
@@ -581,6 +581,39 @@ fn offer(ui: &mut egui::Ui, app: &NeoApp, library: &Library, f: &ResourceForm, p
     r.on_hover_text(tip).clicked().then_some(id)
 }
 
+/// Quién sustituye a un homologado, o a quiénes sustituyó el que se quedó.
+fn merges(
+    ui: &mut egui::Ui,
+    pal: &crate::theme::Palette,
+    catalog: &Catalog,
+    r: &Resource,
+    go_to: &mut Option<ResourceId>,
+) {
+    if let (Some(by), Some(text)) = (r.merged_into, catalog.replacement_text(r)) {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new(format!("Homologado: {text}. Solo se consulta.")).color(pal.warn));
+            let b = ui.small_button("Ir a ese recurso");
+            mark(ui.ctx(), "ficha.ir_al_que_sustituye", b.rect);
+            if b.clicked() {
+                *go_to = Some(by);
+            }
+        });
+        return;
+    }
+    let list = catalog.replaced_by(r.id);
+    if list.is_empty() {
+        return;
+    }
+    let names = list.iter().filter_map(|id| catalog.resources.get(*id));
+    let all: Vec<String> = names.map(|x| format!("«{}» {}", x.code, x.description)).collect();
+    let codes: Vec<String> =
+        list.iter().take(4).filter_map(|id| catalog.resources.get(*id)).map(|x| format!("«{}»", x.code)).collect();
+    let more = if list.len() > 4 { format!(" y {} más", list.len() - 4) } else { String::new() };
+    let l = ui.label(RichText::new(format!("Sustituye a {}{more}.", codes.join(", "))).color(pal.text_muted));
+    mark(ui.ctx(), "ficha.sustituye_a", l.rect);
+    l.on_hover_text(all.join("\n"));
+}
+
 fn general(
     ui: &mut egui::Ui,
     app: &NeoApp,
@@ -633,11 +666,16 @@ fn general(
             n.show(ui, F::Code);
         });
         ui.end_row();
-        // §6.1: si la clave ya existe, se puede ir a ese recurso.
+        // §6.1: si la clave ya existe, se puede ir a ese recurso. La de un sustituido lleva al
+        // que se quedó, si no hay duda de cuál es.
         let taken = doc.catalog.resources.find_code(kind, &f.code).filter(|id| Some(*id) != f.id());
         if let Some(id) = taken.filter(|_| f.is_new()) {
+            let (id, text) = match doc.catalog.code_owner(kind, &f.code) {
+                CodeOwner::One { id, own: false } => (id, "Ir al recurso que lo sustituye"),
+                _ => (id, "Ir al recurso que ya la tiene"),
+            };
             ui.label("");
-            let r = ui.small_button("Ir al recurso que ya la tiene");
+            let r = ui.small_button(text);
             mark(ui.ctx(), "ficha.ir_al_recurso", r.rect);
             if r.on_hover_text("Cierra esta alta sin guardarla").clicked() {
                 dlg.go_to = Some(id);

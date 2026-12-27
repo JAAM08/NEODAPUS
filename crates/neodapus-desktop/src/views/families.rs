@@ -20,7 +20,7 @@ use crate::widgets::small_ribbon_button;
 /// Recursos que hay directamente en cada familia.
 fn counts(catalog: &Catalog) -> HashMap<Option<u64>, usize> {
     let mut out = HashMap::new();
-    for r in catalog.resources.all() {
+    for r in catalog.resources.current() {
         *out.entry(r.family).or_insert(0) += 1;
     }
     out
@@ -163,7 +163,7 @@ fn tree(app: &mut NeoApp, ui: &mut egui::Ui) {
             }
             resp.on_hover_text(format!("{name}: {n} {}", if n == 1 { "recurso" } else { "recursos" }));
         };
-        line(ui, 0, "Todas las familias", "todas", catalog.resources.len(), FamilyFilter::All);
+        line(ui, 0, "Todas las familias", "todas", catalog.resources.current().count(), FamilyFilter::All);
         line(ui, 0, "Sin familia", "ninguna", of(None), FamilyFilter::None);
         for f in families.children(None) {
             let subs = families.children(Some(f.id));

@@ -1060,6 +1060,11 @@ impl ResourceCatalog {
         out
     }
 
+    /// Los que no están homologados: los que salen en las listas.
+    pub fn current(&self) -> impl Iterator<Item = &Resource> {
+        self.items.iter().filter(|r| r.status != ResourceStatus::Merged)
+    }
+
     pub fn all(&self) -> &[Resource] {
         &self.items
     }

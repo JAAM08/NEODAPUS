@@ -42,6 +42,9 @@ pub enum ResourceColumn {
     Supplier,
     /// Índice 1 a 6 (A‑01).
     Index(u8),
+    /// Cuál sustituye a un homologado (M1.2.7). Sale sola con el filtro «Homologados»: no se
+    /// configura ni se guarda en el archivo, así que no está en [`Self::ALL`].
+    ReplacedBy,
 }
 
 impl ResourceColumn {
@@ -95,6 +98,7 @@ impl ResourceColumn {
             Self::Index(4) => "Índice 4",
             Self::Index(5) => "Índice 5",
             Self::Index(_) => "Índice 6",
+            Self::ReplacedBy => "Lo sustituye",
         }
     }
 
@@ -132,6 +136,7 @@ impl ResourceColumn {
             Self::Index(4) => "indice4",
             Self::Index(5) => "indice5",
             Self::Index(_) => "indice6",
+            Self::ReplacedBy => "lo_sustituye",
         }
     }
 
@@ -155,7 +160,7 @@ impl ResourceColumn {
             Self::Unit => 56,
             Self::Kind => 96,
             Self::Family | Self::Subfamily => 104,
-            Self::Supplier => 150,
+            Self::Supplier | Self::ReplacedBy => 150,
             Self::NationalCost | Self::ForeignCost => 124,
             Self::BaseCost | Self::FinalCost => 110,
             Self::PriceDate => 108,

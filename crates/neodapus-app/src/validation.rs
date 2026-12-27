@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use neodapus_domain::{NodeId, NodeKind};
+use neodapus_domain::{NodeId, NodeKind, Resource, ResourceStatus};
 
 use crate::document::ProjectDocument;
 
@@ -109,7 +109,12 @@ pub fn validate(doc: &ProjectDocument) -> Vec<Issue> {
     // Repeticiones heredadas de obras anteriores (RN‑04): se avisan, no bloquean.
     let resources = &doc.catalog.resources;
     for (kind, ids) in resources.duplicate_groups() {
-        let list: Vec<_> = ids.iter().filter_map(|id| resources.get(*id)).collect();
+        // Un sustituido ya no cuenta como repetido.
+        let current = |r: &&Resource| r.status != ResourceStatus::Merged;
+        let list: Vec<_> = ids.iter().filter_map(|id| resources.get(*id)).filter(current).collect();
+        if list.len() < 2 {
+            continue;
+        }
         let (code, descriptions) = (
             list.first().map(|r| r.code.trim()).unwrap_or_default(),
             list.iter().take(5).map(|r| format!("«{}»", r.description.chars().take(40).collect::<String>())),

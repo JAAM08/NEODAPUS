@@ -61,9 +61,10 @@ fn tree(app: &mut NeoApp, ui: &mut egui::Ui) {
     };
     let library = s.is_library();
     let name = if library { format!("Biblioteca {}", s.title()) } else { s.title().to_string() };
+    let current = |k| s.doc().catalog.resources.current().filter(|r| r.kind == k).count();
     let counts: Vec<(neodapus_domain::ResourceKind, usize)> =
-        neodapus_domain::ResourceKind::ALL.iter().map(|k| (*k, s.doc().catalog.resources.count_of(*k))).collect();
-    let total_resources = s.doc().catalog.resources.len();
+        neodapus_domain::ResourceKind::ALL.iter().map(|k| (*k, current(*k))).collect();
+    let total_resources: usize = counts.iter().map(|(_, n)| n).sum();
     let active = app.focused_view;
     let mut open: Option<ViewId> = None;
 

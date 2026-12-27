@@ -52,7 +52,7 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
             warns: s.issues().len() - errors,
             library: s.is_library(),
             counts: if s.is_library() {
-                format!("{} recurso(s)", s.doc().catalog.resources.len())
+                format!("{} recurso(s)", s.doc().catalog.resources.current().count())
             } else {
                 format!("{} conceptos · {} agrupadores", t.concept_count, t.group_count)
             },

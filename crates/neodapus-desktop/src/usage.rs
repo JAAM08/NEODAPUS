@@ -18,6 +18,7 @@
 mod compare;
 mod library;
 mod lists;
+mod merges;
 mod purchases;
 mod search;
 
@@ -274,6 +275,7 @@ pub fn steps() -> (Vec<Step>, Vec<Option<Setup>>) {
     list.extend(library::STEPS);
     list.extend(search::STEPS);
     list.extend(compare::STEPS);
+    list.extend(merges::STEPS);
     // Para trabajar en un paso sin esperar los demás: el primero prepara las rutas. La CI no lo usa.
     if let Ok(from) = std::env::var("NEODAPUS_PASOS_DESDE") {
         let from = list.iter().position(|(n, ..)| n.starts_with(&from)).expect("paso de la prueba");

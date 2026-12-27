@@ -638,6 +638,8 @@ impl Catalog {
     /// El error de una ficha rechazada; el de clave repetida dice con cuál choca.
     fn refuse(&self, r: &Resource, p: FormProblem) -> DomainError {
         match self.resources.occupant(r).filter(|_| p.field == FormField::Code) {
+            // El motivo ya dice cuál lo sustituye.
+            Some(x) if self.resources.get(x).is_some_and(|x| x.status == ResourceStatus::Merged) => p.into(),
             Some(x) => DomainError::DuplicateCode {
                 catalog: r.kind.catalog_label(),
                 code: r.code.clone(),

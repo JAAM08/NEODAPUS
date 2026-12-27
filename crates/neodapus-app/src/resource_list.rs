@@ -22,22 +22,26 @@ pub enum StatusFilter {
     All,
     Active,
     Inactive,
+    /// Los sustituidos: solo salen aquí (decisión 3 de M1.2.7).
+    Merged,
 }
 
 impl StatusFilter {
-    pub const ALL: [StatusFilter; 3] = [Self::All, Self::Active, Self::Inactive];
+    pub const ALL: [StatusFilter; 4] = [Self::All, Self::Active, Self::Inactive, Self::Merged];
     pub fn label(self) -> &'static str {
         match self {
-            Self::All => "Todos los estados",
+            Self::All => "Activos e inactivos",
             Self::Active => "Solo activos",
             Self::Inactive => "Solo inactivos",
+            Self::Merged => "Homologados",
         }
     }
     pub fn accepts(self, status: ResourceStatus) -> bool {
         match self {
-            Self::All => true,
+            Self::All => status != ResourceStatus::Merged,
             Self::Active => status == ResourceStatus::Active,
             Self::Inactive => status == ResourceStatus::Inactive,
+            Self::Merged => status == ResourceStatus::Merged,
         }
     }
 }
@@ -230,13 +234,27 @@ impl ListQuery {
     /// Quita todo lo que oculta recursos; el orden y los grupos se quedan.
     pub fn clear_filters(&mut self) {
         self.search = ViewSearch::default();
-        self.status = StatusFilter::All;
+        self.set_status(StatusFilter::All);
         self.kind = None;
         self.family = FamilyFilter::All;
         self.supplier = SupplierFilter::All;
         self.old_prices = None;
         self.filters.clear();
         self.any = false;
+    }
+
+    /// Cambia el estado que se ve. Al salir de los homologados, su columna ya no ordena.
+    pub fn set_status(&mut self, status: StatusFilter) {
+        self.status = status;
+        if status != StatusFilter::Merged {
+            self.sort.retain(|(c, _)| *c != ResourceColumn::ReplacedBy);
+            if self.search.column == Some(ResourceColumn::ReplacedBy) {
+                self.search.column = None;
+            }
+        }
+        if self.sort.is_empty() {
+            self.sort.push((ResourceColumn::Code, true));
+        }
     }
 
     /// Clic en el título de una columna: la ordena; otro clic invierte. Con Mayús se
@@ -296,8 +314,15 @@ pub fn cell_value(catalog: &Catalog, costs: &CostTable, r: &Resource, column: Re
         ResourceColumn::PriceDate => date(r.cost_date()),
         ResourceColumn::Supplier => text(supplier_name(catalog, r.supplier)),
         ResourceColumn::Date => date(r.date),
+        ResourceColumn::ReplacedBy => text(&replaced_by(catalog, r)),
         ResourceColumn::Index(n) => number(r.indices.get(usize::from(n).wrapping_sub(1)).copied().flatten()),
     }
+}
+
+/// Clave y descripción del que sustituye a un homologado; vacío si no lo está.
+pub fn replaced_by(catalog: &Catalog, r: &Resource) -> String {
+    let by = r.merged_into.and_then(|id| catalog.resources.get(id));
+    by.map(|t| format!("{} · {}", t.code, t.description)).unwrap_or_default()
 }
 
 /// Nombre del proveedor de un recurso; vacío si no tiene.
@@ -424,10 +449,15 @@ pub fn build(
     q: &ListQuery,
     keep: Option<ResourceId>,
 ) -> ListView {
-    let items: Vec<&Resource> = match list {
-        ResourceList::All => catalog.resources.all().iter().collect(),
-        ResourceList::Kind(k) => catalog.resources.of_kind(k).collect(),
-    };
+    // Los homologados se cuentan y se ven aparte, con su filtro.
+    let merged = q.status == StatusFilter::Merged;
+    let items: Vec<&Resource> = catalog
+        .resources
+        .all()
+        .iter()
+        .filter(|r| (r.status == ResourceStatus::Merged) == merged || Some(r.id) == keep)
+        .filter(|r| list == ResourceList::All || list == ResourceList::Kind(r.kind))
+        .collect();
     let total = items.len();
     let passes = |r: &Resource| {
         let one = |f: &ListFilter| f.matches(&cell_value(catalog, costs, r, f.column), false);
@@ -551,6 +581,12 @@ mod tests {
                 let national = Some(Money(Decimal::new(rng.pick(9000) as i64, 2)));
                 r.price = Some(CapturedPrice { national, foreign: None, date: r.date.unwrap() });
             }
+            // Algunos, sustituidos por otro de su naturaleza.
+            let same = |x: &&Resource| x.kind == kind && x.status != ResourceStatus::Merged;
+            let by = c.resources.all().iter().find(same).map(|x| x.id);
+            if let (Some(by), 0) = (by, rng.pick(7)) {
+                (r.status, r.merged_into) = (ResourceStatus::Merged, Some(by));
+            }
             c.resources.add(r).unwrap();
         }
         doc
@@ -612,7 +648,8 @@ mod tests {
                 .filter(|r| list == ResourceList::All || r.kind == ResourceKind::Material)
                 .filter(|r| q.kind != Some(ResourceKind::Material) || r.kind == ResourceKind::Material)
                 .filter(|r| match q.status {
-                    StatusFilter::All => true,
+                    StatusFilter::All => r.status != ResourceStatus::Merged,
+                    StatusFilter::Merged => r.status == ResourceStatus::Merged,
                     StatusFilter::Active => r.status == ResourceStatus::Active,
                     StatusFilter::Inactive => r.status == ResourceStatus::Inactive,
                 })
@@ -657,6 +694,9 @@ mod tests {
             assert_eq!(shown, expected, "vuelta {round}: {q:?}");
             assert_eq!((shown.len(), got.matching), (got.ids.len(), expected.len()));
             found += expected.len();
+            let merged = |r: &&Resource| (r.status == ResourceStatus::Merged) == (q.status == StatusFilter::Merged);
+            let in_list = |r: &&Resource| list == ResourceList::All || r.kind == ResourceKind::Material;
+            assert_eq!(got.total, c.resources.all().iter().filter(merged).filter(in_list).count());
             // Los grupos cuentan lo suyo y los de afuera suman lo de todos.
             let first: usize = got
                 .rows
@@ -720,6 +760,30 @@ mod tests {
         q.sort_click(ResourceColumn::Code, false);
         q.sort_click(ResourceColumn::Code, false);
         assert_eq!(q.sort, [(ResourceColumn::Code, false)]);
+    }
+
+    /// El filtro de los homologados trae su columna: ordena, y al salir se olvida.
+    #[test]
+    fn the_replaced_ones_are_ordered_by_who_replaces_them() {
+        let doc = many(300);
+        let costs = costs(&doc);
+        let mut q = ListQuery::default();
+        q.set_status(StatusFilter::Merged);
+        assert!(q.is_filtered());
+        q.sort_click(ResourceColumn::ReplacedBy, false);
+        let v = build(&doc.catalog, &costs, ResourceList::All, &q, None);
+        let by = |id: &ResourceId| replaced_by(&doc.catalog, doc.catalog.resources.get(*id).unwrap());
+        assert!(v.ids.len() > 20 && v.ids.iter().all(|id| by(id).contains(" · ")));
+        assert!(v.ids.windows(2).all(|w| natural_reading(&by(&w[0]), &by(&w[1])).is_le()));
+        q.set_status(StatusFilter::All);
+        assert_eq!(q.sort, [(ResourceColumn::Code, true)]);
+        assert!(!q.is_filtered());
+        q.set_status(StatusFilter::Merged);
+        q.clear_filters();
+        assert_eq!(q.status, StatusFilter::All);
+        // No se configura ni se guarda: el archivo no cambia de formato.
+        assert!(!ResourceColumn::ALL.contains(&ResourceColumn::ReplacedBy));
+        assert_eq!(ResourceColumn::from_key(ResourceColumn::ReplacedBy.key()), None);
     }
 
     #[test]

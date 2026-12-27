@@ -455,7 +455,9 @@ impl CellField {
             C::PriceDate => Self::PriceDate,
             C::Date => Self::Date,
             C::Index(n) => Self::Index(n),
-            C::Status | C::Compound | C::Kind | C::Supplier | C::BaseCost | C::FinalCost => return None,
+            C::Status | C::Compound | C::Kind | C::Supplier | C::BaseCost | C::FinalCost | C::ReplacedBy => {
+                return None;
+            }
         })
     }
 
