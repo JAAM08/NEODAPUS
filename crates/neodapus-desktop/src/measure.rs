@@ -65,6 +65,8 @@ enum Task {
     Open(bool),
     /// Mover la lista y escribir sin buscar nada.
     Idle,
+    /// Abrir «Homologar recursos», filtrar su lista y ver lo que cambiaría. No tiene límite.
+    Homologate,
     Full(u8),
     Cancel(u8, Stage),
 }
@@ -321,6 +323,7 @@ impl Measure {
         for hard in [false, true] {
             tasks.push_back(Task::Open(hard));
             tasks.extend([Task::Idle; TIMES]);
+            tasks.extend([Task::Homologate; TIMES]);
             for p in PERCENTS {
                 tasks.extend([Task::Full(p); TIMES]);
                 for s in [Stage::Start, Stage::Middle, Stage::End] {
@@ -382,6 +385,7 @@ impl Measure {
         let done = match now.task {
             Task::Open(hard) => self.open(app, ctx, hard, now.frame),
             Task::Idle => self.idle(app, ctx, &mut now),
+            Task::Homologate => self.homologate(app, ctx, &mut now),
             Task::Full(p) => self.full(app, ctx, &mut now, p),
             Task::Cancel(p, s) => self.cancel(app, ctx, &mut now, p, s),
         };
@@ -498,6 +502,47 @@ impl Measure {
         Self::leave_the_list(app);
         self.lines.push(Line { hard: self.hard, task: now.task, took: 0.0, pause: ms(now.pause), note: String::new() });
         true
+    }
+
+    /// La ventana se abre y se cierra sin cambiar nada.
+    fn homologate(&mut self, app: &mut NeoApp, ctx: &egui::Context, now: &mut Now) -> bool {
+        let click = |app: &mut NeoApp, key: &str| {
+            let modifiers = Modifiers::NONE;
+            app.injected.push_back(Injected::Click { key: key.into(), tries: 30, seen: None, times: 1, modifiers });
+        };
+        match now.frame {
+            1 => app.dispatch(ctx, Action::OpenView(ViewId::Catalog(M))),
+            10 => {
+                now.pause = Duration::ZERO;
+                app.open_merge(&[ResourceId(1)]);
+            }
+            15 => {
+                click(app, "homologar.filtro.Descripción");
+                for letter in ["a", "e"] {
+                    app.injected.push_back(Injected::Event(Event::Text(letter.into())));
+                    app.injected.extend([const { Injected::Frame }; 3]);
+                }
+            }
+            40 => {
+                if let Some(d) = app.dialogs.merge.as_mut() {
+                    (2..=20).for_each(|id| d.draft.toggle(ResourceId(id)));
+                }
+                click(app, "homologar.siguiente");
+            }
+            60 => {
+                let step = app.dialogs.merge.take().map(|d| (d.step, d.draft.items().len()));
+                if step != Some((crate::dialogs::merge::Step::Keep, 20)) {
+                    self.problems.push(format!("«Homologar recursos» no llegó a su segundo paso: {step:?}"));
+                }
+                app.injected.clear();
+                self.unchanged(app);
+                let pause = ms(now.pause);
+                self.lines.push(Line { hard: self.hard, task: now.task, took: 0.0, pause, note: String::new() });
+                return true;
+            }
+            _ => {}
+        }
+        false
     }
 
     fn full(&mut self, app: &mut NeoApp, ctx: &egui::Context, now: &mut Now, percent: u8) -> bool {
@@ -648,6 +693,7 @@ impl Measure {
                 let (title, percent) = match task {
                     Task::Open(_) => continue,
                     Task::Idle => ("usar la lista sin buscar".to_string(), 0),
+                    Task::Homologate => ("abrir «Homologar recursos» y filtrar".to_string(), 0),
                     Task::Full(p) => ("búsqueda completa".to_string(), p),
                     Task::Cancel(p, s) => (format!("cancelar {}", s.label()), p),
                 };
@@ -659,7 +705,7 @@ impl Measure {
                     format!("{}  peor: {}", all.iter().map(one).collect::<Vec<_>>().join("  "), one(&worst))
                 };
                 let _ = writeln!(out, "\n  {head}");
-                if task != Task::Idle {
+                if !matches!(task, Task::Idle | Task::Homologate) {
                     let _ = writeln!(out, "    tiempo:            {}", show(|l| l.took));
                 }
                 let _ = writeln!(out, "    pausa más larga:   {}", show(|l| l.pause));

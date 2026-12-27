@@ -11,8 +11,8 @@ use egui::text::LayoutJob;
 use egui::{Align, Key, Layout, RichText, Sense, TextFormat};
 use egui_extras::{Column, TableBuilder};
 use neodapus_app::ViewId;
-use neodapus_app::duplicates::{self, Comparison, Found, Group, PERCENT, PERCENTS, Progress, Reason};
-use neodapus_domain::{Catalog, Resource, ResourceId, ResourceKind};
+use neodapus_app::duplicates::{self, Comparison, Difference, Found, Group, PERCENT, PERCENTS, Progress, Reason};
+use neodapus_domain::{Catalog, Resource, ResourceId, ResourceKind, ResourceStatus};
 
 use crate::actions::Action;
 use crate::app::NeoApp;
@@ -393,7 +393,7 @@ fn list(ui: &mut egui::Ui, pal: &Palette, catalog: &Catalog, st: &mut Duplicates
 }
 
 /// La descripción con lo distinto resaltado.
-fn highlighted(text: &str, marks: &[std::ops::Range<usize>], pal: &Palette) -> LayoutJob {
+pub(crate) fn highlighted(text: &str, marks: &[std::ops::Range<usize>], pal: &Palette) -> LayoutJob {
     let mut job = LayoutJob::default();
     let font = egui::FontId::proportional(13.0);
     let plain = TextFormat { font_id: font.clone(), color: pal.text, ..Default::default() };
@@ -438,6 +438,16 @@ fn detail(ui: &mut egui::Ui, pal: &Palette, catalog: &Catalog, st: &mut Duplicat
                     if b.clicked() {
                         queue.push(Action::SelectResource(r.id));
                     }
+                }
+                let ids: Vec<ResourceId> =
+                    there.iter().filter(|r| r.status != ResourceStatus::Merged).map(|r| r.id).collect();
+                let can = !st.apart && ids.len() > 1;
+                let b = ui.add_enabled(can, egui::Button::new("Homologar…").small());
+                mark(ui.ctx(), "duplicados.homologar", b.rect);
+                let why = if st.apart { "Su unidad es distinta" } else { "Solo queda uno sin homologar" };
+                let b = b.on_disabled_hover_text(why);
+                if b.on_hover_text("Elegir cuáles son el mismo y cuál se conserva").clicked() {
+                    queue.push(Action::HomologatePossible(ids));
                 }
             });
             differences(ui, pal, first, chosen, &v);
@@ -520,18 +530,23 @@ fn differences(ui: &mut egui::Ui, pal: &Palette, first: &Resource, chosen: &Reso
             ui.label(RichText::new(title).strong().size(11.5).color(pal.text_muted));
         }
         ui.end_row();
-        for d in &v.differences {
-            let r = ui.label(d.label);
-            mark(ui.ctx(), format!("duplicados.diferencia.{}", d.label), r.rect);
-            for side in [&d.a, &d.b] {
-                match side {
-                    Some(t) => ui.label(RichText::new(t).background_color(pal.warn_soft)),
-                    None => ui.label(RichText::new("no lo dice").italics().color(pal.text_muted)),
-                };
-            }
-            ui.end_row();
-        }
+        difference_rows(ui, pal, &v.differences);
     });
+}
+
+/// Un renglón por diferencia, en una tabla de tres columnas ya empezada.
+pub(crate) fn difference_rows(ui: &mut egui::Ui, pal: &Palette, all: &[Difference]) {
+    for d in all {
+        let r = ui.label(d.label);
+        mark(ui.ctx(), format!("duplicados.diferencia.{}", d.label), r.rect);
+        for side in [&d.a, &d.b] {
+            match side {
+                Some(t) => ui.label(RichText::new(t).background_color(pal.warn_soft)),
+                None => ui.label(RichText::new("no lo dice").italics().color(pal.text_muted)),
+            };
+        }
+        ui.end_row();
+    }
 }
 
 /// Los parecidos al elegido que están en otros grupos.

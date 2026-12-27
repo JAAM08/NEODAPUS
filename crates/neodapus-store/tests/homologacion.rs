@@ -12,7 +12,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use copia_datos::*;
 use homologar_aparte::{File, cell, faults, links, text};
 use neodapus_app::command::Command;
-use neodapus_app::merge::{self, DateProof, date_proof, proposed_target};
+use neodapus_app::merge::{self, DateProof, Draft, DraftRow, NoProposal, Review, date_proof, proposed_target};
 use neodapus_app::transfer::{self, Pick};
 use neodapus_app::usage::{ResourceUse, SimulatedUsage, UseSite};
 use neodapus_app::{ProjectDocument, Session};
@@ -924,4 +924,243 @@ fn everything_of_the_replaced_one_stays_with_it() {
     let rows = neodapus_app::quotes::preview_apply(s.doc(), &[(line, None)], day(120));
     assert!(rows[0].problem.is_some());
     assert_eq!(text(after.resource(a.0), "status"), "homologado");
+}
+
+// ---------------------------------------------------------------- la ventana de homologar
+
+fn review(s: &Session, d: &Draft) -> Option<Review> {
+    d.review(s.doc(), s.usage(), s.costs(), day(300))
+}
+fn line(r: &Review, id: ResourceId) -> &DraftRow {
+    r.rows.iter().find(|x| x.merge.resource.id == id).unwrap()
+}
+
+/// Lo que se pierde se acepta recurso por recurso, y solo frente a ese que se conserva.
+#[test]
+fn what_is_lost_is_accepted_one_by_one() {
+    let mut s = mxn("Obra");
+    // Un compuesto puede no tener precio todavía.
+    let aux = |code: &str, n| Resource { is_compound: true, ..mat(code, "m", n) };
+    let both = |code: &str, d| Resource { price: Some(price(Some(dec!(10)), Some(dec!(2.30)), d)), ..aux(code, 0) };
+    let zero = |p: Option<Decimal>, e, d| Some(price(p, e, d));
+    let only = add(&mut s, aux("SOLO", 9));
+    let [a, b] = ["A", "B"].map(|c| add(&mut s, both(c, 5)));
+    let none = add(&mut s, Resource { price: None, ..aux("NADA", 0) });
+    let blank = add(&mut s, Resource { price: zero(Some(Decimal::ZERO), Some(dec!(1)), 4), ..aux("CERO", 0) });
+    let mut d = Draft::new([only, a, b, none], true);
+    d.choose(Some(only));
+    let r = review(&s, &d).unwrap();
+    assert_eq!(line(&r, a).merge.missing, [E]);
+    assert!(line(&r, a).waits() && line(&r, b).waits() && line(&r, none).acts());
+    assert_eq!(d.command(&r, now()), None);
+    d.accept(a, true);
+    let r = review(&s, &d).unwrap();
+    assert!(line(&r, a).acts() && line(&r, b).waits());
+    assert_eq!(d.command(&r, now()), None, "aceptar uno no acepta el otro");
+    // Al desmarcarlo ya no espera respuesta; al marcarlo otra vez, se vuelve a preguntar.
+    d.include(b, false);
+    let r = review(&s, &d).unwrap();
+    assert!(!line(&r, b).included && !line(&r, b).waits());
+    let ready = d.command(&r, now()).unwrap();
+    d.include(a, false);
+    d.include(a, true);
+    assert!(line(&review(&s, &d).unwrap(), a).waits());
+    // Elegir otro que se conserve y regresar olvida lo aceptado.
+    d.accept(a, true);
+    d.choose(Some(only));
+    assert!(line(&review(&s, &d).unwrap(), a).acts(), "elegir el mismo no cambia nada");
+    d.choose(Some(b));
+    d.choose(Some(only));
+    assert!(line(&review(&s, &d).unwrap(), a).waits());
+    // Sin precio en ninguna parte se pierde todo; el cero escrito solo se avisa.
+    d.choose(Some(none));
+    d.include(only, true);
+    assert_eq!(line(&review(&s, &d).unwrap(), a).merge.missing, [N, E]);
+    let mut z = Draft::new([blank, a], true);
+    z.choose(Some(blank));
+    let r = review(&s, &z).unwrap();
+    assert_eq!((line(&r, a).merge.missing.len(), line(&r, a).merge.zeroed.clone()), (0, vec![N]));
+    assert!(z.command(&r, now()).is_some());
+    // Lo que se confirma es lo revisado, en un solo paso.
+    let before = s.doc().clone();
+    s.execute(ready).unwrap();
+    assert_eq!([a, none, b].map(|x| status(&s, x).1), [Some(only), Some(only), None]);
+    s.undo().unwrap();
+    assert_eq!(s.doc().catalog.resources, before.catalog.resources);
+}
+
+/// Los que solo se parecen empiezan sin marcar, y los que no se pueden no detienen a los demás.
+#[test]
+fn only_what_is_marked_is_replaced() {
+    let mut s = mxn("Obra");
+    let [a, b, c] = ["A", "B", "C"].map(|x| add(&mut s, mat(x, "m", 1)));
+    // Además tiene dólares, que los otros no: como no se puede, tampoco espera respuesta.
+    let roll = Resource { price: Some(price(Some(dec!(1)), Some(dec!(2)), 1)), ..mat("R", "rollo", 1) };
+    let roll = add(&mut s, roll);
+    capture(&mut s, b, 40, 2);
+    let mut d = Draft::new([a, b, c, roll, a], false);
+    assert_eq!(d.items(), [a, b, c, roll]);
+    assert_eq!(d.propose(&s.doc().catalog), Ok(b));
+    let r = review(&s, &d).unwrap();
+    assert!(r.preview.rows.is_empty() && r.rows.len() == 3 && d.command(&r, now()).is_none());
+    assert!(line(&r, roll).merge.block.as_ref().unwrap().contains("unidades"));
+    d.include(a, true);
+    d.include(roll, true);
+    let r = review(&s, &d).unwrap();
+    assert!(
+        line(&r, a).acts()
+            && !line(&r, c).included
+            && !line(&r, c).acts()
+            && !line(&r, roll).acts()
+            && !line(&r, roll).waits()
+    );
+    s.execute(d.command(&r, now()).unwrap()).unwrap();
+    assert_eq!([a, b, c, roll].map(|x| status(&s, x).0 == ResourceStatus::Merged), [true, false, false, false]);
+    // Con dos matrices, que una contenga a la otra solo importa si las dos están marcadas.
+    let matrix = |code: &str| Resource { price: None, ..res(K::Matrix, code, "m") };
+    let [x, y, z] = ["X", "Y", "Z"].map(|m| add(&mut s, matrix(m)));
+    let inside = vec![used(UseSite::MatrixComponent { matrix: y }, dec!(1))];
+    s.set_usage(Arc::new(SimulatedUsage([(x, inside)].into())));
+    let mut d = Draft::new([x, y, z], false);
+    d.choose(Some(z));
+    d.include(x, true);
+    assert!(line(&review(&s, &d).unwrap(), x).acts());
+    d.include(y, true);
+    assert!(line(&review(&s, &d).unwrap(), x).merge.block.as_ref().unwrap().contains("contiene a"));
+}
+
+/// Cuál se propone, y por qué a veces ninguno.
+#[test]
+fn the_proposal_says_why_there_is_none() {
+    let mut s = mxn("Obra");
+    let aux = |code: &str, n| Resource { is_compound: true, ..mat(code, "m", n) };
+    let [a, b, off] = ["A", "B", "C"].map(|x| add(&mut s, aux(x, 1)));
+    let none = add(&mut s, Resource { price: None, ..aux("N", 0) });
+    capture(&mut s, off, 90, 5);
+    s.execute(Command::SetResourceStatus { id: off, status: ResourceStatus::Inactive, at: now() }).unwrap();
+    let c = |s: &Session| s.doc().catalog.clone();
+    let mut d = Draft::new([a, b, off, none], true);
+    assert_eq!(d.propose(&c(&s)), Err(NoProposal::Tie), "el inactivo no se propone aunque sea el más reciente");
+    assert_eq!(d.target(), None);
+    assert!(review(&s, &d).is_none());
+    assert!(d.target_block(&c(&s), off).unwrap().contains("inactivo"));
+    capture(&mut s, a, 50, 7);
+    assert_eq!(d.propose(&c(&s)), Ok(a));
+    assert_eq!(Draft::new([none, off], true).propose(&c(&s)), Err(NoProposal::NoDate));
+    // Aunque se elija a mano, un inactivo no se puede quedar.
+    d.choose(Some(off));
+    let r = review(&s, &d).unwrap();
+    assert!(r.preview.block.is_some() && d.command(&r, now()).is_none());
+}
+
+/// Reemplazar por otro: el que se quita nunca se queda, y se propone el otro.
+#[test]
+fn replacing_moves_everything_to_the_other_one() {
+    let mut s = mxn("Obra");
+    let [a, b, c] = ["A", "B", "C"].map(|x| add(&mut s, mat(x, "m", 10)));
+    capture(&mut s, a, 80, 30);
+    let site = UseSite::ConceptMatrix { node: NodeId(1) };
+    s.set_usage(Arc::new(SimulatedUsage([(a, vec![used(site, dec!(2))])].into())));
+    let mut d = Draft::replacing(&[a]);
+    d.toggle(a);
+    assert!(d.holds(a), "no se puede quitar el que se reemplaza");
+    assert!(d.target_block(&s.doc().catalog, a).is_some());
+    d.choose(Some(a));
+    d.toggle(b);
+    assert_eq!(d.command(&review(&s, &d).unwrap(), now()), None);
+    assert_eq!(d.propose(&s.doc().catalog), Ok(b), "aunque el otro sea más reciente");
+    let r = review(&s, &d).unwrap();
+    assert_eq!(d.effect(&r), Some(Money(dec!(-40))));
+    // Quitar el que se conserva deja la elección pendiente.
+    d.toggle(b);
+    assert_eq!((d.target(), d.items()), (None, &[a][..]));
+    d.toggle(c);
+    d.propose(&s.doc().catalog).unwrap();
+    let r = review(&s, &d).unwrap();
+    s.execute(d.command(&r, now()).unwrap()).unwrap();
+    assert_eq!(status(&s, a).1, Some(c));
+    assert_eq!(s.usage().uses(s.doc(), c).len(), 1);
+    // El otro ya se eligió: no hace falta que su fecha cuente.
+    let none = add(&mut s, Resource { price: None, is_compound: true, ..mat("N", "m", 0) });
+    let mut d = Draft::replacing(&[b]);
+    d.toggle(none);
+    assert_eq!(d.propose(&s.doc().catalog), Ok(none));
+}
+
+/// La obra cambia con la ventana abierta: lo revisado ya no se puede confirmar.
+#[test]
+fn a_change_meanwhile_stops_what_was_reviewed() {
+    let mut s = mxn("Obra");
+    let [a, b, c] = ["A", "B", "C"].map(|x| add(&mut s, mat(x, "m", 1)));
+    capture(&mut s, a, 50, 4);
+    let mut d = Draft::new([a, b, c], true);
+    d.propose(&s.doc().catalog).unwrap();
+    let old = d.command(&review(&s, &d).unwrap(), now()).unwrap();
+    for id in [a, b] {
+        capture(&mut s, id, 60, 9);
+        let before = s.doc().clone();
+        assert!(s.execute(old.clone()).is_err());
+        assert_eq!(*s.doc(), before);
+        s.undo().unwrap();
+    }
+    s.execute(Command::RemoveResource { id: b }).unwrap();
+    let before = s.doc().clone();
+    assert!(s.execute(old).is_err());
+    assert_eq!(*s.doc(), before);
+    assert!(d.prune(&s.doc().catalog) && !d.prune(&s.doc().catalog));
+    assert_eq!((d.items(), d.target()), (&[a, c][..], Some(a)));
+    let r = review(&s, &d).unwrap();
+    s.execute(d.command(&r, now()).unwrap()).unwrap();
+    // El que se conservaba se fue: hay que elegir otro.
+    let mut s2 = mxn("Otra");
+    let [x, y] = ["X", "Y"].map(|n| add(&mut s2, mat(n, "m", 1)));
+    let mut d = Draft::new([x, y], true);
+    d.choose(Some(x));
+    s2.execute(Command::RemoveResource { id: x }).unwrap();
+    assert!(d.prune(&s2.doc().catalog));
+    assert_eq!(d.target(), None);
+}
+
+/// Lo que se ve antes de revertir es lo que pasa.
+#[test]
+fn reverting_shows_everything_that_comes_back() {
+    let mut s = mxn("Obra");
+    let [a, b, c, other] = ["A", "B", "C", "D"].map(|x| add(&mut s, mat(x, "m", 10)));
+    capture(&mut s, c, 50, 16);
+    s.execute(Command::SetResourceStatus { id: b, status: ResourceStatus::Inactive, at: now() }).unwrap();
+    let node = |n| UseSite::ConceptMatrix { node: NodeId(n) };
+    let old = used(UseSite::Version { version: VersionId(1) }, dec!(9));
+    let sim =
+        [(a, vec![used(node(1), dec!(2)), old]), (b, vec![used(node(2), dec!(1))]), (c, vec![used(node(3), dec!(5))])];
+    s.set_usage(Arc::new(SimulatedUsage(sim.into())));
+    merged(&mut s, c, &[a, b]).unwrap();
+    merged(&mut s, c, &[other]).unwrap();
+    let v = |s: &Session, id| merge::revert_preview(s.doc(), s.usage(), s.costs(), id);
+    assert!(v(&s, c).is_none(), "del que se quedó no: es de uno de los sustituidos");
+    let p = v(&s, b).unwrap();
+    assert_eq!((p.target.id, p.rows.iter().map(|r| r.resource.id).collect::<Vec<_>>()), (c, vec![a, b]));
+    assert_eq!([p.rows[0].back_to, p.rows[1].back_to], [ResourceStatus::Active, ResourceStatus::Inactive]);
+    let sites: Vec<Vec<UseSite>> = p.rows.iter().map(|r| r.uses.iter().map(|u| u.site).collect()).collect();
+    assert_eq!(sites, [vec![node(1)], vec![node(2)]]);
+    // 3 a 16 regresan a 10.
+    assert_eq!(p.effect(), Some(Money(dec!(-18))));
+    s.execute(Command::RevertMerge { id: p.id, at: now() }).unwrap();
+    assert_eq!(
+        [a, b, other].map(|x| status(&s, x).0),
+        [ResourceStatus::Active, ResourceStatus::Inactive, ResourceStatus::Merged]
+    );
+    assert!(v(&s, a).is_none() && v(&s, other).is_some());
+}
+
+/// El importe que se enseña no esconde decimales, y «sin precio» no es cero.
+#[test]
+fn a_price_is_shown_whole() {
+    use neodapus_app::compare::exact_price;
+    let s = mxn("Obra");
+    let (set, r) = (&s.doc().catalog.currencies, &s.doc().info.rounding);
+    let show = |n, e| exact_price(Some(&price(n, e, 0)), set, r);
+    assert_eq!(show(Some(dec!(1234.5)), None), "$1,234.50 MXN");
+    assert_eq!(show(Some(dec!(0.123456)), Some(dec!(2.3))), "$0.123456 MXN + US$2.30 USD");
+    assert_eq!(show(Some(Decimal::ZERO), None), "$0.00 MXN");
+    assert_eq!(exact_price(None, set, r), "sin precio");
 }

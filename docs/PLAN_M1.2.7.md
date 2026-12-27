@@ -1,6 +1,6 @@
 # M1.2.7: duplicados y homologación de recursos
 
-> **Estado: aprobado para construirse.** Antonio lo autorizó el 27/12/2026 a las 12:32, hora de México, solo en la rama `revision/m1.2.7`. No autorizó modificar ni integrar `main`. Reúne siete decisiones y tres dictámenes del 26/12/2026, y once detalles con cinco precisiones, seis decisiones (A a F), seis dictámenes y tres decisiones finales del 27/12/2026. Los límites de tiempo los fijó el mismo día, después de la primera medición. Están construidos los pasos 1 a 3. Lo que este plan cambia de una línea del diseño ya está en él (revisión 2.24, sección 12).
+> **Estado: aprobado para construirse.** Antonio lo autorizó el 27/12/2026 a las 12:32, hora de México, solo en la rama `revision/m1.2.7`. No autorizó modificar ni integrar `main`. Reúne siete decisiones y tres dictámenes del 26/12/2026, y once detalles con cinco precisiones, seis decisiones (A a F), seis dictámenes y tres decisiones finales del 27/12/2026. Los límites de tiempo los fijó el mismo día, después de la primera medición. Están construidos los pasos 1 a 4. Lo que este plan cambia de una línea del diseño ya está en él (revisión 2.24, sección 12).
 > Revisado sobre el código de M1.2.6 (`a129b06`). Las reglas RN, DP y § están en `DISEÑO_M1.2.md`, y las D en `BITACORA.md`.
 
 Al terminar esta entrega vas a poder encontrar recursos repetidos en tus catálogos, quedarte con uno y sustituir a los demás, viendo antes qué cambia y pudiendo regresarlo después.

@@ -7,13 +7,13 @@ use chrono::{DateTime, NaiveDate, Utc};
 use neodapus_calc::CostTable;
 use neodapus_domain::{
     Catalog, CostPart, MergeItem, MergeRequest, Money, PriceChange, PriceRecord, Quantity, Resource, ResourceId,
-    missing_parts,
+    ResourceStatus, missing_parts,
 };
 
 use crate::command::Command;
 use crate::document::ProjectDocument;
 use crate::error::AppError;
-use crate::usage::{ResourceUse, UsageSource, UseSite, encode_moved};
+use crate::usage::{ResourceUse, UsageSource, UseSite, decode_moved, encode_moved};
 
 /// Qué se puede afirmar de la fecha de un precio (precisión 2 del plan y decisión F).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -98,22 +98,45 @@ fn came_from_elsewhere(note: &str) -> bool {
         .any(|how| ["la biblioteca «", "la obra «"].iter().any(|from| note.starts_with(&format!("{how} {from}"))))
 }
 
+/// Por qué no se propone cuál se queda.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoProposal {
+    /// Dos o más tienen la fecha más reciente.
+    Tie,
+    /// Ninguno tiene una fecha que cuente, o ninguno puede quedarse.
+    NoDate,
+}
+
+impl NoProposal {
+    pub fn text(self) -> &'static str {
+        match self {
+            Self::Tie => "No se propone ninguno: hay empate en la fecha más reciente",
+            Self::NoDate => "No se propone ninguno: no hay una fecha de precio que se pueda tomar como reciente",
+        }
+    }
+}
+
 /// El que se propone que se quede: el de precio más reciente entre los que pueden serlo y
-/// cuya fecha cuenta (RN‑55). `None` si hay empate o ninguna cuenta: elige el usuario.
-pub fn proposed_target(c: &Catalog, ids: &[ResourceId]) -> Option<ResourceId> {
+/// cuya fecha cuenta (RN‑55). Si hay empate o ninguna cuenta, elige el usuario.
+pub fn propose(c: &Catalog, ids: impl IntoIterator<Item = ResourceId>) -> Result<ResourceId, NoProposal> {
     let usable = ids
-        .iter()
-        .filter_map(|id| c.resources.get(*id))
+        .into_iter()
+        .filter_map(|id| c.resources.get(id))
         .filter(|r| c.target_block(r).is_none() && date_proof(c, r).counts())
         .filter_map(|r| Some((r.cost_date()?, r.id)));
     let mut dates: Vec<_> = usable.collect();
     dates.sort();
     dates.dedup();
     match dates.as_slice() {
-        [.., (a, _), (b, _)] if a == b => None,
-        [.., (_, id)] => Some(*id),
-        [] => None,
+        [.., (a, _), (b, _)] if a == b => Err(NoProposal::Tie),
+        [.., (_, id)] => Ok(*id),
+        [] => Err(NoProposal::NoDate),
     }
+}
+
+/// Como [`propose`], sin el motivo.
+pub fn proposed_target(c: &Catalog, ids: &[ResourceId]) -> Option<ResourceId> {
+    propose(c, ids.iter().copied()).ok()
 }
 
 /// Los compuestos y matrices que contienen a un recurso, también a través de otros.
@@ -266,6 +289,215 @@ impl MergePreview {
     }
 }
 
+/// Lo que se va eligiendo al homologar: cuáles, quién se queda y qué se aceptó.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Draft {
+    /// Los que se están viendo, en su orden.
+    items: Vec<ResourceId>,
+    /// Los marcados para sustituirse.
+    included: BTreeSet<ResourceId>,
+    target: Option<ResourceId>,
+    /// Los que se aceptaron aunque al que se queda le falte una parte del precio.
+    accepted: BTreeSet<ResourceId>,
+    /// Los que se quieren quitar («Reemplazar por otro recurso»): ninguno se queda.
+    replacing: BTreeSet<ResourceId>,
+}
+
+/// Un recurso de la lista frente al que se queda.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DraftRow {
+    pub included: bool,
+    pub accepted: bool,
+    pub merge: MergeRow,
+}
+
+impl DraftRow {
+    /// Marcado, sin impedimento, y falta aceptar la parte del precio que se perdería.
+    pub fn waits(&self) -> bool {
+        self.included && self.merge.block.is_none() && !self.merge.missing.is_empty() && !self.accepted
+    }
+
+    /// Se sustituiría.
+    pub fn acts(&self) -> bool {
+        self.included && self.merge.block.is_none() && !self.waits()
+    }
+}
+
+/// Lo elegido, visto con los datos de ahora.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Review {
+    /// Solo con los marcados: lo que pasaría.
+    pub preview: MergePreview,
+    /// Todos los demás de la lista, marcados o no.
+    pub rows: Vec<DraftRow>,
+}
+
+impl Draft {
+    /// `marked`: si ya los eligió el usuario. Los de «Duplicados posibles» empiezan sin
+    /// marcar: que se parezcan no quiere decir que sean el mismo.
+    pub fn new(ids: impl IntoIterator<Item = ResourceId>, marked: bool) -> Self {
+        let mut items = Vec::new();
+        for id in ids {
+            if !items.contains(&id) {
+                items.push(id);
+            }
+        }
+        let included = if marked { items.iter().copied().collect() } else { BTreeSet::new() };
+        Self { items, included, ..Self::default() }
+    }
+
+    /// Para reemplazar estos por otro.
+    pub fn replacing(ids: &[ResourceId]) -> Self {
+        Self { replacing: ids.iter().copied().collect(), ..Self::new(ids.iter().copied(), true) }
+    }
+
+    pub fn items(&self) -> &[ResourceId] {
+        &self.items
+    }
+
+    pub fn target(&self) -> Option<ResourceId> {
+        self.target
+    }
+
+    /// Marcado para sustituirse.
+    pub fn is_included(&self, id: ResourceId) -> bool {
+        self.included.contains(&id)
+    }
+
+    /// Es uno de los que se quieren reemplazar.
+    pub fn is_replaced(&self, id: ResourceId) -> bool {
+        self.replacing.contains(&id)
+    }
+
+    pub fn is_replacing(&self) -> bool {
+        !self.replacing.is_empty()
+    }
+
+    pub fn holds(&self, id: ResourceId) -> bool {
+        self.items.contains(&id)
+    }
+
+    /// Lo agrega ya marcado, o lo quita. Los que se quieren reemplazar no se quitan.
+    pub fn toggle(&mut self, id: ResourceId) {
+        if let Some(at) = self.items.iter().position(|x| *x == id) {
+            if self.replacing.contains(&id) {
+                return;
+            }
+            self.items.remove(at);
+            self.included.remove(&id);
+            self.accepted.remove(&id);
+            if self.target == Some(id) {
+                self.choose(None);
+            }
+        } else {
+            self.items.push(id);
+            self.included.insert(id);
+        }
+    }
+
+    /// Marca o desmarca uno para sustituirse. Al desmarcarlo se olvida lo aceptado.
+    pub fn include(&mut self, id: ResourceId, on: bool) {
+        if on && self.items.contains(&id) {
+            self.included.insert(id);
+        } else {
+            self.included.remove(&id);
+            self.accepted.remove(&id);
+        }
+    }
+
+    pub fn accept(&mut self, id: ResourceId, on: bool) {
+        if on {
+            self.accepted.insert(id)
+        } else {
+            self.accepted.remove(&id)
+        };
+    }
+
+    /// Por qué ese no puede quedarse. `None` si puede.
+    pub fn target_block(&self, c: &Catalog, id: ResourceId) -> Option<String> {
+        let r = c.resources.get(id)?;
+        if self.replacing.contains(&id) {
+            return Some(format!("«{}» es el que se va a reemplazar", r.code));
+        }
+        c.target_block(r)
+    }
+
+    /// Elige cuál se queda. Lo aceptado era frente a otro, así que se olvida.
+    pub fn choose(&mut self, id: Option<ResourceId>) {
+        if self.target != id {
+            self.accepted.clear();
+        }
+        self.target = id;
+    }
+
+    /// Propone cuál se queda entre los que pueden. Al reemplazar uno por otro, es el otro.
+    pub fn propose(&mut self, c: &Catalog) -> Result<ResourceId, NoProposal> {
+        let can: Vec<ResourceId> =
+            self.items.iter().copied().filter(|id| self.target_block(c, *id).is_none()).collect();
+        let found = match can.as_slice() {
+            [only] if self.is_replacing() => Ok(*only),
+            _ => propose(c, can),
+        };
+        self.choose(found.ok());
+        found
+    }
+
+    /// Quita los que ya no están en el catálogo. `true` si quitó alguno.
+    pub fn prune(&mut self, c: &Catalog) -> bool {
+        let before = self.items.len();
+        self.items.retain(|id| c.resources.get(*id).is_some());
+        let items = &self.items;
+        self.included.retain(|id| items.contains(id));
+        self.accepted.retain(|id| items.contains(id));
+        self.replacing.retain(|id| items.contains(id));
+        if self.target.is_some_and(|t| !items.contains(&t)) {
+            self.choose(None);
+        }
+        before != self.items.len()
+    }
+
+    /// Con lo aceptado olvidado: los datos cambiaron y hay que revisar otra vez.
+    pub fn forget_accepted(&mut self) {
+        self.accepted.clear();
+    }
+
+    pub fn review(
+        &self,
+        doc: &ProjectDocument,
+        usage: &dyn UsageSource,
+        costs: &CostTable,
+        today: NaiveDate,
+    ) -> Option<Review> {
+        let target = self.target?;
+        let chosen: Vec<ResourceId> =
+            self.items.iter().copied().filter(|id| *id != target && self.included.contains(id)).collect();
+        let main = preview(doc, usage, costs, target, &chosen, today)?;
+        let all = preview(doc, usage, costs, target, &self.items, today)?;
+        let mut ready: BTreeMap<ResourceId, MergeRow> = main.rows.iter().map(|r| (r.resource.id, r.clone())).collect();
+        let rows = all.rows.into_iter().map(|r| {
+            let id = r.resource.id;
+            // Que uno contenga a otro solo importa entre los marcados.
+            let marked = ready.remove(&id);
+            DraftRow { included: marked.is_some(), accepted: self.accepted.contains(&id), merge: marked.unwrap_or(r) }
+        });
+        Some(Review { rows: rows.collect(), preview: main })
+    }
+
+    /// El comando de lo revisado. `None` si algo espera respuesta o no hay nada que hacer.
+    pub fn command(&self, review: &Review, at: DateTime<Utc>) -> Option<Command> {
+        let blocked = self.target.is_none_or(|t| self.replacing.contains(&t));
+        if blocked || review.rows.iter().any(DraftRow::waits) {
+            return None;
+        }
+        review.preview.command(&self.accepted, at)
+    }
+
+    /// Cuánto cambiaría el costo directo.
+    pub fn effect(&self, review: &Review) -> Option<Money> {
+        review.preview.effect(&self.accepted)
+    }
+}
+
 /// Antes de homologar: comprueba que ninguno contenga a otro y escribe en el comando los
 /// usos que se mueven, los diga quien los diga.
 pub(crate) fn with_uses(cmd: Command, doc: &ProjectDocument, usage: &dyn UsageSource) -> Result<Command, AppError> {
@@ -289,6 +521,63 @@ pub(crate) fn with_uses(cmd: Command, doc: &ProjectDocument, usage: &dyn UsageSo
         }
         other => Ok(other),
     }
+}
+
+/// Un recurso que regresa al revertir.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RevertRow {
+    pub resource: Resource,
+    /// Cómo queda: como estaba antes de homologarse.
+    pub back_to: ResourceStatus,
+    /// Los usos que regresan a él: su importe con el que se quedó y el que tendrían otra vez.
+    pub uses: Vec<MovedUse>,
+}
+
+/// Lo que pasaría al revertir. No cambia nada.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RevertPreview {
+    pub id: u64,
+    pub merged_at: DateTime<Utc>,
+    /// El que se quedó; sigue como está.
+    pub target: Resource,
+    /// Todos los de esa homologación: se revierte completa (RN‑54).
+    pub rows: Vec<RevertRow>,
+}
+
+impl RevertPreview {
+    /// Cuánto cambia el costo directo. `None` si algún uso no se puede calcular.
+    pub fn effect(&self) -> Option<Money> {
+        let uses = self.rows.iter().flat_map(|r| &r.uses);
+        uses.map(|u| Some(u.after?.0 - u.before?.0)).sum::<Option<_>>().map(Money)
+    }
+}
+
+/// La vista previa de revertir la homologación en la que se sustituyó `id`.
+pub fn revert_preview(
+    doc: &ProjectDocument,
+    usage: &dyn UsageSource,
+    costs: &CostTable,
+    id: ResourceId,
+) -> Option<RevertPreview> {
+    let c = &doc.catalog;
+    let m = c.merges.live_of_source(id)?;
+    let target = c.resources.get(m.target)?.clone();
+    let final_cost = |id| costs.get(id).and_then(|x| x.final_cost.as_ref().ok()).copied();
+    let now = usage.movable(doc, m.target);
+    let rows = m.sources.iter().filter_map(|s| {
+        let sites = decode_moved(&s.moved_uses);
+        let back = |u: &ResourceUse| {
+            let amount = |cost: Option<Money>| Some(Money(u.quantity?.0.checked_mul(cost?.0)?));
+            let before = u.amount.or_else(|| amount(final_cost(m.target)));
+            MovedUse { site: u.site, quantity: u.quantity, before, after: amount(final_cost(s.resource)) }
+        };
+        Some(RevertRow {
+            resource: c.resources.get(s.resource)?.clone(),
+            back_to: s.previous_status,
+            uses: now.iter().filter(|u| sites.contains(&u.site)).map(back).collect(),
+        })
+    });
+    Some(RevertPreview { id: m.id, merged_at: m.merged_at, target, rows: rows.collect() })
 }
 
 /// Cómo revertir: la homologación vigente en la que se sustituyó un recurso.

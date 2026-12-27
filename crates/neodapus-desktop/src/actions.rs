@@ -132,6 +132,13 @@ pub enum Action {
     CompareWithLibrary {
         selected: bool,
     },
+    // Homologar (M1.2.7)
+    /// «Homologar recursos», con los seleccionados ya marcados.
+    Homologate,
+    /// Lo mismo con un grupo de «Duplicados posibles»: ninguno empieza marcado.
+    HomologatePossible(Vec<neodapus_domain::ResourceId>),
+    /// Revertir la homologación en la que se sustituyó ese recurso.
+    RevertMerge(neodapus_domain::ResourceId),
     /// Enviar a una biblioteca los recursos seleccionados.
     SendToLibrary,
     /// Ir a un recurso en su catálogo.

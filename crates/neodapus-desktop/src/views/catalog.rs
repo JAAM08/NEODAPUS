@@ -4,11 +4,11 @@
 //! [`crate::dialogs::resource`].
 
 use egui::{Align, Key, Layout, RichText, Sense};
+use neodapus_app::ProjectDocument;
 use neodapus_app::resource_list::StatusFilter;
 use neodapus_app::resources::{
     CellField, cell_text, date_notice, parse_date, set_cell, switches_percent, undo_warning,
 };
-use neodapus_app::{ProjectDocument, Stage};
 use neodapus_calc::CostTable;
 use neodapus_domain::{
     Currency, CurrencySet, Money, Resource, ResourceColumn, ResourceId, ResourceKind, ResourceStatus, ResourceSubkind,
@@ -321,9 +321,9 @@ pub fn list_keyboard(ui: &egui::Ui, st: &mut ResourceListState, rows: &[Resource
 }
 
 /// Menú contextual de un recurso.
-pub fn context_menu(ui: &mut egui::Ui, pal: &crate::theme::Palette, queue: &mut Vec<Action>, active: bool) {
+pub fn context_menu(ui: &mut egui::Ui, pal: &crate::theme::Palette, queue: &mut Vec<Action>, r: &Resource) {
     use crate::icons::Icon as I;
-    use crate::widgets::{menu_future, menu_item};
+    use crate::widgets::menu_item;
     ui.set_min_width(290.0);
     let mut pick = |ui: &mut egui::Ui, g: I, label: &str, keys: &str, a: Action| {
         if menu_item(ui, pal, Some(g), label, keys, true) {
@@ -343,12 +343,16 @@ pub fn context_menu(ui: &mut egui::Ui, pal: &crate::theme::Palette, queue: &mut 
     pick(ui, I::Library, "Comparar con la biblioteca…", "", compare);
     pick(ui, I::Library, "Enviar a la biblioteca…", "", Action::SendToLibrary);
     pick(ui, I::Family, "Cambiar familia…", "Ctrl+Mayús+F", Action::ChangeFamily);
-    let state = if active { "Desactivar" } else { "Reactivar" };
+    let state = if r.status == ResourceStatus::Active { "Desactivar" } else { "Reactivar" };
     pick(ui, I::Check, state, "Ctrl+Mayús+D", Action::ToggleResourceActive);
     pick(ui, I::Refresh, "Convertir a…", "", Action::ConvertResource);
     pick(ui, I::Delete, "Eliminar", "Supr", Action::RemoveResources);
     ui.separator();
-    menu_future(ui, pal, Some(I::Equal), "Homologar", Stage::M1_2, "Sustituir por otro recurso (M1.2.7)");
+    if r.status == ResourceStatus::Merged {
+        pick(ui, I::Undo, "Revertir homologación…", "", Action::RevertMerge(r.id));
+    } else {
+        pick(ui, I::Equal, "Homologar…", "", Action::Homologate);
+    }
 }
 
 /// Vista de un catálogo: la lista y, si se pide, dónde se usa el recurso elegido.

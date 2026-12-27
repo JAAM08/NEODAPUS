@@ -719,7 +719,8 @@ fn principal(c: &mut Ctx<'_>, ui: &mut egui::Ui, kind: ViewKind, wrap: bool, gro
                 c.view(ui, Icon::Formula, "Fórmulas\nde costo", ViewId::CostFormulas);
                 c.view(ui, Icon::Equal, "Duplicados\nposibles", ViewId::Duplicates);
                 c.future(ui, Icon::Broom, "Depurar", Stage::M1_2, "Eliminar recursos sin uso");
-                c.future(ui, Icon::Equal, "Homologar", Stage::M1_2, "Homologar claves repetidas");
+                let tip = "Juntar en un solo recurso los que son el mismo, eligiendo cuál se conserva";
+                c.act(ui, Icon::Equal, "Homologar\nclaves", Action::Homologate, true, tip);
             });
             purchases(c, ui);
         }

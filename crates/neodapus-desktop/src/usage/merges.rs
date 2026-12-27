@@ -6,10 +6,12 @@ use neodapus_app::resource_list::StatusFilter;
 use neodapus_app::{ProjectStore, Session, ViewId, merge};
 use neodapus_domain::{ResourceColumn, ResourceId, ResourceOrigin};
 
+use super::lists::{ctrl_click, fits, undo_once};
 use super::search::{M, day, press, put, resource};
 use super::*;
+use crate::dialogs::merge::Step;
 
-pub(super) const STEPS: [(&str, Setup, Setup); 7] = [
+pub(super) const STEPS: [(&str, Setup, Setup); 16] = [
     ("u270_un_homologado_solo_sale_con_su_filtro", filter, filter_check),
     ("u271_ficha_de_un_homologado", form, form_check),
     ("u272_alta_con_la_clave_de_un_homologado", taken, taken_check),
@@ -17,6 +19,15 @@ pub(super) const STEPS: [(&str, Setup, Setup); 7] = [
     ("u274_duplicados_ajustar_el_parecido", percent, percent_check),
     ("u275_duplicados_con_otra_unidad", apart, apart_check),
     ("u276_duplicados_ver_en_su_catalogo", see, see_check),
+    ("u277_homologar_los_seleccionados", chosen, chosen_check),
+    ("u278_homologar_atras_y_cancelar", back, back_check),
+    ("u279_homologar_marcando_en_la_lista", marked, marked_check),
+    ("u280_homologar_falta_una_parte_del_precio", missing, missing_check),
+    ("u281_homologar_la_obra_cambio_mientras_tanto", meanwhile, meanwhile_check),
+    ("u282_revertir_homologacion", revert, revert_check),
+    ("u283_homologar_desde_duplicados", from_group, from_group_check),
+    ("u284_reemplazar_al_eliminar", replace, replace_check),
+    ("u285_homologar_a_960x600", small, small_check),
 ];
 
 const LIST: ListPlace = ListPlace::Catalog(M);
@@ -235,5 +246,349 @@ fn see_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
     let there = app.views.lists.get(&LIST).is_some_and(|st| st.active == id(app, "CEM-T"));
     check(c, "Duplicados: de un grupo se llega al recurso en su catálogo", {
         there && app.active_view() == Some(ViewId::Catalog(M))
+    });
+}
+
+/// La obra de los pasos que siguen: dos cables iguales, uno con costo en dólares, uno por
+/// rollo y dos tubos.
+fn cables(app: &mut NeoApp, ctx: &egui::Context) {
+    app.dispatch(ctx, Action::Save);
+    app.dispatch(ctx, Action::CloseProject);
+    let mut s = Session::new_project(ProjectInfo { name: "Cables".into(), ..Default::default() });
+    let money = |code: &str, f| neodapus_domain::Currency::described(code, f);
+    let set = neodapus_domain::CurrencySet {
+        project: money("MXN", dec!(1)),
+        national: money("MXN", dec!(1)),
+        foreign: Some(money("USD", dec!(0.05))),
+    };
+    s.execute(Command::SetCurrencies { set: Box::new(set), keep_amounts: true }).expect("monedas");
+    for (code, text, cost, month) in [
+        ("CAB-12", "Cable THW-LS calibre 12", dec!(14.20), 3),
+        ("CAB12", "Cable THW-LS cal. 12 AWG", dec!(15.90), 5),
+        ("CAB-D", "Cable THW-LS 12 AWG importado", dec!(13.123456), 4),
+        ("CAB-R", "Cable THW-LS 12 AWG en rollo", dec!(1420), 6),
+        ("TUB-1", "Tubo conduit galvanizado pared delgada 25 mm", dec!(95), 5),
+        ("TUB-2", "Tubo conduit metálico galvanizado pared delgada 25 mm", dec!(97), 5),
+    ] {
+        let mut r = resource(code, text, cost, day(2026, month, 1));
+        if code == "CAB-D" {
+            r.price.as_mut().expect("precio").foreign = Some(neodapus_domain::Money(dec!(2.30)));
+        }
+        if code == "CAB-R" {
+            r.unit = "rollo".into();
+        }
+        put(&mut s, r);
+    }
+    let path = paths().0.join(ext("Cables"));
+    app.store.save(&path, s.doc()).expect("obra de la prueba");
+    app.dispatch(ctx, Action::OpenPath(path));
+    app.dispatch(ctx, Action::OpenView(ViewId::Catalog(M)));
+}
+
+/// Quién sustituye a uno.
+fn by(app: &NeoApp, code: &str) -> Option<String> {
+    let s = app.session.as_ref()?;
+    let r = find(app, M, code)?;
+    s.doc().catalog.resources.get(r.merged_into?).map(|t| t.code.clone())
+}
+
+fn step(app: &NeoApp) -> Option<Step> {
+    app.dialogs.merge.as_ref().map(|d| d.step)
+}
+
+/// Clave del que se va a conservar.
+fn target(app: &NeoApp) -> Option<String> {
+    let id = app.dialogs.merge.as_ref()?.draft.target()?;
+    app.session.as_ref()?.doc().catalog.resources.get(id).map(|r| r.code.clone())
+}
+
+/// Nada cambió ni quedó algo que deshacer.
+fn untouched(app: &NeoApp) -> bool {
+    app.session.as_ref().is_some_and(|s| !s.is_dirty() && s.history().undo_len() == 0)
+}
+
+/// Anota si se dibujó eso.
+macro_rules! drawn_midway {
+    ($app:expr, $($key:literal),+) => {
+        $app.injected.push_back(Injected::Call(|_, ctx| {
+            let all = [$($key),+].iter().all(|k| crate::script::was_drawn(ctx, k));
+            MIDWAY.lock().expect("estado de la prueba").push(all);
+        }))
+    };
+}
+
+/// Cuatro seleccionados en la lista: se pasa directo a elegir cuál se conserva.
+fn chosen(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    cables(app, ctx);
+    idle(app, 8);
+    click(app, "celda.CAB-12.Code");
+    for code in ["CAB12", "CAB-D", "CAB-R"] {
+        ctrl_click(app, &format!("celda.{code}.Code"));
+    }
+    app.injected.push_back(Injected::Call(|app, ctx| app.dispatch(ctx, Action::Homologate)));
+    idle(app, 8);
+    note_midway(app, |app| step(app) == Some(Step::Keep) && target(app).as_deref() == Some("CAB-R"));
+    // El de rollo es el más reciente, pero no se junta con los de metro.
+    click(app, "homologar.renglon.CAB12");
+    drawn_midway!(app, "homologar.impedimento", "homologar.propuesta");
+    click(app, "homologar.terminar");
+    note_midway(app, |app| step(app) == Some(Step::Keep) && untouched(app));
+    click(app, "homologar.conserva.CAB12");
+    click(app, "homologar.renglon.CAB-12");
+    idle(app, 5);
+}
+
+fn chosen_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    check(c, "Homologar: se propone el de precio más reciente, y con otra unidad no deja terminar", midway());
+    check(c, "Homologar: al elegir otro se comparan los dos, con sus usos", {
+        target(app).as_deref() == Some("CAB12") && crate::script::was_drawn(ctx, "homologar.usos")
+    });
+}
+
+fn back(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    click(app, "homologar.atras");
+    note_midway(app, |app| step(app) == Some(Step::Mark) && target(app).is_none());
+    drawn_midway!(app, "homologar.marca.CAB-12", "homologar.marca.TUB-1");
+    click(app, "homologar.siguiente");
+    note_midway(app, |app| step(app) == Some(Step::Keep));
+    press(app, Key::Escape);
+    note_midway(app, |app| app.dialogs.merge.is_none() && untouched(app));
+    app.injected.push_back(Injected::Call(|app, ctx| app.dispatch(ctx, Action::Homologate)));
+    idle(app, 8);
+    click(app, "homologar.cancelar");
+    idle(app, 3);
+}
+
+fn back_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "Homologar: Atrás regresa a la lista con las marcas, y Esc cierra", midway());
+    check(c, "Homologar: cancelar en cualquier punto no cambia nada ni deja qué deshacer", {
+        app.dialogs.merge.is_none() && untouched(app) && by(app, "CAB-12").is_none()
+    });
+}
+
+/// Con uno solo se marcan los demás en la lista, con sus filtros y con el teclado.
+fn marked(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    click(app, "celda.CAB-12.Code");
+    app.injected.push_back(Injected::Call(|app, ctx| app.dispatch(ctx, Action::Homologate)));
+    idle(app, 8);
+    click(app, "homologar.siguiente");
+    note_midway(app, |app| step(app) == Some(Step::Mark));
+    click(app, "homologar.filtro.Descripción");
+    type_cell(app, "CÁL. 12");
+    idle(app, 5);
+    app.injected.push_back(Injected::Call(|_, ctx| {
+        let seen = |k| crate::script::was_drawn(ctx, k);
+        let ok = seen("homologar.marca.CAB12") && !seen("homologar.marca.TUB-1");
+        MIDWAY.lock().expect("estado de la prueba").push(ok);
+    }));
+    click(app, "homologar.fila.CAB12");
+    press(app, Key::Space);
+}
+
+fn marked_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "Homologar: con uno solo se marca el otro en la lista, filtrando sin acentos", {
+        midway() && app.dialogs.merge.as_ref().is_some_and(|d| d.draft.items().len() == 2)
+    });
+}
+
+/// Al que se conserva le falta el costo en dólares del otro.
+fn missing(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    click(app, "homologar.siguiente");
+    note_midway(app, |app| step(app) == Some(Step::Keep) && target(app).as_deref() == Some("CAB12"));
+    click(app, "homologar.conserva.CAB-12");
+    click(app, "homologar.terminar");
+    idle(app, 8);
+    note_midway(app, |app| {
+        let there = app.views.lists.get(&LIST).is_some_and(|st| st.active == id(app, "CAB-12"));
+        there && by(app, "CAB12").as_deref() == Some("CAB-12") && app.dialogs.merge.is_none()
+    });
+    undo_once(app);
+    note_midway(app, |app| by(app, "CAB12").is_none() && untouched(app));
+    click(app, "celda.CAB12.Code");
+    ctrl_click(app, "celda.CAB-D.Code");
+    ctrl_click(app, "celda.CAB-12.Code");
+    app.injected.push_back(Injected::Call(|app, ctx| app.dispatch(ctx, Action::Homologate)));
+    idle(app, 8);
+    click(app, "homologar.renglon.CAB-D");
+    click(app, "homologar.terminar");
+    note_midway(app, |app| step(app) == Some(Step::Keep) && untouched(app));
+}
+
+fn missing_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    check(c, "Homologar: queda a la vista el que se eligió, y un Ctrl+Z lo deshace", midway());
+    check(c, "Homologar: sin aceptar el costo que se pierde no termina", {
+        step(app) == Some(Step::Keep) && crate::script::was_drawn(ctx, "homologar.acepto")
+    });
+}
+
+fn meanwhile(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    click(app, "homologar.acepto");
+    click(app, "homologar.terminar");
+    idle(app, 8);
+    note_midway(app, |app| ["CAB-12", "CAB-D"].iter().all(|x| by(app, x).as_deref() == Some("CAB12")));
+    undo_once(app);
+    click(app, "celda.TUB-1.Code");
+    ctrl_click(app, "celda.TUB-2.Code");
+    app.injected.push_back(Injected::Call(|app, ctx| app.dispatch(ctx, Action::Homologate)));
+    idle(app, 8);
+    // Tienen la misma fecha: no se propone ninguno.
+    note_midway(app, |app| step(app) == Some(Step::Keep) && target(app).is_none());
+    click(app, "homologar.conserva.TUB-1");
+    app.injected.push_back(Injected::Call(|app, _| {
+        let mut r = find(app, M, "TUB-2").expect("recurso").clone();
+        r.price.as_mut().expect("precio").national = Some(neodapus_domain::Money(dec!(120)));
+        let at = chrono::Utc::now();
+        let origin = neodapus_domain::PriceChange::Captured;
+        app.execute(Command::SetResource { resource: Box::new(r), at, origin }).expect("cambio");
+    }));
+    idle(app, 5);
+}
+
+fn meanwhile_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    check(c, "Homologar: aceptado, se juntan los tres; con la misma fecha no se propone ninguno", midway());
+    let d = app.dialogs.merge.as_ref();
+    let fresh = d.and_then(|d| d.review.as_ref()).is_some_and(|r| {
+        r.preview.rows[0].resource.price.and_then(|p| p.national) == Some(neodapus_domain::Money(dec!(120)))
+    });
+    check(c, "Homologar: si la obra cambia con la ventana abierta, avisa y enseña el dato nuevo", {
+        fresh && crate::script::was_drawn(ctx, "homologar.nota")
+    });
+    click(app, "homologar.terminar");
+    idle(app, 5);
+}
+
+/// Se revierte desde la ficha del que se quedó, después de guardar.
+fn revert(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    note_midway(app, |app| by(app, "TUB-2").as_deref() == Some("TUB-1"));
+    app.injected.push_back(Injected::Call(|app, ctx| {
+        app.dispatch(ctx, Action::Save);
+        app.dispatch(ctx, Action::OpenPath(paths().0.join(ext("Cables"))));
+        app.dispatch(ctx, Action::OpenView(ViewId::Catalog(M)));
+    }));
+    idle(app, 8);
+    double_click(app, "celda.TUB-1.Code");
+    idle(app, 5);
+    click(app, "ficha.revertir.0");
+    idle(app, 5);
+    drawn_midway!(app, "revertir.TUB-2");
+    press(app, Key::Escape);
+    note_midway(app, |app| app.dialogs.revert.is_none() && by(app, "TUB-2").is_some());
+    double_click(app, "celda.TUB-1.Code");
+    idle(app, 5);
+    click(app, "ficha.revertir.0");
+    idle(app, 5);
+    click(app, "revertir_homologacion.aceptar");
+    idle(app, 8);
+}
+
+fn revert_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "Revertir: se pide desde la ficha, y Esc lo deja como estaba", midway());
+    let kept = app.session.as_ref().is_some_and(|s| {
+        let all = s.doc().catalog.merges.all();
+        all.len() == 1 && all[0].reverted_at.is_some()
+    });
+    let there = app.views.lists.get(&LIST).is_some_and(|st| st.active == id(app, "TUB-2"));
+    check(c, "Revertir: después de guardar regresa el recurso y se conserva el registro", {
+        by(app, "TUB-2").is_none() && kept && there
+    });
+}
+
+/// Los de un grupo de duplicados empiezan sin marcar.
+fn from_group(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    app.dispatch(ctx, Action::OpenView(ViewId::Duplicates));
+    idle(app, 30);
+    click(app, "duplicados.grupo.TUB-1");
+    idle(app, 3);
+    click(app, "duplicados.homologar");
+    idle(app, 5);
+    note_midway(app, |app| {
+        let marks = app.dialogs.merge.as_ref().map(|d| d.review.as_ref().map_or(0, |r| r.preview.rows.len()));
+        step(app) == Some(Step::Keep) && marks == Some(0)
+    });
+    click(app, "homologar.terminar");
+    note_midway(app, |app| step(app) == Some(Step::Keep));
+    click(app, "homologar.conserva.TUB-2");
+    click(app, "homologar.sustituye.TUB-1");
+    click(app, "homologar.terminar");
+    idle(app, 8);
+}
+
+fn from_group_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    check(c, "Duplicados: al homologar un grupo ninguno empieza marcado", midway());
+    check(c, "Duplicados: homologado el grupo, se sigue en esa vista y ya no se ofrece otra vez", {
+        by(app, "TUB-1").as_deref() == Some("TUB-2")
+            && app.active_view() == Some(ViewId::Duplicates)
+            && crate::script::was_drawn(ctx, "duplicados.cambio")
+    });
+    click(app, "duplicados.homologar");
+    idle(app, 5);
+}
+
+/// Uno en uso se quiere eliminar: se reemplaza por otro.
+fn replace(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    use neodapus_app::usage::{ResourceUse, SimulatedUsage, UseSite};
+    note_midway(app, |app| app.dialogs.merge.is_none());
+    let used = id(app, "CAB-12").expect("recurso");
+    if let Some(s) = app.session.as_mut() {
+        let site = UseSite::ConceptMatrix { node: neodapus_domain::NodeId(1) };
+        let quantity = Some(neodapus_domain::Quantity(dec!(100)));
+        let uses = vec![ResourceUse { quantity, ..ResourceUse::at(site) }];
+        s.set_usage(std::sync::Arc::new(SimulatedUsage([(used, uses)].into())));
+    }
+    app.dispatch(ctx, Action::OpenView(ViewId::Catalog(M)));
+    idle(app, 5);
+    click(app, "celda.CAB-12.Code");
+    push(app, key(Key::Delete, Modifiers::NONE));
+    idle(app, 5);
+    click(app, "eliminar.reemplazar");
+    idle(app, 5);
+    // El que se reemplaza no se desmarca, y solo se elige uno.
+    click(app, "homologar.marca.CAB-12");
+    click(app, "homologar.marca.TUB-2");
+    click(app, "homologar.marca.CAB12");
+    note_midway(app, |app| app.dialogs.merge.as_ref().is_some_and(|d| d.draft.items().len() == 2));
+    click(app, "homologar.siguiente");
+    note_midway(app, |app| target(app).as_deref() == Some("CAB12"));
+    // De 100 × 14.20 a 100 × 15.90.
+    note_midway(app, |app| {
+        let d = app.dialogs.merge.as_ref();
+        d.and_then(|d| d.draft.effect(d.review.as_ref()?)) == Some(neodapus_domain::Money(dec!(170)))
+    });
+    idle(app, 5);
+}
+
+fn replace_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "Eliminar uno en uso (simulado): se reemplaza por otro y dice cuánto cambia el costo", midway());
+    click(app, "homologar.terminar");
+    idle(app, 8);
+}
+
+fn small(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    note_midway(app, |app| {
+        let s = app.session.as_ref().expect("obra");
+        let uses = |code| id(app, code).map_or(0, |id| s.usage().uses(s.doc(), id).len());
+        let there = app.views.lists.get(&LIST).is_some_and(|st| st.active == id(app, "CAB12"));
+        there && by(app, "CAB-12").as_deref() == Some("CAB12") && (uses("CAB-12"), uses("CAB12")) == (0, 1)
+    });
+    ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(960.0, 600.0)));
+    idle(app, 15);
+    click(app, "celda.CAB12.Code");
+    app.injected.push_back(Injected::Call(|app, ctx| app.dispatch(ctx, Action::Homologate)));
+    idle(app, 8);
+    app.injected.push_back(Injected::Call(|_, ctx| {
+        let keys = ["homologar.marca.CAB-D", "homologar.solo_marcados", "homologar.siguiente", "homologar.cancelar"];
+        MIDWAY.lock().expect("estado de la prueba").push(fits(ctx, &keys));
+    }));
+    click(app, "homologar.marca.CAB-D");
+    click(app, "homologar.siguiente");
+    idle(app, 5);
+}
+
+fn small_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    check(c, "Reemplazado: su uso pasa al que se conserva; a 960 × 600 caben la lista y sus botones", midway());
+    let blocked = app.dialogs.merge.as_ref().and_then(|d| d.review.as_ref()).is_some_and(|r| r.preview.rows.len() == 1);
+    check(c, "A 960 × 600 la vista previa enseña el detalle y sus botones", {
+        let keys = ["homologar.renglon.CAB-D", "homologar_detalle", "homologar.resumen", "homologar.terminar"];
+        blocked && fits(ctx, &keys) && fits(ctx, &["homologar.atras", "homologar.cancelar"])
     });
 }

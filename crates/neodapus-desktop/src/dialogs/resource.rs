@@ -84,6 +84,8 @@ pub struct FormDialog {
     seen: BTreeSet<String>,
     /// Se pidió dejar la ficha e ir al recurso que ya tiene esa clave.
     go_to: Option<ResourceId>,
+    /// Se pidió revertir la homologación en la que se sustituyó ese recurso.
+    revert: Option<ResourceId>,
     /// Se llamó desde «Todos»: el botón «Catálogo» busca en todas las naturalezas.
     from_all: bool,
     /// Se pidió el buscador con el botón «Catálogo» (manual, pág. 61).
@@ -104,6 +106,7 @@ impl FormDialog {
             error: None,
             seen: BTreeSet::new(),
             go_to: None,
+            revert: None,
             from_all: false,
             catalog: false,
             from_library: None,
@@ -355,7 +358,8 @@ fn form(app: &mut NeoApp, ctx: &egui::Context) {
         });
         ui.separator();
         if let Some(r) = current {
-            merges(ui, &pal, catalog, r, &mut dlg.go_to);
+            let asked = merges(ui, &pal, catalog, r, dlg.form.is_touched(now));
+            (dlg.go_to, dlg.revert) = (dlg.go_to.or(asked.0), asked.1);
         }
         if let Some(e) = &dlg.error {
             ui.label(RichText::new(e).color(pal.error));
@@ -421,6 +425,10 @@ fn form(app: &mut NeoApp, ctx: &egui::Context) {
     dlg.seen = seen.into_inner();
     if let Some(id) = dlg.go_to {
         app.queue.push(crate::actions::Action::SelectResource(id));
+        return;
+    }
+    if let Some(id) = dlg.revert {
+        app.queue.push(crate::actions::Action::RevertMerge(id));
         return;
     }
     if std::mem::take(&mut dlg.catalog) {
@@ -581,37 +589,56 @@ fn offer(ui: &mut egui::Ui, app: &NeoApp, library: &Library, f: &ResourceForm, p
     r.on_hover_text(tip).clicked().then_some(id)
 }
 
-/// Quién sustituye a un homologado, o a quiénes sustituyó el que se quedó.
+/// Quién sustituye a un homologado, o a quiénes sustituyó el que se quedó. Contesta a cuál se
+/// pidió ir y de cuál se pidió revertir su homologación.
 fn merges(
     ui: &mut egui::Ui,
     pal: &crate::theme::Palette,
     catalog: &Catalog,
     r: &Resource,
-    go_to: &mut Option<ResourceId>,
-) {
+    touched: bool,
+) -> (Option<ResourceId>, Option<ResourceId>) {
+    let (mut go_to, mut revert) = (None, None);
+    let undo = |ui: &mut egui::Ui, key: String, label: String, tip: &str| {
+        let b = ui.add_enabled(!touched, egui::Button::new(label).small());
+        mark(ui.ctx(), key, b.rect);
+        b.on_disabled_hover_text("Primero acepte o cancele lo que escribió en la ficha").on_hover_text(tip).clicked()
+    };
     if let (Some(by), Some(text)) = (r.merged_into, catalog.replacement_text(r)) {
         ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new(format!("Homologado: {text}. Solo se consulta.")).color(pal.warn));
             let b = ui.small_button("Ir a ese recurso");
             mark(ui.ctx(), "ficha.ir_al_que_sustituye", b.rect);
             if b.clicked() {
-                *go_to = Some(by);
+                go_to = Some(by);
+            }
+            if undo(ui, "ficha.revertir".into(), "Revertir homologación…".into(), "Ver qué regresa") {
+                revert = Some(r.id);
             }
         });
-        return;
+        return (go_to, revert);
     }
     let list = catalog.replaced_by(r.id);
     if list.is_empty() {
-        return;
+        return (go_to, revert);
     }
     let names = list.iter().filter_map(|id| catalog.resources.get(*id));
     let all: Vec<String> = names.map(|x| format!("«{}» {}", x.code, x.description)).collect();
     let codes: Vec<String> =
         list.iter().take(4).filter_map(|id| catalog.resources.get(*id)).map(|x| format!("«{}»", x.code)).collect();
     let more = if list.len() > 4 { format!(" y {} más", list.len() - 4) } else { String::new() };
-    let l = ui.label(RichText::new(format!("Sustituye a {}{more}.", codes.join(", "))).color(pal.text_muted));
-    mark(ui.ctx(), "ficha.sustituye_a", l.rect);
-    l.on_hover_text(all.join("\n"));
+    ui.horizontal_wrapped(|ui| {
+        let l = ui.label(RichText::new(format!("Sustituye a {}{more}.", codes.join(", "))).color(pal.text_muted));
+        mark(ui.ctx(), "ficha.sustituye_a", l.rect);
+        l.on_hover_text(all.join("\n"));
+        for (i, m) in catalog.merges.live_of_target(r.id).enumerate() {
+            let day = m.merged_at.with_timezone(&Local).format("%d/%m/%Y");
+            if undo(ui, format!("ficha.revertir.{i}"), format!("Revertir la del {day}…"), &m.note) {
+                revert = m.sources.first().map(|s| s.resource);
+            }
+        }
+    });
+    (go_to, revert)
 }
 
 fn general(
@@ -1155,7 +1182,7 @@ fn removal(app: &mut NeoApp, ctx: &egui::Context) {
     }
     let used = plan.count(|r| matches!(r, neodapus_app::resources::Removal::Blocked(_)));
     let command = plan.command(dlg.deactivate_used, Utc::now());
-    let mut answer = None;
+    let (mut answer, mut replace) = (None, false);
     let esc = modal(ctx, "eliminar_recursos", "Eliminar recursos", WIDTH, |ui| {
         ui.label(RichText::new(plan.summary()).strong());
         ui.add_space(4.0);
@@ -1178,9 +1205,9 @@ fn removal(app: &mut NeoApp, ctx: &egui::Context) {
                     .small()
                     .color(pal.text_muted),
             );
-            let r = ui.add_enabled(false, egui::Button::new("Reemplazar por otro recurso…"));
+            let r = ui.button("Reemplazar por otro recurso…");
             mark(ui.ctx(), "eliminar.reemplazar", r.rect);
-            r.on_disabled_hover_text("Homologar con otro recurso llega en M1.2.7.");
+            replace = r.on_hover_text("Homologar los que están en uso con otro que usted elija").clicked();
         }
         answer = buttons(
             ui,
@@ -1200,6 +1227,12 @@ fn removal(app: &mut NeoApp, ctx: &egui::Context) {
         }
         Some(false) => {}
         None if esc => {}
+        None if replace => {
+            use neodapus_app::resources::Removal;
+            let used = plan.items.iter().filter(|i| matches!(i.outcome, Removal::Blocked(_)));
+            let ids: Vec<ResourceId> = used.map(|i| i.id).collect();
+            app.open_replace(&ids);
+        }
         None => app.dialogs.resource.removal = Some(dlg),
     }
 }

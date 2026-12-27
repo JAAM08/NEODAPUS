@@ -106,7 +106,7 @@ fn shift_click(app: &mut NeoApp, key: &str) {
     idle(app, 3);
 }
 
-fn ctrl_click(app: &mut NeoApp, key: &str) {
+pub(super) fn ctrl_click(app: &mut NeoApp, key: &str) {
     let modifiers = ctrl();
     app.injected.push_back(Injected::Click { key: key.into(), tries: 120, seen: None, times: 1, modifiers });
     idle(app, 3);

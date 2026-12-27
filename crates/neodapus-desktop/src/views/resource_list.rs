@@ -624,7 +624,7 @@ fn table(app: &mut NeoApp, ui: &mut egui::Ui, place: ListPlace) {
                     if resp.secondary_clicked() && !selected {
                         st.select_only(id);
                     }
-                    resp.context_menu(|ui| context_menu(ui, &pal, queue, active));
+                    resp.context_menu(|ui| context_menu(ui, &pal, queue, r));
                 });
             });
         st.viewport = (out.state.clamped_offset().y, out.inner_rect.height());

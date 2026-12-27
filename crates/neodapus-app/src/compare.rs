@@ -459,6 +459,18 @@ pub fn price_text(p: Option<&CapturedPrice>, set: &CurrencySet, r: &RoundingPoli
     format!("{}, {}", amounts_text(p, set, r), p.date.format("%d/%m/%Y"))
 }
 
+/// Los dos costos con todos sus decimales, para que dos precios distintos nunca se vean
+/// iguales. «sin precio» no es lo mismo que cero.
+pub fn exact_price(p: Option<&CapturedPrice>, set: &CurrencySet, r: &RoundingPolicy) -> String {
+    let Some(p) = p else { return "sin precio".into() };
+    let amount = |c: &neodapus_domain::Currency, m: neodapus_domain::Money| {
+        format!("{} {}", c.format(m, m.0.normalize().scale().max(2), r.strategy), c.code)
+    };
+    let national = p.national.map(|m| amount(&set.national, m));
+    let foreign = p.foreign.map(|m| set.foreign.as_ref().map_or(m.to_string(), |c| amount(c, m)));
+    national.into_iter().chain(foreign).collect::<Vec<_>>().join(" + ")
+}
+
 fn amounts_text(p: &CapturedPrice, set: &CurrencySet, r: &RoundingPolicy) -> String {
     let amount =
         |c: &neodapus_domain::Currency, m| format!("{} {}", c.format(m, r.unit_price_decimals, r.strategy), c.code);

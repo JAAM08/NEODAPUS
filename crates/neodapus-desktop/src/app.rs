@@ -415,6 +415,7 @@ impl NeoApp {
         self.dialogs.search = None;
         self.dialogs.copy = None;
         self.dialogs.compare = None;
+        (self.dialogs.merge, self.dialogs.revert) = (None, None);
         self.proposed.clear();
         self.close_project_views();
         if let Some(p) = path.filter(|_| !library) {
@@ -890,6 +891,12 @@ impl NeoApp {
                 let ids = selected.then(|| self.selected_resources());
                 self.open_compare(ctx, Way::Update, ids);
             }
+            Action::Homologate => {
+                let ids = self.selected_resources();
+                self.open_merge(&ids);
+            }
+            Action::HomologatePossible(ids) => self.open_merge_possible(&ids),
+            Action::RevertMerge(id) => self.open_revert(id),
             Action::SendToLibrary => {
                 let ids = self.selected_resources();
                 self.open_compare(ctx, Way::Send, Some(ids));
