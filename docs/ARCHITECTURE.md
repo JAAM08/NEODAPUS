@@ -179,6 +179,13 @@ depende de `egui`; sólo `store` depende de `rusqlite`.
   un recurso; lo que viaja (`Carried`) no lleva números internos del otro archivo. `compare` dice qué
   datos difieren y arma el comando de los elegidos. `send` junta las dos para escribir en la
   biblioteca. Las reglas se revisan en la vista previa y otra vez al aplicar.
+- **Homologar** (M1.2.7, D‑160 a D‑165): `merge` arma la vista previa (`preview`, `revert_preview`), propone cuál se
+  conserva (`propose`) y guarda lo que se va eligiendo (`Draft`). El comando revisa otra vez las reglas, así que no hay
+  forma de dejar una cadena. La aplicación y su inversa están en `neodapus-domain::merge`.
+- **Duplicados posibles**: `calc::similarity` compara descripciones, aislamientos y medidas; `duplicates` junta los grupos
+  por los cinco criterios, en otro hilo y con cancelación. No cambia la obra.
+- **Depurar y usos**: `purge` separa lo que se puede eliminar de lo que solo se desactiva. `usage` da los usos de un
+  recurso por el puerto `UsageSource`; hasta M1.3 no hay reales y las pruebas usan `SimulatedUsage`.
 
 ### 3.4 `neodapus-store` — persistencia
 - `SqliteStore` implementa `ProjectStore` (guardar, abrir, respaldar).

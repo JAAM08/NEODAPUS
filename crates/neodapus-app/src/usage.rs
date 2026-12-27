@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use neodapus_domain::text::natural_cmp;
-use neodapus_domain::{AttachmentOwner, Money, NodeId, Quantity, ResourceId, ResourceKind, VersionId};
+use neodapus_domain::{AttachmentOwner, Money, NodeId, Quantity, ResourceId, VersionId};
 use rust_decimal::Decimal;
 
 use crate::document::ProjectDocument;
@@ -97,7 +97,7 @@ pub fn rows(doc: &ProjectDocument, usage: &dyn UsageSource, id: ResourceId) -> V
         let (place, (code, kind, description, unit, compound)) = match what.site {
             UseSite::MatrixComponent { matrix } => {
                 let m = doc.catalog.resources.get(matrix).map(|m| {
-                    let compound = m.is_compound || m.kind == ResourceKind::Matrix;
+                    let compound = m.is_compound;
                     (m.code.clone(), m.kind.label().into(), m.description.clone(), m.unit.clone(), compound)
                 });
                 ("Matriz".to_string(), m.unwrap_or_else(gone))

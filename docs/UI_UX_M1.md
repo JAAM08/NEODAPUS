@@ -1,6 +1,6 @@
 # Diseño de interfaz y experiencia de usuario: M1 (Presupuesto programable)
 
-Versión del documento: M1.2.6, cerrada · 26 de diciembre de 2026 · producto NEODAPUS (antes neoøpus).
+Versión del documento: M1.2.7, en revisión · 27 de diciembre de 2026 · producto NEODAPUS (antes neoøpus).
 Primera versión: M1.0, 18 de diciembre de 2026.
 
 Este documento define **todas** las pantallas de M1, aunque la mayoría se
@@ -9,7 +9,7 @@ etapa con una insignia `[M1.x]`. Las capturas reales de lo ya construido están
 en `docs/capturas/`: salen del programa, con la obra de demostración o de la prueba de uso, y
 sus datos son ficticios. Hasta la 87 son de M1.2.4 y de la 88 a la 100, de M1.2.5, salvo la 39, 40, 41, 44, 45, 46, 47, 52, 58
 y 59, que se conservan como quedaron en las entregas ya cerradas que las citan. Las de
-`docs/capturas/prueba-de-uso` son de M1.1 a M1.2.3 y de M1.2.6.
+`docs/capturas/prueba-de-uso` son de M1.1 a M1.2.3, de M1.2.6 y de M1.2.7.
 
 ## 0. Fuentes y criterio de sala limpia
 
@@ -151,7 +151,7 @@ Contenido por pestaña (✓ = funciona en M1.0; ◻ = abre vista pendiente; ✕ 
 |---------|------------------|
 | Proyecto | Obra: Nueva ✓, Abrir ✓, Guardar ✓, Guardar como (duplicar) ✓, Cerrar ✓ · Configuración: Datos de la obra ✓, Pie de PU ✕ M1.6 · Respaldos: Respaldar ✓, Restaurar ✓ · Demostración: Obra de ejemplo ✓ |
 | Presupuesto | Insertar: Agrupador ✓, Concepto ✓, Eliminar ✓ · Estructura: Subir ✓, Bajar ✓, Sangrar ✓, Desangrar ✓, Expandir ✓, Contraer ✓ · Portapapeles: Copiar ✓, Pegar ✓ · Vista: Columnas ✓, Validar ✓, Buscar ✓ · Análisis: Asignar matriz ✕ M1.3, Generador ✕ M1.9, Edición masiva ✓ (M1.1) |
-| Insumos | Catálogos: Materiales, Mano de obra, Herramienta, Equipo, Auxiliares, Matrices, Fletes, Trabajos ✓ (consulta) · Herramientas: Familias ◻, Depurar ✕, Homologar ✕, Explosión ◻ |
+| Insumos | Catálogos: Materiales, Mano de obra, Herramienta, Equipo, Auxiliares, Matrices, Fletes, Trabajos ✓ (consulta) · Herramientas: Familias ◻, Depurar ✓, Homologar ✓, Duplicados posibles ✓, Explosión ◻ |
 | Análisis | Matriz ◻, Básicos ✕ · Salario real ◻, Cuadrillas ◻ · Costo horario ◻ |
 | Programación | Calendario ◻, Gantt ◻, Suministros ◻, Ruta crítica ✕ |
 | Sobrecostos | Pie de PU ◻, Indirectos ◻, Financiamiento ◻, Utilidad ◻, Cargos adicionales ◻, Resumen ◻ |
@@ -1157,3 +1157,72 @@ La pregunta por un importe va justo debajo del precio, y la lista dice en qué r
 | Marcar un resultado, o todos | Espacio, Ctrl+A |
 | Copiar lo marcado | Intro, doble clic o arrastrarlo al catálogo |
 | Cerrar sin cambiar nada | Esc |
+
+## 22. Lo que agregó M1.2.7 (en revisión)
+
+### 22.1 Homologar claves
+
+Está en el menú del catálogo, grupo Herramientas, y con clic derecho en la lista. Es una ventana en dos pasos, como en
+OPUS. Primero se marcan los recursos que son el mismo, de cualquier catálogo, con un filtro en cada columna.
+
+![Marcar los que son el mismo](capturas/prueba-de-uso/u279_homologar_marcando_en_la_lista.png)
+
+Si ya había dos o más seleccionados en la lista, se abre en el segundo paso. Ahí se elige cuál se conserva. Se propone
+el del precio más reciente que se pueda comprobar; si hay empate o ninguno se puede comprobar, no se propone y se dice
+por qué. Con uno elegido se comparan los dos: precio completo, costo final y fecha. Los de otra naturaleza u otra unidad
+quedan fuera, con su motivo. Si se perdería una parte del precio, se acepta en ese recurso con su casilla; sin eso,
+«Terminar» está apagado.
+
+![Falta una parte del precio](capturas/prueba-de-uso/u280_homologar_falta_una_parte_del_precio.png)
+
+A 960 × 600 la casilla queda a la vista, arriba de la comparación:
+
+![Homologar a 960 × 600](capturas/prueba-de-uso/u285_homologar_a_960x600.png)
+
+Los sustituidos salen solo con el filtro «Homologados», que agrega la columna «Lo sustituye». Su ficha se consulta y no
+se cambia. Desde ahí, o con clic derecho, se revierte; la ventana enseña antes todo lo que regresa.
+
+![Ficha de un homologado](capturas/prueba-de-uso/u271_ficha_de_un_homologado.png)
+
+### 22.2 Duplicados posibles
+
+Es una pestaña, para seguir trabajando mientras busca. Cada grupo dice por qué se juntó y resalta en qué son distintos.
+El parecido va de 70 a 100 % y siempre abre en 80. Esc detiene la búsqueda y no deja nada a medias. «Homologar…» lleva
+el grupo a la ventana anterior, sin ninguno marcado.
+
+![Duplicados posibles](capturas/prueba-de-uso/u273_duplicados_posibles.png)
+
+Los que coinciden y tienen otra unidad van aparte, con el motivo, y no se pueden homologar.
+
+![Con otra unidad](capturas/prueba-de-uso/u275_duplicados_con_otra_unidad.png)
+
+### 22.3 Matrices donde se usa
+
+El panel va debajo de la lista. Dice el lugar, si es compuesto, clave, tipo, descripción, unidad, cantidad, rendimiento,
+total y si es de la obra o de una versión. «Subir» lleva a la matriz elegida y «Bajar» regresa. La captura usa usos
+inventados, que solo existen en las pruebas:
+
+![Con usos inventados](capturas/prueba-de-uso/u287_donde_se_usa_con_usos.png)
+
+Sin usos lo dice, y lista el historial, las cotizaciones, los documentos y la liga que haya:
+
+![Sin usos](capturas/prueba-de-uso/u286_donde_se_usa_sin_usos.png)
+
+### 22.4 Depurar catálogo
+
+Se abre desde Herramientas y desde Validación. Tiene dos listas: los que se pueden eliminar y los que solo se pueden
+desactivar, con su motivo. Las dos empiezan sin nada marcado.
+
+![Depurar](capturas/prueba-de-uso/u289_depurar_empieza_vacio.png)
+
+Antes de quitar algo pide confirmar que ya se revisaron. Todo junto se deshace con un Ctrl+Z.
+
+![Confirmar](capturas/prueba-de-uso/u290_depurar_confirmar.png)
+
+### 22.5 Teclas
+
+| Acción | Tecla |
+|---|---|
+| Marcar el recurso donde está la barra, en Homologar y en Depurar | Espacio |
+| Detener la búsqueda de duplicados | Esc |
+| Cerrar cualquiera de estas ventanas sin cambiar nada | Esc |

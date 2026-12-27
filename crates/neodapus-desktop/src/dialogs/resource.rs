@@ -1228,9 +1228,7 @@ fn removal(app: &mut NeoApp, ctx: &egui::Context) {
         Some(false) => {}
         None if esc => {}
         None if replace => {
-            use neodapus_app::resources::Removal;
-            let used = plan.items.iter().filter(|i| matches!(i.outcome, Removal::Blocked(_)));
-            let ids: Vec<ResourceId> = used.map(|i| i.id).collect();
+            let ids = plan.blocked();
             app.open_replace(&ids);
         }
         None => app.dialogs.resource.removal = Some(dlg),

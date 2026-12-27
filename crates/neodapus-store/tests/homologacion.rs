@@ -1087,6 +1087,17 @@ fn replacing_moves_everything_to_the_other_one() {
     assert_eq!(d.propose(&s.doc().catalog), Ok(none));
 }
 
+/// Al eliminar varios, solo se reemplazan los que están en uso.
+#[test]
+fn only_what_is_used_needs_replacing() {
+    let mut s = mxn("Obra");
+    let [a, b, c] = ["A", "B", "C"].map(|x| add(&mut s, mat(x, "m", 1)));
+    let site = UseSite::ConceptMatrix { node: NodeId(1) };
+    s.set_usage(Arc::new(SimulatedUsage([(b, vec![used(site, dec!(1))])].into())));
+    let plan = neodapus_app::resources::removal_plan(s.doc(), s.usage(), &[a, b, c]);
+    assert_eq!(plan.blocked(), [b]);
+}
+
 /// La obra cambia con la ventana abierta: lo revisado ya no se puede confirmar.
 #[test]
 fn a_change_meanwhile_stops_what_was_reviewed() {

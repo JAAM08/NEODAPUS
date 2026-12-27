@@ -719,6 +719,11 @@ impl RemovalPlan {
         self.items.iter().filter(|i| f(&i.outcome)).count()
     }
 
+    /// Los que están en uso: los únicos que hace falta reemplazar por otro.
+    pub fn blocked(&self) -> Vec<ResourceId> {
+        self.items.iter().filter(|i| matches!(i.outcome, Removal::Blocked(_))).map(|i| i.id).collect()
+    }
+
     /// «Se eliminan 3, se desactivan 5, se bloquean 2.»
     pub fn summary(&self) -> String {
         let one = |n: usize, one: &str, many: &str| match n {
