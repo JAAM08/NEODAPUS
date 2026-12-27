@@ -1,6 +1,6 @@
 # M1.2.7: duplicados y homologación de recursos
 
-> **Estado: siete decisiones aprobadas y tres dictámenes incorporados, todo de Antonio, del 26/12/2026.** El diseño ya dice lo mismo en Depurar y en aislamiento y pared (revisión 2.23). No se ha construido nada. Antes de programar, el plan pasa una nueva revisión independiente y espera la aprobación expresa de Antonio.
+> **Estado: siete decisiones aprobadas y tres dictámenes incorporados, todo de Antonio, del 26/12/2026.** El diseño ya incluye lo que este plan le cambia (revisión 2.24, sección 12). No se ha construido nada. Antes de programar, el plan pasa una nueva revisión independiente y espera la aprobación expresa de Antonio.
 > Revisado sobre el código de M1.2.6 (`a129b06`). Las reglas RN, DP y § están en `DISEÑO_M1.2.md`, y las D en `BITACORA.md`.
 
 Al terminar esta entrega vas a poder encontrar recursos repetidos en tus catálogos, quedarte con uno y sustituir a los demás, viendo antes qué cambia y pudiendo regresarlo después.
@@ -95,7 +95,9 @@ Ya está en RN‑47 del diseño. La selección empieza completamente vacía siem
 
 La confirmación dice cuántos son y avisa que, hasta M1.3, el programa no sabe cuáles usarán las matrices (RN‑47). Lo que se usa en matrices o tiene información relacionada sigue protegido (RN‑44 y RN‑45).
 
-En una biblioteca no se ofrece, porque no tiene hoja y todo saldría como «sin usar» [R].
+Se abre desde Herramientas [D, pág. 117] y desde Validación. El manual pone el icono en la ventana Auditoría [D, pág. 40]; que a esa ventana le corresponda aquí Validación es [R].
+
+En una biblioteca no se ofrece, porque no tiene hoja y todo saldría como «sin usar» [P].
 
 ### Decisión 6. Sin cadenas de homologación
 
@@ -154,8 +156,8 @@ Todo queda en la rama `revision/m1.2.7`, que sale de `main` en `8f0da95`, ya con
 | **Vista previa.** Clave, descripción, unidad, precio completo en sus dos monedas y fecha de cada uno, lo que se queda con los sustituidos y los usos que se moverían | [D] pág. 118: revisar unidades, costo y fecha. La pantalla: [P] aprobado, RN‑52 |
 | **Revertir homologación,** aunque hayas guardado y cerrado | [P] aprobado, RN‑54 |
 | **Reemplazar al eliminar.** El botón que hoy está apagado cuando un recurso está en uso. Hasta M1.3 nada está en uso, así que por ahora solo se prueba | [P] aprobado, RN‑45 |
-| **Depurar catálogo,** desde Herramientas y desde Validación | [D] págs. 40 y 117. Solo lo que no tiene información relacionada: [P] aprobado, RN‑47. Decisión 5 |
-| **Matrices donde se usa.** El panel con sus columnas y su navegación. Hasta M1.3 dice que no hay usos registrados y lista lo que sí hay: historial, cotizaciones, documentos y liga | [D] pág. 120. Por etapas: [P] aprobado, §6.8 |
+| **Depurar catálogo,** desde Herramientas y desde Validación | [D] págs. 40 y 117; que Validación corresponda a Auditoría es [R]. Solo lo que no tiene información relacionada: [P] aprobado, RN‑47. Decisión 5 |
+| **Matrices donde se usa.** El panel con sus columnas, también C (compuesto) y Tipo, y su navegación. Hasta M1.3 dice que no hay usos registrados y lista lo que sí hay: historial, cotizaciones, documentos y liga | [D] pág. 120. Por etapas: [P] aprobado, §6.8 |
 
 ### Qué criterios juntan a dos recursos
 
@@ -167,7 +169,7 @@ Siempre dentro de la misma naturaleza [P aprobado, §6.7]. Cada grupo dice cuál
 4. Descripciones parecidas y la misma unidad, con la regla de la decisión 1.
 5. Copiados del mismo recurso de la misma biblioteca.
 
-El diseño pide que ningún grupo junte unidades distintas, pero los criterios 1 y 5 no la mencionan. Se resuelve así [R]: si la unidad es otra, salen aparte, con el motivo y sin poder homologarse. No se esconden, porque una clave repetida hay que corregirla.
+Ningún grupo junta unidades distintas. Si dos recursos coinciden por el criterio 1 o el 5 y su unidad es otra, salen aparte, con el motivo [P, §6.7], y no se pueden homologar (RN‑51). No se esconden, porque una clave repetida hay que corregirla.
 
 ### Qué queda fuera
 
@@ -272,7 +274,7 @@ No se pasa a un paso si el anterior tiene fallas graves abiertas. Al terminar ca
 
 | Paso | Qué se construye | Se da por bueno cuando |
 |---|---|---|
-| Antes de empezar | Después de la nueva revisión independiente del plan y de la aprobación expresa de Antonio: las siete decisiones y los tres dictámenes en `BITACORA.md`, y lo que falte de la sección 12 en `DISEÑO_M1.2.md` y en `ROADMAP_M1.md` | Los documentos dicen lo mismo |
+| Antes de empezar | Después de la nueva revisión independiente del plan y de la aprobación expresa de Antonio: las siete decisiones y los tres dictámenes en `BITACORA.md`, y la entrega en `ROADMAP_M1.md`. `DISEÑO_M1.2.md` ya está al día (sección 12) | Los documentos dicen lo mismo |
 | 1. Casos, reglas y segundo cálculo | Homologar y revertir, sin pantallas, con sus candados, sin cadenas y con usos inventados | Los dos cálculos coinciden y se detectan los errores puestos a propósito |
 | 2. Claves, listas y biblioteca | Los huecos de la sección 5 | Pasan los casos de claves repetidas, pegado, copia y comparación |
 | 3. Duplicados posibles | Los cinco criterios, el aislamiento y la pared que descartan, y la ventana con las diferencias resaltadas | Encuentra los 40 sembrados y ninguno de otra naturaleza o unidad |
@@ -333,9 +335,11 @@ Con el .exe de la rama y una copia de una obra tuya:
 | Que M1.3 necesite algo más para mover usos | La sección 7 se prueba desde ahora. El lugar para guardarlos ya existe en el archivo |
 | Lo que salga de tus 11 pasos pendientes de M1.2.6 en Windows | Se corrige primero, porque esta entrega se apoya en la biblioteca |
 
-## 12. Qué líneas del diseño se actualizan
+## 12. Qué líneas del diseño se actualizaron
 
-**Ya está en la revisión 2.23,** por indicación de Antonio:
+Todo lo que este plan le cambia al diseño ya está en él, por indicación de Antonio.
+
+**Revisión 2.23:**
 
 | Línea | Qué dice ahora | Por qué |
 |---|---|---|
@@ -344,16 +348,17 @@ Con el .exe de la rama y una copia de una obra tuya:
 | §6.7 | RN‑51 y §8.6 se complementan para que no haya cadenas | Decisión 6 |
 | §9, §10, §11.2 y §12 | El comando de Depurar, la aceptación y los casos de prueba dicen lo mismo | Decisiones 1, 5 y 6 |
 
-**Falta.** No se tocó, porque no venía en esa indicación. Este plan lo dice y el diseño todavía no:
+**Revisión 2.24:**
 
-| Línea | Qué cambiaría | Por qué |
+| Línea | Qué dice ahora | Marca |
 |---|---|---|
-| §6.7, criterio 4 | Las palabras de enlace no cuentan para el 80 % | Decisión 1 |
-| §6.7, criterios 1 y 5 | Con otra unidad salen aparte y sin poder homologarse. El criterio de aceptación de §10 ya pedía no juntarlas | [R], sección 3 |
-| RN‑47 | Depurar no se ofrece en la biblioteca [R] y también se abre desde Validación [D, pág. 40] | Decisión 5 |
-| §6.8 | Faltan dos columnas que el manual sí trae: C (compuesto) y Tipo | [D] pág. 120 |
+| §6.7, criterio 4 | Las palabras de enlace no cuentan para el 80 % | [P], decisión 1 |
+| §6.7, criterios 1 y 5 | Con otra unidad salen aparte, con el motivo. Que no se puedan homologar ya era RN‑51 | [P], sección 3 |
+| RN‑47 | Depurar también se abre desde Validación | [D] pág. 40 el icono en Auditoría; [R] que corresponda a Validación |
+| RN‑47 | Depurar no se ofrece en una biblioteca | [P], decisión 5 |
+| §3.10 y §6.8 | «Dónde se usa» lleva las columnas C (compuesto) y Tipo | [D] pág. 120. Tipo, solo en la figura |
 
-**No cambian** RN‑37, RN‑44, RN‑45, RN‑51 a RN‑55 ni §8.6. La decisión 6 aplica RN‑51 y §8.6 tal como están, y lo que falta se hace antes de construir, con el registro en la bitácora.
+**No cambian** RN‑37, RN‑44, RN‑45, RN‑51 a RN‑55 ni §8.6. La decisión 6 aplica RN‑51 y §8.6 tal como están. El registro en la bitácora se hace antes de construir.
 
 ## 13. Qué dice el manual de OPUS
 
