@@ -1,6 +1,6 @@
 # M1.2.7: duplicados y homologación de recursos
 
-> **Estado: siete decisiones y tres dictámenes de Antonio, del 26/12/2026, y once detalles aprobados en concepto, con cinco precisiones y seis decisiones (A a F), del 27/12/2026.** Hay cinco puntos por aclarar en la revisión, al final de la sección 1. Los límites de tiempo se deciden después de medir. Lo que este plan cambia de una línea del diseño ya está en él (revisión 2.24, sección 12). No se ha construido nada. Antes de programar, el plan pasa una última revisión independiente y espera la aprobación expresa de Antonio.
+> **Estado: siete decisiones y tres dictámenes de Antonio, del 26/12/2026, y once detalles aprobados en concepto, con cinco precisiones, seis decisiones (A a F) y seis dictámenes más, del 27/12/2026.** Queda un caso sin decidir, al final de la sección 1, y los límites de tiempo, que se deciden después de medir. Lo que este plan cambia de una línea del diseño ya está en él (revisión 2.24, sección 12). No se ha construido nada. Antes de programar, el plan pasa una última revisión independiente y espera la aprobación expresa de Antonio.
 > Revisado sobre el código de M1.2.6 (`a129b06`). Las reglas RN, DP y § están en `DISEÑO_M1.2.md`, y las D en `BITACORA.md`.
 
 Al terminar esta entrega vas a poder encontrar recursos repetidos en tus catálogos, quedarte con uno y sustituir a los demás, viendo antes qué cambia y pudiendo regresarlo después.
@@ -142,21 +142,21 @@ Antonio los aprobó en concepto el 27/12/2026, con cinco precisiones del dictame
 
 | # | Detalle [P] | Qué dice el manual | Precisión | Dónde está |
 |---|---|---|---|---|
-| 1 | La lista de aislamientos que se reconocen por su nombre | No habla de aislamientos | 1 y decisiones B y C | Sección 1, decisión 1 |
+| 1 | La lista de aislamientos que se reconocen por su nombre | No habla de aislamientos | 1, decisiones B y C, y dictámenes 2 y 6 | Sección 1, decisión 1 |
 | 2 | Una homologación ya revertida no estorba para hacer otra | No habla de revertir | 3, en lo que toca a revertir | Sección 1, decisión 6 |
 | 3 | El que se queda puede recibir más sustituidos después | El que se conserva sustituye a los demás [D, pág. 118]. No dice si después recibe más | Ninguna | Sección 1, decisión 6 |
 | 4 | Si hay empate en la fecha del precio, no se propone cuál se queda | Recomienda ver la fecha y el costo [D, pág. 118]. No habla de empates | 2 | Sección 4, paso 3 |
-| 5 | La fecha que el programa le puso a un precio de M1.1 no cuenta como reciente | Lo mismo que el 4 [D, pág. 118]. No habla de fechas puestas por el programa | 2 y decisión F | Sección 4, paso 3, y sección 5 |
-| 6 | Un sustituido ya no cuenta como clave repetida, y la clave lleva al que se queda | Homologar es para recursos repetidos con diferente clave [D, pág. 117]. No dice qué pasa con la clave | 3 | Sección 5 |
-| 7 | La clave de un sustituido se rechaza al pegar, y se dice cuál lo sustituyó | No lo dice | 3 y decisión A | Sección 5 |
+| 5 | La fecha que el programa le puso a un precio de M1.1 no cuenta como reciente | Lo mismo que el 4 [D, pág. 118]. No habla de fechas puestas por el programa | 2, decisión F y dictamen 3 | Sección 4, paso 3, y sección 5 |
+| 6 | Un sustituido ya no cuenta como clave repetida, y la clave lleva al que se queda | Homologar es para recursos repetidos con diferente clave [D, pág. 117]. No dice qué pasa con la clave | 3 y dictamen 1 | Sección 5 |
+| 7 | La clave de un sustituido se rechaza al pegar, y se dice cuál lo sustituyó | No lo dice | 3, decisión A y dictamen 1 | Sección 5 |
 | 8 | Si una matriz trae los dos recursos, quedan dos renglones sin sumarse | Se sustituye en cualquier lugar donde se encuentre [D, pág. 118]. No habla de los renglones | Ninguna | Sección 7 |
 | 9 | Dos recursos no se homologan si uno contiene al otro | No lo dice | Ninguna | Sección 7 |
 | 10 | Un segundo cálculo comprueba que nada cambie | Recomienda verificar unidad, costo y fecha antes de elegir [D, pág. 118]. No habla de comprobar después | 4 | Secciones 8 y 10 |
-| 11 | Con 50 000 recursos, buscar duplicados no congela la ventana y se puede cancelar | No da tiempos ni tamaños | 5 y decisiones D y E | Precisión 5, paso 3 de la sección 9 y sección 10 |
+| 11 | Con 50 000 recursos, buscar duplicados no congela la ventana y se puede cancelar | No da tiempos ni tamaños | 5, decisiones D y E, y dictamen 4 | Precisión 5, paso 3 de la sección 9 y sección 10 |
 
 ### Las cinco precisiones
 
-Todas son [P]. Dicen cómo se cumplen los detalles de arriba; no agregan funciones. Ya incluyen las decisiones A a F.
+Todas son [P]. Dicen cómo se cumplen los detalles de arriba; no agregan funciones. Ya incluyen las decisiones A a F y los seis dictámenes de las 12:27.
 
 **Precisión 1. Aislamientos (detalle 1).**
 
@@ -169,13 +169,15 @@ Todas son [P]. Dicen cómo se cumplen los detalles de arriba; no agregan funcion
 
 | Aislamiento | Escrituras que se reconocen |
 |---|---|
-| THW-LS | THW-LS, THW LS y THWLS |
+| THW-LS | THW-LS, THW LS, THWLS y THW - LS |
 | THHW-LS | THHW-LS, THHW LS y THHWLS |
-| THWN-2 | THWN-2 y THWN2. Con espacio es dudosa: punto 2 por aclarar |
-| XHHW-2 | XHHW-2 y XHHW2. Con espacio es dudosa: punto 2 por aclarar |
+| THWN-2 | THWN-2 y THWN2. Con espacio es ambigua |
+| XHHW-2 | XHHW-2 y XHHW2. Con espacio es ambigua |
 | THW, THHW, THHN, THWN, XHHW y RHW | Solo así, sin otra variante |
 
-Lo que no está en esta tabla no se adivina. Por ejemplo, «THW - LS», con espacios alrededor del guion, se leería como THW. La revisión puede pedir que se agregue.
+«THW - LS» lleva un espacio a cada lado del guion y se reconoce completa (dictamen 6). Es la única escritura con esa forma: no se quitan guiones ni espacios en general. «THHW - LS», «THW -LS» y «THW- LS» no están autorizadas y no se reconocen como la variante LS.
+
+- **Un 2 separado es ambiguo (dictamen 2).** «THWN 2 AWG» puede ser THWN-2 o THWN calibre 2. Se resalta, no se reconoce como THWN-2 y no se usa para descartar: si una de las dos descripciones lo trae, el aislamiento no descarta. La misma lectura se aplica a «XHHW 2» y al calibre 2/0, también escrito «THWN-2/0».
 
 - **Dos o más aislamientos (decisión B).** Se juntan los reconocidos en cada descripción. Si las dos tienen al menos uno y no comparten ninguno, se descarta el parecido. Si comparten uno, se propone y los demás se resaltan. Si una no tiene ninguno reconocido, no descarta.
 
@@ -197,19 +199,19 @@ Con eso se clasifica, mirando el registro donde esa fecha entró por primera vez
 
 | Qué dice el archivo | Qué se puede afirmar | ¿Cuenta como reciente? |
 |---|---|---|
-| Entró por captura, alta, pegado o cotización | La puso esa operación | Sí |
+| Entró por captura, alta, pegado o cotización, y nada dice que llegó de otra obra o biblioteca | La puso esa operación, con el límite de abajo | Sí |
 | Entró al actualizar la obra, y no coincide con el día en que se actualizó | Ya venía en la obra de M1.1 | Sí |
 | Entró al actualizar la obra, coincide con ese día y la fecha del recurso está vacía | La puso el programa | No |
 | Entró al actualizar la obra, coincide con ese día y el recurso sí tiene fecha | No se puede saber. Pudo capturarse ese mismo día, o la obra pasó antes por M1.2.1 o M1.2.2, que todavía no separaban las dos fechas | No. Dice «fecha sin comprobar» |
 | Llegó de una biblioteca o de otra obra, con cualquier fecha | Es la que decía ese archivo. Aquí no hay cómo comprobar quién la puso allá | No. Dice «fecha sin comprobar» (decisión F) |
 
-**Cómo se sabe que llegó de fuera.** De una biblioteca lo dicen el origen del registro o la liga del recurso, que guarda la fecha con que se copió. De otra obra solo lo dice una nota del historial: «Copiado de…» o «Precio de…».
+**Cómo se sabe que llegó de fuera.** De una biblioteca lo dicen el origen del registro o la liga del recurso, que guarda la fecha con que se copió. Si llegó de otra obra, o de una biblioteca sin quedar ligado, al copiarlo solo lo dice una nota del historial: «Copiado de…» o «Precio de…».
 
 Hoy ningún dato del archivo comprueba una fecha importada, así que en la práctica ninguna cuenta. Si después capturas aquí un precio con otra fecha, esa sí cuenta. Se propone el más reciente entre los que cuentan; los demás enseñan su fecha y dicen que está sin comprobar.
 
 La hora se guarda en tiempo universal, así que al comparar el día se admite el anterior y el siguiente. Si solo hay fechas que no cuentan, no se propone cuál se queda; tú eliges. El programa no cambia ninguna fecha ni agrega datos al archivo.
 
-**Límites.** Alguien pudo capturar en M1.1 la fecha del mismo día en que se abrió la obra y después borrar la fecha del recurso: se vería como puesta por el programa, y tampoco se propone. Y la nota que dice que un precio llegó de otra obra se puede editar: si se borró, se ve como un alta o una captura. Lo mismo pasa con lo que se pega desde una lista copiada en otra obra: solo se ve que se pegó. Es el punto 3 por aclarar.
+**Límites.** Alguien pudo capturar en M1.1 la fecha del mismo día en que se abrió la obra y después borrar la fecha del recurso: se vería como puesta por el programa, y tampoco se propone. Y la nota que dice que un precio llegó de otra obra se puede editar: si se borró, se ve como un alta o una captura. Lo mismo pasa con lo que se pega desde una lista copiada en otra obra: solo se ve que se pegó. Eso no cambia la decisión F; es un caso sin decidir, al final de esta sección.
 
 **Precisión 3. Claves de los sustituidos (detalles 2, 6 y 7).**
 
@@ -219,7 +221,9 @@ La hora se guarda en tiempo universal, así que al comparar el día se admite el
 - **RN‑05 no cambia.** La clave del sustituido sigue ocupada (RN‑03), nadie más la puede tomar y no se crea otra repetida. Las marcas de repetidas de M1.1 no se tocan.
 - **Al revertir se acaba.** Esto se calcula con las homologaciones vigentes y no se guarda aparte. Después de revertir, o de deshacer, la clave vuelve a llevar a su propio recurso. Si en M1.1 estaba repetida, el aviso regresa.
 - **Solo informa.** Sirve para decir cuál es el vigente e ir a él. No escribe nada en otro recurso.
-- **Al pegar desde Excel (decisión A).** El renglón con la clave de un sustituido se rechaza y el aviso dice cuál es el vigente. No se redirige ni se modifica ningún recurso. Los demás renglones siguen como hoy. Si la clave es ambigua, también se rechaza y se dice cuáles son.
+- **Al pegar desde Excel (decisión A y dictamen 1).** El renglón con la clave de un sustituido se rechaza y el aviso dice cuál es el vigente. No se redirige ni se modifica ningún recurso. Los demás renglones siguen como hoy.
+- **Si esa clave también es la del vigente,** y no hay duda de cuál es, el renglón se acepta y entra al vigente, por su propia clave. Pasa con las repetidas de M1.1: había dos «001» y uno se homologó en el otro.
+- **Si hay varios destinos posibles,** el renglón no entra, se dice cuáles son y no se elige ninguno.
 
 **Precisión 4. Comprobación de integridad (detalle 10).**
 
@@ -253,7 +257,7 @@ La hora se guarda en tiempo universal, así que al comparar el día se admite el
 4. Lo que decida se anota y desde entonces la CI lo exige en Linux y Windows. Si una medición no lo cumple, se corrige el programa o se le pregunta. El límite no se cambia por otra vía.
 5. En el paso 7 se vuelve a medir sobre el commit final.
 
-Mientras no haya límites, la CI exige que la medición termine, que cancelar no deje nada y que los tiempos queden anotados. Ningún tiempo aprueba ni reprueba (punto 4 por aclarar).
+Mientras no haya límites, la CI exige que la medición corra y termine bien, que cancelar no deje resultados parciales ni cambios en los datos, y que queden registrados los tiempos y las condiciones. Ningún tiempo aprueba ni reprueba (dictamen 4).
 
 Los 10 segundos, 200 milésimas y 1 segundo que traía este plan en `3c3cad7` eran una propuesta mía. No se aprobaron y no son criterio de nada.
 
@@ -273,24 +277,31 @@ Son de Antonio, a las 10:48, hora de México, con el último dictamen de ChatGPT
 
 | # | Asunto | Lo que se decidió | Dónde queda |
 |---|---|---|---|
-| A | Pegar desde Excel la clave de un sustituido | Se rechaza el renglón y se dice cuál es el recurso vigente. No se redirige ni se modifica nada solo | Precisión 3 y sección 5 |
+| A | Pegar desde Excel la clave de un sustituido | Se rechaza el renglón y se dice cuál es el recurso vigente. No se redirige ni se modifica nada solo. El dictamen 1, más abajo, dice cuándo entra porque también es la clave del vigente | Precisión 3 y sección 5 |
 | B | Dos aislamientos en una descripción | Se descarta el parecido solo cuando los aislamientos reconocidos de una y de otra no comparten ninguno | Precisión 1 |
 | C | El mismo aislamiento con espacio o sin guion | Se reconoce, solo con las escrituras completas autorizadas. Sin coincidencias parciales | Precisión 1 |
 | D | Límites de tiempo | No se fijan todavía. Primero se mide el programa completo, se presentan los resultados con una propuesta y decide Antonio. Nadie más los cambia | Precisión 5, paso 3 de la sección 9 |
 | E | Dónde se exige el rendimiento | En la CI de Linux y Windows, con el ejecutable optimizado y condiciones que se puedan repetir. En la computadora de Antonio solo se mide y se anota | Precisión 5 y sección 10 |
 | F | Fechas que llegan de bibliotecas u otras obras | No cuentan como recientes cuando no se puede comprobar su procedencia | Precisión 2 |
 
-### Por aclarar en la última revisión
+### Seis dictámenes del 27 de diciembre
 
-Al pasar las decisiones encontré cinco puntos que admiten más de una lectura. No los resolví: digo cuál quedó escrita mientras tanto y cuál recomiendo.
+Son de Antonio, a las 12:27, hora de México, con los dictámenes de ChatGPT. Cierran los cinco puntos que este plan traía por aclarar y agregan una escritura. También son solo de documentos: no autorizan a programar.
 
-| # | Qué falta aclarar | Lecturas posibles | Qué dice el plan hoy | Recomendación |
+| # | Asunto | Lo que se decidió | Marca | Dónde queda |
 |---|---|---|---|---|
-| 1 | Decisión A, cuando el vigente tiene la misma clave que el sustituido. Pasa con las repetidas de M1.1: había dos «001» y uno se homologó en el otro | a: el renglón entra al vigente, porque «001» también es su propia clave. b: se rechaza, porque es la clave de un sustituido | La a, que es el detalle 6 | La a. Con la b, esa clave no se podría pegar mientras siga la homologación |
-| 2 | Decisión C, con un 2 separado: «THWN 2 AWG» puede ser THWN‑2 o THWN calibre 2. Igual con XHHW, y con el calibre 2/0, aunque se escriba «THWN-2/0» | a: es THWN‑2. b: es THWN y el 2 es otro dato. c: es dudoso, se resalta y no descarta | La c | La c. No adivina, y quien decide eres tú |
-| 3 | Decisión F, cuando el archivo no dice que el precio vino de otra obra: se pegó desde una lista copiada en otra obra, o se borró la nota que lo decía | a: cuenta, como cualquier captura o pegado. b: ningún precio pegado cuenta, y una captura solo si tiene la fecha del día en que se hizo | La a, con el límite anotado en la precisión 2 | La a. Con la b, casi ningún precio pegado desde Excel tendría propuesta |
-| 4 | Decisión E, mientras no haya límites decididos | a: la CI exige que la medición termine, que cancelar no deje nada y que los tiempos queden anotados; ningún tiempo aprueba ni reprueba. b: no se exige nada hasta tener límites | La a | La a |
-| 5 | Qué es [R]. En el encargo es «requisito técnico». En el diseño (§0.4) es lo que se deduce de algo que el manual documenta | a: se queda la definición del diseño. b: se cambia, y se revisan las marcas de los dos documentos | La a. No se movió ninguna marca | La a |
+| 1 | Pegar «001» cuando es la clave de un sustituido y también la del vigente | Se acepta y entra al vigente, si no hay duda de cuál es. Si hay varios destinos posibles, se dice y no se elige. La clave de un sustituido que no sea también la del vigente se sigue rechazando | [P] | Precisión 3, secciones 5 y 8 |
+| 2 | «THWN 2 AWG» | Es ambiguo. Se resalta, no se reconoce solo como THWN-2 y no sirve para descartar | [P] | Precisión 1, sección 8 |
+| 3 | Fechas de precios importados | La decisión F se conserva. No cambia sin autorización expresa de Antonio | [P] | Precisión 2 |
+| 4 | La CI mientras no haya límites | La medición debe correr y terminar bien, cancelar no deja resultados parciales ni cambios, y se registran tiempos y condiciones. Nada falla por tardar hasta que Antonio decida un límite. Ejecutables optimizados en Linux y Windows | [P] | Precisión 5, secciones 9 y 10 |
+| 5 | La marca [R] | Sigue siendo «Deducido», como en el diseño (§0.4) | No aplica | Inicio del plan |
+| 6 | «THW - LS» | Se agrega a las escrituras autorizadas de THW-LS, como identificador completo. No se quitan separadores en general ni se aceptan pedazos | [P] | Precisión 1, sección 8 |
+
+### Lo que queda pendiente
+
+1. **Un caso sin decidir.** La decisión F se aplica a todo precio del que el archivo dice que llegó de otra obra o biblioteca. Hay dos en los que el archivo no lo dice: el que se pega desde una lista copiada en otra obra, y el que perdió la nota que lo decía. El programa no los distingue de uno puesto aquí, así que contarían como recientes. Es un límite de lo que se puede saber, no una excepción a la decisión F, y Antonio no lo ha decidido.
+2. **Los límites de tiempo.** Los decide Antonio después de la primera medición (decisión D).
+3. **La última revisión independiente** y la autorización expresa de Antonio para programar.
 
 ## 2. Reglas que ya estaban aprobadas y no cambian
 
@@ -380,7 +391,7 @@ Los encontré en el código y con pruebas en una copia aparte. Lo que se hace cu
 | **Las reglas internas aceptan una cadena.** Con A ya en B, homologar B en C entró sin protesta, aunque el diseño no lo permite (§8.6) | Se rechaza en el comando y también al revisar el archivo (decisión 6) |
 | **La biblioteca ofrece el precio de un sustituido.** Al comparar, el recurso X, ya homologado allá, todavía podía pasar su precio | Decisión 4 |
 | **Las listas no tienen filtro para homologados** | Decisión 3 |
-| **La clave de un sustituido solo dice «ya existe».** No dice quién la tiene ni qué usar | El mensaje dice cuál lo sustituyó. Al pegar desde Excel se rechaza ese renglón, como hoy, y se dice cuál es. Nunca se cambia de recurso solo [P, en concepto] y decisión A |
+| **La clave de un sustituido solo dice «ya existe».** No dice quién la tiene ni qué usar | El mensaje dice cuál lo sustituyó. Al pegar desde Excel se rechaza ese renglón, como hoy, y se dice cuál es. Nunca se cambia de recurso solo [P, en concepto] y decisión A. Si también es la clave del vigente, entra a él (dictamen 1) |
 | **La consulta de usos solo cuenta, no mueve.** El diseño pide que también mueva y regrese (§9.4) | Se completa y se prueba con usos inventados (§9.4) |
 | **Un precio sin fecha de M1.1 parece el más nuevo,** porque al abrir la obra recibe la fecha del día (D‑054) | Se reconoce por lo que quedó en el archivo, y si no se puede comprobar tampoco se propone [P, en concepto], precisión 2 |
 
@@ -413,21 +424,24 @@ Se escriben antes que el programa. Un segundo cálculo independiente (precisión
 | La misma medida, pero otra unidad del recurso: el mismo cable por metro y por rollo | No se juntan como parecidos ni se pueden homologar (RN‑51) |
 | THHN contra THWN; pared delgada contra gruesa; uno que no dice su aislamiento o su pared; los dos sin decirlo | Los dos primeros no se proponen como parecidos. El tercero sí, con el dato que falta resaltado. En el cuarto no hay nada que comparar |
 | THW contra THW-LS; THHW contra THHW-LS; THWN contra THWN-2; RHW contra RHW-2; una palabra que solo contiene esas letras; mayúsculas y minúsculas | Los tres primeros son distintos y no se proponen. RHW-2 no está en la lista: se resalta y no descarta. Un pedazo de palabra no cuenta |
-| Cada escritura autorizada contra las otras del mismo aislamiento: THW-LS, THW LS y THWLS; THWN-2 y THWN2 | Son el mismo aislamiento. No descartan |
+| Cada escritura autorizada contra las otras del mismo aislamiento: THW-LS, THW LS, THWLS y THW - LS; THWN-2 y THWN2 | Son el mismo aislamiento. No descartan |
+| THW - LS contra THW; «THW - LSX»; «THW - 75»; «THHW - LS» | El primero es THW-LS, distinto de THW. Los otros no se reconocen como THW-LS ni como THHW-LS |
 | THW LS contra THW; THWLSX, XTHWLS y otras palabras que contienen el nombre | THW LS es THW-LS, distinto de THW. Las palabras que solo lo contienen no se reconocen |
-| THWN 2 AWG, THWN 2/0 y THWN-2/0, contra THWN y contra THWN-2 | Punto 2 por aclarar. Mientras tanto se resaltan y no descartan |
+| THWN 2 AWG, THWN 2/0 y THWN-2/0, contra THWN y contra THWN-2 | Es ambiguo: se resalta, no se reconoce como THWN-2 y no descarta. Igual con XHHW 2 y XHHW 2/0 |
 | Dos o tres aislamientos en una descripción, en distinto orden, repetidos, y con uno que no está en la lista | Solo se descarta si los reconocidos de una y otra no comparten ninguno. El que no está en la lista no cuenta para eso |
 | Negro contra rojo, Condumex contra Viakon, con el dato en la descripción o en la ficha | Se proponen y se resalta cuál es la diferencia |
 | Lista normal, filtro «Homologados», búsqueda, orden, copiar a Excel y agrupar | Un sustituido solo sale con su filtro, con su destino y todo su historial |
 | Dos precios que solo se distinguen en decimales que no se ven | Se enseñan completos |
 | La misma clave en otra naturaleza | Nunca se juntan ni se homologan |
-| Clave repetida de M1.1: homologar el primero en el segundo y al revés; después pegar, copiar y buscar esa clave | El aviso se quita y la clave lleva al que se queda. Al pegar «001», el renglón entra al que se queda, porque también es su propia clave (punto 1 por aclarar) |
-| Pegar desde Excel la clave de un sustituido, sola y entre renglones buenos; con el vigente activo, inactivo o con otra clave; con la clave ambigua | Ese renglón se rechaza y dice cuál es el vigente, o cuáles si hay duda. Ni el sustituido ni el vigente cambian. Los demás renglones entran |
+| Clave repetida de M1.1: homologar el primero en el segundo y al revés; después pegar, copiar y buscar esa clave | El aviso se quita y la clave lleva al que se queda. Al pegar «001», el renglón entra al que se queda, porque también es su propia clave (dictamen 1) |
+| Tres «001» de M1.1: uno homologado en otro recurso, y uno o dos todavía activos; pegar «001» | Si quedan varios destinos posibles, el renglón no entra, se dice cuáles son y ninguno cambia |
+| Pegar desde Excel la clave de un sustituido que no es la del vigente, sola y entre renglones buenos; con el vigente activo, inactivo o con otra clave; con la clave ambigua | Ese renglón se rechaza y dice cuál es el vigente, o cuáles si hay duda. Ni el sustituido ni el vigente cambian. Los demás renglones entran |
 | Tres recursos con la misma clave de M1.1: uno homologado en otro de los tres, o en uno de otra clave; dos homologados en destinos distintos | Si todos llevan al mismo, es ese. Si no, es ambigua: se dice cuáles son y no se elige |
 | Cambiar la clave del que se queda, desactivarlo, revertir, deshacer, y cambiar después la clave del que fue sustituido | La clave lleva al mismo recurso con su clave de hoy, y se dice si está inactivo. Al revertir deja de llevar. El registro conserva la clave original |
 | Obras de M1.1 con fecha, sin fecha y con la fecha del mismo día en que se abren; que pasaron por M1.2.1 o M1.2.2; abiertas cerca de la medianoche o en otra zona horaria; con el costo cambiado y la misma fecha | Cada fecha queda en su renglón de la tabla de la precisión 2. Ninguna sin comprobar cuenta como reciente, y ninguna cambia |
 | Precios que llegan de una biblioteca, con liga y sin ella, y de otra obra: al copiar el recurso y al tomar solo su precio; con fecha de hoy, vieja y futura; contra uno capturado aquí; todos importados | Ninguno importado cuenta como reciente. Se propone el capturado aquí. Si todos son importados, no se propone ninguno |
 | Un recurso importado al que después se le captura aquí un precio con otra fecha | Ese precio sí cuenta |
+| Un precio pegado desde una lista copiada en otra obra, o que perdió la nota que decía de dónde llegó | Caso sin decidir. El archivo no dice que llegó de fuera. La prueba se escribe cuando Antonio lo decida |
 | A en B y después B en C, C en B o C en A; también con un comando armado a mano | B en C se bloquea y dice qué revertir. C en B sí se puede. C en A no, porque A ya está homologado |
 | Revertir A en B, y después homologar A y B en C; deshacer y rehacer todo, guardando en medio | Se puede. Los dos registros se conservan y nunca queda una cadena |
 | Un archivo que ya trae una cadena, porque se cambió con otro programa | Se detecta al abrir y se rechaza con el motivo |
@@ -453,7 +467,7 @@ No se pasa a un paso si el anterior tiene fallas graves abiertas. Al terminar ca
 
 | Paso | Qué se construye | Se da por bueno cuando |
 |---|---|---|
-| Antes de empezar | Después de la última revisión independiente del plan y de la aprobación expresa de Antonio: las siete decisiones, los tres dictámenes, lo decidido a las 22:11, los once detalles con sus cinco precisiones, las decisiones A a F y lo que se aclare en la revisión, en `BITACORA.md`, y la entrega en `ROADMAP_M1.md`. `DISEÑO_M1.2.md` ya está al día (sección 12) | Los documentos dicen lo mismo |
+| Antes de empezar | Después de la última revisión independiente del plan y de la aprobación expresa de Antonio: las siete decisiones, los tres dictámenes, lo decidido a las 22:11, los once detalles con sus cinco precisiones, las decisiones A a F, los seis dictámenes de las 12:27 y lo que diga la revisión, en `BITACORA.md`, y la entrega en `ROADMAP_M1.md`. `DISEÑO_M1.2.md` ya está al día (sección 12) | Los documentos dicen lo mismo |
 | 1. Casos, reglas y segundo cálculo | Homologar y revertir, sin pantallas, con sus candados, sin cadenas y con usos inventados | Los dos cálculos coinciden y se detectan los errores puestos a propósito |
 | 2. Claves, listas y biblioteca | Los huecos de la sección 5 | Pasan los casos de claves repetidas, pegado, copia y comparación |
 | 3. Duplicados posibles | Los cinco criterios, el aislamiento y la pared que descartan, y la ventana con las diferencias resaltadas | Encuentra los 40 sembrados y ninguno de otra naturaleza o unidad. Se mide con 50 000 recursos en la CI de Linux y Windows, y **se detiene hasta que Antonio decida los límites** (precisión 5) |
@@ -493,7 +507,9 @@ Se tocan sobre todo `domain/catalog.rs`, `domain/resource.rs`, `app/command.rs`,
 | Se reconoce el aislamiento completo y más específico, en sus escrituras autorizadas, nunca un pedazo. Con varios, solo descarta si no comparten ninguno | Agregado, [P, en concepto], precisión 1 y decisiones B y C |
 | Ninguna fecha que no se pueda comprobar cuenta como reciente, tampoco las que llegan de bibliotecas u otras obras | Agregado, [P, en concepto], precisión 2 y decisión F |
 | La clave de un sustituido lleva a un solo recurso o se declara ambigua, y al revertir deja de llevar | Agregado, [P, en concepto], precisión 3 |
-| Pegar la clave de un sustituido se rechaza, dice cuál es el vigente y no modifica ningún recurso | Decisión A |
+| Pegar la clave de un sustituido se rechaza, dice cuál es el vigente y no modifica ningún recurso. Solo entra si también es la clave del vigente y no hay duda de cuál es | Decisión A y dictamen 1 |
+| Un aislamiento ambiguo, como THWN 2 AWG, se resalta y nunca descarta | Dictamen 2 |
+| Antes de que haya límites, la medición corre y termina en la CI de Linux y Windows, con tiempos y condiciones registrados, y no falla por tardar | Dictamen 4 |
 | Con 50 000 recursos, cancelar la búsqueda de duplicados no deja grupos parciales ni cambios | Agregado, [P, en concepto], precisión 5 |
 | La búsqueda cumple en la CI de Linux y Windows, con el ejecutable optimizado, los límites que Antonio decida después de la primera medición. Sin esa decisión, la entrega no se da por terminada | Decisiones D y E |
 | Se entregan todos los tiempos, con su equipo y condiciones, y aparte los de la computadora de Antonio como referencia | Decisiones D y E |
@@ -510,7 +526,7 @@ Con el .exe de la rama y una copia de una obra tuya:
 5. Con el filtro «Homologados», revisa el destino y el historial de uno.
 6. Intenta homologar en otro al que se quedó. Debe pedirte revertir primero.
 7. Guarda, cierra, abre y revierte.
-8. Pega desde Excel un renglón con la clave de un sustituido. Debe rechazarlo y decirte cuál es el vigente.
+8. Pega desde Excel un renglón con la clave de un sustituido, distinta de la del vigente. Debe rechazarlo y decirte cuál es el vigente.
 9. Abre Depurar, usa «Marcar todos» y cancela. En la lista aparte, revisa los motivos y desactiva uno. Después elimina uno que no uses y deshazlo.
 10. Mide la búsqueda de duplicados en tu computadora. Te diré cómo al entregar. Solo se anota.
 
@@ -525,13 +541,14 @@ Con el .exe de la rama y una copia de una obra tuya:
 | Cambiar de destino pide más pasos | Es el costo de no tener cadenas. El mensaje dice qué revertir |
 | No poder reutilizar la clave de un sustituido | Es a propósito, para poder revertir. El mensaje dice quién la tiene |
 | Que no se proponga cuál se queda cuando los precios llegaron de una biblioteca u otra obra | Es a propósito (decisión F). La ventana enseña las fechas, dice cuáles están sin comprobar y tú eliges |
+| Que cuente como reciente un precio que llegó de fuera sin que el archivo lo diga | Caso sin decidir, al final de la sección 1. La ventana siempre enseña las fechas y tú eliges |
 | Que la búsqueda resulte lenta en el programa completo | Se mide al final del paso 3, antes de seguir, y Antonio decide los límites |
 | Que M1.3 necesite algo más para mover usos | La sección 7 se prueba desde ahora. El lugar para guardarlos ya existe en el archivo |
 | Lo que salga de tus 11 pasos pendientes de M1.2.6 en Windows | Se corrige primero, porque esta entrega se apoya en la biblioteca |
 
 ## 12. Qué líneas del diseño se actualizaron
 
-Lo que este plan cambia de una línea del diseño ya está en él, por indicación de Antonio. Lo que solo agrega, como las decisiones 2, 3 y 4, el ajuste del 80 %, la lista aparte de Depurar, los once detalles con sus precisiones y las decisiones A a F, está nada más en este plan.
+Lo que este plan cambia de una línea del diseño ya está en él, por indicación de Antonio. Lo que solo agrega, como las decisiones 2, 3 y 4, el ajuste del 80 %, la lista aparte de Depurar, los once detalles con sus precisiones, las decisiones A a F y los seis dictámenes de las 12:27, está nada más en este plan.
 
 **Revisión 2.23:**
 
