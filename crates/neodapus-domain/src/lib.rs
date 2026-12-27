@@ -20,6 +20,7 @@ pub mod currency;
 pub mod error;
 pub mod family;
 pub mod form;
+pub mod merge;
 pub mod money;
 pub mod norm;
 pub mod price;
@@ -36,8 +37,8 @@ pub use budget::{
     Budget, BudgetNode, MAX_ID, NodeField, NodeId, NodeKind, NodeValue, PriceOrigin, RemovedSubtree, check_id,
 };
 pub use catalog::{
-    Catalog, FileKind, LibraryInfo, MergeRecord, MergeSource, PriceBook, PriceMeta, RelatedInfo, ResourceFamily,
-    ResourceField, ResourceFieldKind, ResourceState, Returned, whole_second,
+    Catalog, FileKind, LibraryInfo, PriceBook, PriceMeta, RelatedInfo, ResourceFamily, ResourceField,
+    ResourceFieldKind, ResourceState, Returned, whole_second,
 };
 pub use columns::{
     MIN_RESOURCE_COLUMN, ResourceColumn, ResourceColumnSpec, ResourceColumns, ResourceList, check_columns,
@@ -49,6 +50,9 @@ pub use currency::{
 pub use error::DomainError;
 pub use family::{Family, FamilyTree, MAX_FAMILY_CHARS};
 pub use form::{FormField, FormProblem, check_price_note, takes_supplier};
+pub use merge::{
+    CodeOwner, MergeBook, MergeItem, MergeRecord, MergeRequest, MergeSource, MergeStanding, MergeState, missing_parts,
+};
 pub use money::{
     MAX_ABS_VALUE, MAX_INPUT_DECIMALS, Money, ParseNumberError, Percent, Quantity, RoundingPolicy, RoundingStrategy,
     fits_decimals,

@@ -29,6 +29,7 @@ pub mod history;
 pub mod ids;
 pub mod libraries;
 pub mod library;
+pub mod merge;
 pub mod messages;
 pub mod params;
 pub mod paste_columns;

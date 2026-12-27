@@ -3,7 +3,11 @@
 //! En M1.2 no hay usos reales: las matrices llegan con M1.3, que registrará su
 //! fuente sobre las composiciones. Aquí está el contrato, la fuente vacía con que
 //! trabaja el programa y una simulada que solo usan las pruebas y el recorrido
-//! automático. Mover usos (reemplazar un recurso por otro) es de M1.2.7.
+//! automático.
+//!
+//! Homologar mueve los usos de los sustituidos al que se queda. Cuáles se movieron se
+//! escribe en el registro ([`encode_moved`]), y con eso se regresan. Una versión del
+//! presupuesto no cambia nunca (D‑032): sus usos no se mueven.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -14,7 +18,7 @@ use rust_decimal::Decimal;
 use crate::document::ProjectDocument;
 
 /// Dónde se usa un recurso.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum UseSite {
     /// Componente de una matriz o de otro compuesto.
     MatrixComponent { matrix: ResourceId },
@@ -45,9 +49,42 @@ impl ResourceUse {
     }
 }
 
+/// Los lugares de donde se movieron usos, como se guardan en el registro.
+pub fn encode_moved(sites: &[UseSite]) -> String {
+    let one = |s: &UseSite| match s {
+        UseSite::MatrixComponent { matrix } => format!("{{\"matriz\":{}}}", matrix.0),
+        UseSite::ConceptMatrix { node } => format!("{{\"concepto\":{}}}", node.0),
+        UseSite::Version { version } => format!("{{\"version\":{}}}", version.0),
+    };
+    format!("[{}]", sites.iter().map(one).collect::<Vec<_>>().join(","))
+}
+
+/// Lee lo que escribió [`encode_moved`]. Lo que no conoce lo deja fuera.
+pub fn decode_moved(text: &str) -> Vec<UseSite> {
+    let inner = text.trim().trim_start_matches('[').trim_end_matches(']');
+    let one = |x: &str| {
+        let (key, id) = x.trim().trim_start_matches('{').trim_end_matches('}').split_once(':')?;
+        let id: u64 = id.trim().parse().ok()?;
+        Some(match key.trim().trim_matches('"') {
+            "matriz" => UseSite::MatrixComponent { matrix: ResourceId(id) },
+            "concepto" => UseSite::ConceptMatrix { node: NodeId(id) },
+            "version" => UseSite::Version { version: VersionId(id) },
+            _ => return None,
+        })
+    };
+    inner.split(',').filter_map(one).collect()
+}
+
 /// Quién sabe dónde se usa cada recurso.
 pub trait UsageSource: fmt::Debug + Send + Sync {
+    /// Los usos de un recurso como está la obra ahora: los de un sustituido ya son del que
+    /// se quedó, y al revertir regresan.
     fn uses(&self, doc: &ProjectDocument, id: ResourceId) -> Vec<ResourceUse>;
+
+    /// Los que se mueven si se homologa: los de la obra de trabajo.
+    fn movable(&self, doc: &ProjectDocument, id: ResourceId) -> Vec<ResourceUse> {
+        self.uses(doc, id).into_iter().filter(|u| !u.historical).collect()
+    }
 }
 
 /// Sin usos: la fuente del programa hasta M1.3.
@@ -60,12 +97,45 @@ impl UsageSource for NoUsage {
     }
 }
 
-/// Usos inventados para las pruebas y el recorrido automático.
+/// Usos inventados para las pruebas y el recorrido automático. Dicen de qué recurso era
+/// cada uno al principio; las homologaciones vigentes de la obra dicen de quién es ahora.
 #[derive(Clone, Debug, Default)]
 pub struct SimulatedUsage(pub BTreeMap<ResourceId, Vec<ResourceUse>>);
 
+impl SimulatedUsage {
+    /// A quién se movió un uso: sigue a las homologaciones vigentes, en el orden en que se
+    /// hicieron.
+    fn holder(doc: &ProjectDocument, first: ResourceId, site: UseSite) -> ResourceId {
+        let live = doc.catalog.merges.all().iter().filter(|m| m.is_live());
+        live.fold(first, |now, m| {
+            let moved = m.sources.iter().any(|s| s.resource == now && decode_moved(&s.moved_uses).contains(&site));
+            if moved { m.target } else { now }
+        })
+    }
+}
+
 impl UsageSource for SimulatedUsage {
-    fn uses(&self, _: &ProjectDocument, id: ResourceId) -> Vec<ResourceUse> {
-        self.0.get(&id).cloned().unwrap_or_default()
+    fn uses(&self, doc: &ProjectDocument, id: ResourceId) -> Vec<ResourceUse> {
+        let all = self.0.iter().flat_map(|(first, list)| list.iter().map(move |u| (*first, u)));
+        all.filter(|(first, u)| Self::holder(doc, *first, u.site) == id).map(|(_, u)| u.clone()).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_moved_uses_are_read_as_written() {
+        let sites = [
+            UseSite::MatrixComponent { matrix: ResourceId(7) },
+            UseSite::ConceptMatrix { node: NodeId(3) },
+            UseSite::Version { version: VersionId(1) },
+        ];
+        assert_eq!(decode_moved(&encode_moved(&sites)), sites);
+        assert_eq!(encode_moved(&[]), "[]");
+        for odd in ["", "[]", "[{\"uso\": 1}]", "no es json", "[{\"matriz\":-1}]"] {
+            assert_eq!(decode_moved(odd), [], "{odd}");
+        }
     }
 }

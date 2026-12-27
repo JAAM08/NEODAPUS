@@ -224,6 +224,7 @@ impl Session {
             check_library_command(&cmd, &self.doc)?;
         }
         self.check_uses(&cmd)?;
+        let cmd = crate::merge::with_uses(cmd, &self.doc, self.usage())?;
         let effect = self.history.execute(cmd, &mut self.doc)?;
         self.refresh();
         Ok(effect)
@@ -475,7 +476,10 @@ fn check_library_command(cmd: &Command, doc: &ProjectDocument) -> Result<(), App
         | Command::ApplyQuotes { .. }
         | Command::ReturnResource(_)
         | Command::ImportResources(_)
-        | Command::UpdateResources(_) => Ok(()),
+        | Command::UpdateResources(_)
+        | Command::MergeResources(_)
+        | Command::RevertMerge { .. }
+        | Command::ReturnMerge(_) => Ok(()),
     }
 }
 

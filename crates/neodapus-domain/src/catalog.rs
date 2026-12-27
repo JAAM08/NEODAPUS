@@ -19,6 +19,7 @@ use crate::currency::{CostFormulaSet, CostPart, CurrencyRole, CurrencySet};
 use crate::error::DomainError;
 use crate::family::{Family, FamilyTree};
 use crate::form::{FormField, FormProblem};
+use crate::merge::{MergeBook, MergeRecord};
 use crate::money::RoundingStrategy;
 use crate::norm::norm_v1;
 use crate::price::{
@@ -58,52 +59,6 @@ impl FileKind {
 pub struct LibraryInfo {
     pub name: String,
     pub description: String,
-}
-
-/// Registro de una homologación: auditoría permanente (RN‑53, RN‑54).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct MergeRecord {
-    pub id: u64,
-    pub target: ResourceId,
-    pub merged_at: DateTime<Utc>,
-    /// Fecha en que se revirtió; el registro se conserva.
-    pub reverted_at: Option<DateTime<Utc>>,
-    pub note: String,
-    pub sources: Vec<MergeSource>,
-}
-
-/// Recurso sustituido en una homologación.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct MergeSource {
-    pub resource: ResourceId,
-    /// Estado al que regresa si se revierte (activo o inactivo).
-    pub previous_status: ResourceStatus,
-    /// Usos movidos, en JSON; M1.3 define su forma.
-    pub moved_uses: String,
-}
-
-impl Entity for MergeRecord {
-    const WHAT: &'static str = "homologaciones";
-    fn raw_id(&self) -> u64 {
-        self.id
-    }
-    fn set_raw_id(&mut self, id: u64) {
-        self.id = id;
-    }
-    fn check(&self) -> Result<(), DomainError> {
-        let fail = |reason: &str| Err(DomainError::InvalidValue { field: "homologación", reason: reason.into() });
-        let ids: BTreeSet<_> = self.sources.iter().map(|s| s.resource).collect();
-        if ids.is_empty() || ids.len() != self.sources.len() {
-            return fail("debe tener al menos un origen y ninguno repetido");
-        }
-        if ids.contains(&self.target) {
-            return fail("el destino no puede ser uno de los orígenes");
-        }
-        if self.sources.iter().any(|s| s.previous_status == ResourceStatus::Merged) {
-            return fail("un origen ya homologado no se puede homologar otra vez");
-        }
-        Ok(())
-    }
 }
 
 /// Tipo de un campo personalizado del catálogo (RN‑65).
@@ -407,7 +362,7 @@ pub struct Catalog {
     pub prices: PriceBook,
     pub quotes: Table<Quote>,
     pub quote_lines: Table<QuoteLine>,
-    pub merges: Table<MergeRecord>,
+    pub merges: MergeBook,
     pub fields: Table<ResourceField>,
     pub attachments: Table<Attachment>,
 }
@@ -709,6 +664,7 @@ impl Catalog {
     pub fn mark_saved(&mut self) {
         self.resources.mark_saved();
         self.prices.mark_saved();
+        self.merges.mark_saved();
     }
 
     /// Regresa un recurso a un estado anterior (deshacer o rehacer).
@@ -1063,6 +1019,7 @@ impl Catalog {
                 }
             }
         }
+        self.check_merges()?;
         for m in self.merges.all() {
             for id in m.sources.iter().map(|s| s.resource).chain([m.target]) {
                 if self.resources.get(id).is_none() {
@@ -1121,6 +1078,7 @@ impl PriceMeta<'_> {
 pub(crate) mod tests {
     use super::*;
     use crate::currency::Currency;
+    use crate::merge::MergeSource;
     use crate::money::Money;
     use crate::price::tests::date;
     use crate::purchasing::{AttachmentBlob, TaxMode};

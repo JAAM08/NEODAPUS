@@ -18,6 +18,7 @@ use crate::budget::{MAX_ID, check_id};
 use crate::check::{check_code, check_number, check_text};
 use crate::currency::{CostPart, MAX_FORMULA_CHARS};
 use crate::error::DomainError;
+use crate::merge::MergeStanding;
 use crate::money::Money;
 use crate::norm::norm_v1;
 use crate::price::CapturedPrice;
@@ -1027,6 +1028,14 @@ impl ResourceCatalog {
     pub(crate) fn set_family(&mut self, id: ResourceId, family: Option<u64>, updated: Option<DateTime<Utc>>) {
         if let Some(i) = self.position(id) {
             (self.items[i].family, self.items[i].updated) = (family, updated);
+        }
+    }
+
+    /// Cambia el estado de homologación; las reglas las comprueba `Catalog`.
+    pub(crate) fn set_standing(&mut self, x: &MergeStanding) {
+        if let Some(i) = self.position(x.id) {
+            let r = &mut self.items[i];
+            (r.status, r.merged_into, r.updated) = (x.status, x.merged_into, x.updated);
         }
     }
 

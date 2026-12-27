@@ -8,9 +8,10 @@ use std::collections::BTreeMap;
 use chrono::{DateTime, NaiveDate, Utc};
 use neodapus_domain::{
     Budget, BudgetNode, BudgetVersion, CapturedPrice, ColumnSpec, CostPart, CurrencySet, CustomField, DomainError,
-    Family, FieldId, FieldValue, NodeField, NodeId, NodeValue, PriceChange, PriceMeta, ProjectInfo, Quote, QuoteLine,
-    QuoteState, ReadAs, RemovedSubtree, Resource, ResourceColumnSpec, ResourceFamily, ResourceId, ResourceKind,
-    ResourceList, ResourceState, ResourceStatus, ResourceSubkind, Returned, SheetSettings, Supplier, VersionId,
+    Family, FieldId, FieldValue, MergeRequest, MergeState, NodeField, NodeId, NodeValue, PriceChange, PriceMeta,
+    ProjectInfo, Quote, QuoteLine, QuoteState, ReadAs, RemovedSubtree, Resource, ResourceColumnSpec, ResourceFamily,
+    ResourceId, ResourceKind, ResourceList, ResourceState, ResourceStatus, ResourceSubkind, Returned, SheetSettings,
+    Supplier, VersionId,
 };
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -176,6 +177,13 @@ pub enum Command {
     ImportResources(Box<crate::transfer::Import>),
     /// Pasar a recursos que ya están los datos elegidos de otro archivo (§4.2).
     UpdateResources(Box<crate::compare::Update>),
+    /// Homologa: uno se queda y sustituye a los demás (RN‑51 a RN‑53). Los usos que se
+    /// mueven los pone la sesión, no quien lo pide.
+    MergeResources(Box<MergeRequest>),
+    /// Revierte una homologación completa y conserva su registro (RN‑54).
+    RevertMerge { id: u64, at: DateTime<Utc> },
+    /// Inverso de los dos anteriores.
+    ReturnMerge(Box<MergeState>),
 }
 
 /// Efecto visible de un comando, útil para que la interfaz ajuste la selección.
@@ -271,6 +279,9 @@ impl Command {
             Command::ReturnResource(_) => "Restaurar recurso".into(),
             Command::ImportResources(i) => i.label(),
             Command::UpdateResources(u) => u.to_string(),
+            Command::MergeResources(m) => format!("Homologar {} recurso(s) en «{}»", m.sources.len(), m.target.code),
+            Command::RevertMerge { .. } => "Revertir homologación".into(),
+            Command::ReturnMerge(_) => "Restaurar homologación".into(),
             Command::SetResourceColumns { list, .. } => format!("Cambiar columnas de {}", list.label()),
             Command::AddFamily { parent, name } => {
                 format!("Agregar {} «{}»", if parent.is_none() { "familia" } else { "subfamilia" }, name.trim())
@@ -741,6 +752,26 @@ impl Command {
             }
             Command::ImportResources(import) => crate::transfer::apply(doc, *import)?,
             Command::UpdateResources(update) => crate::compare::apply(doc, *update)?,
+            Command::MergeResources(m) => {
+                let touched: Vec<ResourceId> = m.sources.iter().map(|s| s.expected.id).collect();
+                let before = doc.catalog.merge_state(0, touched);
+                let id = doc.catalog.merge_resources(&m)?;
+                let effect = Effect { resources: vec![m.target.id], ..Effect::default() };
+                (Command::ReturnMerge(Box::new(MergeState { id, ..before })), effect)
+            }
+            Command::RevertMerge { id, at } => {
+                let touched: Vec<ResourceId> =
+                    doc.catalog.merges.get(id).into_iter().flat_map(|m| m.sources.iter().map(|s| s.resource)).collect();
+                let before = doc.catalog.merge_state(id, touched.iter().copied());
+                doc.catalog.revert_merge(id, at)?;
+                (Command::ReturnMerge(Box::new(before)), Effect { resources: touched, ..Effect::default() })
+            }
+            Command::ReturnMerge(state) => {
+                let resources = state.resources.iter().map(|x| x.id).collect();
+                let (inverse, notice) = doc.catalog.return_merge(*state, Utc::now())?;
+                let effect = Effect { resources, notices: notice.into_iter().collect(), ..Effect::default() };
+                (Command::ReturnMerge(Box::new(inverse)), effect)
+            }
             Command::RemoveResource { id } => {
                 let before = doc.catalog.state_of(id);
                 doc.catalog.remove_resource(id)?;

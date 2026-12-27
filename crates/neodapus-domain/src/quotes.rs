@@ -601,6 +601,9 @@ impl Catalog {
         if same_unit(&r.unit, unit) {
             return None;
         }
+        if let Some(why) = self.merged_unit_block(id) {
+            return Some(why);
+        }
         let n = self.quote_lines_of_resource(id);
         (n > 0).then(|| {
             format!(

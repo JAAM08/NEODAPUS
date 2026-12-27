@@ -483,7 +483,7 @@ pub(crate) fn read_catalog(conn: &Connection, kind: FileKind) -> Res<Catalog> {
         prices: read_prices(conn)?,
         quotes: Table::from_stored(quotes).map_err(inconsistent)?,
         quote_lines: Table::from_stored(lines).map_err(inconsistent)?,
-        merges: read_merges(conn)?,
+        merges: read_merges(conn)?.into(),
         fields,
         attachments: read_attachments(conn)?,
     };
