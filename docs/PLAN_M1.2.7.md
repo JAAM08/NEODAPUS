@@ -1,6 +1,6 @@
 # M1.2.7: duplicados y homologación de recursos
 
-> **Estado: siete decisiones y tres dictámenes de Antonio, del 26/12/2026, y once detalles aprobados en concepto, con cinco precisiones, seis decisiones (A a F) y seis dictámenes más, del 27/12/2026.** Queda un caso sin decidir, al final de la sección 1, y los límites de tiempo, que se deciden después de medir. Lo que este plan cambia de una línea del diseño ya está en él (revisión 2.24, sección 12). No se ha construido nada. Antes de programar, el plan pasa una última revisión independiente y espera la aprobación expresa de Antonio.
+> **Estado: aprobado para construirse.** Antonio lo autorizó el 27/12/2026 a las 12:32, hora de México, solo en la rama `revision/m1.2.7`. No autorizó modificar ni integrar `main`. Reúne siete decisiones y tres dictámenes del 26/12/2026, y once detalles con cinco precisiones, seis decisiones (A a F), seis dictámenes y tres decisiones finales del 27/12/2026. Solo quedan por decidir los límites de tiempo, después de la primera medición. Lo que este plan cambia de una línea del diseño ya está en él (revisión 2.24, sección 12).
 > Revisado sobre el código de M1.2.6 (`a129b06`). Las reglas RN, DP y § están en `DISEÑO_M1.2.md`, y las D en `BITACORA.md`.
 
 Al terminar esta entrega vas a poder encontrar recursos repetidos en tus catálogos, quedarte con uno y sustituir a los demás, viendo antes qué cambia y pudiendo regresarlo después.
@@ -12,7 +12,7 @@ La referencia funcional es el manual original de OPUS, Módulo 1. Las páginas s
 - **[D]** Documentado en OPUS, con su página.
 - **[R]** Se deduce de algo que el manual documenta, y se dice de qué. Es la definición del diseño (§0.4).
 - **[P]** Regla propia de NEODAPUS, no de OPUS. Ya está aprobada, en el diseño o en la sección 1.
-- **[P, en concepto]** Detalle propio que solo está en este plan. Son once y están juntos en la sección 1. Antonio los aprobó en concepto; todavía no se pueden programar.
+- **[P, en concepto]** Detalle propio que solo está en este plan. Son once y están juntos en la sección 1. Antonio los aprobó en concepto y después autorizó construirlos.
 
 En este plan, «el que se queda» es el recurso que se conserva y «los sustituidos» son los que se homologan en él.
 
@@ -138,15 +138,15 @@ Todo queda en la rama `revision/m1.2.7`, que sale de `main` en `8f0da95`, ya con
 
 ### Once detalles, aprobados en concepto
 
-Antonio los aprobó en concepto el 27/12/2026, con cinco precisiones del dictamen de ChatGPT. Eso no autoriza a programar: falta otra revisión independiente y su autorización expresa. Los once son propios de NEODAPUS [P]. La tercera columna separa lo que el manual sí dice [D].
+Antonio los aprobó en concepto el 27/12/2026, con cinco precisiones del dictamen de ChatGPT. A las 12:32 autorizó construirlos. Los once son propios de NEODAPUS [P]. La tercera columna separa lo que el manual sí dice [D].
 
 | # | Detalle [P] | Qué dice el manual | Precisión | Dónde está |
 |---|---|---|---|---|
-| 1 | La lista de aislamientos que se reconocen por su nombre | No habla de aislamientos | 1, decisiones B y C, y dictámenes 2 y 6 | Sección 1, decisión 1 |
+| 1 | La lista de aislamientos que se reconocen por su nombre | No habla de aislamientos | 1, decisiones B y C, dictámenes 2 y 6, y decisiones finales 2 y 3 | Sección 1, decisión 1 |
 | 2 | Una homologación ya revertida no estorba para hacer otra | No habla de revertir | 3, en lo que toca a revertir | Sección 1, decisión 6 |
 | 3 | El que se queda puede recibir más sustituidos después | El que se conserva sustituye a los demás [D, pág. 118]. No dice si después recibe más | Ninguna | Sección 1, decisión 6 |
 | 4 | Si hay empate en la fecha del precio, no se propone cuál se queda | Recomienda ver la fecha y el costo [D, pág. 118]. No habla de empates | 2 | Sección 4, paso 3 |
-| 5 | La fecha que el programa le puso a un precio de M1.1 no cuenta como reciente | Lo mismo que el 4 [D, pág. 118]. No habla de fechas puestas por el programa | 2, decisión F y dictamen 3 | Sección 4, paso 3, y sección 5 |
+| 5 | La fecha que el programa le puso a un precio de M1.1 no cuenta como reciente | Lo mismo que el 4 [D, pág. 118]. No habla de fechas puestas por el programa | 2, decisión F, dictamen 3 y decisión final 1 | Sección 4, paso 3, y sección 5 |
 | 6 | Un sustituido ya no cuenta como clave repetida, y la clave lleva al que se queda | Homologar es para recursos repetidos con diferente clave [D, pág. 117]. No dice qué pasa con la clave | 3 y dictamen 1 | Sección 5 |
 | 7 | La clave de un sustituido se rechaza al pegar, y se dice cuál lo sustituyó | No lo dice | 3, decisión A y dictamen 1 | Sección 5 |
 | 8 | Si una matriz trae los dos recursos, quedan dos renglones sin sumarse | Se sustituye en cualquier lugar donde se encuentre [D, pág. 118]. No habla de los renglones | Ninguna | Sección 7 |
@@ -156,7 +156,7 @@ Antonio los aprobó en concepto el 27/12/2026, con cinco precisiones del dictame
 
 ### Las cinco precisiones
 
-Todas son [P]. Dicen cómo se cumplen los detalles de arriba; no agregan funciones. Ya incluyen las decisiones A a F y los seis dictámenes de las 12:27.
+Todas son [P]. Dicen cómo se cumplen los detalles de arriba; no agregan funciones. Ya incluyen las decisiones A a F y los seis dictámenes de las 12:27 y las tres decisiones finales.
 
 **Precisión 1. Aislamientos (detalle 1).**
 
@@ -169,15 +169,16 @@ Todas son [P]. Dicen cómo se cumplen los detalles de arriba; no agregan funcion
 
 | Aislamiento | Escrituras que se reconocen |
 |---|---|
-| THW-LS | THW-LS, THW LS, THWLS y THW - LS |
-| THHW-LS | THHW-LS, THHW LS y THHWLS |
+| THW-LS | THW-LS, THW LS, THWLS, THW - LS, THW -LS y THW- LS |
+| THHW-LS | THHW-LS, THHW LS, THHWLS y THHW - LS |
 | THWN-2 | THWN-2 y THWN2. Con espacio es ambigua |
 | XHHW-2 | XHHW-2 y XHHW2. Con espacio es ambigua |
 | THW, THHW, THHN, THWN, XHHW y RHW | Solo así, sin otra variante |
 
-«THW - LS» lleva un espacio a cada lado del guion y se reconoce completa (dictamen 6). Es la única escritura con esa forma: no se quitan guiones ni espacios en general. «THHW - LS», «THW -LS» y «THW- LS» no están autorizadas y no se reconocen como la variante LS.
+Las cuatro escrituras con espacios junto al guion se autorizaron una por una (dictamen 6 y decisión final 3). No se quitan guiones ni espacios en general, y THHW-LS nunca se confunde con THW-LS. Una escritura parecida que no está en la tabla, como «THHW -LS», se trata igual que RHW-2: dato no reconocido, que se resalta y no descarta.
 
-- **Un 2 separado es ambiguo (dictamen 2).** «THWN 2 AWG» puede ser THWN-2 o THWN calibre 2. Se resalta, no se reconoce como THWN-2 y no se usa para descartar: si una de las dos descripciones lo trae, el aislamiento no descarta. La misma lectura se aplica a «XHHW 2» y al calibre 2/0, también escrito «THWN-2/0».
+- **Un 2 separado es ambiguo (dictamen 2 y decisión final 2).** «THWN 2 AWG» puede ser THWN-2 o THWN calibre 2, y «XHHW 2» tiene la misma duda. Se resaltan, no se reconocen como THWN-2 ni XHHW-2 y no se usan para descartar: si una de las dos descripciones trae uno, el aislamiento no descarta.
+- **2/0 es un calibre completo (decisión final 2).** «XHHW 2/0» es XHHW en calibre 2/0 y «THWN 2/0» es THWN en calibre 2/0; no son ambiguos. «THWN-2/0» y «XHHW-2/0», con guion, no están en la tabla: el 2/0 se resalta como calibre, y el aislamiento queda como dato no reconocido, que no descarta.
 
 - **Dos o más aislamientos (decisión B).** Se juntan los reconocidos en cada descripción. Si las dos tienen al menos uno y no comparten ninguno, se descarta el parecido. Si comparten uno, se propone y los demás se resaltan. Si una no tiene ninguno reconocido, no descarta.
 
@@ -211,7 +212,7 @@ Hoy ningún dato del archivo comprueba una fecha importada, así que en la prác
 
 La hora se guarda en tiempo universal, así que al comparar el día se admite el anterior y el siguiente. Si solo hay fechas que no cuentan, no se propone cuál se queda; tú eliges. El programa no cambia ninguna fecha ni agrega datos al archivo.
 
-**Límites.** Alguien pudo capturar en M1.1 la fecha del mismo día en que se abrió la obra y después borrar la fecha del recurso: se vería como puesta por el programa, y tampoco se propone. Y la nota que dice que un precio llegó de otra obra se puede editar: si se borró, se ve como un alta o una captura. Lo mismo pasa con lo que se pega desde una lista copiada en otra obra: solo se ve que se pegó. Eso no cambia la decisión F; es un caso sin decidir, al final de esta sección.
+**Límites.** Alguien pudo capturar en M1.1 la fecha del mismo día en que se abrió la obra y después borrar la fecha del recurso: se vería como puesta por el programa, y tampoco se propone. Y la nota que dice que un precio llegó de otra obra se puede editar: si se borró, se ve como un alta o una captura. Lo mismo pasa con lo que se pega desde una lista copiada en otra obra: solo se ve que se pegó. Antonio aceptó ese límite (decisión final 1): se enseña la fecha que hay, tú eliges, y nunca se dice de dónde vino ni que está comprobada. La decisión F sigue igual para lo que el archivo sí dice que llegó de fuera.
 
 **Precisión 3. Claves de los sustituidos (detalles 2, 6 y 7).**
 
@@ -273,7 +274,7 @@ La versión anterior de este plan decía 2.5 segundos. En aquella ocasión no se
 
 ### Seis decisiones del 27 de diciembre
 
-Son de Antonio, a las 10:48, hora de México, con el último dictamen de ChatGPT. Todas son [P]: el manual no habla de estos casos. Resuelven los puntos A a F, que estaban por decidir. Es una aprobación de documentos y no autoriza a programar.
+Son de Antonio, a las 10:48, hora de México, con el último dictamen de ChatGPT. Todas son [P]: el manual no habla de estos casos. Resuelven los puntos A a F, que estaban por decidir. Fue una aprobación de documentos.
 
 | # | Asunto | Lo que se decidió | Dónde queda |
 |---|---|---|---|
@@ -286,7 +287,7 @@ Son de Antonio, a las 10:48, hora de México, con el último dictamen de ChatGPT
 
 ### Seis dictámenes del 27 de diciembre
 
-Son de Antonio, a las 12:27, hora de México, con los dictámenes de ChatGPT. Cierran los cinco puntos que este plan traía por aclarar y agregan una escritura. También son solo de documentos: no autorizan a programar.
+Son de Antonio, a las 12:27, hora de México, con los dictámenes de ChatGPT. Cierran los cinco puntos que este plan traía por aclarar y agregan una escritura. También fueron solo de documentos.
 
 | # | Asunto | Lo que se decidió | Marca | Dónde queda |
 |---|---|---|---|---|
@@ -297,11 +298,21 @@ Son de Antonio, a las 12:27, hora de México, con los dictámenes de ChatGPT. Ci
 | 5 | La marca [R] | Sigue siendo «Deducido», como en el diseño (§0.4) | No aplica | Inicio del plan |
 | 6 | «THW - LS» | Se agrega a las escrituras autorizadas de THW-LS, como identificador completo. No se quitan separadores en general ni se aceptan pedazos | [P] | Precisión 1, sección 8 |
 
-### Lo que queda pendiente
+### Tres decisiones finales y autorización
 
-1. **Un caso sin decidir.** La decisión F se aplica a todo precio del que el archivo dice que llegó de otra obra o biblioteca. Hay dos en los que el archivo no lo dice: el que se pega desde una lista copiada en otra obra, y el que perdió la nota que lo decía. El programa no los distingue de uno puesto aquí, así que contarían como recientes. Es un límite de lo que se puede saber, no una excepción a la decisión F, y Antonio no lo ha decidido.
-2. **Los límites de tiempo.** Los decide Antonio después de la primera medición (decisión D).
-3. **La última revisión independiente** y la autorización expresa de Antonio para programar.
+Son de Antonio, del 27/12/2026 a las 12:32, hora de México. Todas son [P].
+
+| # | Asunto | Lo que se decidió | Dónde queda |
+|---|---|---|---|
+| 1 | Precio sin procedencia: se pegó desde una lista de otra obra, o perdió la nota de su origen | Se acepta como límite. Se enseña la fecha disponible y tú eliges. No se inventa la procedencia ni se presenta como verificado. La decisión F sigue cuando sí se sabe que llegó de otra obra o biblioteca | Precisión 2, secciones 8 y 11 |
+| 2 | Ambigüedad eléctrica | «XHHW 2» es ambiguo, igual que «THWN 2 AWG»: se resaltan y nunca se homologan solos. 2/0 es un calibre completo, no la terminación -2 | Precisión 1, sección 8 |
+| 3 | Más escrituras autorizadas | THHW - LS es THHW-LS. THW -LS y THW- LS son THW-LS. Nunca se confunden entre sí | Precisión 1, sección 8 |
+
+El programa nunca homologa solo ningún par, ambiguo o no. Homologar a mano sigue disponible.
+
+**Autorización.** Antonio autorizó construir M1.2.7 en `revision/m1.2.7`, después de actualizar este plan. No incluye modificar ni integrar `main`. Al terminar se entregan los commits, el diff, las pruebas y la CI para una nueva revisión independiente.
+
+**Lo único que queda por decidir** son los límites de tiempo, después de la primera medición (decisión D).
 
 ## 2. Reglas que ya estaban aprobadas y no cambian
 
@@ -424,10 +435,13 @@ Se escriben antes que el programa. Un segundo cálculo independiente (precisión
 | La misma medida, pero otra unidad del recurso: el mismo cable por metro y por rollo | No se juntan como parecidos ni se pueden homologar (RN‑51) |
 | THHN contra THWN; pared delgada contra gruesa; uno que no dice su aislamiento o su pared; los dos sin decirlo | Los dos primeros no se proponen como parecidos. El tercero sí, con el dato que falta resaltado. En el cuarto no hay nada que comparar |
 | THW contra THW-LS; THHW contra THHW-LS; THWN contra THWN-2; RHW contra RHW-2; una palabra que solo contiene esas letras; mayúsculas y minúsculas | Los tres primeros son distintos y no se proponen. RHW-2 no está en la lista: se resalta y no descarta. Un pedazo de palabra no cuenta |
-| Cada escritura autorizada contra las otras del mismo aislamiento: THW-LS, THW LS, THWLS y THW - LS; THWN-2 y THWN2 | Son el mismo aislamiento. No descartan |
-| THW - LS contra THW; «THW - LSX»; «THW - 75»; «THHW - LS» | El primero es THW-LS, distinto de THW. Los otros no se reconocen como THW-LS ni como THHW-LS |
+| Cada escritura autorizada contra las otras del mismo aislamiento: THW-LS, THW LS, THWLS, THW - LS, THW -LS y THW- LS; THHW-LS, THHW LS, THHWLS y THHW - LS; THWN-2 y THWN2; XHHW-2 y XHHW2 | Son el mismo aislamiento. No descartan |
+| THW - LS, THW -LS y THW- LS contra THW; THHW - LS contra THHW y contra THW - LS | Siempre son aislamientos distintos |
+| «THW - LSX»; «THHW -LS»; «THHW- LS» | No se reconocen como THW-LS ni como THHW-LS. Las dos últimas tampoco como THHW: se resaltan y no descartan |
 | THW LS contra THW; THWLSX, XTHWLS y otras palabras que contienen el nombre | THW LS es THW-LS, distinto de THW. Las palabras que solo lo contienen no se reconocen |
-| THWN 2 AWG, THWN 2/0 y THWN-2/0, contra THWN y contra THWN-2 | Es ambiguo: se resalta, no se reconoce como THWN-2 y no descarta. Igual con XHHW 2 y XHHW 2/0 |
+| THWN 2 AWG y XHHW 2, contra THWN, THWN-2, XHHW y XHHW-2 | Ambiguos: se resaltan, no se reconocen con la terminación -2 y no descartan |
+| THWN 2/0 y XHHW 2/0, contra THWN, THWN-2, XHHW y XHHW-2 | Son THWN y XHHW en calibre 2/0. Descartan contra la variante -2 y no contra la suya |
+| THWN-2/0 y XHHW-2/0, con guion | 2/0 se resalta como calibre. El aislamiento no se reconoce y no descarta |
 | Dos o tres aislamientos en una descripción, en distinto orden, repetidos, y con uno que no está en la lista | Solo se descarta si los reconocidos de una y otra no comparten ninguno. El que no está en la lista no cuenta para eso |
 | Negro contra rojo, Condumex contra Viakon, con el dato en la descripción o en la ficha | Se proponen y se resalta cuál es la diferencia |
 | Lista normal, filtro «Homologados», búsqueda, orden, copiar a Excel y agrupar | Un sustituido solo sale con su filtro, con su destino y todo su historial |
@@ -441,7 +455,7 @@ Se escriben antes que el programa. Un segundo cálculo independiente (precisión
 | Obras de M1.1 con fecha, sin fecha y con la fecha del mismo día en que se abren; que pasaron por M1.2.1 o M1.2.2; abiertas cerca de la medianoche o en otra zona horaria; con el costo cambiado y la misma fecha | Cada fecha queda en su renglón de la tabla de la precisión 2. Ninguna sin comprobar cuenta como reciente, y ninguna cambia |
 | Precios que llegan de una biblioteca, con liga y sin ella, y de otra obra: al copiar el recurso y al tomar solo su precio; con fecha de hoy, vieja y futura; contra uno capturado aquí; todos importados | Ninguno importado cuenta como reciente. Se propone el capturado aquí. Si todos son importados, no se propone ninguno |
 | Un recurso importado al que después se le captura aquí un precio con otra fecha | Ese precio sí cuenta |
-| Un precio pegado desde una lista copiada en otra obra, o que perdió la nota que decía de dónde llegó | Caso sin decidir. El archivo no dice que llegó de fuera. La prueba se escribe cuando Antonio lo decida |
+| Un precio pegado desde una lista copiada en otra obra, o que perdió la nota que decía de dónde llegó | Se enseña su fecha y se elige a mano o se acepta la propuesta. En ningún lado dice que está comprobada ni de dónde vino |
 | A en B y después B en C, C en B o C en A; también con un comando armado a mano | B en C se bloquea y dice qué revertir. C en B sí se puede. C en A no, porque A ya está homologado |
 | Revertir A en B, y después homologar A y B en C; deshacer y rehacer todo, guardando en medio | Se puede. Los dos registros se conservan y nunca queda una cadena |
 | Un archivo que ya trae una cadena, porque se cambió con otro programa | Se detecta al abrir y se rechaza con el motivo |
@@ -467,7 +481,7 @@ No se pasa a un paso si el anterior tiene fallas graves abiertas. Al terminar ca
 
 | Paso | Qué se construye | Se da por bueno cuando |
 |---|---|---|
-| Antes de empezar | Después de la última revisión independiente del plan y de la aprobación expresa de Antonio: las siete decisiones, los tres dictámenes, lo decidido a las 22:11, los once detalles con sus cinco precisiones, las decisiones A a F, los seis dictámenes de las 12:27 y lo que diga la revisión, en `BITACORA.md`, y la entrega en `ROADMAP_M1.md`. `DISEÑO_M1.2.md` ya está al día (sección 12) | Los documentos dicen lo mismo |
+| Antes de empezar | En `BITACORA.md`: las siete decisiones, los tres dictámenes, lo decidido a las 22:11, los once detalles con sus cinco precisiones, las decisiones A a F, los seis dictámenes de las 12:27 y las tres decisiones finales con la autorización. La entrega, en `ROADMAP_M1.md`. `DISEÑO_M1.2.md` ya está al día (sección 12) | Los documentos dicen lo mismo |
 | 1. Casos, reglas y segundo cálculo | Homologar y revertir, sin pantallas, con sus candados, sin cadenas y con usos inventados | Los dos cálculos coinciden y se detectan los errores puestos a propósito |
 | 2. Claves, listas y biblioteca | Los huecos de la sección 5 | Pasan los casos de claves repetidas, pegado, copia y comparación |
 | 3. Duplicados posibles | Los cinco criterios, el aislamiento y la pared que descartan, y la ventana con las diferencias resaltadas | Encuentra los 40 sembrados y ninguno de otra naturaleza o unidad. Se mide con 50 000 recursos en la CI de Linux y Windows, y **se detiene hasta que Antonio decida los límites** (precisión 5) |
@@ -508,7 +522,8 @@ Se tocan sobre todo `domain/catalog.rs`, `domain/resource.rs`, `app/command.rs`,
 | Ninguna fecha que no se pueda comprobar cuenta como reciente, tampoco las que llegan de bibliotecas u otras obras | Agregado, [P, en concepto], precisión 2 y decisión F |
 | La clave de un sustituido lleva a un solo recurso o se declara ambigua, y al revertir deja de llevar | Agregado, [P, en concepto], precisión 3 |
 | Pegar la clave de un sustituido se rechaza, dice cuál es el vigente y no modifica ningún recurso. Solo entra si también es la clave del vigente y no hay duda de cuál es | Decisión A y dictamen 1 |
-| Un aislamiento ambiguo, como THWN 2 AWG, se resalta y nunca descarta | Dictamen 2 |
+| THWN 2 y XHHW 2 se resaltan y nunca descartan. 2/0 se reconoce como calibre completo | Dictamen 2 y decisión final 2 |
+| Un precio sin procedencia enseña su fecha y nunca se presenta como comprobado | Decisión final 1 |
 | Antes de que haya límites, la medición corre y termina en la CI de Linux y Windows, con tiempos y condiciones registrados, y no falla por tardar | Dictamen 4 |
 | Con 50 000 recursos, cancelar la búsqueda de duplicados no deja grupos parciales ni cambios | Agregado, [P, en concepto], precisión 5 |
 | La búsqueda cumple en la CI de Linux y Windows, con el ejecutable optimizado, los límites que Antonio decida después de la primera medición. Sin esa decisión, la entrega no se da por terminada | Decisiones D y E |
@@ -541,14 +556,14 @@ Con el .exe de la rama y una copia de una obra tuya:
 | Cambiar de destino pide más pasos | Es el costo de no tener cadenas. El mensaje dice qué revertir |
 | No poder reutilizar la clave de un sustituido | Es a propósito, para poder revertir. El mensaje dice quién la tiene |
 | Que no se proponga cuál se queda cuando los precios llegaron de una biblioteca u otra obra | Es a propósito (decisión F). La ventana enseña las fechas, dice cuáles están sin comprobar y tú eliges |
-| Que cuente como reciente un precio que llegó de fuera sin que el archivo lo diga | Caso sin decidir, al final de la sección 1. La ventana siempre enseña las fechas y tú eliges |
+| Que cuente como reciente un precio que llegó de fuera sin que el archivo lo diga | Límite aceptado (decisión final 1). La ventana siempre enseña la fecha, no la presenta como comprobada y tú eliges |
 | Que la búsqueda resulte lenta en el programa completo | Se mide al final del paso 3, antes de seguir, y Antonio decide los límites |
 | Que M1.3 necesite algo más para mover usos | La sección 7 se prueba desde ahora. El lugar para guardarlos ya existe en el archivo |
 | Lo que salga de tus 11 pasos pendientes de M1.2.6 en Windows | Se corrige primero, porque esta entrega se apoya en la biblioteca |
 
 ## 12. Qué líneas del diseño se actualizaron
 
-Lo que este plan cambia de una línea del diseño ya está en él, por indicación de Antonio. Lo que solo agrega, como las decisiones 2, 3 y 4, el ajuste del 80 %, la lista aparte de Depurar, los once detalles con sus precisiones, las decisiones A a F y los seis dictámenes de las 12:27, está nada más en este plan.
+Lo que este plan cambia de una línea del diseño ya está en él, por indicación de Antonio. Lo que solo agrega, como las decisiones 2, 3 y 4, el ajuste del 80 %, la lista aparte de Depurar, los once detalles con sus precisiones, las decisiones A a F, los seis dictámenes de las 12:27 y las tres decisiones finales, está nada más en este plan.
 
 **Revisión 2.23:**
 
