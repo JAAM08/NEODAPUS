@@ -9,6 +9,10 @@ use std::cmp::Ordering;
 /// Pliega un carácter: minúscula y sin acento. Siempre devuelve un solo
 /// carácter (si la minúscula tiene varios, se conserva el original).
 pub fn fold_char(c: char) -> char {
+    // Lo más común, sin buscar en las tablas de Unicode: se llama millones de veces.
+    if c.is_ascii() {
+        return c.to_ascii_lowercase();
+    }
     let mut lower = c.to_lowercase();
     let l = match (lower.next(), lower.next()) {
         (Some(l), None) => l,

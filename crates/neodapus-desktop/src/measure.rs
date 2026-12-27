@@ -5,7 +5,8 @@
 //! Mide el tiempo total, la pausa más larga de la ventana mientras se mueve la lista y se
 //! escribe, y lo que tarda Esc en detener la búsqueda. Falla si algo no termina, si cancelar
 //! deja resultados o si cambian los datos. En la CI (`NEODAPUS_LIMITES=si`) también falla si
-//! un tiempo rebasa su límite; en otro equipo los tiempos solo se anotan.
+//! un tiempo rebasa su límite o si de algún caso no se pudo medir ninguna cancelación; en
+//! otro equipo los tiempos solo se anotan.
 
 use std::collections::{BTreeSet, VecDeque};
 use std::fmt::Write as _;
@@ -67,6 +68,8 @@ enum Task {
     Idle,
     /// Abrir «Homologar recursos», filtrar su lista y ver lo que cambiaría. No tiene límite.
     Homologate,
+    /// Lo mismo con miles seleccionados, hasta 20 000. No tiene límite.
+    Many,
     Full(u8),
     Cancel(u8, Stage),
 }
@@ -191,7 +194,7 @@ fn catalog(hard: bool) -> (ResourceCatalog, Vec<Seed>) {
 }
 
 /// Un cable distinto por número: todos comparten casi todas sus palabras.
-fn cable(i: usize) -> String {
+pub(crate) fn cable(i: usize) -> String {
     const NAMES: [&str; 10] = ["THW", "THW-LS", "THHW", "THHW-LS", "THHN", "THWN", "THWN-2", "XHHW", "XHHW-2", "RHW"];
     const GAUGES: [&str; 14] = ["14", "12", "10", "8", "6", "4", "2", "1/0", "2/0", "3/0", "4/0", "250", "350", "500"];
     const COLORS: [&str; 8] = ["negro", "rojo", "azul", "blanco", "verde", "gris", "amarillo", "naranja"];
@@ -302,15 +305,35 @@ fn common(i: usize, d: &mut Dice) -> (ResourceKind, String, &'static str) {
     (kind, format!("{thing} {made} {uses} de {size} marca {brand} modelo {model}{own}"), unit)
 }
 
-/// Lo peor de cada cosa que tiene límite, en el orden de [`LIMITS`].
+/// Lo peor de cada cosa que tiene límite, en el orden de [`LIMITS`]. `NaN` si no se midió
+/// ni una vez.
 fn worst(lines: &[Line]) -> [f64; 3] {
-    let max =
-        |pick: &dyn Fn(&Line) -> Option<f64>| lines.iter().filter_map(pick).filter(|x| !x.is_nan()).fold(0.0, f64::max);
+    let max = |pick: &dyn Fn(&Line) -> Option<f64>| {
+        lines.iter().filter_map(pick).filter(|x| !x.is_nan()).fold(f64::NAN, f64::max)
+    };
     [
         max(&|l| matches!(l.task, Task::Full(_)).then_some(l.took)),
         max(&|l| matches!(l.task, Task::Full(_) | Task::Cancel(..)).then_some(l.pause)),
         max(&|l| matches!(l.task, Task::Cancel(..)).then_some(l.took)),
     ]
+}
+
+/// Los casos de los que no se midió ninguna cancelación: catálogo, parecido y momento. Una
+/// que no se midió no cumple el límite.
+fn unmeasured(lines: &[Line]) -> Vec<String> {
+    let mut out = Vec::new();
+    for hard in [false, true] {
+        for p in PERCENTS {
+            for s in [Stage::Start, Stage::Middle, Stage::End] {
+                let task = Task::Cancel(p, s);
+                if !lines.iter().any(|l| l.hard == hard && l.task == task && !l.took.is_nan()) {
+                    let name = if hard { "difícil" } else { "común" };
+                    out.push(format!("cancelar {} al {p} %, catálogo {name}", s.label()));
+                }
+            }
+        }
+    }
+    out
 }
 
 fn ms(d: Duration) -> f64 {
@@ -324,6 +347,7 @@ impl Measure {
             tasks.push_back(Task::Open(hard));
             tasks.extend([Task::Idle; TIMES]);
             tasks.extend([Task::Homologate; TIMES]);
+            tasks.push_back(Task::Many);
             for p in PERCENTS {
                 tasks.extend([Task::Full(p); TIMES]);
                 for s in [Stage::Start, Stage::Middle, Stage::End] {
@@ -386,6 +410,7 @@ impl Measure {
             Task::Open(hard) => self.open(app, ctx, hard, now.frame),
             Task::Idle => self.idle(app, ctx, &mut now),
             Task::Homologate => self.homologate(app, ctx, &mut now),
+            Task::Many => self.many(app, ctx, &mut now),
             Task::Full(p) => self.full(app, ctx, &mut now, p),
             Task::Cancel(p, s) => self.cancel(app, ctx, &mut now, p, s),
         };
@@ -545,6 +570,39 @@ impl Measure {
         false
     }
 
+    fn many(&mut self, app: &mut NeoApp, ctx: &egui::Context, now: &mut Now) -> bool {
+        match now.frame {
+            1 => app.dispatch(ctx, Action::OpenView(ViewId::Catalog(M))),
+            10 => {
+                now.pause = Duration::ZERO;
+                let s = app.session.as_ref().expect("obra de la medición");
+                let same = |r: &&Resource| r.kind == M && r.unit == "m";
+                let all = s.doc().catalog.resources.all().iter().filter(same).map(|r| r.id).take(20_000);
+                let ids: Vec<ResourceId> = all.collect();
+                now.begun = Instant::now();
+                app.open_merge(&ids);
+                // Ninguno tiene precio, así que no se propone cuál se conserva: se elige uno.
+                if let (Some(d), Some(s)) = (app.dialogs.merge.as_mut(), app.session.as_ref()) {
+                    d.keep(s, ids[0]);
+                }
+                now.reached = ids.len() as f32;
+            }
+            20 => {
+                let took = ms(now.pause);
+                let rows = app.dialogs.merge.take().and_then(|d| Some(d.review?.rows.len()));
+                if rows.is_none_or(|n| n + 1 != now.reached as usize) {
+                    self.problems.push(format!("con miles seleccionados se revisaron {rows:?}"));
+                }
+                self.unchanged(app);
+                let note = format!("{} seleccionados", now.reached);
+                self.lines.push(Line { hard: self.hard, task: now.task, took, pause: ms(now.pause), note });
+                return true;
+            }
+            _ => {}
+        }
+        false
+    }
+
     fn full(&mut self, app: &mut NeoApp, ctx: &egui::Context, now: &mut Now, percent: u8) -> bool {
         if now.frame == 1 {
             app.dispatch(ctx, Action::OpenView(ViewId::Catalog(M)));
@@ -694,6 +752,7 @@ impl Measure {
                     Task::Open(_) => continue,
                     Task::Idle => ("usar la lista sin buscar".to_string(), 0),
                     Task::Homologate => ("abrir «Homologar recursos» y filtrar".to_string(), 0),
+                    Task::Many => ("abrir «Homologar recursos» con miles seleccionados".to_string(), 0),
                     Task::Full(p) => ("búsqueda completa".to_string(), p),
                     Task::Cancel(p, s) => (format!("cancelar {}", s.label()), p),
                 };
@@ -705,7 +764,7 @@ impl Measure {
                     format!("{}  peor: {}", all.iter().map(one).collect::<Vec<_>>().join("  "), one(&worst))
                 };
                 let _ = writeln!(out, "\n  {head}");
-                if !matches!(task, Task::Idle | Task::Homologate) {
+                if !matches!(task, Task::Idle | Task::Homologate | Task::Many) {
                     let _ = writeln!(out, "    tiempo:            {}", show(|l| l.took));
                 }
                 let _ = writeln!(out, "    pausa más larga:   {}", show(|l| l.pause));
@@ -722,10 +781,22 @@ impl Measure {
         out.push_str("\nLÍMITES\n");
         for ((what, limit), worst) in LIMITS.into_iter().zip(worst(&self.lines)) {
             let ok = worst <= limit;
-            let state = if ok { "cumple" } else { "LO REBASA" };
-            let _ = writeln!(out, "  {what}: lo peor {worst:.0}, límite {limit:.0}: {state}");
+            if worst.is_nan() {
+                let _ = writeln!(out, "  {what}: SIN MEDIR, límite {limit:.0}");
+            } else {
+                let state = if ok { "cumple" } else { "LO REBASA" };
+                let _ = writeln!(out, "  {what}: lo peor {worst:.0}, límite {limit:.0}: {state}");
+            }
             if !ok && required {
-                self.problems.push(format!("{what}: {worst:.0} ms rebasa el límite de {limit:.0} ms"));
+                let how = if worst.is_nan() { "no se midió".into() } else { format!("{worst:.0} ms") };
+                self.problems.push(format!("{what}: {how}; el límite es de {limit:.0} ms"));
+            }
+        }
+        let missing = unmeasured(&self.lines);
+        if !missing.is_empty() {
+            let _ = writeln!(out, "  Sin ninguna cancelación medida: {}", missing.join("; "));
+            if required {
+                self.problems.push(format!("sin ninguna cancelación medida: {}", missing.join("; ")));
             }
         }
         if !required {
@@ -799,6 +870,18 @@ mod tests {
             line(Task::Cancel(70, Stage::End), f64::NAN, 30.0),
         ];
         assert_eq!(worst(&lines), [900.0, 120.0, 60.0]);
+        // Con Esc apagado ninguna cancelación se mide: no puede contar como cumplida.
+        let off = |task| line(task, f64::NAN, 30.0);
+        let cases =
+            PERCENTS.iter().flat_map(|p| [Stage::Start, Stage::Middle, Stage::End].map(|s| Task::Cancel(*p, s)));
+        let mut all: Vec<Line> = cases.clone().map(off).collect();
+        assert!(worst(&all)[2].is_nan());
+        assert_eq!(unmeasured(&all).len(), 18);
+        all.extend(cases.clone().map(|t| line(t, 50.0, 30.0)));
+        all.extend(cases.map(|t| Line { hard: true, ..line(t, 50.0, 30.0) }));
+        assert_eq!(unmeasured(&all), Vec::<String>::new());
+        all.retain(|l| !(l.hard && l.task == Task::Cancel(80, Stage::End)));
+        assert_eq!(unmeasured(&all), ["cancelar casi al final al 80 %, catálogo difícil"]);
         let texts: BTreeSet<String> = (0..TOTAL).map(cable).collect();
         assert_eq!(texts.len(), TOTAL);
     }

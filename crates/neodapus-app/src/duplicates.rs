@@ -263,17 +263,22 @@ pub struct Comparison {
 
 /// Compara dos recursos para enseñar sus diferencias.
 pub fn compare(catalog: &Catalog, a: &Resource, b: &Resource) -> Comparison {
-    let (ra, rb) = (read(&a.description), read(&b.description));
-    let mut out = Comparison { percent: percent(&ra, &rb), ..Comparison::default() };
+    compare_with(catalog, a, &read(&a.description), b)
+}
+
+/// Como [`compare`], con la descripción del primero ya leída: al comparar miles contra uno.
+pub(crate) fn compare_with(catalog: &Catalog, a: &Resource, ra: &Reading, b: &Resource) -> Comparison {
+    let rb = read(&b.description);
+    let mut out = Comparison { percent: percent(ra, &rb), ..Comparison::default() };
     let list = |all: &mut dyn Iterator<Item = &str>| all.collect::<Vec<_>>().join(", ");
     let insulation = |r: &Reading| list(&mut r.insulation.iter().map(|i| i.label()));
-    tell(&mut out.differences, "Aislamiento", insulation(&ra), insulation(&rb));
+    tell(&mut out.differences, "Aislamiento", insulation(ra), insulation(&rb));
     // Aunque los dos digan «THWN 2», hay que avisarlo: no se sabe cuál es.
     let unclear = |r: &Reading, ambiguous| {
         list(&mut r.unclear.iter().filter(|u| u.ambiguous == ambiguous).map(|u| u.text.as_str()))
     };
     for (label, ambiguous) in [("Aislamiento por confirmar", true), ("Aislamiento que no se reconoce", false)] {
-        let (x, y) = (unclear(&ra, ambiguous), unclear(&rb, ambiguous));
+        let (x, y) = (unclear(ra, ambiguous), unclear(&rb, ambiguous));
         if !x.is_empty() && x == y {
             out.differences.push(Difference { label, a: Some(x), b: Some(y) });
         } else {
@@ -282,13 +287,13 @@ pub fn compare(catalog: &Catalog, a: &Resource, b: &Resource) -> Comparison {
     }
     let mut say = |label, a: String, b: String| tell(&mut out.differences, label, a, b);
     let wall = |r: &Reading| list(&mut r.wall.iter().map(|w| w.label()));
-    say("Pared", wall(&ra), wall(&rb));
+    say("Pared", wall(ra), wall(&rb));
     let only =
         |r: &Reading, o: &Reading| list(&mut missing(&r.measures, &o.measures, |m| &m.text).map(|m| m.text.as_str()));
-    say("Medidas", only(&ra, &rb), only(&rb, &ra));
+    say("Medidas", only(ra, &rb), only(&rb, ra));
     let colors =
         |r: &Reading, o: &Reading| list(&mut missing(&r.colors, &o.colors, |c| &c.text).map(|c| c.text.as_str()));
-    say("Color", colors(&ra, &rb), colors(&rb, &ra));
+    say("Color", colors(ra, &rb), colors(&rb, ra));
     let (da, db) = (data(a), data(b));
     for ((label, x), (_, y)) in da.into_iter().zip(db) {
         say(label, x, y);
@@ -308,8 +313,8 @@ pub fn compare(catalog: &Catalog, a: &Resource, b: &Resource) -> Comparison {
         let mine = r.counting();
         list(&mut mine.difference(&theirs).copied())
     };
-    say("Otras palabras", words(&ra, &rb), words(&rb, &ra));
-    out.marks = [marks(&ra, &rb), marks(&rb, &ra)];
+    say("Otras palabras", words(ra, &rb), words(&rb, ra));
+    out.marks = [marks(ra, &rb), marks(&rb, ra)];
     out
 }
 

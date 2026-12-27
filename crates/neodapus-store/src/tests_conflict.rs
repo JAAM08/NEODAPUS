@@ -333,14 +333,7 @@ fn any_other_catalog_change_by_another_session_is_kept() {
             "documentos adjuntos: 1 alta, 1 baja",
         ),
         ("adjunto eliminado", Box::new(|c| done(c.attachments.remove(3).unwrap())), "documentos adjuntos: 1 baja"),
-        (
-            "homologación revertida",
-            Box::new(|c| {
-                let m = c.merges.get(1).unwrap().clone();
-                done(c.merges.replace(MergeRecord { reverted_at: Some(at(40)), ..m }).unwrap())
-            }),
-            "homologaciones: 1 cambio",
-        ),
+        ("homologación revertida", Box::new(|c| c.revert_merge(1, at(40)).unwrap()), "homologaciones: 1 cambio"),
         (
             "campo nuevo",
             Box::new(|c| {

@@ -333,7 +333,8 @@ fn table(
     d.active = picked.or(d.active);
 }
 
-/// La confirmación reforzada: dice cuántos son y pide marcar que ya se revisaron.
+/// La confirmación reforzada: dice cuántos y cuáles son, también los que un filtro escondía,
+/// y pide marcar que ya se revisaron.
 fn confirm(ui: &mut egui::Ui, pal: &Palette, s: &Session, d: &mut PurgeDialog, asked: &mut Option<Asked>) {
     let catalog = &s.doc().catalog;
     let (delete, off) = d.marks.counts();
@@ -349,6 +350,26 @@ fn confirm(ui: &mut egui::Ui, pal: &Palette, s: &Session, d: &mut PurgeDialog, a
     }
     let r = ui.label(RichText::new(format!("{}.", text.join(". "))).strong());
     mark(ui.ctx(), "depurar.cuantos", r.rect);
+    let names = |ui: &mut egui::Ui, title: &str, ids: Vec<ResourceId>| {
+        if ids.is_empty() {
+            return;
+        }
+        ui.label(RichText::new(title).strong().size(11.5).color(pal.text_muted));
+        egui::ScrollArea::vertical().id_salt(title).max_height(110.0).auto_shrink([false, true]).show_rows(
+            ui,
+            16.0,
+            ids.len(),
+            |ui, rows| {
+                for r in ids[rows].iter().filter_map(|id| catalog.resources.get(*id)) {
+                    let l = ui.add(egui::Label::new(format!("{} · {}", r.code, r.description)).truncate());
+                    mark(ui.ctx(), format!("depurar.nombre.{}", r.code), l.rect);
+                }
+            },
+        );
+    };
+    ui.add_space(4.0);
+    names(ui, "Se eliminan", d.marks.deleted().collect());
+    names(ui, "Se desactivan", d.marks.deactivated().collect());
     ui.add_space(4.0);
     let warning =
         "Las matrices llegan en M1.3: el programa todavía no puede saber cuáles de estos recursos van a usar.";

@@ -2,11 +2,13 @@
 //! marcan los que son el mismo y después se elige cuál se conserva, viendo lo que cambia. Y
 //! «Revertir homologación». Qué se puede y por qué lo dice [`neodapus_app::merge`].
 
+use std::collections::HashMap;
+
 use chrono::Utc;
 use egui::{Align, Key, Layout, RichText, Sense};
 use egui_extras::{Column, TableBuilder};
 use neodapus_app::compare::exact_price;
-use neodapus_app::merge::{self, Draft, DraftRow, MergeRow, MovedUse, NoProposal, Review};
+use neodapus_app::merge::{self, Draft, DraftRow, MergeRow, MovedUse, NoProposal, Notice, Review};
 use neodapus_app::{ProjectDocument, Session, duplicates};
 use neodapus_domain::text::{fold, natural_key};
 use neodapus_domain::{CapturedPrice, Catalog, CostPart, Money, Resource, ResourceId, ResourceKind, ResourceStatus};
@@ -16,9 +18,11 @@ use super::resource_copy::detail_area;
 use crate::app::NeoApp;
 use crate::script::mark;
 use crate::theme::Palette;
-use crate::views::duplicates::{difference_rows, highlighted};
+use crate::views::duplicates::{description, difference_rows};
 
 const ROW_H: f32 = 22.0;
+/// Lo que mide cada aviso debajo de la descripción.
+const NOTICE_H: f32 = 15.0;
 
 /// Las columnas de la lista del primer paso, con su filtro.
 const COLUMNS: [&str; 7] = ["Clave", "Descripción", "Tipo", "Unidad", "Precio", "Fecha", "Estado"];
@@ -51,6 +55,11 @@ pub struct MergeDialog {
     pub active: Option<ResourceId>,
     scroll: bool,
     pub review: Option<Review>,
+    /// Lo que se avisa en cada renglón, sin tener que elegirlo.
+    notices: HashMap<ResourceId, Vec<Notice>>,
+    /// Lo que pasaría al terminar y si se puede, calculado una vez: pueden ser miles.
+    summary: String,
+    ready: bool,
     proposal: Option<Result<ResourceId, NoProposal>>,
     pub note: Option<String>,
     /// Al terminar, enseñar en su catálogo el que se conservó.
@@ -82,6 +91,9 @@ impl MergeDialog {
             active: None,
             scroll: false,
             review: None,
+            notices: HashMap::new(),
+            summary: String::new(),
+            ready: false,
             proposal: None,
             note: None,
             show_after,
@@ -135,6 +147,31 @@ impl MergeDialog {
     /// Calcula otra vez lo que pasaría con lo elegido.
     fn look(&mut self, s: &Session) {
         self.review = self.draft.review(s.doc(), s.usage(), s.costs(), today());
+        let rows = self.review.iter().flat_map(|r| &r.rows).map(|r| &r.merge);
+        self.notices = rows.filter(|m| m.block.is_none()).map(|m| (m.resource.id, m.notices())).collect();
+        if let Some(t) = self.review.as_ref().map(|r| &r.preview)
+            && let Some(n) = t.proof.note()
+        {
+            self.notices.insert(t.target.id, vec![Notice { text: capitalized(n), serious: true }]);
+        }
+        self.summary = summary(s.doc(), self);
+        self.ready = self.review.as_ref().is_some_and(|r| self.draft.command(r, Utc::now()).is_some());
+    }
+
+    /// Cuál se propone, o por qué ninguno.
+    pub fn proposal_text(&self, doc: &ProjectDocument) -> Option<String> {
+        let c = &doc.catalog;
+        match self.proposal? {
+            Ok(id) if self.draft.is_replacing() => {
+                c.resources.get(id).map(|r| format!("«{}» va a reemplazar a los demás.", r.code))
+            }
+            found => Some(merge::proposal_text(c, self.draft.items().iter().copied(), found)),
+        }
+    }
+
+    /// Lo que se avisa en un renglón.
+    pub fn notices(&self, id: ResourceId) -> &[Notice] {
+        self.notices.get(&id).map_or(&[], Vec::as_slice)
     }
 
     /// La obra cambió con la ventana abierta: se vuelve a leer y hay que revisar otra vez.
@@ -160,6 +197,11 @@ impl MergeDialog {
         } else {
             (self.draft.items().len() < 2).then_some("Marque dos o más")
         }
+    }
+
+    /// Elige cuál se conserva, como al marcarlo en la lista.
+    pub fn keep(&mut self, s: &Session, id: ResourceId) {
+        self.apply(s, Asked::Choose(id));
     }
 
     fn apply(&mut self, s: &Session, asked: Asked) {
@@ -325,9 +367,16 @@ fn homologate(app: &mut NeoApp, ctx: &egui::Context) {
 fn finish(app: &mut NeoApp, d: &mut MergeDialog) -> bool {
     let Some(cmd) = d.review.as_ref().and_then(|r| d.draft.command(r, Utc::now())) else { return false };
     let label = cmd.label();
+    let out: Vec<String> = d.review.iter().flat_map(Review::left_out).map(|r| r.merge.resource.code.clone()).collect();
     match app.try_execute(cmd) {
         Ok(_) => {
-            app.log.success(format!("{label}. Ctrl+Z para deshacer."));
+            if out.is_empty() {
+                app.log.success(format!("{label}. Ctrl+Z para deshacer."));
+            } else {
+                let codes: Vec<String> = out.iter().map(|c| format!("«{c}»")).collect();
+                let verb = if codes.len() == 1 { "Quedó fuera" } else { "Quedaron fuera" };
+                app.log.warn(format!("{label}. {verb} {}. Ctrl+Z para deshacer.", some_of(&codes, 6)));
+            }
             if let Some(t) = d.draft.target().filter(|_| d.show_after) {
                 app.show_copied(&[t]);
             }
@@ -576,20 +625,8 @@ fn keep_step(
     asked: &mut Option<Asked>,
 ) {
     let doc = s.doc();
-    let c = &doc.catalog;
     ui.label("Seleccione el recurso que desea conservar");
-    let proposal = match &d.proposal {
-        Some(Ok(id)) => c.resources.get(*id).map(|r| {
-            if d.draft.is_replacing() {
-                format!("«{}» va a reemplazar a los demás.", r.code)
-            } else {
-                format!("Se propone «{}», el de precio más reciente ({}). Puede elegir otro.", r.code, date(r))
-            }
-        }),
-        Some(Err(why)) => Some(format!("{}. Elija usted cuál se conserva.", why.text())),
-        None => None,
-    };
-    if let Some(t) = proposal {
+    if let Some(t) = d.proposal_text(doc) {
         let r = ui.label(RichText::new(t).small().color(pal.text_muted));
         mark(ui.ctx(), "homologar.propuesta", r.rect);
     }
@@ -609,11 +646,10 @@ fn keep_step(
                 La homologación se puede revertir, aun después de guardar.";
     ui.label(RichText::new(text).small().color(pal.text_muted));
     show_note(ui, pal, d);
-    let command = d.review.as_ref().is_some_and(|r| d.draft.command(r, Utc::now()).is_some());
-    let r = ui.label(RichText::new(summary(doc, d)).strong());
+    let r = ui.label(RichText::new(&d.summary).strong());
     mark(ui.ctx(), "homologar.resumen", r.rect);
     footer(ui, |ui| {
-        let r = ui.add_enabled(command, egui::Button::new(RichText::new("Terminar").strong()));
+        let r = ui.add_enabled(d.ready, egui::Button::new(RichText::new("Terminar").strong()));
         mark(ui.ctx(), "homologar.terminar", r.rect);
         if r.on_hover_text("Todo junto se deshace con un Ctrl+Z").clicked() {
             *asked = Some(Asked::Finish);
@@ -650,7 +686,7 @@ fn keep_table(
             .sense(Sense::click())
             .auto_shrink([false, true])
             .min_scrolled_height(60.0)
-            .max_scroll_height((screen - 470.0).clamp(80.0, 200.0));
+            .max_scroll_height((screen - 470.0).clamp(80.0, 200.0 + (screen - 728.0).clamp(0.0, 120.0)));
         if let Some(at) = scroll {
             t = t.scroll_to_row(at, None);
         }
@@ -660,9 +696,9 @@ fn keep_table(
             .column(Column::remainder().at_least(140.0).clip(true))
             .column(Column::initial(76.0).at_least(50.0).resizable(true).clip(true))
             .column(Column::initial(50.0).at_least(40.0).resizable(true).clip(true))
-            .column(Column::initial(130.0).at_least(80.0).resizable(true).clip(true))
+            .column(Column::initial(120.0).at_least(80.0).resizable(true).clip(true))
             .column(Column::exact(76.0).clip(true))
-            .column(Column::initial(190.0).at_least(100.0).resizable(true).clip(true))
+            .column(Column::initial(160.0).at_least(100.0).resizable(true).clip(true))
             .header(20.0, |mut h| {
                 for t in
                     ["Conservar", "Sustituir", "Clave", "Descripción", "Tipo", "Unidad", "Precio", "Fecha", "Qué pasa"]
@@ -671,7 +707,8 @@ fn keep_table(
                 }
             })
             .body(|body| {
-                body.rows(ROW_H, items.len(), |mut row| {
+                let heights: Vec<f32> = items.iter().map(|id| ROW_H + NOTICE_H * d.notices(*id).len() as f32).collect();
+                body.heterogeneous_rows(heights.into_iter(), |mut row| {
                     let id = items[row.index()];
                     let Some(r) = c.resources.get(id) else { return };
                     row.set_selected(Some(id) == d.active);
@@ -704,12 +741,26 @@ fn keep_table(
                         (Some(t), _) if !kept => duplicates::compare(c, t, r).marks[1].clone(),
                         _ => Vec::new(),
                     };
-                    let mut clicked = false;
+                    let mut clicked = row.col(|ui| drop(ui.add(egui::Label::new(&r.code).truncate()))).1.clicked();
+                    let told = row.col(|ui| {
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 0.0;
+                            if !d.notices(id).is_empty() {
+                                ui.add_space(3.0);
+                            }
+                            description(ui, &r.description, &marks, pal);
+                            for (i, n) in d.notices(id).iter().enumerate() {
+                                let color = if n.serious { pal.warn } else { pal.text_muted };
+                                let text = RichText::new(&n.text).size(11.0).color(color);
+                                let l = ui.add(egui::Label::new(text).truncate());
+                                mark(ui.ctx(), format!("homologar.aviso.{}.{i}", r.code), l.rect);
+                            }
+                        });
+                    });
+                    clicked |= told.1.clicked();
                     let mut cell = |t: egui::WidgetText| {
                         clicked |= row.col(|ui| drop(ui.add(egui::Label::new(t).truncate()))).1.clicked();
                     };
-                    cell(r.code.as_str().into());
-                    cell(highlighted(&r.description, &marks, pal).into());
                     cell(r.kind.label().into());
                     cell(r.unit.as_str().into());
                     cell(price(doc, r.price.as_ref()).into());
@@ -891,8 +942,27 @@ fn summary(doc: &ProjectDocument, d: &MergeDialog) -> String {
             format!("Se conserva «{}» y {verb} {}. {effect} ", t.code, codes(&acts))
         }
     };
+    let count = |f: &dyn Fn(&MergeRow) -> bool| acts.iter().filter(|x| f(&x.merge)).count();
+    let told: Vec<String> = [
+        (count(&|m| !m.zeroed.is_empty()), "con un costo que quedaría en cero"),
+        (count(&|m| !m.missing.is_empty()), "con un costo que ya no contaría"),
+        (count(&MergeRow::differs), "con datos distintos"),
+        (count(&|m| m.proof.note().is_some()), "con fecha sin comprobar"),
+        (count(&|m| m.offers > 0), "con cotizaciones que dejan de contar"),
+    ]
+    .into_iter()
+    .filter(|(n, _)| *n > 0)
+    .map(|(n, what)| format!("{n} {what}"))
+    .collect();
+    if !told.is_empty() {
+        out += &format!("Revise antes de terminar: {}. ", told.join(", "));
+    }
     if !waits.is_empty() {
-        out += &format!("Falta aceptar lo que se pierde de {}: elija su renglón.", codes(&waits));
+        let verb = if waits.len() == 1 { "se queda" } else { "se quedan" };
+        out += &format!(
+            "{} {verb} fuera mientras no acepte lo que se pierde de su precio: elija su renglón.",
+            codes(&waits)
+        );
     }
     out.trim_end().into()
 }

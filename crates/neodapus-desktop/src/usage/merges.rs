@@ -399,9 +399,13 @@ fn missing(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
     ctrl_click(app, "celda.CAB-12.Code");
     app.injected.push_back(Injected::Call(|app, ctx| app.dispatch(ctx, Action::Homologate)));
     idle(app, 8);
+    // Con solo ese marcado no hay nada que terminar.
+    click(app, "homologar.sustituye.CAB-12");
     click(app, "homologar.renglon.CAB-D");
     click(app, "homologar.terminar");
     note_midway(app, |app| step(app) == Some(Step::Keep) && untouched(app));
+    click(app, "homologar.sustituye.CAB-12");
+    idle(app, 5);
 }
 
 fn missing_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {

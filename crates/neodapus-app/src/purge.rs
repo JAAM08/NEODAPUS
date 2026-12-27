@@ -108,6 +108,11 @@ impl Marks {
         self.delete.iter().copied()
     }
 
+    /// Los marcados para desactivar.
+    pub fn deactivated(&self) -> impl Iterator<Item = ResourceId> {
+        self.deactivate.iter().copied()
+    }
+
     pub fn clear(&mut self) {
         *self = Self::default();
     }

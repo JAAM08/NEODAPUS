@@ -471,3 +471,41 @@ fn planted_errors_are_found() {
     assert!(broken(spoil(&after, "resource", 0, "kind", Some("mano_de_obra"))));
     assert!(broken(spoil(&after, "merge_record", 0, "reverted_at", Some("2026-12-27T00:00:00Z"))));
 }
+
+/// Los mismos errores, puestos al revertir y al cancelar: también se encuentran (precisión 4).
+#[test]
+fn planted_errors_are_found_when_reverting_and_cancelling() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = project("Obra", "MXN", ("MXN", dec!(1)), Some(("USD", dec!(0.05))));
+    let full = |code: &str| {
+        let mut r = res(K::Material, code, "m");
+        r.price = Some(price(Some(dec!(10)), Some(dec!(2)), 5));
+        r.formula_national = "costo * 1.5".into();
+        r
+    };
+    let (a, b) = (add(&mut s, full("A")), add(&mut s, full("B")));
+    let first = dump(s.doc(), dir.path());
+    s.execute(look(&s, b, &[a]).command(&BTreeSet::new(), now()).unwrap()).unwrap();
+    let before = dump(s.doc(), dir.path());
+    s.execute(merge::revert_command(&s.doc().catalog, a, now()).unwrap()).unwrap();
+    let after = dump(s.doc(), dir.path());
+    let own = BTreeSet::from([a.0]);
+    assert_eq!(faults(&before, &after, &own), Vec::<String>::new());
+    assert_eq!(faults(&first, &first, &BTreeSet::new()), Vec::<String>::new());
+    for (base, good, own) in [(&before, &after, own), (&first, &first, BTreeSet::new())] {
+        for (what, value) in [
+            ("cost_national", Some("11")),
+            ("cost_foreign", None),
+            ("cost_date", Some("2026-02-02")),
+            ("unit", Some("kg")),
+            ("formula_national", Some("costo")),
+        ] {
+            for row in [0, 1] {
+                let bad = spoil(good, "resource", row, what, value);
+                assert_ne!(faults(base, &bad, &own), Vec::<String>::new(), "{what} {row}");
+            }
+        }
+        let bad = spoil(good, "currency", 0, "code", Some("EUR"));
+        assert_ne!(faults(base, &bad, &own), Vec::<String>::new());
+    }
+}

@@ -5,7 +5,7 @@
 //! Ningún camino toma, convierte ni cambia un precio: solo cambian el estado de los
 //! sustituidos, a quién apuntan, su hora de actualización y el registro.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::{Deref, DerefMut};
 
 use chrono::{DateTime, Utc};
@@ -208,6 +208,17 @@ impl Catalog {
         self.resources.get(id).map_or_else(|| format!("#{}", id.0), |r| format!("«{}»", r.code))
     }
 
+    /// A quiénes sustituye cada uno, para no recorrer el catálogo por cada recurso.
+    pub fn replaced(&self) -> HashMap<ResourceId, Vec<ResourceId>> {
+        let mut out: HashMap<ResourceId, Vec<ResourceId>> = HashMap::new();
+        for r in self.resources.all() {
+            if let Some(t) = r.merged_into {
+                out.entry(t).or_default().push(r.id);
+            }
+        }
+        out
+    }
+
     /// Los recursos vigentemente sustituidos por este.
     pub fn replaced_by(&self, id: ResourceId) -> Vec<ResourceId> {
         self.resources.all().iter().filter(|r| r.merged_into == Some(id)).map(|r| r.id).collect()
@@ -235,10 +246,15 @@ impl Catalog {
 
     /// Por qué un recurso no se puede sustituir por ningún otro. `None` si puede.
     pub fn source_block(&self, r: &Resource) -> Option<String> {
+        self.source_block_with(&self.replaced(), r)
+    }
+
+    /// Como [`Self::source_block`], con lo que ya se leyó en [`Self::replaced`].
+    pub fn source_block_with(&self, replaced: &HashMap<ResourceId, Vec<ResourceId>>, r: &Resource) -> Option<String> {
         if r.status == ResourceStatus::Merged {
             return Some(self.merged_reason(r));
         }
-        let list = self.replaced_by(r.id);
+        let list = replaced.get(&r.id).map_or(&[][..], Vec::as_slice);
         let names: Vec<String> = list.iter().take(3).map(|id| self.label_of(*id)).collect();
         let more = if list.len() > 3 { "…" } else { "" };
         (!list.is_empty()).then(|| {
@@ -296,9 +312,10 @@ impl Catalog {
             return Err(refuse(why));
         }
         let mut sources = Vec::with_capacity(m.sources.len());
+        let replaced = self.replaced();
         for x in &m.sources {
             let r = self.unchanged(&x.expected)?;
-            if let Some(why) = Self::pair_block(target, r).or_else(|| self.source_block(r)) {
+            if let Some(why) = Self::pair_block(target, r).or_else(|| self.source_block_with(&replaced, r)) {
                 return Err(refuse(why));
             }
             if !x.missing_accepted && !missing_parts(target, r).is_empty() {
@@ -392,6 +409,8 @@ impl Catalog {
     /// - Una homologación guardada no se quita: se revierte y su registro se conserva.
     /// - Una reversión guardada no se borra: se hace una homologación nueva, con su propio
     ///   registro (RN‑54).
+    /// - Si ya no son de la misma naturaleza y unidad, porque algo guardado cita la de
+    ///   ahora, no se homologan otra vez y se avisa: los pasos anteriores siguen disponibles.
     ///
     /// Si falla, nada cambia.
     pub fn return_merge(
@@ -401,8 +420,12 @@ impl Catalog {
     ) -> Result<(MergeState, Option<String>), DomainError> {
         let MergeState { id, record, resources } = state;
         let ids: Vec<ResourceId> = resources.iter().map(|x| x.id).collect();
+        let replaced = self.replaced();
         for x in &resources {
-            self.standing_fits(x)?;
+            if let Some(why) = self.standing_misfit(&replaced, x)? {
+                let now = self.merge_state(id, ids);
+                return Ok((now, Some(format!("No se homologaron otra vez: {why}."))));
+            }
         }
         // Al soltarlos, el registro que cuenta es el vigente: si se deshizo una reversión que
         // ya estaba guardada, es uno nuevo y no el primero.
@@ -420,9 +443,10 @@ impl Catalog {
             // Quitar una que el archivo ya tiene: queda revertida.
             (None, Some(_)) => {
                 let now = self.merges.get(id).cloned().ok_or(DomainError::NotFound { what: MergeRecord::WHAT, id })?;
+                let notice = now.is_live().then(|| format!("La homologación se revirtió; {kept}."));
                 let reverted_at = now.reverted_at.or(Some(at));
                 self.merges.replace(MergeRecord { reverted_at, ..now })?;
-                (before, Some(format!("La homologación se revirtió; {kept}.")))
+                (before, notice)
             }
             (None, None) => {
                 if self.merges.get(id).is_some() {
@@ -445,20 +469,25 @@ impl Catalog {
         Ok((inverse, notice))
     }
 
-    /// Que ese estado siga siendo posible: el que sustituye existe, no está homologado y es
-    /// de la misma naturaleza y unidad.
-    fn standing_fits(&self, x: &MergeStanding) -> Result<(), DomainError> {
+    /// Que ese estado siga siendo posible: el que sustituye existe y no hay una cadena. Si
+    /// solo cambió su naturaleza o su unidad, contesta por qué ya no se juntan.
+    fn standing_misfit(
+        &self,
+        replaced: &HashMap<ResourceId, Vec<ResourceId>>,
+        x: &MergeStanding,
+    ) -> Result<Option<String>, DomainError> {
         let r = self.resources.get(x.id).ok_or(DomainError::NotFound { what: "recursos", id: x.id.0 })?;
-        let Some(t) = x.merged_into else { return Ok(()) };
+        let Some(t) = x.merged_into else { return Ok(None) };
         let target = self.resources.get(t).ok_or(DomainError::NotFound { what: "recursos", id: t.0 })?;
-        let chained = (target.status == ResourceStatus::Merged).then(|| self.merged_reason(target));
-        match chained.or_else(|| Self::pair_block(target, r)).or_else(|| {
-            let has = r.status != ResourceStatus::Merged && !self.replaced_by(r.id).is_empty();
-            has.then(|| self.source_block(r)).flatten()
-        }) {
-            Some(why) => Err(refuse(why)),
-            None => Ok(()),
+        if target.status == ResourceStatus::Merged {
+            return Err(refuse(self.merged_reason(target)));
         }
+        if r.status != ResourceStatus::Merged
+            && let Some(why) = self.source_block_with(replaced, r)
+        {
+            return Err(refuse(why));
+        }
+        Ok(Self::pair_block(target, r))
     }
 
     fn set_standings(&mut self, list: &[MergeStanding]) {
@@ -484,8 +513,20 @@ impl Catalog {
     }
 
     /// Cada sustituido apunta a un recurso de su naturaleza y unidad que no está, a su vez,
-    /// homologado (§8.6). Un archivo con una cadena no se abre.
+    /// homologado (§8.6), y su registro vigente dice lo mismo: sin él no se podría revertir
+    /// (RN‑54). Un archivo que no cumple no se abre.
     pub(crate) fn check_merges(&self) -> Result<(), DomainError> {
+        let bad = |reason: String| Err(DomainError::InvalidValue { field: "homologación", reason });
+        let mut recorded: HashMap<ResourceId, ResourceId> = HashMap::new();
+        for m in self.merges.all().iter().filter(|m| m.is_live()) {
+            for s in &m.sources {
+                let same = self.resources.get(s.resource).is_some_and(|r| r.merged_into == Some(m.target));
+                if !same || recorded.insert(s.resource, m.target).is_some() {
+                    let (code, target) = (self.label_of(s.resource), self.label_of(m.target));
+                    return bad(format!("el registro dice que {code} está homologado en {target}, y el recurso no"));
+                }
+            }
+        }
         for r in self.resources.all() {
             let Some(t) = r.merged_into.and_then(|t| self.resources.get(t)) else { continue };
             let why = match t.status {
@@ -493,10 +534,14 @@ impl Catalog {
                     "«{}» está homologado en «{}», que a su vez está homologado: no se admiten cadenas",
                     r.code, t.code
                 )),
+                _ if !recorded.contains_key(&r.id) => Some(format!(
+                    "«{}» está homologado en «{}» y no hay un registro vigente que lo diga",
+                    r.code, t.code
+                )),
                 _ => Self::pair_block(t, r),
             };
             if let Some(why) = why {
-                return Err(DomainError::InvalidValue { field: "homologación", reason: why });
+                return bad(why);
             }
         }
         Ok(())

@@ -271,6 +271,13 @@ fn a_file_with_a_chain_or_mixed_units_is_not_opened() {
     assert!(e.contains("las unidades son distintas"), "{e}");
     let e = open(format!("UPDATE resource SET kind = 'mano_obra' WHERE id = {}", b.0)).unwrap_err();
     assert!(e.contains("es de otra naturaleza"), "{e}");
+    // El registro y el recurso no dicen lo mismo: ya no se podría revertir.
+    let e = open("UPDATE merge_record SET reverted_at = '2026-12-27T00:00:00Z'".into()).unwrap_err();
+    assert!(e.contains("«A» está homologado en «B» y no hay un registro vigente"), "{e}");
+    let e = open(format!("UPDATE resource SET status = 'activo', merged_into = NULL WHERE id = {}", a.0)).unwrap_err();
+    assert!(e.contains("el registro dice que «A» está homologado en «B», y el recurso no"), "{e}");
+    let e = open(format!("UPDATE resource SET merged_into = {} WHERE id = {}", c.0, a.0)).unwrap_err();
+    assert!(e.contains("el registro dice que «A»"), "{e}");
     for sql in ["SET merged_into = NULL", "SET status = 'activo'", "SET merged_into = id"] {
         assert!(open(format!("UPDATE resource {sql} WHERE id = {}", a.0)).is_err(), "{sql}");
     }
@@ -952,11 +959,20 @@ fn what_is_lost_is_accepted_one_by_one() {
     let r = review(&s, &d).unwrap();
     assert_eq!(line(&r, a).merge.missing, [E]);
     assert!(line(&r, a).waits() && line(&r, b).waits() && line(&r, none).acts());
-    assert_eq!(d.command(&r, now()), None);
+    // El que no se acepta no se sustituye; los demás sí, y se dice cuáles quedan fuera.
+    let sources = |c: Option<Command>| match c {
+        Some(Command::MergeResources(m)) => m.sources.iter().map(|x| x.expected.id).collect(),
+        _ => Vec::new(),
+    };
+    let out = |r: &Review| r.left_out().iter().map(|x| x.merge.resource.id).collect::<Vec<_>>();
+    assert_eq!((sources(d.command(&r, now())), out(&r)), (vec![none], vec![a, b]));
+    d.include(none, false);
+    assert_eq!(d.command(&review(&s, &d).unwrap(), now()), None, "sin ninguno aceptado no hay nada que hacer");
+    d.include(none, true);
     d.accept(a, true);
     let r = review(&s, &d).unwrap();
     assert!(line(&r, a).acts() && line(&r, b).waits());
-    assert_eq!(d.command(&r, now()), None, "aceptar uno no acepta el otro");
+    assert_eq!((sources(d.command(&r, now())), out(&r)), (vec![a, none], vec![b]), "aceptar uno no acepta el otro");
     // Al desmarcarlo ya no espera respuesta; al marcarlo otra vez, se vuelve a preguntar.
     d.include(b, false);
     let r = review(&s, &d).unwrap();
@@ -1174,4 +1190,254 @@ fn a_price_is_shown_whole() {
     assert_eq!(show(Some(dec!(0.123456)), Some(dec!(2.3))), "$0.123456 MXN + US$2.30 USD");
     assert_eq!(show(Some(Decimal::ZERO), None), "$0.00 MXN");
     assert_eq!(exact_price(None, set, r), "sin precio");
+}
+
+/// Una nota con texto antes, o en minúsculas, sigue diciendo de dónde llegó el precio.
+#[test]
+fn an_edited_note_still_says_where_the_price_came_from() {
+    let d = tempfile::tempdir().unwrap();
+    let mut other = mxn("Otra");
+    add(&mut other, Resource { price: Some(price(Some(dec!(7)), None, 340)), ..mat("X", "m", 7) });
+    let o = as_project(&mut other, &d.path().join("otra.neodapus"));
+    let mut s = mxn("Obra");
+    let here = add(&mut s, mat("AQUI", "m", 3));
+    s.execute(transfer::command(s.doc(), false, &[o.source()], &[o.pick("X")], true, now()).unwrap()).unwrap();
+    let x = s.doc().catalog.resources.find_code(K::Material, "X").unwrap();
+    let mut with = |note: &str| {
+        s.execute(Command::SetPriceNote { resource: x, record: 0, note: note.into() }).unwrap();
+        proof(&s, x)
+    };
+    for note in [
+        "Copiado de la obra «Otra» (revisado)",
+        "Revisado. Copiado de la obra «Otra»",
+        " copiado de la obra Otra",
+        "OJO: COPIADO DE LA BIBLIOTECA «L»",
+        "Revisado. Precio de la biblioteca «L»",
+    ] {
+        assert_eq!(with(note), DateProof::Imported, "{note}");
+    }
+    for note in ["", "Precio de la obra pasada", "Cotizado para la obra"] {
+        assert_eq!(with(note), DateProof::Usable, "{note}");
+    }
+    with("Revisado. Copiado de la obra «Otra»");
+    assert_eq!(proposed_target(&s.doc().catalog, &[here, x]), Some(here));
+}
+
+/// Cada renglón dice lo que trae, sin elegirlo: el que queda en cero, la medida distinta, la
+/// fecha sin comprobar y lo que se deja de contar.
+#[test]
+fn each_row_says_what_to_look_at() {
+    let mut s = mxn("Obra");
+    let cable = |code: &str, gauge: &str, n, d| Resource {
+        description: format!("Cable de cobre con aislamiento THW-LS 75 grados 600 V calibre {gauge}"),
+        price: Some(price(Some(n), None, d)),
+        ..mat(code, "m", 0)
+    };
+    let [a, b, c, z] = [
+        cable("A", "14", dec!(5), 40),
+        cable("B", "12", dec!(6), 30),
+        Resource { is_compound: true, price: None, ..cable("C", "14", dec!(1), 1) },
+        cable("Z", "14", dec!(0), 50),
+    ]
+    .map(|r| add(&mut s, r));
+    let mut d = Draft::new([a, b, c, z], true);
+    d.propose(&s.doc().catalog).unwrap();
+    assert_eq!(d.target(), Some(z), "el más reciente");
+    let r = review(&s, &d).unwrap();
+    let told = |r: &Review, id| -> Vec<(String, bool)> {
+        line(r, id).merge.notices().into_iter().map(|n| (n.text, n.serious)).collect()
+    };
+    let zero = ("Su costo nacional quedaría en cero".to_string(), true);
+    let gauge = ("Medidas: calibre 12, y se conserva calibre 14".to_string(), true);
+    assert_eq!(told(&r, a), vec![zero.clone()]);
+    assert_eq!(told(&r, b)[..2], [zero, gauge.clone()]);
+    assert!(line(&r, b).merge.differs() && !line(&r, a).merge.differs());
+    assert_eq!(told(&r, c), [("Compuesto: Sí, y se conserva No".to_string(), true)]);
+    // Al elegir otro, los avisos son frente a ese.
+    d.choose(Some(a));
+    let r = review(&s, &d).unwrap();
+    assert_eq!((told(&r, z), told(&r, b)[0].clone()), (vec![], gauge));
+    // Una parte que se perdería, y un dato que no se puede comprobar.
+    let usd =
+        add(&mut s, Resource { price: Some(price(Some(dec!(3)), Some(dec!(2)), 9)), ..cable("USD", "14", dec!(0), 1) });
+    let at = now();
+    let fix = Resource { price: Some(price(Some(dec!(4)), None, 45)), ..get(&s, b).clone() };
+    s.execute(Command::SetResource { resource: Box::new(fix), at, origin: PriceChange::Correction }).unwrap();
+    d.toggle(usd);
+    let r = review(&s, &d).unwrap();
+    assert_eq!(told(&r, usd), [("El que se conserva no tiene costo extranjero".to_string(), true)]);
+    assert!(told(&r, b).contains(&("Fecha sin comprobar".to_string(), true)));
+}
+
+/// La propuesta no dice «el más reciente» si hay otro más nuevo que no se tomó en cuenta.
+#[test]
+fn the_proposal_tells_of_a_later_price_left_out() {
+    let mut s = mxn("Obra");
+    let at = |code: &str, d| Resource { price: Some(price(Some(dec!(5)), None, d)), ..mat(code, "m", 0) };
+    let [a, b, c, off] = [at("A", 14), at("B", 3), at("C", 20), at("OFF", 25)].map(|r| add(&mut s, r));
+    let say = |s: &Session, ids: &[ResourceId]| {
+        let c = &s.doc().catalog;
+        merge::proposal_text(c, ids.iter().copied(), merge::propose(c, ids.iter().copied()))
+    };
+    assert_eq!(say(&s, &[a, b]), "Se propone «A», el de precio más reciente (15/01/2026). Puede elegir otro.");
+    let fix = Resource { price: Some(price(Some(dec!(4)), None, 20)), ..get(&s, c).clone() };
+    s.execute(Command::SetResource { resource: Box::new(fix), at: now(), origin: PriceChange::Correction }).unwrap();
+    let text = say(&s, &[a, b, c]);
+    assert!(text.contains("entre los que se pueden tomar en cuenta (15/01/2026). «C» tiene otra posterior"), "{text}");
+    assert!(text.contains("21/01/2026, sin comprobar. Puede elegir otro."), "{text}");
+    let inactive = Resource { status: ResourceStatus::Inactive, ..get(&s, off).clone() };
+    s.execute(Command::SetResource { resource: Box::new(inactive), at: now(), origin: PriceChange::Captured }).unwrap();
+    assert!(say(&s, &[a, off]).contains("«OFF» tiene otra posterior, 26/01/2026, pero no puede quedarse"));
+    assert!(say(&s, &[c]).starts_with("No se propone ninguno: no hay una fecha"));
+}
+
+/// Una cotización guardada deja fija la unidad: al deshacer la reversión ya no se pueden
+/// juntar metros con kilos. Se avisa, no se homologa y los pasos anteriores siguen.
+#[test]
+fn undoing_a_revert_never_mixes_units() {
+    for on_target in [false, true] {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("obra.neodapus");
+        let mut s = mxn("Obra");
+        let [a, b] = ["A", "B"].map(|x| add(&mut s, mat(x, "m", 1)));
+        let supplier = supplier(&mut s, "Prov");
+        s.save_as(&SqliteStore, &p).unwrap();
+        let mut s = Session::open(&SqliteStore, &p).unwrap();
+        let first = s.doc().clone();
+        merged(&mut s, b, &[a]).unwrap();
+        revert(&mut s, a);
+        let x = if on_target { b } else { a };
+        let kilos = Resource { unit: "kg".into(), ..get(&s, x).clone() };
+        s.execute(Command::SetResource { resource: Box::new(kilos), at: now(), origin: PriceChange::Captured })
+            .unwrap();
+        quote_in(&mut s, supplier, x, "kg");
+        s.save(&SqliteStore).unwrap();
+        let mut notices = Vec::new();
+        while s.history().can_undo() {
+            notices.extend(s.undo().unwrap().1.notices);
+            assert_eq!((status(&s, a).1, status(&s, b).1), (None, None));
+            s.doc().catalog.check().unwrap();
+        }
+        assert!(
+            notices.iter().any(|n| n.contains("No se homologaron otra vez") && n.contains("unidades")),
+            "{notices:?}"
+        );
+        assert!(
+            !notices.iter().any(|n| n.starts_with("La homologación se revirtió")),
+            "ya estaba revertida: {notices:?}"
+        );
+        assert_eq!(
+            get(&s, if on_target { a } else { b }),
+            &first.catalog.resources.get(if on_target { a } else { b }).unwrap().clone()
+        );
+        // Rehacer todo tampoco los junta, y lo guardado abre.
+        while s.history().can_redo() {
+            s.redo().unwrap();
+            s.doc().catalog.check().unwrap();
+        }
+        s.save(&SqliteStore).unwrap();
+        let s = Session::open(&SqliteStore, &p).unwrap();
+        assert_eq!((status(&s, a).1, status(&s, b).1), (None, None));
+    }
+}
+
+/// Cotiza un recurso en una unidad y aplica ese precio.
+fn quote_in(s: &mut Session, supplier: u64, x: ResourceId, unit: &str) {
+    let q = Quote {
+        id: 0,
+        supplier,
+        date: day(340),
+        valid_until: None,
+        folio: String::new(),
+        currency: CostPart::National,
+        default_tax_mode: TaxMode::Without,
+        default_tax_rate: None,
+        voided: false,
+        notes: String::new(),
+    };
+    let quote = s.execute(Command::AddQuote { quote: Box::new(q), lines: vec![] }).unwrap().quote.unwrap();
+    let line = QuoteLine {
+        id: 0,
+        quote: 0,
+        resource: x,
+        sort_index: 0,
+        supplier_description: String::new(),
+        quoted_unit: unit.into(),
+        original_price: Money(dec!(6)),
+        tax_mode: TaxMode::Without,
+        tax_rate: None,
+        unit_factor: dec!(1),
+        net_price: None,
+        comparable_price: None,
+    };
+    s.execute(Command::PutQuoteLines { quote, lines: vec![line] }).unwrap();
+    let l = s.doc().catalog.quote_lines.all()[0].id;
+    let rows = neodapus_app::quotes::preview_apply(s.doc(), &[(l, None)], day(350));
+    let items = rows.iter().map(|r| r.item(true)).collect::<Option<Vec<_>>>().unwrap();
+    s.execute(Command::ApplyQuotes { items, today: day(350), at: now() }).unwrap();
+}
+
+/// La orden que regresa una homologación revisa la cadena aunque llegue armada a mano.
+#[test]
+fn returning_a_merge_by_hand_never_makes_a_chain() {
+    let mut s = mxn("Obra");
+    let [a, b, c] = ["A", "B", "C"].map(|x| add(&mut s, mat(x, "m", 1)));
+    merged(&mut s, b, &[a]).unwrap();
+    let id = s.doc().catalog.merges.all()[0].id;
+    let back = |s: &Session, x, t| {
+        let mut state = s.doc().catalog.merge_state(id, [x]);
+        for y in &mut state.resources {
+            (y.status, y.merged_into) = (ResourceStatus::Merged, Some(t));
+        }
+        Command::ReturnMerge(Box::new(state))
+    };
+    let before = s.doc().clone();
+    let (one, two) = (back(&s, b, c), back(&s, c, a));
+    let e = s.execute(one).unwrap_err().to_string();
+    assert!(e.contains("«B» sustituye a «A»"), "{e}");
+    let e = s.execute(two).unwrap_err().to_string();
+    assert!(e.contains("«A» ya está homologado en «B»"), "{e}");
+    assert_eq!(*s.doc(), before);
+}
+
+/// La hora se guarda sin fracciones: en memoria queda igual que en el archivo.
+#[test]
+fn the_time_in_memory_is_the_one_in_the_file() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path().join("obra.neodapus");
+    let mut s = mxn("Obra");
+    let [a, b] = ["A", "B"].map(|x| add(&mut s, mat(x, "m", 1)));
+    let at = |n: i64| now() + chrono::Duration::milliseconds(n * 1000 + 789);
+    merge_at(&mut s, b, &[a], at(5)).unwrap();
+    let read = |s: &mut Session| {
+        s.save_as(&SqliteStore, &p).unwrap();
+        Session::open(&SqliteStore, &p).unwrap().doc().catalog.clone()
+    };
+    assert_eq!(read(&mut s), s.doc().catalog);
+    s.execute(merge::revert_command(&s.doc().catalog, a, at(9)).unwrap()).unwrap();
+    assert_eq!(read(&mut s), s.doc().catalog);
+    s.undo().unwrap();
+    assert_eq!(read(&mut s), s.doc().catalog);
+}
+
+/// Miles a la vez: se revisan y se homologan sin comparar todos contra todos.
+#[test]
+fn thousands_at_once() {
+    let mut doc = mxn("Obra").doc().clone();
+    let all: Vec<Resource> = (1..=20_000)
+        .map(|i| Resource { id: ResourceId(i), uid: neodapus_app::ids::new_uid(), ..mat(&format!("M{i}"), "m", 1) })
+        .collect();
+    doc.catalog.resources = ResourceCatalog::from_stored(all, BTreeSet::new()).unwrap();
+    let mut s = Session::from_document(doc, None);
+    let begun = std::time::Instant::now();
+    let mut d = Draft::new((1..=20_000).map(ResourceId), true);
+    d.choose(Some(ResourceId(1)));
+    let r = review(&s, &d).unwrap();
+    assert_eq!(r.rows.len(), 19_999);
+    s.execute(d.command(&r, now()).unwrap()).unwrap();
+    assert_eq!(s.doc().catalog.replaced_by(ResourceId(1)).len(), 19_999);
+    s.undo().unwrap();
+    // Con todos contra todos tardaba más de un minuto sin optimizar.
+    assert!(begun.elapsed().as_secs() < 30, "{:?}", begun.elapsed());
+    println!("{:?}", begun.elapsed());
 }

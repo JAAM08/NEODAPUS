@@ -1021,7 +1021,6 @@ impl Catalog {
                 }
             }
         }
-        self.check_merges()?;
         for m in self.merges.all() {
             for id in m.sources.iter().map(|s| s.resource).chain([m.target]) {
                 if self.resources.get(id).is_none() {
@@ -1029,6 +1028,7 @@ impl Catalog {
                 }
             }
         }
+        self.check_merges()?;
         for a in self.attachments.all() {
             match a.owner {
                 AttachmentOwner::Resource(id) if self.resources.get(id).is_none() => return missing("recursos", id.0),
@@ -1155,9 +1155,9 @@ pub(crate) mod tests {
     #[test]
     fn the_target_of_a_merge_does_not_change_its_kind() {
         let (mut c, a, b) = with_two();
-        let merged =
-            Resource { status: ResourceStatus::Merged, merged_into: Some(a), ..c.resources.get(b).unwrap().clone() };
-        c.replace_resource(merged).unwrap();
+        let get = |c: &Catalog, id| c.resources.get(id).unwrap().clone();
+        let source = crate::MergeItem { expected: get(&c, b), missing_accepted: true, moved_uses: String::new() };
+        c.merge_resources(&crate::MergeRequest { target: get(&c, a), sources: vec![source], at: NOW }).unwrap();
         let before = c.clone();
         let labor = Resource { kind: ResourceKind::Labor, ..c.resources.get(a).unwrap().clone() };
         let e = c.replace_resource(labor).unwrap_err().to_string();

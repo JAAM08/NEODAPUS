@@ -694,6 +694,11 @@ mod tests {
             (I::ThhwLs, &["THHW-LS", "THHW LS", "THHWLS", "THHW - LS"]),
             (I::Thwn2, &["THWN-2", "THWN2"]),
             (I::Xhhw2, &["XHHW-2", "XHHW2"]),
+            // Con el guion largo de Word, autorizadas el 27/12/2026 a las 16:30 y 16:32.
+            (I::ThwLs, &["THW – LS", "THW–LS", "THW –LS", "THW– LS"]),
+            (I::ThhwLs, &["THHW–LS", "THHW – LS"]),
+            (I::Thwn2, &["THWN–2"]),
+            (I::Xhhw2, &["XHHW–2"]),
             (I::Thw, &["THW"]),
             (I::Thhw, &["THHW"]),
             (I::Thhn, &["THHN"]),
@@ -709,11 +714,15 @@ mod tests {
             }
         }
         // Son distintos entre sí, en cualquiera de sus escrituras.
-        for w in ["THW-LS", "THW - LS", "THW -LS", "THW- LS", "THW LS", "THWLS"] {
+        for w in ["THW-LS", "THW - LS", "THW -LS", "THW- LS", "THW LS", "THWLS", "THW – LS", "THW–LS"] {
             for other in ["THW", "THHW", "THHW - LS", "THHW-LS", "THHN"] {
                 assert!(read(w).contradicts(&read(other)), "{w} | {other}");
             }
             assert!(!read(w).contradicts(&read("THW-LS")));
+        }
+        // Lo que no se autorizó con guion corto tampoco vale con el largo, ni la raya «—».
+        for w in ["THHW –LS", "THHW– LS", "THW — LS", "THW—LS", "THW – LSX"] {
+            assert_eq!((names(w), unclear(w).len()), (vec![], 1), "{w}");
         }
     }
 

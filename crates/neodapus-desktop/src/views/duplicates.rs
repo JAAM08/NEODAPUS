@@ -393,7 +393,7 @@ fn list(ui: &mut egui::Ui, pal: &Palette, catalog: &Catalog, st: &mut Duplicates
 }
 
 /// La descripción con lo distinto resaltado.
-pub(crate) fn highlighted(text: &str, marks: &[std::ops::Range<usize>], pal: &Palette) -> LayoutJob {
+fn highlighted(text: &str, marks: &[std::ops::Range<usize>], pal: &Palette) -> LayoutJob {
     let mut job = LayoutJob::default();
     let font = egui::FontId::proportional(13.0);
     let plain = TextFormat { font_id: font.clone(), color: pal.text, ..Default::default() };
@@ -406,6 +406,33 @@ pub(crate) fn highlighted(text: &str, marks: &[std::ops::Range<usize>], pal: &Pa
     }
     job.append(&text[at..], 0.0, plain);
     job
+}
+
+/// La descripción en un renglón de una lista. Si no cabe hasta lo primero que se resalta, se
+/// enseña desde un poco antes de ahí: lo distinto nunca queda escondido por el corte.
+pub(crate) fn description(ui: &mut egui::Ui, text: &str, marks: &[std::ops::Range<usize>], pal: &Palette) {
+    let width = ui.available_width();
+    let wide = |ui: &mut egui::Ui, t: &str| {
+        let font = egui::FontId::proportional(13.0);
+        ui.painter().layout_no_wrap(t.to_owned(), font, pal.text).size().x
+    };
+    let from = marks.first().filter(|_| wide(ui, text) > width).map_or(0, |first| {
+        if wide(ui, &format!("{}…", &text[..first.end])) <= width {
+            return 0;
+        }
+        // Dos palabras antes, para que se entienda de qué se habla.
+        let before = text[..first.start].trim_end();
+        before.rmatch_indices(' ').nth(1).map_or(first.start, |(at, _)| at + 1)
+    });
+    if from == 0 {
+        ui.add(egui::Label::new(highlighted(text, marks, pal)).truncate());
+        return;
+    }
+    let shown = format!("… {}", &text[from..]);
+    let shift = shown.len() - (text.len() - from);
+    let moved: Vec<_> = marks.iter().map(|m| m.start - from + shift..m.end - from + shift).collect();
+    let label = egui::Label::new(highlighted(&shown, &moved, pal)).truncate().show_tooltip_when_elided(false);
+    ui.add(label).on_hover_text(text);
 }
 
 /// Los del grupo elegido, y en qué se distingue el elegido del primero.
@@ -498,10 +525,7 @@ fn members(
                     let mut clicked = false;
                     let mut col = |add: &mut dyn FnMut(&mut egui::Ui)| clicked |= row.col(|ui| add(ui)).1.clicked();
                     col(&mut |ui| drop(ui.add(egui::Label::new(&r.code).truncate())));
-                    col(&mut |ui| {
-                        let label = egui::Label::new(highlighted(&r.description, marks, pal)).truncate();
-                        ui.add(label);
-                    });
+                    col(&mut |ui| description(ui, &r.description, marks, pal));
                     col(&mut |ui| drop(ui.add(egui::Label::new(&r.unit).truncate())));
                     col(&mut |ui| drop(ui.label(r.status.label())));
                     let percent = if i == 0 { "El primero".into() } else { format!("{} %", v.percent) };

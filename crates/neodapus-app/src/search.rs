@@ -18,19 +18,28 @@ pub struct SearchHit {
     pub context: String,
 }
 
-/// Normaliza texto para comparar sin distinguir mayúsculas ni acentos.
+/// Normaliza texto para comparar sin distinguir mayúsculas ni acentos. Al escribir en un
+/// buscador se hace con cada recurso, así que lo común no pasa por las tablas de Unicode.
 pub fn normalize(s: &str) -> String {
-    s.chars()
-        .flat_map(char::to_lowercase)
-        .map(|c| match c {
+    if s.is_ascii() {
+        return s.to_ascii_lowercase();
+    }
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        if c.is_ascii() {
+            out.push(c.to_ascii_lowercase());
+            continue;
+        }
+        out.extend(c.to_lowercase().map(|c| match c {
             'á' | 'à' | 'ä' => 'a',
             'é' | 'è' | 'ë' => 'e',
             'í' | 'ì' | 'ï' => 'i',
             'ó' | 'ò' | 'ö' => 'o',
             'ú' | 'ù' | 'ü' => 'u',
             other => other,
-        })
-        .collect()
+        }));
+    }
+    out
 }
 
 /// `true` si todas las palabras de `query` aparecen en `haystack`.
@@ -94,6 +103,26 @@ mod tests {
     fn accent_and_case_insensitive_multiword() {
         assert!(matches("excavacion MANO", "Excavación a mano en terreno"));
         assert!(!matches("excavación máquina", "Excavación a mano"));
+    }
+
+    #[test]
+    fn the_quick_way_reads_the_same() {
+        // Letra por letra, sin atajos.
+        let slow = |s: &str| -> String {
+            let plain = |c| match c {
+                'á' | 'à' | 'ä' => 'a',
+                'é' | 'è' | 'ë' => 'e',
+                'í' | 'ì' | 'ï' => 'i',
+                'ó' | 'ò' | 'ö' => 'o',
+                'ú' | 'ù' | 'ü' => 'u',
+                other => other,
+            };
+            s.chars().flat_map(char::to_lowercase).map(plain).collect()
+        };
+        let every: String = (0..=0x24F).filter_map(char::from_u32).collect();
+        for t in ["", "CABLE thw-ls 12 AWG", "Tubo ÁÉÍÓÚ Ñandú Ü", "İstanbul ß ΣΑΣ", &every] {
+            assert_eq!(normalize(t), slow(t), "{t}");
+        }
     }
 
     #[test]
