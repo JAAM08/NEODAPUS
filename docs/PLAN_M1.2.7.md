@@ -1,6 +1,6 @@
 # M1.2.7: duplicados y homologación de recursos
 
-> **Estado: siete decisiones aprobadas por Antonio el 26/12/2026; el plan está en su última revisión documental.** No se ha construido nada. La construcción no empieza hasta que Antonio termine esa revisión y lo diga.
+> **Estado: siete decisiones aprobadas y tres dictámenes incorporados, todo de Antonio, del 26/12/2026.** No se ha construido nada. Antes de programar, el plan pasa una nueva revisión independiente y espera la aprobación expresa de Antonio.
 > Revisado sobre el código de M1.2.6 (`a129b06`). Las reglas RN, DP y § están en `DISEÑO_M1.2.md`, y las D en `BITACORA.md`.
 
 Al terminar esta entrega vas a poder encontrar recursos repetidos en tus catálogos, quedarte con uno y sustituir a los demás, viendo antes qué cambia y pudiendo regresarlo después.
@@ -11,46 +11,59 @@ La referencia funcional es el manual original de OPUS, Módulo 1. Las páginas s
 
 - **[D]** Documentado en OPUS, con su página.
 - **[R]** Se deduce del manual, o es un requisito técnico para cumplir lo aprobado.
-- **[P]** Regla propia de NEODAPUS, no de OPUS. Las de este plan ya están aprobadas, en el diseño o en la sección 1, salvo lo que dice «Por confirmar».
+- **[P]** Regla propia de NEODAPUS, no de OPUS. Las de este plan ya están aprobadas, en el diseño o en la sección 1.
 
 En este plan, «el que se queda» es el recurso que se conserva y «los sustituidos» son los que se homologan en él.
 
 ## 1. Decisiones aprobadas
 
-Son de Antonio, del 26/12/2026 a las 20:30, hora de México. Todas son **[P]**: el manual no define ninguno de estos casos. Lo que se agrega para poder aplicarlas y no viene en su resolución dice **[R]**, o está en «Por confirmar», al final de esta sección.
+Son de Antonio, del 26/12/2026 a las 20:30, hora de México. A las 20:39 dio tres dictámenes que precisan la 1, la 5 y la 6; donde difieren, manda el dictamen. Todas son **[P]**: el manual no define ninguno de estos casos. Lo que se agrega para poder aplicarlas dice **[R]**.
 
 | # | Asunto | Lo que se decidió |
 |---|---|---|
-| 1 | Recursos parecidos | Se detectan comparando los números junto con sus unidades y los atributos técnicos. Se resaltan las diferencias de marca, color y otras características. Homologar a mano sigue disponible |
+| 1 | Recursos parecidos | Solo dos atributos descartan una coincidencia: aislamiento del cable y pared del tubo, si los dos recursos lo dicen y es distinto. Toda otra diferencia, también de calibre, amperaje, voltaje, longitud o capacidad, solo se resalta. Homologar a mano sigue disponible |
 | 2 | Falta una parte del precio en el que se queda | Se advierte y se pide aceptarlo recurso por recurso. Un componente que no existe es distinto de un importe escrito en cero |
 | 3 | Dónde quedan los sustituidos | Ocultos en las listas normales. Un filtro permite consultarlos, ver su destino y revisar su historial |
 | 4 | Homologar dentro de una biblioteca | Se permite. Las obras que antes copiaron esos recursos no se modifican solas |
-| 5 | Depurar | Empieza sin nada marcado. Tú marcas, puedes marcar todos, y la confirmación es reforzada. Las reglas de integridad no cambian |
+| 5 | Depurar | Empieza vacía siempre, también después de M1.3, y no recuerda selecciones. Tú marcas, puedes marcar todos, y la confirmación es reforzada. Las reglas de integridad no cambian |
 | 6 | Cadenas | No se permiten. Para cambiar el destino, primero se revierten las homologaciones involucradas y después se hace la nueva |
 | 7 | Entrega | Una sola rama de revisión. `main` no cambia sin autorización expresa |
 
 ### Decisión 1. Recursos parecidos
 
-El diseño junta descripciones que comparten al menos 80 % de sus palabras (§6.7, criterio 4). Ese 80 % se conserva y se agregan tres condiciones:
+El diseño junta descripciones que comparten al menos 80 % de sus palabras (§6.7, criterio 4). Ese 80 % se conserva, sin contar palabras de enlace como «de», «en» o «con». Encima de eso:
 
-1. **La medida completa debe ser la misma:** el número con la unidad o la palabra que lo acompaña, como «20 A», «calibre 10», «1 polo» o «CPC 30R». Nada se convierte.
-2. **Los atributos técnicos no deben contradecirse.** Si las dos descripciones dicen su aislamiento o su tipo de pared y son distintos, no se proponen. Si solo una lo dice, se proponen y se resalta.
-3. **Las palabras de enlace no cuentan** («de», «en», «con»).
+1. **Solo dos atributos descartan una coincidencia:**
+   - **Aislamiento del cable:** si los dos lo especifican y es distinto, no se proponen como parecidos.
+   - **Pared del tubo:** si los dos la especifican y es distinta (delgada o gruesa), no se proponen como parecidos.
+2. **Si uno de los dos no lo especifica, no hay contradicción.** Se pueden proponer y se resalta el dato que falta.
+3. **Todo lo demás solo se resalta,** sin descartar: calibre, amperaje, voltaje, longitud, capacidad, marca, color, modelo y otros datos.
 
-Lo probé con una versión de ensayo:
+**Para qué sirven los números con su unidad.** Ya no descartan. Sirven para decir bien la diferencia: la ventana enseña «calibre 10» frente a «calibre 12», o «10 A y 5 m» frente a «5 A y 10 m», aunque las palabras sean las mismas. Nada se convierte.
+
+**La unidad del recurso es otra cosa.** Para homologar, RN‑51 sigue pidiendo la misma naturaleza y la misma unidad normalizada. Una medida escrita en la descripción no es la unidad del recurso. Por eso un cable calibre 10 y uno calibre 12, los dos por metro, se proponen y se podrían homologar: la diferencia queda resaltada y quien decide es el usuario.
+
+Repetí el ensayo con esta regla, fuera del programa. El porcentaje de la derecha ya no cuenta las palabras de enlace:
 
 | Descripciones | Con la regla del diseño | Con la decisión 1 |
 |---|---|---|
-| Cable de cobre suave con aislamiento THW-LS 75 grados 600 V **calibre 10** AWG, y el mismo en **calibre 12** | 88 %: los propone | No: otra medida |
-| Interruptor termomagnético tipo QO 1 polo **20 A** 120/240 V 10 kA Square D, y el mismo de **30 A** | 87 %: los propone | No: otra medida |
-| Extensión eléctrica de **10 A y 5 m**, y extensión eléctrica de **5 A y 10 m** | 100 %: los propone | No: los números son iguales, pero no sus unidades |
+| Cable de cobre suave con aislamiento THW-LS 75 grados 600 V **calibre 10** AWG, y el mismo en **calibre 12** | 88 %: los propone | 86 %: sí, con el calibre resaltado |
+| Interruptor termomagnético tipo QO 1 polo **20 A** 120/240 V 10 kA Square D, y el mismo de **30 A** | 87 %: los propone | 86 %: sí, con el amperaje resaltado |
+| Extensión eléctrica de **10 A y 5 m**, y extensión eléctrica de **5 A y 10 m** | 100 %: los propone | 100 %: sí, con las dos medidas resaltadas |
 | Cable de cobre suave con aislamiento **THHN** 90 grados 600 V calibre 10 AWG, y el mismo en **THWN** | 87 %: los propone | No: otro aislamiento |
-| Cemento gris CPC 30R saco 50 kg, y Cemento gris CPC-30R **en** saco **de** 50 kg | 78 %: no los propone | Sí |
-| Cable THW-LS calibre 10 AWG color **negro** marca Condumex, y el mismo en **rojo** | 82 %: los propone | Sí, con el color resaltado |
+| Ese cable **THHN**, y el mismo sin decir cuál es su aislamiento | 93 %: los propone | 92 %: sí, con el dato que falta resaltado |
+| Tubo conduit galvanizado **pared delgada** 25 mm con cople, tramo de 3 m, y el mismo en **pared gruesa** | 86 %: los propone | No: otra pared |
+| Ese tubo de **pared delgada**, y el mismo sin decir su pared | 85 %: los propone | 82 %: sí, con el dato que falta resaltado |
+| Cemento gris CPC 30R saco 50 kg, y Cemento gris CPC-30R **en** saco **de** 50 kg | 78 %: no los propone | 100 %: sí |
+| Cable THW-LS calibre 10 AWG color **negro** marca Condumex, y el mismo en **rojo** | 82 %: los propone | 82 %: sí, con el color resaltado |
 
-Lo que resalta la ventana, dato por dato: marca, color, modelo, país, familia, proveedor, subtipo, si es compuesto, y cualquier palabra que solo esté en una de las dos descripciones. El color se toma de la descripción, porque la ficha no tiene ese campo y agregarlo cambiaría el formato.
+El ensayo comprueba qué se propone. Cómo se resalta se prueba al construir la ventana.
 
-La medida y los atributos solo deciden en las descripciones parecidas. Si dos recursos coinciden por clave, por clave de usuario o por venir del mismo recurso de la biblioteca, sí se proponen y la diferencia se resalta [R]. Lo que no se propone, como «Clavo de 2"» y «Clavo de 2 pulgadas», se puede homologar a mano, como en OPUS [D, pág. 117].
+Los aislamientos que se reconocen por su nombre son THW, THW-LS, THHW, THHW-LS, THHN, THWN, THWN-2, XHHW, XHHW-2 y RHW [R]. Uno que no esté en la lista se resalta como cualquier otra palabra.
+
+Lo que resalta la ventana: el aislamiento o la pared que falte, las medidas con su unidad, marca, color, modelo, país, familia, proveedor, subtipo, si es compuesto, y cualquier palabra que solo esté en una de las dos descripciones. El color se toma de la descripción, porque la ficha no tiene ese campo y agregarlo cambiaría el formato.
+
+El aislamiento y la pared solo descartan en las descripciones parecidas. Si dos recursos coinciden por clave, por clave de usuario o por venir del mismo recurso de la biblioteca, sí se proponen y la diferencia se resalta [R]. Lo que no llega al 80 %, como «Clavo de 2"» y «Clavo de 2 pulgadas», se puede homologar a mano, como en OPUS [D, pág. 117].
 
 ### Decisión 2. Cuando al que se queda le falta una parte del precio
 
@@ -76,13 +89,15 @@ Tu obra trae el cable X, ligado a la biblioteca, y ahí X quedó sustituido por 
 
 ### Decisión 5. Depurar
 
-La lista enseña lo que se puede eliminar, sin nada marcado. «Marcar todos» marca solo lo que las reglas dejan eliminar. La confirmación dice cuántos son y avisa que, hasta M1.3, el programa no sabe cuáles usarán las matrices (RN‑47). Lo que tiene usos o información relacionada no se elimina (RN‑44 y RN‑45).
+La selección empieza completamente vacía siempre, antes y después de que existan las matrices en M1.3. No recuerda lo que se marcó en otra ocasión. «Marcar todos» marca solo lo que cumple las condiciones de eliminación. Sin nada marcado, la depuración no se ejecuta.
+
+La confirmación dice cuántos son y avisa que, hasta M1.3, el programa no sabe cuáles usarán las matrices (RN‑47). Lo que se usa en matrices o tiene información relacionada sigue protegido (RN‑44 y RN‑45).
 
 En una biblioteca no se ofrece, porque no tiene hoja y todo saldría como «sin usar» [R].
 
 ### Decisión 6. Sin cadenas de homologación
 
-Un sustituido no puede ser destino, y el que ya sustituye a otros no puede ser sustituido mientras esa homologación siga vigente.
+Un sustituido no puede ser destino: esa restricción es de RN‑51, la regla de homologación, que no cambia. Para que no se formen cadenas, el que ya sustituye a otros tampoco puede ser sustituido mientras esa homologación siga vigente (§8.6). RN‑37 es el precio neto sin IVA y el precio comparable de las cotizaciones; no tiene que ver con esto y tampoco cambia.
 
 Ejemplo: A está homologado en B y quieres que los dos queden en C.
 
@@ -104,12 +119,6 @@ Todo queda en la rama `revision/m1.2.7`, que sale de `main` en `8f0da95`, ya con
 4. Las funciones documentadas conservan su comportamiento funcional.
 5. No hay migraciones ni cambios de formato sin necesidad demostrada.
 6. No se empieza a construir hasta terminar la actualización documental y dejar registradas las siete decisiones.
-
-### Por confirmar en esta revisión
-
-1. **RN‑37.** La resolución 6 pide conservar RN‑37 y evitar cadenas. En el diseño, RN‑37 es el precio neto sin IVA de una cotización. La regla que habla de no homologar en un sustituido es **RN‑51**. Este plan conserva las dos como están.
-2. **Qué cuenta como atributo técnico.** La resolución no da la lista. Se propone empezar con dos grupos: aislamiento (THW, THW-LS, THHW, THHW-LS, THHN, THWN, THWN-2, XHHW, XHHW-2 y RHW) y pared de tubo (delgada y gruesa). Lo que no esté en la lista no impide proponer: se resalta.
-3. **Depurar en M1.3.** La propuesta anterior regresaba a la lista ya marcada cuando hubiera matrices. La resolución 5 no pone ese límite, así que la selección empieza vacía siempre.
 
 ## 2. Reglas que ya estaban aprobadas y no cambian
 
@@ -147,7 +156,7 @@ Siempre dentro de la misma naturaleza [P aprobado, §6.7]. Cada grupo dice cuál
 1. La misma clave, en obras de M1.1 que ya la traían repetida.
 2. La misma descripción y la misma unidad.
 3. La misma clave de usuario y la misma unidad.
-4. Descripciones parecidas y la misma unidad, con las condiciones de la decisión 1.
+4. Descripciones parecidas y la misma unidad, con la regla de la decisión 1.
 5. Copiados del mismo recurso de la misma biblioteca.
 
 El diseño pide que ningún grupo junte unidades distintas, pero los criterios 1 y 5 no la mencionan. Se resuelve así [R]: si la unidad es otra, salen aparte, con el motivo y sin poder homologarse. No se esconden, porque una clave repetida hay que corregirla.
@@ -167,7 +176,7 @@ El diseño pide que ningún grupo junte unidades distintas, pero los criterios 1
 1. Entras por Homologar claves, por Duplicados posibles, o marcando recursos en una lista y con el botón derecho.
 2. Si hay naturalezas o unidades distintas, o alguno ya sustituye a otros, se dice cuáles y no se puede seguir con ellos.
 3. Eliges el que se queda. Viene propuesto el de precio más reciente. No se propone ninguno si hay empate. Un precio de M1.1 al que el programa le puso la fecha del día en que se abrió la obra no cuenta como reciente [R].
-4. La vista previa enseña todos los precios completos, con su moneda y su fecha, y resalta marca, color y las demás diferencias. $0.00 y «sin precio» se ven distintos.
+4. La vista previa enseña todos los precios completos, con su moneda y su fecha, y resalta calibre, medidas, marca, color y las demás diferencias. $0.00 y «sin precio» se ven distintos.
 5. Aceptas, recurso por recurso, donde falte una parte del precio (decisión 2) y das Terminar. Todo es un solo paso: entra completo o no entra nada.
 
 **Para regresar.** Antes de guardar, Ctrl+Z lo deja como si nunca hubiera pasado. Después de guardar, Ctrl+Z o «Revertir homologación» regresan a cada sustituido a como estaba, activo o inactivo, y el registro queda con la fecha en que se revirtió. Se revierte la homologación completa, no un recurso suelto. Los cambios que hayas hecho en el que se queda se conservan.
@@ -227,8 +236,9 @@ Se escriben antes que el programa. Un segundo cálculo, hecho aparte y leyendo e
 |---|---|
 | Unidades «m» y «M», «m2» y «m²», «PZA» y «pza», metro y rollo; con varios a la vez | Solo las que son la misma se homologan. Las otras se bloquean con su motivo |
 | Todas las combinaciones de pesos, dólares, $0.00 y sin precio, en el que se queda y en los sustituidos | Ningún importe cambia. Se pide aceptar solo cuando falta una parte, y por separado en cada recurso |
-| Mismos números con otra unidad: 10 A y 5 m contra 5 A y 10 m; 20 A contra 20 mm; 1/2" contra 13 mm | No se proponen. A mano sí se pueden homologar si la unidad del recurso es la misma |
-| THHN contra THWN, pared delgada contra gruesa, y uno que no lo dice | Los dos primeros no se proponen. El tercero sí, con la diferencia resaltada |
+| Otro calibre, amperaje, voltaje, longitud o capacidad; 10 A y 5 m contra 5 A y 10 m; 20 A contra 20 mm | Si llegan al 80 %, se proponen con cada medida resaltada. Ninguna diferencia de estas descarta |
+| La misma medida, pero otra unidad del recurso: el mismo cable por metro y por rollo | No se juntan como parecidos ni se pueden homologar (RN‑51) |
+| THHN contra THWN; pared delgada contra gruesa; uno que no dice su aislamiento o su pared; los dos sin decirlo | Los dos primeros no se proponen como parecidos. El tercero sí, con el dato que falta resaltado. En el cuarto no hay nada que comparar |
 | Negro contra rojo, Condumex contra Viakon, con el dato en la descripción o en la ficha | Se proponen y se resalta cuál es la diferencia |
 | Lista normal, filtro «Homologados», búsqueda, orden, copiar a Excel y agrupar | Un sustituido solo sale con su filtro, con su destino y todo su historial |
 | Dos precios que solo se distinguen en decimales que no se ven | Se enseñan completos |
@@ -245,7 +255,7 @@ Se escriben antes que el programa. Un segundo cálculo, hecho aparte y leyendo e
 | Eliminar al que se queda o a un sustituido, antes y después de revertir; también con otro programa | Se desactiva o se rechaza. Nunca se borra su historia |
 | Sustituido con cotizaciones vigentes, adjuntos o liga a la biblioteca | Conserva todo, y no se puede aplicar su cotización mientras esté sustituido |
 | Biblioteca donde X se homologó en Y; comparar, enviar y copiar desde la obra | El precio de X no pasa. Se dice que lo sustituye Y |
-| Depurar con inactivos, cotizados, con historial, con usos inventados y dentro de una biblioteca; «Marcar todos» y aceptar sin marcar nada | Empieza vacía. Marcar todos toma solo lo que no tiene nada relacionado. Sin nada marcado no se puede aceptar. En la biblioteca no se ofrece |
+| Depurar con inactivos, cotizados, con historial, con usos inventados y dentro de una biblioteca; «Marcar todos»; marcar, cancelar y volver a abrir; aceptar sin marcar nada | Empieza vacía cada vez que se abre, también con usos inventados. Marcar todos toma solo lo que no tiene nada relacionado. Sin nada marcado no se ejecuta. En la biblioteca no se ofrece |
 | Cancelar en cualquier paso | No cambia nada y Ctrl+Z no gana ni pierde pasos |
 
 ## 9. Orden de trabajo
@@ -254,10 +264,10 @@ No se pasa a un paso si el anterior tiene fallas graves abiertas. Al terminar ca
 
 | Paso | Qué se construye | Se da por bueno cuando |
 |---|---|---|
-| Antes de empezar | Con el visto bueno a este plan: las siete decisiones en `BITACORA.md`, y las líneas de la sección 12 en `DISEÑO_M1.2.md` y `ROADMAP_M1.md` | Los documentos dicen lo mismo |
+| Antes de empezar | Después de la nueva revisión independiente del plan y de la aprobación expresa de Antonio: las siete decisiones y los tres dictámenes en `BITACORA.md`, y las líneas de la sección 12 en `DISEÑO_M1.2.md` y `ROADMAP_M1.md` | Los documentos dicen lo mismo |
 | 1. Casos, reglas y segundo cálculo | Homologar y revertir, sin pantallas, con sus candados, sin cadenas y con usos inventados | Los dos cálculos coinciden y se detectan los errores puestos a propósito |
 | 2. Claves, listas y biblioteca | Los huecos de la sección 5 | Pasan los casos de claves repetidas, pegado, copia y comparación |
-| 3. Duplicados posibles | Los cinco criterios, las medidas con su unidad, los atributos técnicos y la ventana con las diferencias resaltadas | Encuentra los 40 sembrados y ninguno de otra naturaleza, unidad o medida |
+| 3. Duplicados posibles | Los cinco criterios, el aislamiento y la pared que descartan, y la ventana con las diferencias resaltadas | Encuentra los 40 sembrados y ninguno de otra naturaleza o unidad |
 | 4. Homologar claves | La ventana en dos pasos de OPUS, la vista previa, revertir y reemplazar al eliminar | Pasan todos los casos de precio, unidad y deshacer |
 | **5. Primera revisión independiente** | Otra sesión intenta romper los pasos 1 a 4. Se corrige junto | Sin fallas graves |
 | 6. Matrices donde se usa y Depurar | El panel con sus columnas y navegación, y la depuración | Cumplen con usos inventados y sin ellos |
@@ -278,11 +288,11 @@ Se tocan sobre todo `domain/catalog.rs`, `domain/resource.rs`, `app/command.rs`,
 | Después de revertir, eliminar a cualquiera de los dos lo desactiva, en la ventana y con otro programa | Diseño, §10 |
 | Depurar no elimina nada con usos ni con información relacionada | Diseño, §10 |
 | Un inactivo no puede ser el que se queda | Diseño, §10 |
-| Los seis casos de la tabla de la decisión 1 dan lo que ahí dice, y toda diferencia de marca, color o característica se ve resaltada | Decisión 1 |
+| Los nueve casos de la tabla de la decisión 1 dan lo que ahí dice. Solo aislamiento y pared descartan, y toda otra diferencia se ve resaltada | Decisión 1 |
 | Ningún recurso al que le falte una parte del precio se sustituye sin su propia aceptación | Decisión 2 |
 | Un sustituido solo se ve con su filtro, con su destino y su historial completo | Decisión 3 |
 | Homologar en la biblioteca no cambia ningún dato de una obra ya copiada | Decisión 4 |
-| Depurar empieza vacía y nunca elimina algo que no se marcó | Decisión 5 |
+| Depurar empieza vacía cada vez, no se ejecuta sin selección y nunca elimina algo que no se marcó | Decisión 5 |
 | Ningún camino deja una cadena: ventana, comando, deshacer, rehacer ni archivo | Decisión 6 |
 | Ningún precio, moneda, fecha ni unidad cambia al homologar, revertir o cancelar, comprobado con el segundo cálculo | Agregado, [R] |
 | Con 50 000 recursos, buscar duplicados no congela la ventana y se puede cancelar. En una prueba aparte, la búsqueda de parecidos tomó 2.5 s con datos inventados | Agregado, [R] |
@@ -308,7 +318,8 @@ Con el .exe de la rama y una copia de una obra tuya:
 |---|---|
 | Unir dos recursos que no son el mismo | Nada se une solo, la vista previa enseña las diferencias y se puede revertir después de guardar |
 | Quedarse con el precio viejo o en $0.00 | Se avisa. El efecto en el presupuesto llega con M1.3, cuando los conceptos usen recursos |
-| Un repetido verdadero que no se propone, porque su medida está escrita de otra forma | Se encuentra con el filtro de Homologar claves y se une a mano |
+| Unir dos medidas distintas, como calibre 10 y 12, porque se proponen juntas | Nada viene marcado. La medida distinta se ve resaltada en la lista y en la vista previa, y se puede revertir |
+| Un repetido verdadero que no se propone, porque su descripción está escrita de otra forma | Se encuentra con el filtro de Homologar claves y se une a mano |
 | Cambiar de destino pide más pasos | Es el costo de no tener cadenas. El mensaje dice qué revertir |
 | No poder reutilizar la clave de un sustituido | Es a propósito, para poder revertir. El mensaje dice quién la tiene |
 | Que M1.3 necesite algo más para mover usos | La sección 7 se prueba desde ahora. El lugar para guardarlos ya existe en el archivo |
@@ -320,12 +331,12 @@ Se hace antes de construir, junto con el registro de las decisiones en la bitác
 
 | Línea | Qué cambia | Por qué |
 |---|---|---|
-| §6.7, criterio 4 | La medida con su unidad, los atributos técnicos y las palabras de enlace | Decisión 1 |
+| §6.7, criterio 4 | Aislamiento y pared distintos descartan; las demás diferencias se resaltan; las palabras de enlace no cuentan | Decisión 1 |
 | §6.7, criterios 1 y 5 | Con otra unidad salen aparte y sin poder homologarse. El criterio de aceptación de §10 ya pedía no juntarlas | [R], sección 3 |
-| RN‑47 | La lista empieza sin nada marcado y no se ofrece en la biblioteca. Se agrega la entrada desde Validación [D, pág. 40] | Decisión 5 |
+| RN‑47 | La selección empieza vacía siempre, no se recuerda y no se ofrece en la biblioteca. Se agrega la entrada desde Validación [D, pág. 40] | Decisión 5 |
 | §6.8 | Faltan dos columnas que el manual sí trae: C (compuesto) y Tipo | [D] pág. 120 |
 
-**No cambian** RN‑37, RN‑44, RN‑45, RN‑51 a RN‑55 ni §8.6. La decisión 6 cumple RN‑51 y §8.6 tal como están.
+**No cambian** RN‑37, RN‑44, RN‑45, RN‑51 a RN‑55 ni §8.6. La decisión 6 aplica RN‑51 y §8.6 tal como están.
 
 ## 13. Qué dice el manual de OPUS
 
