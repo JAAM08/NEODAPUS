@@ -1,6 +1,6 @@
 # M1.2.7: duplicados y homologación de recursos
 
-> **Estado: aprobado para construirse.** Antonio lo autorizó el 27/12/2026 a las 12:32, hora de México, solo en la rama `revision/m1.2.7`. No autorizó modificar ni integrar `main`. Reúne siete decisiones y tres dictámenes del 26/12/2026, y once detalles con cinco precisiones, seis decisiones (A a F), seis dictámenes y tres decisiones finales del 27/12/2026. Los límites de tiempo los fijó el mismo día, después de la primera medición. Están construidos los pasos 1 a 4. Lo que este plan cambia de una línea del diseño ya está en él (revisión 2.24, sección 12).
+> **Estado: aprobado para construirse.** Antonio lo autorizó el 27/12/2026 a las 12:32, hora de México, solo en la rama `revision/m1.2.7`. No autorizó modificar ni integrar `main`. Reúne siete decisiones y tres dictámenes del 26/12/2026, y once detalles con cinco precisiones, seis decisiones (A a F), seis dictámenes y tres decisiones finales del 27/12/2026. Los límites de tiempo los fijó el mismo día, después de la primera medición. Están construidos los pasos 1 a 6 y corregido lo que encontró la primera revisión independiente. Lo que este plan cambia de una línea del diseño ya está en él (revisión 2.24, sección 12).
 > Revisado sobre el código de M1.2.6 (`a129b06`). Las reglas RN, DP y § están en `DISEÑO_M1.2.md`, y las D en `BITACORA.md`.
 
 Al terminar esta entrega vas a poder encontrar recursos repetidos en tus catálogos, quedarte con uno y sustituir a los demás, viendo antes qué cambia y pudiendo regresarlo después.
@@ -169,13 +169,15 @@ Todas son [P]. Dicen cómo se cumplen los detalles de arriba; no agregan funcion
 
 | Aislamiento | Escrituras que se reconocen |
 |---|---|
-| THW-LS | THW-LS, THW LS, THWLS, THW - LS, THW -LS y THW- LS |
-| THHW-LS | THHW-LS, THHW LS, THHWLS y THHW - LS |
-| THWN-2 | THWN-2 y THWN2. Con espacio es ambigua |
-| XHHW-2 | XHHW-2 y XHHW2. Con espacio es ambigua |
+| THW-LS | THW-LS, THW LS, THWLS, THW - LS, THW -LS y THW- LS. Con guion largo: THW – LS, THW–LS, THW –LS y THW– LS |
+| THHW-LS | THHW-LS, THHW LS, THHWLS y THHW - LS. Con guion largo: THHW–LS y THHW – LS |
+| THWN-2 | THWN-2, THWN2 y, con guion largo, THWN–2. Con espacio es ambigua |
+| XHHW-2 | XHHW-2, XHHW2 y, con guion largo, XHHW–2. Con espacio es ambigua |
 | THW, THHW, THHN, THWN, XHHW y RHW | Solo así, sin otra variante |
 
 Las cuatro escrituras con espacios junto al guion se autorizaron una por una (dictamen 6 y decisión final 3). No se quitan guiones ni espacios en general, y THHW-LS nunca se confunde con THW-LS. Una escritura parecida que no está en la tabla, como «THHW -LS», se trata igual que RHW-2: dato no reconocido, que se resalta y no descarta.
+
+El guion largo es el que Word pone a veces en lugar del corto. Antonio autorizó esas ocho escrituras el 27/12/2026 (D‑166). La raya «—» no está autorizada: «THW — LS» se resalta y no descarta. Otros guiones que se ven igual que el corto, como el que Word no deja partir en dos renglones, se leen como el corto.
 
 - **Un 2 separado es ambiguo (dictamen 2 y decisión final 2).** «THWN 2 AWG» puede ser THWN-2 o THWN calibre 2, y «XHHW 2» tiene la misma duda. Se resaltan, no se reconocen como THWN-2 ni XHHW-2 y no se usan para descartar: si una de las dos descripciones trae uno, el aislamiento no descarta.
 - **2/0 es un calibre completo (decisión final 2).** «XHHW 2/0» es XHHW en calibre 2/0 y «THWN 2/0» es THWN en calibre 2/0; no son ambiguos. «THWN-2/0» y «XHHW-2/0», con guion, no están en la tabla: el 2/0 se resalta como calibre, y el aislamiento queda como dato no reconocido, que no descarta.
@@ -314,6 +316,14 @@ El programa nunca homologa solo ningún par, ambiguo o no. Homologar a mano sigu
 
 **Autorización.** Antonio autorizó construir M1.2.7 en `revision/m1.2.7`, después de actualizar este plan. No incluye modificar ni integrar `main`. Al terminar se entregan los commits, el diff, las pruebas y la CI para una nueva revisión independiente.
 
+### Escrituras con guion largo
+
+Son de Antonio, del 27/12/2026 a las 16:30 y 16:32, hora de México, después de la primera revisión independiente. [P].
+
+| Asunto | Lo que se decidió | Dónde queda |
+|---|---|---|
+| Las escrituras ya autorizadas, con el guion largo de Word | Valen igual que con el corto: THW – LS, THW–LS, THW –LS y THW– LS son THW-LS; THHW–LS y THHW – LS son THHW-LS; THWN–2 es THWN-2 y XHHW–2 es XHHW-2 | Precisión 1, sección 8 |
+
 **Ya no queda nada por decidir.** Los límites de tiempo, que faltaban, los fijó Antonio después de la primera medición (decisión D y D‑164).
 
 ## 2. Reglas que ya estaban aprobadas y no cambian
@@ -437,9 +447,9 @@ Se escriben antes que el programa. Un segundo cálculo independiente (precisión
 | La misma medida, pero otra unidad del recurso: el mismo cable por metro y por rollo | No se juntan como parecidos ni se pueden homologar (RN‑51) |
 | THHN contra THWN; pared delgada contra gruesa; uno que no dice su aislamiento o su pared; los dos sin decirlo | Los dos primeros no se proponen como parecidos. El tercero sí, con el dato que falta resaltado. En el cuarto no hay nada que comparar |
 | THW contra THW-LS; THHW contra THHW-LS; THWN contra THWN-2; RHW contra RHW-2; una palabra que solo contiene esas letras; mayúsculas y minúsculas | Los tres primeros son distintos y no se proponen. RHW-2 no está en la lista: se resalta y no descarta. Un pedazo de palabra no cuenta |
-| Cada escritura autorizada contra las otras del mismo aislamiento: THW-LS, THW LS, THWLS, THW - LS, THW -LS y THW- LS; THHW-LS, THHW LS, THHWLS y THHW - LS; THWN-2 y THWN2; XHHW-2 y XHHW2 | Son el mismo aislamiento. No descartan |
+| Cada escritura autorizada contra las otras del mismo aislamiento: THW-LS, THW LS, THWLS, THW - LS, THW -LS y THW- LS; THHW-LS, THHW LS, THHWLS y THHW - LS; THWN-2 y THWN2; XHHW-2 y XHHW2; y las ocho autorizadas con guion largo | Son el mismo aislamiento. No descartan |
 | THW - LS, THW -LS y THW- LS contra THW; THHW - LS contra THHW y contra THW - LS | Siempre son aislamientos distintos |
-| «THW - LSX»; «THHW -LS»; «THHW- LS» | No se reconocen como THW-LS ni como THHW-LS. Las dos últimas tampoco como THHW: se resaltan y no descartan |
+| «THW - LSX»; «THHW -LS»; «THHW- LS»; las mismas con guion largo; «THW — LS», con raya | No se reconocen como THW-LS ni como THHW-LS. Tampoco como THW ni THHW: se resaltan y no descartan |
 | THW LS contra THW; THWLSX, XTHWLS y otras palabras que contienen el nombre | THW LS es THW-LS, distinto de THW. Las palabras que solo lo contienen no se reconocen |
 | THWN 2 AWG y XHHW 2, contra THWN, THWN-2, XHHW y XHHW-2 | Ambiguos: se resaltan, no se reconocen con la terminación -2 y no descartan |
 | THWN 2/0 y XHHW 2/0, contra THWN, THWN-2, XHHW y XHHW-2 | Son THWN y XHHW en calibre 2/0. Descartan contra la variante -2 y no contra la suya |

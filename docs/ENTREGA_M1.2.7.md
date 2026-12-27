@@ -1,7 +1,7 @@
 # Entrega M1.2.7 · Duplicados y homologación
 
 > **Estado: en revisión, en `revision/m1.2.7`.** No está en `main` ni se considera cerrada: eso lo decide Antonio.
-> Plan: `PLAN_M1.2.7.md`. Diseño: `DISEÑO_M1.2.md`, revisión 2.24, §6.7 y §6.8. Decisiones: D-160 a D-165.
+> Plan: `PLAN_M1.2.7.md`. Diseño: `DISEÑO_M1.2.md`, revisión 2.24, §6.7 y §6.8. Decisiones: D-160 a D-167.
 >
 > Las páginas son las impresas del manual de OPUS, Módulo 1. [D] lo dice el manual, [R] es un requisito técnico y [P] es
 > regla propia de NEODAPUS.
@@ -10,7 +10,8 @@
 
 - **Homologar claves:** marcas los recursos que son el mismo, eliges cuál se conserva y termina. Los demás dejan de salir
   en las listas y conservan su precio, su historial y sus cotizaciones.
-- **Vista previa:** enseña los precios completos en sus dos monedas, el costo final, la fecha y qué se quedaría con cada uno.
+- **Vista previa:** cada renglón avisa lo suyo: un costo que quedaría en cero, una medida distinta o una fecha sin
+  comprobar. El elegido se compara completo, con sus dos monedas, su costo final y su fecha.
 - **Revertir homologación:** se puede aunque hayas guardado y cerrado. Antes enseña quiénes regresan.
 - **Duplicados posibles:** junta los que parecen repetidos, dice por qué y resalta en qué son distintos. No une nada solo.
 - **Reemplazar al eliminar:** si uno está en uso, se cambia por otro. Hasta M1.3 nada está en uso.
@@ -18,7 +19,7 @@
   usos registrados y lista lo que sí hay.
 - **Depurar catálogo:** quita lo que no se usa y no tiene nada relacionado. Siempre abre sin nada marcado.
 
-![Elegir el que se conserva](capturas/prueba-de-uso/u280_homologar_falta_una_parte_del_precio.png)
+![Cada renglón avisa lo suyo](capturas/prueba-de-uso/u293_avisos_en_cada_renglon.png)
 ![Duplicados posibles](capturas/prueba-de-uso/u273_duplicados_posibles.png)
 ![Depurar](capturas/prueba-de-uso/u289_depurar_empieza_vacio.png)
 
@@ -44,18 +45,19 @@ Son los de `PLAN_M1.2.7.md`, §10. Las `u` son pasos de la prueba de uso, con ra
 | Un inactivo no puede ser el que se queda | `an_inactive_one_is_replaced_but_does_not_stay_and_returns_inactive` | Pasa |
 | Los nueve casos de la decisión 1 dan lo aprobado; solo aislamiento y pared descartan | `the_nine_approved_cases`; `another_insulation_only_discards_what_looks_alike`; `what_is_different_is_pointed_out` | Pasa |
 | El parecido va de 70 a 100 %, abre siempre en 80 % y no se guarda | `the_percent_is_exact`; `the_percent_changes_what_is_found`; u274 | Pasa |
-| Al que le falta una parte del precio se le pide su propia aceptación | `what_is_lost_is_accepted_one_by_one`; `a_missing_part_is_accepted_one_by_one_and_no_price_changes`; u280 | Pasa |
+| Al que le falta una parte del precio se le pide su propia aceptación; el que no se acepta queda fuera y los demás sí | `what_is_lost_is_accepted_one_by_one`; `a_missing_part_is_accepted_one_by_one_and_no_price_changes`; u280 y u295 | Pasa |
+| Cada renglón resalta la medida, el color o la marca distinta, y avisa del costo en cero y de la fecha sin comprobar | `each_row_says_what_to_look_at`; `the_proposal_tells_of_a_later_price_left_out`; u293 y u294 | Pasa |
 | Un sustituido solo se ve con su filtro, con su destino y su historial | `a_replaced_one_is_seen_only_with_its_filter`; u270 y u271 | Pasa |
 | Homologar en la biblioteca no cambia una obra ya copiada | `a_library_merges_too` | Pasa |
-| Ningún camino deja una cadena, tampoco un archivo cambiado con otro programa | `there_are_no_chains_by_any_path`; `a_file_with_a_chain_or_mixed_units_is_not_opened` | Pasa |
-| Ningún precio, moneda, fecha, unidad ni costo final cambia, según el segundo cálculo | `any_order_leaves_what_a_separate_calculation_says`; `planted_errors_are_found` | Pasa |
+| Ningún camino deja una cadena, tampoco un archivo cambiado con otro programa | `there_are_no_chains_by_any_path`; `a_file_with_a_chain_or_mixed_units_is_not_opened`; `returning_a_merge_by_hand_never_makes_a_chain`; `undoing_a_revert_never_mixes_units` | Pasa |
+| Ningún precio, moneda, fecha, unidad ni costo final cambia, según el segundo cálculo | `any_order_leaves_what_a_separate_calculation_says`; `planted_errors_are_found`; `planted_errors_are_found_when_reverting_and_cancelling` | Pasa |
 | Se reconoce el aislamiento completo en sus escrituras autorizadas, y con varios solo descarta si no comparten ninguno | `each_authorized_writing_is_its_insulation`; `what_is_not_in_the_list_is_only_pointed_out`; `several_insulations` | Pasa |
 | THWN 2 y XHHW 2 se resaltan y nunca descartan; 2/0 es un calibre completo | `a_separate_two_is_ambiguous_and_two_aught_is_a_gauge` | Pasa |
-| Una fecha que no se puede comprobar no cuenta como reciente, tampoco si llegó de otro archivo | `an_imported_date_never_counts_as_recent`; `dates_from_an_old_project_say_only_what_can_be_known`; `the_day_of_the_update_is_compared_with_a_margin` | Pasa |
+| Una fecha que no se puede comprobar no cuenta como reciente, tampoco si llegó de otro archivo | `an_imported_date_never_counts_as_recent`; `an_edited_note_still_says_where_the_price_came_from`; `dates_from_an_old_project_say_only_what_can_be_known`; `the_day_of_the_update_is_compared_with_a_margin` | Pasa |
 | Un precio sin procedencia enseña su fecha y no se presenta como comprobado | `a_price_without_a_trace_shows_its_date_and_claims_nothing` | Pasa |
 | La clave de un sustituido lleva a uno solo o se declara ambigua, y al revertir deja de llevar | `a_code_leads_to_one_or_to_none` | Pasa |
 | Pegar la clave de un sustituido se rechaza y dice cuál es el vigente, salvo que también sea la suya | `the_code_of_a_replaced_one_is_refused_and_says_who_stays`; `a_repeated_code_enters_the_one_that_stays`; u272 | Pasa |
-| Cancelar la búsqueda no deja grupos parciales ni cambios, con 50 000 recursos | `cancelled_leaves_nothing`; `--medir-duplicados` | Pasa |
+| Cancelar la búsqueda no deja grupos parciales ni cambios, con 50 000 recursos | `cancelled_leaves_nothing`; `--medir-duplicados`; u296 | Pasa |
 | La búsqueda cumple en la CI de Linux y Windows los límites de Antonio: 10, 0.3 y 0.5 segundos | `--medir-duplicados`; `MEDICION_M1.2.7.md` | Pasa |
 | El presupuesto real de aceptación sigue cuadrando al centavo y no se quitó ninguna prueba anterior | `presupuesto_real_cuadra_al_centavo` | Pasa |
 
@@ -84,15 +86,28 @@ Todos son [P].
 
 ## 5. Verificación
 
-RESULTADOS
+| Grupo | Resultado en el equipo de desarrollo, Linux |
+|---|---|
+| Formato y Clippy con `-D warnings` | Sin avisos |
+| Suite automática | **848 pasan, 0 fallan** y las que solo corren si se piden |
+| Prueba de uso (`--prueba-de-uso`) | **594 de 594**; el recorrido de la interfaz, 87 de 87 |
+| Mini Súper | Cuadra al centavo |
+| Errores puestos a propósito | Más de 130 en la construcción. Los que pasaban sin notarse ya tienen prueba. Quedan dos que no cambian nada de lo que se ve: volver a enseñar el recurso conservado, que la lista ya deja elegido, y qué recursos lleva la ventana de reemplazar, que cuida otra prueba |
+
+No se quitó ninguna prueba anterior. Dos se cambiaron, porque dejaban distintos el registro y los recursos, que
+ahora es un archivo que no se abre (D‑167). Las corridas de GitHub en Linux y Windows se anotan en el cierre.
 
 ### Tiempos con 50 000 recursos
 
-MEDICION
+Los límites son de Antonio (D‑164): 10 segundos la búsqueda, 0.3 la pausa y 0.5 cancelar con Esc. La CI los exige en Linux
+y Windows, y falla también si de algún caso no se pudo medir ninguna cancelación. Los tiempos están en
+`MEDICION_M1.2.7.md`.
 
 ### Revisión aparte
 
-REVISION
+Otra sesión, que no construyó, revisó los pasos 1 a 4 sobre `54d2126` con sus propias pruebas: 1 200 obras al azar, 3 949
+homologaciones y 1 325 reversiones, sin que cambiara un precio, una moneda, una fecha o una unidad. No encontró fallas
+graves. Las tres medias, las cinco bajas y los tres huecos de prueba están corregidos (D‑167). Falta la revisión final.
 
 ## 6. Riesgos y lo que queda pendiente
 
@@ -107,6 +122,7 @@ REVISION
   el parecido puede quedar abajo de 80 %. Se encuentran con el filtro de Homologar claves o bajando el parecido.
 - **«m2» y «m²» son unidades distintas,** como en M1.2.6, así que esos dos no se homologan.
 - **«THWN-2/0», con guion,** se resalta y no se reconoce: no se sabe si el 2 es del aislamiento o del calibre.
+- **Miles a la vez:** con 20 000 seleccionados, cada casilla que marques en Homologar tarda cerca de un segundo.
 - **La clave de un sustituido no se puede reutilizar.** Es a propósito, para poder revertir.
 - **Los usos son inventados hasta M1.3.** Con las matrices se conectan los de verdad.
 

@@ -1168,10 +1168,18 @@ OPUS. Primero se marcan los recursos que son el mismo, de cualquier catálogo, c
 ![Marcar los que son el mismo](capturas/prueba-de-uso/u279_homologar_marcando_en_la_lista.png)
 
 Si ya había dos o más seleccionados en la lista, se abre en el segundo paso. Ahí se elige cuál se conserva. Se propone
-el del precio más reciente que se pueda comprobar; si hay empate o ninguno se puede comprobar, no se propone y se dice
-por qué. Con uno elegido se comparan los dos: precio completo, costo final y fecha. Los de otra naturaleza u otra unidad
-quedan fuera, con su motivo. Si se perdería una parte del precio, se acepta en ese recurso con su casilla; sin eso,
-«Terminar» está apagado.
+el del precio más reciente que se pueda comprobar. Si hay empate o ninguno se puede comprobar, no se propone y se dice
+por qué; si hay otro posterior que no se tomó en cuenta, también se dice.
+
+Cada renglón avisa lo suyo sin tener que elegirlo: un costo que quedaría en cero, la medida, el color o la marca
+distinta, las cotizaciones que dejan de contar y la fecha sin comprobar. El resumen junto a «Terminar» los cuenta. Si la
+descripción no cabe, se enseña desde lo distinto.
+
+![Avisos en cada renglón](capturas/prueba-de-uso/u293_avisos_en_cada_renglon.png)
+
+Con uno elegido se comparan los dos: precio completo, costo final y fecha. Los de otra naturaleza u otra unidad quedan
+fuera, con su motivo. Si se perdería una parte del precio, se acepta en ese recurso con su casilla. El que no se acepta
+queda fuera y los demás sí se homologan.
 
 ![Falta una parte del precio](capturas/prueba-de-uso/u280_homologar_falta_una_parte_del_precio.png)
 
@@ -1215,7 +1223,7 @@ desactivar, con su motivo. Las dos empiezan sin nada marcado.
 
 ![Depurar](capturas/prueba-de-uso/u289_depurar_empieza_vacio.png)
 
-Antes de quitar algo pide confirmar que ya se revisaron. Todo junto se deshace con un Ctrl+Z.
+Antes de quitar algo dice cuáles son y pide confirmar que ya se revisaron. Todo junto se deshace con un Ctrl+Z.
 
 ![Confirmar](capturas/prueba-de-uso/u290_depurar_confirmar.png)
 
