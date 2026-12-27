@@ -35,6 +35,33 @@ pub fn natural_cmp(a: &str, b: &str) -> Ordering {
     natural_reading(a, b).then_with(|| a.cmp(b))
 }
 
+/// Un texto que ordena igual que [`natural_reading`], para ordenar muchos sin leerlos en
+/// cada comparación.
+pub fn natural_key(text: &str) -> String {
+    let folded = fold(text.trim());
+    let mut chars = folded.chars().peekable();
+    let mut out = String::with_capacity(folded.len() + 4);
+    while let Some(c) = chars.next() {
+        match c {
+            // Un número va después de su largo; frente a una letra cuenta como cifra.
+            '0'..='9' => {
+                let mut run = String::from(c);
+                while let Some(d) = chars.next_if(char::is_ascii_digit) {
+                    run.push(d);
+                }
+                let run = run.trim_start_matches('0');
+                out.push('0');
+                out.push(char::from_u32(run.len() as u32 + 1).unwrap_or(char::MAX));
+                out.push_str(run);
+            }
+            'n' => out.push_str("n\u{0}"),
+            'ñ' => out.push_str("n\u{1}"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
 /// El mismo orden, pero dos escrituras de lo mismo empatan: «Tubo 1», «tubo 1» y
 /// «Tubo 01». Sirve para que decida el siguiente criterio.
 pub fn natural_reading(a: &str, b: &str) -> Ordering {
@@ -171,5 +198,21 @@ mod tests {
         assert_eq!((s.as_str(), n), ("Cable THHW-LS cal. 10, cable THHW-LS", 2));
         assert_eq!(replace_all("aaa", "aa", "b", o), ("ba".to_string(), 1), "sin traslapes");
         assert_eq!(replace_all("abc", "", "x", o).1, 0);
+    }
+
+    #[test]
+    fn the_key_orders_like_reading() {
+        let bits = ["", "a", "n", "ñ", "Ñ", "z", "0", "1", "2", "10", "02", "-", " ", "/", "~", "MAT", "É"];
+        let mut all = Vec::new();
+        for a in bits {
+            for b in bits {
+                all.extend(["", "7", "x"].map(|c| format!("{a}{b}{c}")));
+            }
+        }
+        for a in &all {
+            for b in &all {
+                assert_eq!(natural_key(a).cmp(&natural_key(b)), natural_reading(a, b), "«{a}» «{b}»");
+            }
+        }
     }
 }

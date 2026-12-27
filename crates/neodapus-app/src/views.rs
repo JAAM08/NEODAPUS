@@ -122,6 +122,8 @@ pub enum ViewId {
     AllResources,
     Catalog(ResourceKind),
     Families,
+    /// Recursos que parecen el mismo (M1.2.7).
+    Duplicates,
     /// Fórmulas generales de costo por naturaleza y moneda.
     CostFormulas,
     Suppliers,
@@ -228,6 +230,7 @@ impl ViewId {
         v.extend(ResourceKind::ALL.iter().map(|k| ViewId::Catalog(*k)));
         v.extend([
             ViewId::Families,
+            ViewId::Duplicates,
             ViewId::CostFormulas,
             ViewId::Suppliers,
             ViewId::Quotes,
@@ -405,6 +408,13 @@ impl ViewId {
                 Some(G::Resources),
                 Stage::M1_2,
                 "Clasificación de los recursos en dos niveles: agregar, renombrar, fusionar y eliminar familias, y arrastrar recursos a otra.",
+            ),
+            ViewId::Duplicates => i(
+                "Duplicados posibles",
+                T::Resources,
+                Some(G::Resources),
+                Stage::M1_2,
+                "Recursos de la misma naturaleza que parecen el mismo, por qué se juntan y en qué se distinguen. No cambia nada.",
             ),
             ViewId::CostFormulas => i(
                 "Fórmulas de costo",
@@ -586,6 +596,7 @@ impl ViewId {
                 | ViewId::Catalog(_)
                 | ViewId::AllResources
                 | ViewId::Families
+                | ViewId::Duplicates
                 | ViewId::BudgetVersions
                 | ViewId::ConceptBreakdown(_)
                 | ViewId::ProjectLibrary
@@ -617,6 +628,7 @@ impl ViewId {
                 ViewId::Catalog(_)
                     | ViewId::AllResources
                     | ViewId::Families
+                    | ViewId::Duplicates
                     | ViewId::CostFormulas
                     | ViewId::Suppliers
                     | ViewId::Quotes
@@ -673,6 +685,7 @@ mod tests {
                 ViewId::Catalog(_)
                     | ViewId::AllResources
                     | ViewId::Families
+                    | ViewId::Duplicates
                     | ViewId::CostFormulas
                     | ViewId::Suppliers
                     | ViewId::Quotes

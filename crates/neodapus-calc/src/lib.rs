@@ -20,6 +20,10 @@
 //!
 //! Precio sin IVA y precio comparable de las cotizaciones ([`quote`]).
 //!
+//! ## M1.2.7
+//!
+//! Qué tanto se parecen dos descripciones, para proponer duplicados ([`similarity`]).
+//!
 //! **No** contiene todavía análisis de precios unitarios, salario real (FSR),
 //! costo horario, sobrecostos ni programación. Cada uno se incorporará como
 //! módulo propio de este crate en su etapa (ver `docs/ROADMAP_M1.md`), y cada
@@ -30,6 +34,7 @@ pub mod custom;
 pub mod formula;
 pub mod quote;
 pub mod resource_cost;
+pub mod similarity;
 
 pub use amounts::{BudgetTotals, concept_amount};
 pub use custom::{CustomValues, check_formula, formula_problems};

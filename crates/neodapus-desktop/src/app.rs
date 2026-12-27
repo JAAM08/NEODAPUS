@@ -31,6 +31,8 @@ pub struct StartupOptions {
     pub screenshot_dir: Option<PathBuf>,
     /// Con `screenshot_dir`: corre la prueba de uso en vez del recorrido.
     pub usage_test: bool,
+    /// Mide «Duplicados posibles» con 50 000 recursos y deja ahí el resultado.
+    pub measure_dir: Option<PathBuf>,
     pub reset_layout: bool,
 }
 
@@ -54,6 +56,7 @@ pub struct NeoApp {
     pub(crate) allow_close: bool,
     last_title: String,
     pub screenshot: Option<ScreenshotScript>,
+    measure: Option<crate::measure::Measure>,
     /// Vista con foco en el área central durante este cuadro.
     pub focused_view: Option<ViewId>,
     /// Eventos de teclado que la prueba de uso entrega a egui, uno por
@@ -90,7 +93,7 @@ impl NeoApp {
         let mut prefs: Prefs = cc.storage.and_then(|s| eframe::get_value(s, PREFS_KEY)).unwrap_or_default();
         let mut dock: DockState<ViewId> =
             cc.storage.and_then(|s| eframe::get_value(s, DOCK_KEY)).unwrap_or_else(default_dock);
-        if opts.reset_layout || opts.screenshot_dir.is_some() {
+        if opts.reset_layout || opts.screenshot_dir.is_some() || opts.measure_dir.is_some() {
             prefs = Prefs::default();
             dock = default_dock();
             // También se olvida el estado guardado de egui (desplazamientos,
@@ -124,6 +127,7 @@ impl NeoApp {
             screenshot: opts
                 .screenshot_dir
                 .map(|d| if opts.usage_test { ScreenshotScript::usage(d) } else { ScreenshotScript::new(d) }),
+            measure: opts.measure_dir.map(crate::measure::Measure::new),
             focused_view: None,
             injected: Default::default(),
             books: Default::default(),
@@ -1514,6 +1518,7 @@ impl eframe::App for NeoApp {
         }
 
         self.books.poll();
+        self.poll_duplicates(&ctx);
         self.propose_new(&ctx);
         self.views.list_area = None;
         self.focused_view = self.active_view();
@@ -1521,6 +1526,10 @@ impl eframe::App for NeoApp {
         if let Some(mut script) = self.screenshot.take() {
             script.tick(self, &ctx);
             self.screenshot = Some(script);
+        }
+        if let Some(mut m) = self.measure.take() {
+            m.tick(self, &ctx);
+            self.measure = Some(m);
         }
 
         crate::shell::topbar::show(self, ui);
@@ -1587,7 +1596,7 @@ impl eframe::App for NeoApp {
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
-        if self.screenshot.is_some() {
+        if self.screenshot.is_some() || self.measure.is_some() {
             return; // la corrida de capturas no altera las preferencias del usuario
         }
         eframe::set_value(storage, PREFS_KEY, &self.prefs);

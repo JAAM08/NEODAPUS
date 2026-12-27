@@ -20,6 +20,7 @@ pub mod cost_ops;
 pub mod currency_change;
 pub mod demo;
 pub mod document;
+pub mod duplicates;
 pub mod edit_ops;
 pub mod error;
 pub mod families;

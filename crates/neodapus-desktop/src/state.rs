@@ -469,7 +469,7 @@ impl Default for ExplosionOptions {
 }
 
 /// Estado de todas las vistas.
-#[derive(Clone, Debug, Default)]
+#[derive(Default)]
 pub struct ViewStates {
     pub budget: BudgetViewState,
     /// Tipos contraídos en las vistas agrupadas por tipo de la explosión de insumos.
@@ -485,6 +485,7 @@ pub struct ViewStates {
     /// Dónde se dibujó la lista de recursos en este cuadro, para soltar ahí.
     pub list_area: Option<egui::Rect>,
     pub families: FamiliesState,
+    pub duplicates: crate::views::duplicates::DuplicatesState,
     /// La búsqueda global incluye también recursos inactivos.
     pub search_inactive: bool,
     pub explosion: ExplosionOptions,

@@ -70,6 +70,7 @@ impl ViewKind {
                 ViewId::Catalog(_)
                 | ViewId::AllResources
                 | ViewId::Families
+                | ViewId::Duplicates
                 | ViewId::CostFormulas
                 | ViewId::ReferenceLibrary,
             ) => Self::Catalog,
@@ -716,6 +717,7 @@ fn principal(c: &mut Ctx<'_>, ui: &mut egui::Ui, kind: ViewKind, wrap: bool, gro
                 );
                 c.view(ui, Icon::Family, "Familias", ViewId::Families);
                 c.view(ui, Icon::Formula, "Fórmulas\nde costo", ViewId::CostFormulas);
+                c.view(ui, Icon::Equal, "Duplicados\nposibles", ViewId::Duplicates);
                 c.future(ui, Icon::Broom, "Depurar", Stage::M1_2, "Eliminar recursos sin uso");
                 c.future(ui, Icon::Equal, "Homologar", Stage::M1_2, "Homologar claves repetidas");
             });

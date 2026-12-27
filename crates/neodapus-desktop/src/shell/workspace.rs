@@ -41,6 +41,7 @@ impl TabViewer for Viewer<'_> {
                 crate::views::resource_list::show(app, ui, crate::state::ListPlace::All)
             }
             ViewId::Families if app.session.is_some() => crate::views::families::show(app, ui),
+            ViewId::Duplicates if app.session.is_some() => crate::views::duplicates::show(app, ui),
             ViewId::ResourceExplosion if app.session.is_some() => crate::views::grouped::show(app, ui),
             ViewId::Messages => crate::views::messages::show(app, ui),
             ViewId::BudgetVersions if app.session.is_some() => crate::views::versions::show(app, ui),
@@ -99,6 +100,10 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
     // Cerrado el comparativo, lo que se incluyó a mano en él ya no vale (RN‑40c).
     if dock.find_tab(&ViewId::QuoteComparison).is_none() {
         app.views.purchasing.comparison.included.clear();
+    }
+    // Al volver a abrirla empieza con el parecido inicial, y lo que buscaba se detiene.
+    if dock.find_tab(&ViewId::Duplicates).is_none() {
+        app.views.duplicates = Default::default();
     }
     app.dock = Some(dock);
 }
