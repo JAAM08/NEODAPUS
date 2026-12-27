@@ -167,8 +167,9 @@ jobs:
 
   # Tiempos de «Duplicados posibles» con 50 000 recursos (docs/PLAN_M1.2.7.md, precisión 5):
   # el programa optimizado, la misma receta en Linux y en Windows, cada una sola en su
-  # equipo. Falla si no termina, si cancelar deja resultados o si cambian los datos. Ningún
-  # tiempo aprueba ni reprueba mientras no haya límites decididos.
+  # equipo. Falla si no termina, si cancelar deja resultados, si cambian los datos o si se
+  # rebasa un límite: 10 s la búsqueda, 0.3 s la pausa y 0.5 s cancelar. Los decidió Antonio
+  # (D-164) y solo él los cambia.
   medicion-linux:
     name: Medición con 50 000 recursos (Linux)
     runs-on: ubuntu-latest
@@ -186,6 +187,7 @@ jobs:
       - name: Medición
         env:
           NEODAPUS_DIBUJO: sin tarjeta de video (Mesa)
+          NEODAPUS_LIMITES: "si"
         run: |
           export NEODAPUS_SISTEMA="$(. /etc/os-release; echo "$PRETTY_NAME")" NEODAPUS_EQUIPO="$ImageOS $ImageVersion"
           timeout 1500 xvfb-run -a -s "-screen 0 1920x1080x24" target/release/neodapus --medir-duplicados medicion-linux
@@ -216,6 +218,7 @@ jobs:
         env:
           GALLIUM_DRIVER: llvmpipe
           NEODAPUS_DIBUJO: sin tarjeta de video (Mesa)
+          NEODAPUS_LIMITES: "si"
         run: |
           $env:PATH = "$env:MESA_BIN;$env:PATH"
           $env:NEODAPUS_PROCESADOR = (Get-CimInstance Win32_Processor | Select-Object -First 1).Name

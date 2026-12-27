@@ -3,8 +3,9 @@
 //! criterios, sobre 50 000 recursos inventados que son siempre los mismos.
 //!
 //! Mide el tiempo total, la pausa más larga de la ventana mientras se mueve la lista y se
-//! escribe, y lo que tarda Esc en detener la búsqueda. Ningún tiempo aprueba ni reprueba:
-//! solo falla si algo no termina, si cancelar deja resultados, o si cambian los datos.
+//! escribe, y lo que tarda Esc en detener la búsqueda. Falla si algo no termina, si cancelar
+//! deja resultados o si cambian los datos. En la CI (`NEODAPUS_LIMITES=si`) también falla si
+//! un tiempo rebasa su límite; en otro equipo los tiempos solo se anotan.
 
 use std::collections::{BTreeSet, VecDeque};
 use std::fmt::Write as _;
@@ -25,6 +26,10 @@ use crate::views::duplicates::Outcome;
 
 const M: ResourceKind = ResourceKind::Material;
 const TIMES: usize = 5;
+/// Límites en milisegundos: buscar completo, la pausa de la ventana y detener con Esc. Los
+/// decidió Antonio el 27/12/2026 (D‑164) y solo él los cambia.
+const LIMITS: [(&str, f64); 3] =
+    [("búsqueda completa", 10_000.0), ("pausa más larga mientras busca", 300.0), ("detener con Esc", 500.0)];
 const PERCENTS: [u8; 3] = [70, 80, 100];
 /// Cuánto se usa la lista sin buscar nada, para tener con qué comparar.
 const IDLE: Duration = Duration::from_secs(3);
@@ -293,6 +298,17 @@ fn common(i: usize, d: &mut Dice) -> (ResourceKind, String, &'static str) {
     // Uno de cada tres dice el modelo con su número propio.
     let own = if i.is_multiple_of(3) { format!(" serie {i}") } else { String::new() };
     (kind, format!("{thing} {made} {uses} de {size} marca {brand} modelo {model}{own}"), unit)
+}
+
+/// Lo peor de cada cosa que tiene límite, en el orden de [`LIMITS`].
+fn worst(lines: &[Line]) -> [f64; 3] {
+    let max =
+        |pick: &dyn Fn(&Line) -> Option<f64>| lines.iter().filter_map(pick).filter(|x| !x.is_nan()).fold(0.0, f64::max);
+    [
+        max(&|l| matches!(l.task, Task::Full(_)).then_some(l.took)),
+        max(&|l| matches!(l.task, Task::Full(_) | Task::Cancel(..)).then_some(l.pause)),
+        max(&|l| matches!(l.task, Task::Cancel(..)).then_some(l.took)),
+    ]
 }
 
 fn ms(d: Duration) -> f64 {
@@ -616,7 +632,7 @@ impl Measure {
             let _ = writeln!(out, "{what}: {value}");
         }
         let _ = writeln!(out, "Recursos: {TOTAL} inventados, {} de ellos repetidos sembrados", SEEDS * 5);
-        out.push_str("Tiempos en milisegundos. Ninguno aprueba ni reprueba.\n");
+        out.push_str("Tiempos en milisegundos.\n");
         let mut csv = String::from("catalogo;medida;parecido;vez;tiempo_ms;pausa_ms;nota\n");
         for hard in [false, true] {
             let name = if hard { "difícil" } else { "común" };
@@ -655,6 +671,19 @@ impl Measure {
                     let _ = writeln!(csv, "{name};{title};{percent};{};{:.2};{:.2};{}", i + 1, l.took, l.pause, l.note);
                 }
             }
+        }
+        let required = std::env::var("NEODAPUS_LIMITES").is_ok_and(|v| v == "si");
+        out.push_str("\nLÍMITES\n");
+        for ((what, limit), worst) in LIMITS.into_iter().zip(worst(&self.lines)) {
+            let ok = worst <= limit;
+            let state = if ok { "cumple" } else { "LO REBASA" };
+            let _ = writeln!(out, "  {what}: lo peor {worst:.0}, límite {limit:.0}: {state}");
+            if !ok && required {
+                self.problems.push(format!("{what}: {worst:.0} ms rebasa el límite de {limit:.0} ms"));
+            }
+        }
+        if !required {
+            out.push_str("  En este equipo solo se anotan.\n");
         }
         for p in &self.problems {
             let _ = writeln!(out, "\n[FALLA] {p}");
@@ -715,6 +744,15 @@ mod tests {
             assert_eq!(a.0, b.0);
             assert_eq!((a.0.all().len(), a.1.len()), (TOTAL, 200));
         }
+        let line = |task, took, pause| Line { hard: false, task, took, pause, note: String::new() };
+        let lines = [
+            line(Task::Idle, 0.0, 9000.0),
+            line(Task::Full(80), 700.0, 90.0),
+            line(Task::Full(70), 900.0, 80.0),
+            line(Task::Cancel(70, Stage::End), 60.0, 120.0),
+            line(Task::Cancel(70, Stage::End), f64::NAN, 30.0),
+        ];
+        assert_eq!(worst(&lines), [900.0, 120.0, 60.0]);
         let texts: BTreeSet<String> = (0..TOTAL).map(cable).collect();
         assert_eq!(texts.len(), TOTAL);
     }

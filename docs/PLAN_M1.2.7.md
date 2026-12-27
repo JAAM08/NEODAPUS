@@ -1,6 +1,6 @@
 # M1.2.7: duplicados y homologación de recursos
 
-> **Estado: aprobado para construirse.** Antonio lo autorizó el 27/12/2026 a las 12:32, hora de México, solo en la rama `revision/m1.2.7`. No autorizó modificar ni integrar `main`. Reúne siete decisiones y tres dictámenes del 26/12/2026, y once detalles con cinco precisiones, seis decisiones (A a F), seis dictámenes y tres decisiones finales del 27/12/2026. Solo quedan por decidir los límites de tiempo, después de la primera medición. Lo que este plan cambia de una línea del diseño ya está en él (revisión 2.24, sección 12).
+> **Estado: aprobado para construirse.** Antonio lo autorizó el 27/12/2026 a las 12:32, hora de México, solo en la rama `revision/m1.2.7`. No autorizó modificar ni integrar `main`. Reúne siete decisiones y tres dictámenes del 26/12/2026, y once detalles con cinco precisiones, seis decisiones (A a F), seis dictámenes y tres decisiones finales del 27/12/2026. Los límites de tiempo los fijó el mismo día, después de la primera medición. Están construidos los pasos 1 a 3. Lo que este plan cambia de una línea del diseño ya está en él (revisión 2.24, sección 12).
 > Revisado sobre el código de M1.2.6 (`a129b06`). Las reglas RN, DP y § están en `DISEÑO_M1.2.md`, y las D en `BITACORA.md`.
 
 Al terminar esta entrega vas a poder encontrar recursos repetidos en tus catálogos, quedarte con uno y sustituir a los demás, viendo antes qué cambia y pudiendo regresarlo después.
@@ -234,13 +234,13 @@ La hora se guarda en tiempo universal, así que al comparar el día se admite el
 - **Qué sí puede cambiar al homologar y revertir:** el estado, a quién apunta, la hora de actualización, el registro de la homologación y los usos inventados que se mueven. Cualquier otra diferencia es una falla. Al cancelar no cambia nada.
 - **Se prueba a la comprobación.** Se pone a propósito un error de cada tipo (precio, moneda, fecha, unidad y costo final) al homologar, al revertir y al cancelar. Tiene que encontrarlos todos.
 
-**Precisión 5. Buscar duplicados entre 50 000 recursos (detalle 11).** El diseño ya pide que una búsqueda grande enseñe su avance, se cancele con Esc y no congele la ventana (§7.7). No da tiempos para duplicados; los 200 ms del diseño son del buscador F5. **Los límites de tiempo no están fijados (decisión D).** Se mide así:
+**Precisión 5. Buscar duplicados entre 50 000 recursos (detalle 11).** El diseño ya pide que una búsqueda grande enseñe su avance, se cancele con Esc y no congele la ventana (§7.7). No da tiempos para duplicados; los 200 ms del diseño son del buscador F5. **Los límites de tiempo se fijaron después de medir (decisión D).** Se mide así:
 
 | Qué se mide | Cómo | Qué se exige |
 |---|---|---|
-| Tiempo total | Los cinco criterios juntos | Límite sin fijar |
-| Que la ventana responda | La pausa más larga entre dos respuestas de la ventana mientras busca, moviendo la lista y escribiendo | Límite sin fijar |
-| Cancelar | Desde Esc hasta que la búsqueda se detiene, al principio, a la mitad y casi al final | Límite sin fijar |
+| Tiempo total | Los cinco criterios juntos | 10 segundos |
+| Que la ventana responda | La pausa más larga entre dos respuestas de la ventana mientras busca, moviendo la lista y escribiendo | 0.3 segundos |
+| Cancelar | Desde Esc hasta que la búsqueda se detiene, al principio, a la mitad y casi al final | 0.5 segundos |
 | Después de cancelar | No se enseña ningún grupo, ni parcial. El catálogo y el archivo quedan idénticos y Ctrl+Z no gana pasos | Siempre, desde la primera medición |
 
 - **Qué programa:** el de verdad, completo y optimizado, con su ventana y los cinco criterios. No un ensayo aparte.
@@ -258,11 +258,11 @@ La hora se guarda en tiempo universal, así que al comparar el día se admite el
 4. Lo que decida se anota y desde entonces la CI lo exige en Linux y Windows. Si una medición no lo cumple, se corrige el programa o se le pregunta. El límite no se cambia por otra vía.
 5. En el paso 7 se vuelve a medir sobre el commit final.
 
-Mientras no haya límites, la CI exige que la medición corra y termine bien, que cancelar no deje resultados parciales ni cambios en los datos, y que queden registrados los tiempos y las condiciones. Ningún tiempo aprueba ni reprueba (dictamen 4).
+Mientras no hubo límites, la CI exigió que la medición corra y termine bien, que cancelar no deje resultados parciales ni cambios en los datos, y que queden registrados los tiempos y las condiciones. Ningún tiempo aprueba ni reprueba (dictamen 4).
 
 Los 10 segundos, 200 milésimas y 1 segundo que traía este plan en `3c3cad7` eran una propuesta mía. No se aprobaron y no son criterio de nada.
 
-**Primera medición del programa completo, 27/12/2026.** Está en `MEDICION_M1.2.7.md`, con todos los tiempos, los equipos y una propuesta de límites. Lo peor fue 5.2 segundos en total, 168 milésimas de pausa y 201 milésimas para cancelar. **Los límites siguen sin fijarse:** los decide Antonio, y el paso 4 no empieza hasta entonces.
+**Primera medición del programa completo, 27/12/2026.** Está en `MEDICION_M1.2.7.md`, con todos los tiempos, los equipos y una propuesta de límites. Lo peor fue 5.2 segundos en total, 168 milésimas de pausa y 201 milésimas para cancelar. **Límites decididos por Antonio el 27/12/2026 a las 14:09** (D‑164): 10 segundos la búsqueda, 0.3 la pausa y 0.5 cancelar. La CI los exige en Linux y Windows, con los dos catálogos y los tres parecidos. Solo él los cambia: si una medición los rebasa, se corrige el programa o se le pregunta.
 
 **Antes solo se había medido** un ensayo aparte, no el programa. Solo cubre el criterio 4, sin las reglas de aislamiento y pared ni quitar las palabras de enlace:
 
@@ -314,7 +314,7 @@ El programa nunca homologa solo ningún par, ambiguo o no. Homologar a mano sigu
 
 **Autorización.** Antonio autorizó construir M1.2.7 en `revision/m1.2.7`, después de actualizar este plan. No incluye modificar ni integrar `main`. Al terminar se entregan los commits, el diff, las pruebas y la CI para una nueva revisión independiente.
 
-**Lo único que queda por decidir** son los límites de tiempo, después de la primera medición (decisión D).
+**Ya no queda nada por decidir.** Los límites de tiempo, que faltaban, los fijó Antonio después de la primera medición (decisión D y D‑164).
 
 ## 2. Reglas que ya estaban aprobadas y no cambian
 
@@ -528,7 +528,7 @@ Se tocan sobre todo `domain/catalog.rs`, `domain/resource.rs`, `app/command.rs`,
 | Un precio sin procedencia enseña su fecha y nunca se presenta como comprobado | Decisión final 1 |
 | Antes de que haya límites, la medición corre y termina en la CI de Linux y Windows, con tiempos y condiciones registrados, y no falla por tardar | Dictamen 4 |
 | Con 50 000 recursos, cancelar la búsqueda de duplicados no deja grupos parciales ni cambios | Agregado, [P, en concepto], precisión 5 |
-| La búsqueda cumple en la CI de Linux y Windows, con el ejecutable optimizado, los límites que Antonio decida después de la primera medición. Sin esa decisión, la entrega no se da por terminada | Decisiones D y E |
+| La búsqueda cumple en la CI de Linux y Windows, con el ejecutable optimizado, los límites que decidió Antonio: 10 segundos la búsqueda, 0.3 la pausa y 0.5 cancelar | Decisiones D y E |
 | Se entregan todos los tiempos, con su equipo y condiciones, y aparte los de la computadora de Antonio como referencia | Decisiones D y E |
 | Las pruebas que ya existen se conservan y el presupuesto de aceptación sigue cuadrando al centavo | Diseño, §15 |
 

@@ -1,6 +1,6 @@
 # M1.2.7: primera medición de «Duplicados posibles»
 
-Son los tiempos que pide la precisión 5 de `PLAN_M1.2.7.md`. Ninguno aprueba ni reprueba: los límites los decide Antonio.
+Son los tiempos que pide la precisión 5 de `PLAN_M1.2.7.md`. Con ellos Antonio decidió los límites, que están al final.
 
 ## Cómo se midió
 
@@ -108,11 +108,11 @@ En las 30 búsquedas completas de cada sistema salieron los 200 sembrados con su
 | Cancelar a la mitad, 100 % | 126 · 141 · 99 · 106 · 108 | 141 | 37 · 37 · 38 · 38 · 38 | 38 |
 | Cancelar casi al final, 100 % | 96 · 111 · 115 · 97 · 90 | 115 | 38 · 37 · 38 · 38 · 38 | 38 |
 
-## Propuesta de límites
+## Límites
 
-Es mía y no está aprobada. Son para la medición en la CI, en Linux y en Windows, con los dos catálogos y los tres parecidos. Dejan cerca del doble de lo peor medido, porque los equipos de GitHub no siempre son iguales.
+Los decidió Antonio el 27/12/2026 a las 14:09, hora de México (D-164), y solo él los cambia. Valen para la medición en la CI, en Linux y en Windows, con los dos catálogos y los tres parecidos. Dejan cerca del doble de lo peor medido, porque los equipos de GitHub no siempre son iguales.
 
-| Qué se mide | Lo peor medido | Límite propuesto |
+| Qué se mide | Lo peor medido | Límite |
 |---|---|---|
 | Tiempo total | 5 230 ms | 10 000 ms |
 | Pausa más larga mientras busca | 168 ms | 300 ms |
