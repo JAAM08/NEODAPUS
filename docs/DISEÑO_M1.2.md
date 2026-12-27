@@ -5,7 +5,7 @@
 > curso: M1.2.1 a M1.2.6 cerradas (`ROADMAP_M1.md`). Esquema vigente: obra 8 y
 > biblioteca 3 (§8.5).
 >
-> Revisión 2.23 (selección vacía en Depurar, y aislamiento y pared en los parecidos) · 26/12/2026. La 2.22 fue la de las decisiones sobre M1.2.6 después de sus revisiones. La 2.20 fue la de las decisiones del plan de M1.2.6. La 2.19 fue la de los proveedores inactivos en el comparativo. La 2.18 fue la de la auditoría final de M1.2.5. La 2.17 fue la de lo que se precisó al terminar M1.2.5. La 2.16 fue la de la corrección de su revisión aparte. La 2.15 fue la de las decisiones de su plan. La 2.14 fue la de las correcciones de la auditoría de M1.2.4 y la 2.13, la de lo que se precisó al construirla. La 2.12 asignó dos detalles a su entrega. La 2.11 corrigió la cita de la clave única. La 2.10 fue de coherencia del documento. Ninguna
+> Revisión 2.24 (cuatro detalles del plan de M1.2.7, con su clasificación) · 26/12/2026. La 2.23 fue la de la selección vacía en Depurar y el aislamiento y la pared en los parecidos. La 2.22 fue la de las decisiones sobre M1.2.6 después de sus revisiones. La 2.20 fue la de las decisiones del plan de M1.2.6. La 2.19 fue la de los proveedores inactivos en el comparativo. La 2.18 fue la de la auditoría final de M1.2.5. La 2.17 fue la de lo que se precisó al terminar M1.2.5. La 2.16 fue la de la corrección de su revisión aparte. La 2.15 fue la de las decisiones de su plan. La 2.14 fue la de las correcciones de la auditoría de M1.2.4 y la 2.13, la de lo que se precisó al construirla. La 2.12 asignó dos detalles a su entrega. La 2.11 corrigió la cita de la clave única. La 2.10 fue de coherencia del documento. Ninguna
 > de esas tres cambia una regla. La 2.9 es la
 > de la protección del historial con todos los decimales y los pendientes con su etapa. La 2.8 definió los costos en 0.00 heredados de M1.1, Año y Ubicación actual, y
 > la ficha de matriz hasta M1.3. La 2.7 precisó que el mismo importe con otra fecha es
@@ -44,6 +44,7 @@
 | 2.21 | 26/12/2026 | Decisión de Antonio sobre la parte del costo que el otro archivo no trae (bitácora D‑151): se pregunta si se conserva o queda en cero, y un cero escrito cuenta como precio (§6.9). En cada lectura se comprueba que el archivo de una biblioteca registrada siga siendo el suyo (§4.2, D‑152) |
 | 2.22 | 26/12/2026 | Decisiones de Antonio después de la primera revisión de M1.2.6, las dos [P]: el precio de otra unidad no pasa a un recurso que ya existe (D‑154) y el buscador aclara que los costos se filtran sin convertir (D‑156). Un precio vacío en el otro archivo no quita el que hay (D‑155). «Marcar todo» no cambia la unidad de un recurso cuyo precio no pasa (D‑158). Todo en §6.9 |
 | 2.23 | 26/12/2026 | Decisiones de Antonio sobre el plan de M1.2.7, todas [P]. Depurar empieza siempre sin nada marcado, también cuando existan matrices, y no recuerda selecciones (RN‑47). Dos aislamientos de cable distintos, o dos paredes de tubo distintas, descartan una descripción parecida; toda otra diferencia solo se resalta (§6.7). §6.7 explica cómo RN‑51 y §8.6 impiden las cadenas de homologación, sin cambiar ninguna de las dos. M1.2.7 no se ha construido: falta otra revisión y la autorización expresa de Antonio |
+| 2.24 | 26/12/2026 | Cuatro detalles del plan de M1.2.7, autorizados por Antonio y clasificados con el manual a la vista. (1) Las palabras de enlace no cuentan para el 80 % (§6.7) [P]. (2) Una coincidencia de clave o de origen con otra unidad sale aparte (§6.7) [P]; que no se pueda homologar ya era RN‑51. (3) Depurar también se abre desde Validación (RN‑47): el icono en la ventana Auditoría es [D p. 40] y su equivalencia con Validación es [R]; no se ofrece en una biblioteca [P]. (4) «Dónde se usa» lleva las columnas C y Tipo [D p. 120] (§6.8). RN‑37, RN‑51 y §8.6 no cambian |
 
 ## Índice
 
@@ -636,7 +637,8 @@ se compararon con las páginas del PDF original (§0.2).
 ### 3.9 Depurar, homologar, insertar componente
 
 - [D p. 117] Depurar: elimina los recursos que no intervienen en la hoja de
-  presupuesto; se aplica a todos los catálogos.
+  presupuesto; se aplica a todos los catálogos. [D p. 40] También está como icono
+  en la ventana Auditoría, que busca errores u omisiones.
 - [D p. 117–118] Homologar claves: elegir entre recursos semejantes el que se
   conserva, que sustituye a los demás donde aparezcan; el manual advierte que
   unidades distintas dan cálculos erróneos de rendimientos y cantidades y
@@ -646,9 +648,10 @@ se compararon con las páginas del PDF original (§0.2).
 
 ### 3.10 Matrices donde se usa
 
-- [D p. 120] Debajo del recurso, la lista de matrices que lo contienen: clave,
-  tipo, descripción y unidad de la matriz, cantidad, rendimiento y total; se puede
-  seguir hacia arriba y navegar. [D p. 10] Desde 2016 se editan cantidad,
+- [D p. 120] Debajo del recurso, la lista de matrices que lo contienen: C
+  (identificador de recurso compuesto, «+»), clave, tipo, descripción y unidad de la
+  matriz, cantidad, rendimiento y total; se puede seguir hacia arriba y navegar. Tipo
+  sale en la figura de la página, no en su tabla de columnas. [D p. 10] Desde 2016 se editan cantidad,
   rendimiento y total en esa vista.
 
 ### 3.11 Adjuntar archivo
@@ -1312,6 +1315,11 @@ Todas [P] salvo marca distinta. Las que vienen de un dictamen llevan [A].
   (M1.3), y sin recordar selecciones anteriores. «Marcar todos» marca solo los
   recursos que cumplen las condiciones de eliminación (RN‑45). Sin recursos
   marcados, la depuración no se ejecuta.
+  **Dónde se abre:** desde Herramientas [D p. 117] y desde el panel Validación. El
+  manual pone el icono «Depurar catálogos» en la ventana Auditoría [D p. 40]; que a
+  esa ventana le corresponda aquí Validación es [R], porque las dos señalan errores
+  u omisiones. **No se ofrece en una biblioteca** [P]: el manual depura lo que no
+  está en la hoja [D p. 117], y una biblioteca no tiene hoja (DP‑2).
 - **RN‑48** No hay en M1.2 ninguna herramienta que borre historial (salvo los
   registros de un único precio, junto con su recurso), cotizaciones con renglones aplicados,
   renglones de cotización de un recurso, registros de homologación vigentes o
@@ -1587,9 +1595,15 @@ Criterios de «Duplicados posibles» (siempre dentro de la misma naturaleza):
 2. Misma descripción normalizada y misma unidad.
 3. Misma clave de usuario y misma unidad.
 4. Descripciones parecidas: coeficiente de Jaccard sobre palabras
-   normalizadas ≥ 0.8 (ajustable) y misma unidad. Aislamiento del cable y pared
-   del tubo pueden descartar la coincidencia, como se dice abajo.
+   normalizadas ≥ 0.8 (ajustable) y misma unidad. Las palabras de enlace, como
+   «de», «en» o «con», no cuentan [P]. Aislamiento del cable y pared del tubo pueden
+   descartar la coincidencia, como se dice abajo.
 5. Mismo `origin_uid` (el mismo recurso de biblioteca copiado dos veces).
+
+**Misma clave o mismo origen, con otra unidad (criterios 1 y 5)** [P]. Si la unidad
+normalizada es distinta, no se juntan en el grupo: salen aparte, con el motivo, y no
+se pueden homologar (RN‑51). El manual solo recomienda verificar la unidad
+[D p. 118].
 
 **Atributos técnicos en las descripciones parecidas (criterio 4)** [P]. Es una
 decisión propia de NEODAPUS; el manual no lo dice.
@@ -1627,7 +1641,8 @@ flowchart TD
 ### 6.8 Consulta de utilización («Dónde se usa»)
 
 - **M1.2:** panel inferior que sigue al recurso seleccionado [D p. 120], con
-  columnas: dónde (matriz, concepto o versión), clave, descripción, unidad,
+  columnas: dónde (matriz, concepto o versión), C (identificador de recurso
+  compuesto, «+») [D p. 120], clave, tipo [D p. 120, en la figura], descripción, unidad,
   cantidad, rendimiento, total del recurso ahí y si es de la obra de trabajo o
   de una versión. Con la fuente real vacía muestra: «Sin usos registrados. Los
   usos en matrices se calculan a partir de M1.3», y lista lo que sí hay
@@ -1811,7 +1826,7 @@ Aceptar y nuevo (Ctrl+Enter). Errores junto al campo y en lenguaje claro
 | Activar / desactivar | Ctrl+Mayús+D | contextual |
 | Homologar… / Revertir homologación | — | Herramientas [D p. 117] |
 | Duplicados posibles | — | Herramientas |
-| Depurar catálogo | — | Herramientas [D p. 117] |
+| Depurar catálogo | — | Herramientas [D p. 117] y Validación [D p. 40, R] |
 | Dónde se usa | Ctrl+U | Herramientas [D p. 120] |
 | Adjuntar | Ctrl+Mayús+J | Herramientas [D p. 121] |
 | Fórmulas de costo | — | Herramientas |
@@ -3334,7 +3349,7 @@ impresa (PDF = impresa + 2, comprobado en el PDF original).
 | T30 | Familias de dos niveles compartidas | 116–117 (118–119) | Familia y subfamilia, catálogo único | Igual | Sin tercer nivel ni árbol por tipo | D/R + A |
 | T31 | Eliminar familia | 116 (118) | Elimina familia y subfamilias | Pide destino de los recursos | Recursos nunca se borran | D + P |
 | T32 | Cambiar familia en lote | 119 (121) | Dos listas | Igual + arrastrar | Un comando | D |
-| T33 | Depurar catálogo | 117 (119) | Quita no usados | Solo sin usos ni información relacionada; empieza sin nada marcado [P] | No borra con usos simulados; no se ejecuta sin selección | D + A + P |
+| T33 | Depurar catálogo | 117 (119), 40 (42) | Quita no usados | Solo sin usos ni información relacionada; empieza sin nada marcado [P] | No borra con usos simulados; no se ejecuta sin selección | D + A + P |
 | T34 | Homologar | 117–118 (119–120) | Elegir el que se conserva; advierte unidades | Misma naturaleza y unidad, vista previa, reversible, conserva historia | 40 duplicados sembrados | D + A |
 | T35 | Duplicados posibles | — | — | Cinco criterios dentro de la naturaleza; en el 4, aislamiento y pared distintos descartan | Sin grupos entre naturalezas; otro calibre se propone, resaltado | P |
 | T36 | Insertar componente | 118–119 (120–121) | En matrices de tipos elegidos | M1.3 | — | D (M1.3) |
