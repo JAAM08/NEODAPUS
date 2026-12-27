@@ -218,6 +218,13 @@ fn notes(app: &mut NeoApp, ui: &mut egui::Ui) {
 fn validation(app: &mut NeoApp, ui: &mut egui::Ui) {
     let pal = app.palette;
     let Some(s) = app.session.as_ref() else { return };
+    if !s.is_library() {
+        let r = ui.small_button("Depurar catálogo…");
+        crate::script::mark(ui.ctx(), "validacion.depurar", r.rect);
+        if r.on_hover_text("Quitar los recursos que no se usan en la obra; usted marca cuáles").clicked() {
+            app.queue.push(Action::Purge);
+        }
+    }
     if s.issues().is_empty() {
         crate::widgets::icon_text(
             ui,

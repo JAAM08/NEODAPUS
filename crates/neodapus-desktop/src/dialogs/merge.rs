@@ -344,7 +344,7 @@ fn finish(app: &mut NeoApp, d: &mut MergeDialog) -> bool {
 }
 
 /// Mueve el renglón elegido con las flechas. Con la barra espaciadora contesta `true`.
-fn keys(ui: &egui::Ui, rows: &[ResourceId], active: &mut Option<ResourceId>, scroll: &mut bool) -> bool {
+pub(super) fn keys(ui: &egui::Ui, rows: &[ResourceId], active: &mut Option<ResourceId>, scroll: &mut bool) -> bool {
     let ctx = ui.ctx();
     if ctx.memory(|m| m.focused().is_some()) || egui::Popup::is_any_open(ctx) || rows.is_empty() {
         return false;
@@ -360,7 +360,7 @@ fn keys(ui: &egui::Ui, rows: &[ResourceId], active: &mut Option<ResourceId>, scr
     active.is_some_and(|a| rows.contains(&a)) && pressed(Key::Space)
 }
 
-fn title_cell(ui: &mut egui::Ui, pal: &Palette, text: &str) {
+pub(super) fn title_cell(ui: &mut egui::Ui, pal: &Palette, text: &str) {
     ui.add(egui::Label::new(RichText::new(text).strong().size(11.5).color(pal.text_muted)).truncate());
 }
 

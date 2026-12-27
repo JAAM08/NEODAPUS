@@ -11,8 +11,7 @@ use neodapus_app::resources::{
 };
 use neodapus_calc::CostTable;
 use neodapus_domain::{
-    Currency, CurrencySet, Money, Resource, ResourceColumn, ResourceId, ResourceKind, ResourceStatus, ResourceSubkind,
-    RoundingPolicy,
+    Currency, CurrencySet, Money, Resource, ResourceColumn, ResourceId, ResourceStatus, ResourceSubkind, RoundingPolicy,
 };
 
 use crate::actions::Action;
@@ -355,60 +354,21 @@ pub fn context_menu(ui: &mut egui::Ui, pal: &crate::theme::Palette, queue: &mut 
     }
 }
 
-/// Vista de un catálogo: la lista y, si se pide, dónde se usa el recurso elegido.
-pub fn show(app: &mut NeoApp, ui: &mut egui::Ui, kind: ResourceKind) {
-    let place = ListPlace::Catalog(kind);
+/// Una lista de recursos y, si se pide, dónde se usa el elegido.
+pub fn show(app: &mut NeoApp, ui: &mut egui::Ui, place: ListPlace) {
     let height = ui.available_height();
     let usage = app.views.usage_panel;
-    let list_h = if usage { (height * 0.6).max(160.0) } else { height };
+    let list_h = if usage { (height * 0.6).max(160.0).min(height) } else { height };
     ui.allocate_ui(egui::vec2(ui.available_width(), list_h), |ui| crate::views::resource_list::show(app, ui, place));
     if usage {
-        usage_panel(app, ui, place);
-    }
-}
-
-fn usage_panel(app: &mut NeoApp, ui: &mut egui::Ui, place: ListPlace) {
-    let pal = app.palette;
-    let st = app.views.list(place);
-    let id = st.active.or(st.selection.first().copied());
-    let Some(session) = app.session.as_ref() else { return };
-    let title = match id.and_then(|id| session.doc().catalog.resources.get(id)) {
-        Some(r) => format!("Matrices donde se usa {} · {}", r.code, r.description),
-        None => "Matrices donde se usa (seleccione un recurso)".to_string(),
-    };
-    ui.separator();
-    let mut close = false;
-    egui::Sides::new().shrink_left().truncate().show(
-        ui,
-        |ui| {
-            ui.label(RichText::new(title).strong());
-        },
-        |ui| {
-            close = crate::widgets::tool_button(ui, &pal, crate::icons::Icon::Close, true, "Cerrar").clicked();
-            let _ = crate::widgets::tool_button(ui, &pal, crate::icons::Icon::Down, false, "Siguiente (M1.3)");
-            let _ = crate::widgets::tool_button(ui, &pal, crate::icons::Icon::Up, false, "Anterior (M1.3)");
-        },
-    );
-    egui::Grid::new(("usage", place.key())).num_columns(8).striped(true).spacing([18.0, 4.0]).show(ui, |ui| {
-        for h in ["#", "Clave", "Naturaleza", "Descripción", "Unidad", "Cantidad", "Rendimiento", "Total"] {
-            ui.label(RichText::new(h).strong().color(pal.text_muted));
-        }
-        ui.end_row();
-    });
-    ui.label(
-        RichText::new("Las matrices de precio unitario llegan en M1.3; aquí se listarán las que usan este recurso, con su cantidad y rendimiento.")
-            .italics()
-            .color(pal.brand),
-    );
-    if close {
-        app.views.usage_panel = false;
+        crate::views::where_used::show(app, ui, place);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use neodapus_app::resource_list::{self, ListQuery};
-    use neodapus_domain::ResourceList;
+    use neodapus_domain::{ResourceKind, ResourceList};
 
     use super::*;
 

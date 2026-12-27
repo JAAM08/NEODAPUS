@@ -35,10 +35,12 @@ impl TabViewer for Viewer<'_> {
         match *tab {
             ViewId::Start => crate::views::start::show(app, ui),
             ViewId::BudgetSheet if app.session.is_some() => crate::views::budget::show(app, ui),
-            ViewId::Catalog(kind) if app.session.is_some() => crate::views::catalog::show(app, ui, kind),
+            ViewId::Catalog(kind) if app.session.is_some() => {
+                crate::views::catalog::show(app, ui, crate::state::ListPlace::Catalog(kind))
+            }
             ViewId::BudgetAnalysis if app.session.is_some() => crate::views::analysis::show(app, ui),
             ViewId::AllResources if app.session.is_some() => {
-                crate::views::resource_list::show(app, ui, crate::state::ListPlace::All)
+                crate::views::catalog::show(app, ui, crate::state::ListPlace::All)
             }
             ViewId::Families if app.session.is_some() => crate::views::families::show(app, ui),
             ViewId::Duplicates if app.session.is_some() => crate::views::duplicates::show(app, ui),

@@ -491,6 +491,7 @@ pub struct ViewStates {
     pub explosion: ExplosionOptions,
     /// Panel «Matrices donde se usa» bajo los catálogos.
     pub usage_panel: bool,
+    pub where_used: crate::views::where_used::WhereUsedState,
     pub versions: VersionsViewState,
     pub library: LibraryViewState,
     pub reference: crate::views::reference::ReferenceState,

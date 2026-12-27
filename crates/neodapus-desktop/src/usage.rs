@@ -15,11 +15,22 @@
 //! En la CI corre con el ejecutable de Windows. Escribe `verificacion.txt` y
 //! una captura por paso; termina con código 1 si algo falla.
 
+/// Anota si se dibujó eso.
+macro_rules! drawn_midway {
+    ($app:expr, $($key:literal),+) => {
+        $app.injected.push_back(Injected::Call(|_, ctx| {
+            let all = [$($key),+].iter().all(|k| crate::script::was_drawn(ctx, k));
+            MIDWAY.lock().expect("estado de la prueba").push(all);
+        }))
+    };
+}
+
 mod compare;
 mod library;
 mod lists;
 mod merges;
 mod purchases;
+mod purge;
 mod search;
 
 use std::collections::VecDeque;
@@ -276,6 +287,7 @@ pub fn steps() -> (Vec<Step>, Vec<Option<Setup>>) {
     list.extend(search::STEPS);
     list.extend(compare::STEPS);
     list.extend(merges::STEPS);
+    list.extend(purge::STEPS);
     // Para trabajar en un paso sin esperar los demás: el primero prepara las rutas. La CI no lo usa.
     if let Ok(from) = std::env::var("NEODAPUS_PASOS_DESDE") {
         let from = list.iter().position(|(n, ..)| n.starts_with(&from)).expect("paso de la prueba");

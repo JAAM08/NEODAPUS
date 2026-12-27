@@ -12,7 +12,8 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use neodapus_domain::{Money, NodeId, Quantity, ResourceId, VersionId};
+use neodapus_domain::text::natural_cmp;
+use neodapus_domain::{AttachmentOwner, Money, NodeId, Quantity, ResourceId, ResourceKind, VersionId};
 use rust_decimal::Decimal;
 
 use crate::document::ProjectDocument;
@@ -73,6 +74,79 @@ pub fn decode_moved(text: &str) -> Vec<UseSite> {
         })
     };
     inner.split(',').filter_map(one).collect()
+}
+
+/// Un uso, con lo que se ve de él en «Matrices donde se usa» (diseño §6.8).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UseRow {
+    pub what: ResourceUse,
+    /// Matriz, concepto o el nombre de la versión.
+    pub place: String,
+    /// Es un recurso compuesto: lleva «+» en la columna C.
+    pub compound: bool,
+    pub code: String,
+    pub kind: String,
+    pub description: String,
+    pub unit: String,
+}
+
+/// Dónde se usa un recurso, con los datos de cada lugar. Primero lo de la obra de trabajo.
+pub fn rows(doc: &ProjectDocument, usage: &dyn UsageSource, id: ResourceId) -> Vec<UseRow> {
+    let gone = || (String::new(), String::new(), "Ya no está en la obra".to_string(), String::new(), false);
+    let one = |what: ResourceUse| {
+        let (place, (code, kind, description, unit, compound)) = match what.site {
+            UseSite::MatrixComponent { matrix } => {
+                let m = doc.catalog.resources.get(matrix).map(|m| {
+                    let compound = m.is_compound || m.kind == ResourceKind::Matrix;
+                    (m.code.clone(), m.kind.label().into(), m.description.clone(), m.unit.clone(), compound)
+                });
+                ("Matriz".to_string(), m.unwrap_or_else(gone))
+            }
+            UseSite::ConceptMatrix { node } => {
+                let n = doc.budget.get(node);
+                let n = n.map(|n| (n.code.clone(), "Concepto".into(), n.description.clone(), n.unit.clone(), false));
+                ("Concepto".to_string(), n.unwrap_or_else(gone))
+            }
+            UseSite::Version { version } => {
+                let v = doc.versions.get(version);
+                let v = v.map(|v| (String::new(), "Versión".into(), v.name.clone(), String::new(), false));
+                ("Versión".to_string(), v.unwrap_or_else(gone))
+            }
+        };
+        UseRow { what, place, compound, code, kind, description, unit }
+    };
+    let mut out: Vec<UseRow> = usage.uses(doc, id).into_iter().map(one).collect();
+    out.sort_by(|a, b| {
+        a.what
+            .historical
+            .cmp(&b.what.historical)
+            .then_with(|| natural_cmp(&a.code, &b.code))
+            .then(a.what.site.cmp(&b.what.site))
+    });
+    out
+}
+
+/// Lo que sí hay de un recurso aunque no se use: historial, cotizaciones, documentos y liga.
+pub fn also_has(doc: &ProjectDocument, id: ResourceId) -> Vec<String> {
+    let c = &doc.catalog;
+    let count = |n: usize, one: &str, many: &str| match n {
+        0 => None,
+        1 => Some(format!("1 {one}")),
+        n => Some(format!("{n} {many}")),
+    };
+    let prices = c.prices.of(id).map_or(0, |h| h.records().len());
+    let quotes = c.quote_lines.all().iter().filter(|l| l.resource == id).count();
+    let files = c.attachments.all().iter().filter(|a| a.owner == AttachmentOwner::Resource(id)).count();
+    let link = c.resources.get(id).and_then(|r| r.origin.as_ref());
+    [
+        count(prices, "registro en su historial de precios", "registros en su historial de precios"),
+        count(quotes, "renglón de cotización", "renglones de cotización"),
+        count(files, "documento adjunto", "documentos adjuntos"),
+        link.map(|o| format!("liga con la biblioteca «{}»", o.library_name)),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
 }
 
 /// Quién sabe dónde se usa cada recurso.

@@ -35,6 +35,7 @@ pub mod messages;
 pub mod params;
 pub mod paste_columns;
 pub mod ports;
+pub mod purge;
 pub mod quotes;
 pub mod resource_list;
 pub mod resource_paste;

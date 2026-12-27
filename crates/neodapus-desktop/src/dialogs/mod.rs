@@ -7,6 +7,7 @@ pub mod lists;
 pub mod merge;
 mod open;
 mod project;
+pub mod purge;
 pub mod resource;
 pub mod resource_compare;
 pub mod resource_copy;
@@ -77,6 +78,8 @@ pub struct Dialogs {
     /// «Homologar recursos» y «Revertir homologación».
     pub merge: Option<merge::MergeDialog>,
     pub revert: Option<merge::RevertDialog>,
+    /// «Depurar catálogo».
+    pub purge: Option<purge::PurgeDialog>,
     pub paste: Option<resource_paste::PasteDraft>,
     pub about: bool,
     pub shortcuts: bool,
@@ -105,6 +108,7 @@ impl Dialogs {
             || self.compare.is_some()
             || self.merge.is_some()
             || self.revert.is_some()
+            || self.purge.is_some()
             || self.paste.is_some()
     }
     pub fn take_open(&mut self) -> Option<OpenRequest> {
@@ -171,6 +175,7 @@ pub fn show(app: &mut NeoApp, ctx: &egui::Context) {
     resource_copy::show(app, ctx);
     resource_compare::show(app, ctx);
     merge::show(app, ctx);
+    purge::show(app, ctx);
     library::show(app, ctx);
     resource_paste::show(app, ctx);
     crate::views::families::dialogs(app, ctx);

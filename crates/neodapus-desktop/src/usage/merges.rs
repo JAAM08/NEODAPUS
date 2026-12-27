@@ -30,7 +30,7 @@ pub(super) const STEPS: [(&str, Setup, Setup); 16] = [
     ("u285_homologar_a_960x600", small, small_check),
 ];
 
-const LIST: ListPlace = ListPlace::Catalog(M);
+pub(super) const LIST: ListPlace = ListPlace::Catalog(M);
 
 fn project() -> PathBuf {
     paths().0.join(ext("Homologar"))
@@ -43,7 +43,7 @@ fn shown(app: &mut NeoApp) -> Vec<String> {
     view.ids.iter().filter_map(|id| s.doc().catalog.resources.get(*id)).map(|r| r.code.clone()).collect()
 }
 
-fn id(app: &NeoApp, code: &str) -> Option<ResourceId> {
+pub(super) fn id(app: &NeoApp, code: &str) -> Option<ResourceId> {
     find(app, M, code).map(|r| r.id)
 }
 
@@ -251,7 +251,7 @@ fn see_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
 
 /// La obra de los pasos que siguen: dos cables iguales, uno con costo en dólares, uno por
 /// rollo y dos tubos.
-fn cables(app: &mut NeoApp, ctx: &egui::Context) {
+pub(super) fn cables(app: &mut NeoApp, ctx: &egui::Context) {
     app.dispatch(ctx, Action::Save);
     app.dispatch(ctx, Action::CloseProject);
     let mut s = Session::new_project(ProjectInfo { name: "Cables".into(), ..Default::default() });
@@ -286,7 +286,7 @@ fn cables(app: &mut NeoApp, ctx: &egui::Context) {
 }
 
 /// Quién sustituye a uno.
-fn by(app: &NeoApp, code: &str) -> Option<String> {
+pub(super) fn by(app: &NeoApp, code: &str) -> Option<String> {
     let s = app.session.as_ref()?;
     let r = find(app, M, code)?;
     s.doc().catalog.resources.get(r.merged_into?).map(|t| t.code.clone())
@@ -303,18 +303,8 @@ fn target(app: &NeoApp) -> Option<String> {
 }
 
 /// Nada cambió ni quedó algo que deshacer.
-fn untouched(app: &NeoApp) -> bool {
+pub(super) fn untouched(app: &NeoApp) -> bool {
     app.session.as_ref().is_some_and(|s| !s.is_dirty() && s.history().undo_len() == 0)
-}
-
-/// Anota si se dibujó eso.
-macro_rules! drawn_midway {
-    ($app:expr, $($key:literal),+) => {
-        $app.injected.push_back(Injected::Call(|_, ctx| {
-            let all = [$($key),+].iter().all(|k| crate::script::was_drawn(ctx, k));
-            MIDWAY.lock().expect("estado de la prueba").push(all);
-        }))
-    };
 }
 
 /// Cuatro seleccionados en la lista: se pasa directo a elegir cuál se conserva.

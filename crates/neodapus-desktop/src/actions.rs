@@ -139,6 +139,8 @@ pub enum Action {
     HomologatePossible(Vec<neodapus_domain::ResourceId>),
     /// Revertir la homologación en la que se sustituyó ese recurso.
     RevertMerge(neodapus_domain::ResourceId),
+    /// «Depurar catálogo»: quitar los que no se usan.
+    Purge,
     /// Enviar a una biblioteca los recursos seleccionados.
     SendToLibrary,
     /// Ir a un recurso en su catálogo.

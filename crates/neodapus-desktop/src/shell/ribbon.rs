@@ -718,7 +718,13 @@ fn principal(c: &mut Ctx<'_>, ui: &mut egui::Ui, kind: ViewKind, wrap: bool, gro
                 c.view(ui, Icon::Family, "Familias", ViewId::Families);
                 c.view(ui, Icon::Formula, "Fórmulas\nde costo", ViewId::CostFormulas);
                 c.view(ui, Icon::Equal, "Duplicados\nposibles", ViewId::Duplicates);
-                c.future(ui, Icon::Broom, "Depurar", Stage::M1_2, "Eliminar recursos sin uso");
+                // Una biblioteca no tiene hoja con qué comparar (RN‑47).
+                let tip = if c.library {
+                    "Depurar quita lo que no se usa en una obra; aquí está abierta una biblioteca"
+                } else {
+                    "Quitar los recursos que no se usan en la obra; usted marca cuáles"
+                };
+                c.act(ui, Icon::Broom, "Depurar", Action::Purge, !c.library, tip);
                 let tip = "Juntar en un solo recurso los que son el mismo, eligiendo cuál se conserva";
                 c.act(ui, Icon::Equal, "Homologar\nclaves", Action::Homologate, true, tip);
             });
