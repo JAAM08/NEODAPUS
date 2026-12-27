@@ -232,7 +232,7 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
         return;
     }
     if st.revision != s.revision() {
-        let text = "El catálogo cambió después de esta búsqueda. Presione Buscar para verlo al día.";
+        let text = "Hubo cambios después de esta búsqueda. Presione Buscar para verla al día.";
         let r = ui.label(RichText::new(text).color(pal.warn));
         mark(&ctx, "duplicados.cambio", r.rect);
     }

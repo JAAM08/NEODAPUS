@@ -262,7 +262,9 @@ Mientras no haya límites, la CI exige que la medición corra y termine bien, qu
 
 Los 10 segundos, 200 milésimas y 1 segundo que traía este plan en `3c3cad7` eran una propuesta mía. No se aprobaron y no son criterio de nada.
 
-**Lo único medido hasta hoy** es un ensayo aparte, no el programa. Solo cubre el criterio 4, sin las reglas de aislamiento y pared ni quitar las palabras de enlace:
+**Primera medición del programa completo, 27/12/2026.** Está en `MEDICION_M1.2.7.md`, con todos los tiempos, los equipos y una propuesta de límites. Lo peor fue 5.2 segundos en total, 168 milésimas de pausa y 201 milésimas para cancelar. **Los límites siguen sin fijarse:** los decide Antonio, y el paso 4 no empieza hasta entonces.
+
+**Antes solo se había medido** un ensayo aparte, no el programa. Solo cubre el criterio 4, sin las reglas de aislamiento y pared ni quitar las palabras de enlace:
 
 | Condición | Medida del 27/12/2026 |
 |---|---|
@@ -484,7 +486,7 @@ No se pasa a un paso si el anterior tiene fallas graves abiertas. Al terminar ca
 | Antes de empezar | En `BITACORA.md`: las siete decisiones, los tres dictámenes, lo decidido a las 22:11, los once detalles con sus cinco precisiones, las decisiones A a F, los seis dictámenes de las 12:27 y las tres decisiones finales con la autorización. La entrega, en `ROADMAP_M1.md`. `DISEÑO_M1.2.md` ya está al día (sección 12) | Los documentos dicen lo mismo |
 | 1. Casos, reglas y segundo cálculo | Homologar y revertir, sin pantallas, con sus candados, sin cadenas y con usos inventados | Los dos cálculos coinciden y se detectan los errores puestos a propósito |
 | 2. Claves, listas y biblioteca | Los huecos de la sección 5 | Pasan los casos de claves repetidas, pegado, copia y comparación |
-| 3. Duplicados posibles | Los cinco criterios, el aislamiento y la pared que descartan, y la ventana con las diferencias resaltadas | Encuentra los 40 sembrados y ninguno de otra naturaleza o unidad. Se mide con 50 000 recursos en la CI de Linux y Windows, y **se detiene hasta que Antonio decida los límites** (precisión 5) |
+| 3. Duplicados posibles | Los cinco criterios, el aislamiento y la pared que descartan, y la ventana con las diferencias resaltadas. Es una pestaña más del programa, para poder seguir trabajando mientras busca | Encuentra los 40 sembrados y ninguno de otra naturaleza o unidad. Se mide con 50 000 recursos en la CI de Linux y Windows, y **se detiene hasta que Antonio decida los límites** (precisión 5) |
 | 4. Homologar claves | La ventana en dos pasos de OPUS, la vista previa, revertir y reemplazar al eliminar | Pasan todos los casos de precio, unidad y deshacer |
 | **5. Primera revisión independiente** | Otra sesión intenta romper los pasos 1 a 4. Se corrige junto | Sin fallas graves |
 | 6. Matrices donde se usa y Depurar | El panel con sus columnas y navegación, y la depuración | Cumplen con usos inventados y sin ellos |
