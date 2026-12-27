@@ -12,7 +12,7 @@ La referencia funcional es el manual original de OPUS, Módulo 1. Las páginas s
 - **[D]** Documentado en OPUS, con su página.
 - **[R]** Se deduce de algo que el manual documenta, y se dice de qué. Es la definición del diseño (§0.4).
 - **[P]** Regla propia de NEODAPUS, no de OPUS. Ya está aprobada, en el diseño o en la sección 1.
-- **[P, por aprobar]** Detalle propio que solo está en este plan. Antes decía [R]. Se aprueba junto con el plan.
+- **[P, por aprobar]** Detalle propio que solo está en este plan. Antes decía [R]. Son once y están juntos al final de la sección 1. Se aprueban con el plan.
 
 En este plan, «el que se queda» es el recurso que se conserva y «los sustituidos» son los que se homologan en él.
 
@@ -42,7 +42,7 @@ El diseño junta descripciones que comparten al menos 80 % de sus palabras (§6.
 
 Estos tres puntos ya están en §6.7 del diseño.
 
-**Pendiente de decidir:** el diseño dice que el 80 % es ajustable, pero no dónde se ajusta ni entre qué valores.
+**Dónde se ajusta el 80 % [P].** En la misma ventana de Duplicados posibles, entre 70 y 100 %. Siempre abre en 80 % y el cambio no se guarda, así que los archivos no cambian de formato. Es decisión de Antonio del 26/12/2026 a las 22:11: el diseño dice que se ajusta (§6.7), pero no dónde ni entre qué valores.
 
 **Para qué sirven los números con su unidad.** La resolución de las 20:30 los tomaba en cuenta para detectar parecidos. Prevalece el dictamen: no descartan nada. Sirven para decir bien la diferencia: la ventana enseña «calibre 10» frente a «calibre 12», o «10 A y 5 m» frente a «5 A y 10 m», aunque las palabras sean las mismas. Nada se convierte.
 
@@ -98,7 +98,9 @@ Ya está en RN‑47 del diseño. La selección empieza completamente vacía siem
 
 La confirmación dice cuántos son y avisa que, hasta M1.3, el programa no sabe cuáles usarán las matrices (RN‑47). Lo que se usa en matrices o tiene información relacionada sigue protegido (RN‑44 y RN‑45).
 
-Los que tienen información relacionada no se eliminan: desde Depurar solo se pueden desactivar (RN‑47). **Pendiente de decidir:** el diseño no dice cómo se enseñan ahí, si juntos con los que sí se pueden eliminar o aparte. «Marcar todos» no los toma.
+Los que tienen información relacionada no se eliminan: desde Depurar solo se pueden desactivar (RN‑47). Salen en una lista aparte dentro de la misma ventana, cada uno con su motivo y también sin nada marcado [P]. «Marcar todos» no los toma. La lista aparte es decisión de Antonio del 26/12/2026 a las 22:11, porque el diseño no dice cómo se enseñan.
+
+**Se puede deshacer,** también después de guardar: el recurso regresa con su misma identidad. Si mientras tanto otro tomó su clave, se rechaza y se dice por qué (§9.2).
 
 Se abre desde Herramientas [D, pág. 117] y desde Validación. El manual pone el icono en la ventana Auditoría [D, pág. 40]; que a esa ventana le corresponda aquí Validación es [R], porque las dos señalan errores u omisiones.
 
@@ -134,6 +136,24 @@ Todo queda en la rama `revision/m1.2.7`, que sale de `main` en `8f0da95`, ya con
 5. No hay migraciones ni cambios de formato sin necesidad demostrada.
 6. No se empieza a construir hasta terminar la actualización documental y dejar registradas las siete decisiones.
 
+### Once detalles por aprobar
+
+Son propios de NEODAPUS y solo están en este plan. Antonio todavía no los aprueba; se aprueban junto con el plan.
+
+| # | Detalle | Dónde está |
+|---|---|---|
+| 1 | La lista de aislamientos que se reconocen por su nombre | Sección 1, decisión 1 |
+| 2 | Una homologación ya revertida no estorba para hacer otra | Sección 1, decisión 6 |
+| 3 | El que se queda puede recibir más sustituidos después | Sección 1, decisión 6 |
+| 4 | Si hay empate en la fecha del precio, no se propone cuál se queda | Sección 4, paso 3 |
+| 5 | La fecha que el programa le puso a un precio de M1.1 no cuenta como reciente | Sección 4, paso 3, y sección 5 |
+| 6 | Un sustituido ya no cuenta como clave repetida, y la clave lleva al que se queda | Sección 5 |
+| 7 | La clave de un sustituido se rechaza al pegar, y se dice cuál lo sustituyó | Sección 5 |
+| 8 | Si una matriz trae los dos recursos, quedan dos renglones sin sumarse | Sección 7 |
+| 9 | Dos recursos no se homologan si uno contiene al otro | Sección 7 |
+| 10 | Un segundo cálculo comprueba que ningún precio, moneda, fecha ni unidad cambie | Sección 10 |
+| 11 | Con 50 000 recursos, buscar duplicados no congela la ventana y se puede cancelar | Sección 10 |
+
 ## 2. Reglas que ya estaban aprobadas y no cambian
 
 | Regla | Origen |
@@ -158,11 +178,11 @@ Todo queda en la rama `revision/m1.2.7`, que sale de `main` en `8f0da95`, ya con
 |---|---|
 | **Homologar claves.** Una ventana con los recursos de todos los catálogos y filtro por columna. Marcas los semejantes, das Siguiente, eliges el que se queda y das Terminar | [D] págs. 117 y 118 |
 | **Duplicados posibles.** El programa junta los que parecen repetidos y dice por qué. No cambia nada solo | [P] aprobado, RN‑50 y §6.7. Decisión 1 |
-| **Vista previa.** Clave, descripción, unidad, precio completo en sus dos monedas y fecha de cada uno, lo que se queda con los sustituidos y los usos que se moverían | [D] pág. 118: revisar unidades, costo y fecha. La pantalla: [P] aprobado, RN‑52 |
+| **Vista previa.** Clave, descripción, unidad, precio completo en sus dos monedas, costo final y fecha de cada uno, lo que se queda con los sustituidos, los usos que se moverían y su efecto en el costo directo. Hasta M1.3, los usos y ese efecto son inventados y solo salen en las pruebas | [D] pág. 118: revisar unidades, costo y fecha. La pantalla: [P] aprobado, RN‑52 |
 | **Revertir homologación,** aunque hayas guardado y cerrado | [P] aprobado, RN‑54 |
 | **Reemplazar al eliminar.** El botón que hoy está apagado cuando un recurso está en uso. Hasta M1.3 nada está en uso, así que por ahora solo se prueba | [P] aprobado, RN‑45 |
 | **Depurar catálogo,** desde Herramientas y desde Validación | [D] págs. 40 y 117; que Validación corresponda a Auditoría es [R]. Se elimina solo lo que no tiene información relacionada; lo demás solo se puede desactivar desde ahí: [P] aprobado, RN‑47. Decisión 5 |
-| **Matrices donde se usa.** El panel con sus columnas, también C (compuesto) y Tipo, y su navegación. Hasta M1.3 dice que no hay usos registrados y lista lo que sí hay: historial, cotizaciones, documentos y liga | [D] pág. 120. Por etapas: [P] aprobado, §6.8 |
+| **Matrices donde se usa.** El panel con su navegación y sus columnas: dónde se usa (matriz, concepto o versión), C (compuesto), clave, tipo, descripción, unidad, cantidad, rendimiento, total, y si es de la obra de trabajo o de una versión. Hasta M1.3 dice que no hay usos registrados y lista lo que sí hay: historial, cotizaciones, documentos y liga | [D] pág. 120. Por etapas: [P] aprobado, §6.8 |
 
 ### Qué criterios juntan a dos recursos
 
@@ -180,7 +200,7 @@ Ningún grupo junta unidades distintas. Si dos recursos coinciden por el criteri
 
 | Función | Etapa |
 |---|---|
-| Usos reales, su cambio en el costo directo y navegar a la matriz | M1.3 |
+| Usos reales, su efecto real en el costo directo y navegar a la matriz | M1.3 |
 | Insertar componente en varias matrices [D, págs. 118 y 119] | M1.3 |
 | Convertir entre unidades para poder homologar | Sin fecha (diseño, §2.2) |
 | Documentos y campos personalizados | M1.2.8 |
@@ -191,10 +211,10 @@ Ningún grupo junta unidades distintas. Si dos recursos coinciden por el criteri
 1. Entras por Homologar claves, por Duplicados posibles, o marcando recursos en una lista y con el botón derecho.
 2. Si hay naturalezas o unidades distintas, o alguno ya sustituye a otros, se dice cuáles y no se puede seguir con ellos.
 3. Eliges el que se queda. Viene propuesto el de precio más reciente. No se propone ninguno si hay empate [P, por aprobar]. Un precio de M1.1 al que el programa le puso la fecha del día en que se abrió la obra no cuenta como reciente [P, por aprobar].
-4. La vista previa enseña todos los precios completos, con su moneda y su fecha, y resalta calibre, medidas, marca, color y las demás diferencias. $0.00 y «sin precio» se ven distintos.
+4. La vista previa enseña todos los precios completos, con su moneda y su fecha, el costo final y el efecto en el costo directo de los usos que se mueven (RN‑52), y resalta calibre, medidas, marca, color y las demás diferencias. $0.00 y «sin precio» se ven distintos.
 5. Aceptas, recurso por recurso, donde falte una parte del precio (decisión 2) y das Terminar. Todo es un solo paso: entra completo o no entra nada.
 
-**Para regresar.** Antes de guardar, Ctrl+Z lo deja como si nunca hubiera pasado. Después de guardar, Ctrl+Z o «Revertir homologación» regresan a cada sustituido a como estaba, activo o inactivo, y el registro queda con la fecha en que se revirtió. Se revierte la homologación completa, no un recurso suelto. Los cambios que hayas hecho en el que se queda se conservan.
+**Para regresar.** Antes de guardar, Ctrl+Z lo deja como si nunca hubiera pasado. Después de guardar, Ctrl+Z o «Revertir homologación» regresan a cada sustituido a como estaba, activo o inactivo, y el registro queda con la fecha en que se revirtió. Si después deshaces una reversión que ya habías guardado, se hace una homologación nueva, con su propio registro (RN‑54). Se revierte la homologación completa, no un recurso suelto. Los cambios que hayas hecho en el que se queda se conservan.
 
 ### Cómo se combina con tus reglas del 26 de diciembre
 
@@ -262,7 +282,7 @@ Se escriben antes que el programa. Un segundo cálculo, hecho aparte y leyendo e
 | A en B y después B en C, C en B o C en A; también con un comando armado a mano | B en C se bloquea y dice qué revertir. C en B sí se puede. C en A no, porque A ya está homologado |
 | Revertir A en B, y después homologar A y B en C; deshacer y rehacer todo, guardando en medio | Se puede. Los dos registros se conservan y nunca queda una cadena |
 | Un archivo que ya trae una cadena, porque se cambió con otro programa | Se detecta al abrir y se rechaza con el motivo |
-| Homologar, guardar, deshacer, rehacer, revertir, cerrar y abrir en cualquier orden, con cambios de precio, clave y estado en medio | Regresa cada quien a su estado. No se pierde ni se duplica un registro |
+| Homologar, guardar, deshacer, rehacer, revertir, cerrar y abrir en cualquier orden, con cambios de precio, clave y estado en medio | Regresa cada quien a su estado. No se pierde ni se repite un registro. Deshacer una reversión ya guardada sí agrega uno, porque es una homologación nueva |
 | El recurso cambia o se elimina con la vista previa abierta | Se detiene y se revisa otra vez. No se aplica lo que ya no es |
 | Otra sesión guardó la misma obra o biblioteca | No se escribe nada y se dice qué cambió |
 | Otro archivo ocupa el lugar de la biblioteca o de la obra abierta | Se comprueba su identidad antes de escribir. No se toca el que está ahí |
@@ -271,7 +291,10 @@ Se escriben antes que el programa. Un segundo cálculo, hecho aparte y leyendo e
 | Sustituido con cotizaciones vigentes, adjuntos o liga a la biblioteca | Conserva todo, y no se puede aplicar su cotización mientras esté sustituido |
 | Biblioteca donde X se homologó en Y; comparar, enviar y copiar desde la obra | El precio de X no pasa. Se dice que lo sustituye Y |
 | Depurar con inactivos, cotizados, con historial, con usos inventados y dentro de una biblioteca; «Marcar todos»; marcar, cancelar y volver a abrir; aceptar sin marcar nada | Empieza vacía cada vez que se abre, también con usos inventados. Marcar todos toma solo lo que no tiene nada relacionado. Sin nada marcado no se ejecuta. En la biblioteca no se ofrece |
-| Desde Depurar, eliminar o desactivar uno con historial de más de un precio, cotización, documentos o una homologación ya revertida | No se elimina. Sí se puede desactivar, y conserva todo |
+| Desde Depurar, eliminar o desactivar uno con historial de más de un precio, cotización, documentos o una homologación ya revertida | No se elimina. Sale en la lista aparte, con su motivo y sin marcar. Sí se puede desactivar, y conserva todo |
+| Depurar y deshacer, antes y después de guardar; y deshacer cuando otro recurso ya tomó esa clave | El recurso regresa con su misma identidad. En el último caso se rechaza con el motivo |
+| Ajustar el parecido a 70, 80 y 100 %; intentar 69 y 101; cerrar la ventana y volver a abrirla | Los grupos cambian con el valor. Fuera de 70 a 100 no se admite. Siempre abre en 80 y el archivo no cambia |
+| Vista previa con y sin usos inventados | Enseña el costo final de cada recurso y el efecto en el costo directo de lo que se mueve. Sin usos, no hay efecto |
 | Cancelar en cualquier paso | No cambia nada y Ctrl+Z no gana ni pierde pasos |
 
 ## 9. Orden de trabajo
@@ -280,7 +303,7 @@ No se pasa a un paso si el anterior tiene fallas graves abiertas. Al terminar ca
 
 | Paso | Qué se construye | Se da por bueno cuando |
 |---|---|---|
-| Antes de empezar | Después de la nueva revisión independiente del plan y de la aprobación expresa de Antonio: las siete decisiones y los tres dictámenes en `BITACORA.md`, y la entrega en `ROADMAP_M1.md`. `DISEÑO_M1.2.md` ya está al día (sección 12) | Los documentos dicen lo mismo |
+| Antes de empezar | Después de la nueva revisión independiente del plan y de la aprobación expresa de Antonio: las siete decisiones, los tres dictámenes, lo decidido a las 22:11 y los detalles que apruebe, en `BITACORA.md`, y la entrega en `ROADMAP_M1.md`. `DISEÑO_M1.2.md` ya está al día (sección 12) | Los documentos dicen lo mismo |
 | 1. Casos, reglas y segundo cálculo | Homologar y revertir, sin pantallas, con sus candados, sin cadenas y con usos inventados | Los dos cálculos coinciden y se detectan los errores puestos a propósito |
 | 2. Claves, listas y biblioteca | Los huecos de la sección 5 | Pasan los casos de claves repetidas, pegado, copia y comparación |
 | 3. Duplicados posibles | Los cinco criterios, el aislamiento y la pared que descartan, y la ventana con las diferencias resaltadas | Encuentra los 40 sembrados y ninguno de otra naturaleza o unidad |
@@ -303,9 +326,14 @@ Se tocan sobre todo `domain/catalog.rs`, `domain/resource.rs`, `app/command.rs`,
 | Revertir después de guardar y abrir deja la obra igual, salvo el registro, que queda marcado | Diseño, §10 |
 | Después de revertir, eliminar a cualquiera de los dos lo desactiva, en la ventana y con otro programa | Diseño, §10 |
 | Depurar no elimina nada con usos ni con información relacionada | Diseño, §10 |
-| Desde Depurar, lo que tiene información relacionada solo se puede desactivar | Diseño, RN‑47 |
+| Desde Depurar, lo que tiene información relacionada solo se puede desactivar, en una lista aparte con su motivo y sin nada marcado | Diseño, RN‑47, y decisión 5 |
+| Depurar se deshace antes y después de guardar | Diseño, §9.2 |
+| La vista previa enseña el costo final y el efecto en el costo directo, con usos inventados | Diseño, RN‑52 |
+| «Dónde se usa» enseña los usos inventados con todas sus columnas, y el mensaje correcto cuando no hay | Diseño, §10 y §6.8 |
+| Deshacer una reversión ya guardada crea una homologación nueva, con su registro | Diseño, RN‑54 |
 | Un inactivo no puede ser el que se queda | Diseño, §10 |
 | Los nueve casos de la tabla de la decisión 1 dan lo que ahí dice, con el valor inicial de 80 %. Solo aislamiento y pared descartan, y toda otra diferencia se ve resaltada | Decisión 1 |
+| El parecido se ajusta entre 70 y 100 % en la ventana, siempre abre en 80 % y no se guarda en ningún archivo | Decisión 1 |
 | Ningún recurso al que le falte una parte del precio se sustituye sin su propia aceptación | Decisión 2 |
 | Un sustituido solo se ve con su filtro, con su destino y su historial completo | Decisión 3 |
 | Homologar en la biblioteca no cambia ningún dato de una obra ya copiada | Decisión 4 |
@@ -319,7 +347,7 @@ Se tocan sobre todo `domain/catalog.rs`, `domain/resource.rs`, `app/command.rs`,
 
 Con el .exe de la rama y una copia de una obra tuya:
 
-1. Abre Duplicados posibles y dime si lo que propone, y las diferencias que resalta, tienen sentido con tus materiales.
+1. Abre Duplicados posibles y dime si lo que propone, y las diferencias que resalta, tienen sentido con tus materiales. Baja y sube el parecido, cierra y vuelve a abrir: debe regresar a 80 %.
 2. Homologa dos por Homologar claves, como en OPUS. Revisa que la lista solo enseñe el que se queda.
 3. Intenta unir dos con distinta unidad.
 4. Une uno con dólares en otro que solo tiene pesos.
@@ -327,7 +355,7 @@ Con el .exe de la rama y una copia de una obra tuya:
 6. Intenta homologar en otro al que se quedó. Debe pedirte revertir primero.
 7. Guarda, cierra, abre y revierte.
 8. Pega desde Excel un renglón con la clave de un sustituido.
-9. Abre Depurar, usa «Marcar todos» y cancela. Desde ahí desactiva uno que tenga cotización o más de un precio.
+9. Abre Depurar, usa «Marcar todos» y cancela. En la lista aparte, revisa los motivos y desactiva uno. Después elimina uno que no uses y deshazlo.
 
 ## 11. Riesgos que quedan
 
@@ -344,7 +372,7 @@ Con el .exe de la rama y una copia de una obra tuya:
 
 ## 12. Qué líneas del diseño se actualizaron
 
-Lo que este plan cambia de una línea del diseño ya está en él, por indicación de Antonio. Lo que solo agrega, como las decisiones 2, 3 y 4 y lo marcado [P, por aprobar], está nada más en este plan.
+Lo que este plan cambia de una línea del diseño ya está en él, por indicación de Antonio. Lo que solo agrega, como las decisiones 2, 3 y 4, el ajuste del 80 %, la lista aparte de Depurar y los once detalles por aprobar, está nada más en este plan.
 
 **Revisión 2.23:**
 
