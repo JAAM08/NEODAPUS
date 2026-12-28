@@ -1,6 +1,6 @@
 # Diseño de interfaz y experiencia de usuario: M1 (Presupuesto programable)
 
-Versión del documento: M1.2.7, en revisión · 27 de diciembre de 2026 · producto NEODAPUS (antes neoøpus).
+Versión del documento: M1.2.7, cerrada · 27 de diciembre de 2026 · producto NEODAPUS (antes neoøpus).
 Primera versión: M1.0, 18 de diciembre de 2026.
 
 Este documento define **todas** las pantallas de M1, aunque la mayoría se
@@ -1158,7 +1158,7 @@ La pregunta por un importe va justo debajo del precio, y la lista dice en qué r
 | Copiar lo marcado | Intro, doble clic o arrastrarlo al catálogo |
 | Cerrar sin cambiar nada | Esc |
 
-## 22. Lo que agregó M1.2.7 (en revisión)
+## 22. Lo que agregó M1.2.7 (cerrada el 27/12/2026)
 
 ### 22.1 Homologar claves
 

@@ -19,7 +19,7 @@ y programación para México. Rust + egui. Licencia GPL-3.0-or-later.
 > comparan sin IVA y se aplican al catálogo (M1.2.5, cerrada el 25/12/2026). Hay bibliotecas de
 > recursos, F5 en los catálogos y copiar, comparar y enviar entre la obra y la biblioteca (M1.2.6, cerrada el
 > 26/12/2026). Los recursos repetidos se buscan, se homologan y se pueden regresar, y el catálogo se depura
-> (M1.2.7, en espera de aprobación, solo en su rama).
+> (M1.2.7, cerrada el 27/12/2026).
 > Las matrices, el salario real, el costo horario, los
 > sobrecostos, el programa de obra y los informes llegan en etapas
 > posteriores (ver `docs/ROADMAP_M1.md`); sus vistas existen y lo indican.
@@ -68,7 +68,7 @@ cargo clippy --workspace --all-targets
 Cada cambio que llega a GitHub pasa por el flujo `.github/workflows/ci.yml`:
 formato, compilación, Clippy sin advertencias y pruebas en Linux; el
 recorrido automático de la interfaz y la prueba de uso en una pantalla virtual (las
-cifras vigentes están en `docs/CIERRE_M1.2.6.md`, §2); y en Windows pruebas, compilación y las mismas
+cifras vigentes están en `docs/CIERRE_M1.2.7.md`, §2); y en Windows pruebas, compilación y las mismas
 dos pruebas con el `.exe`. El ejecutable de Windows y las
 capturas del recorrido se descargan desde la pestaña Actions del repositorio
 (artefactos `neodapus-windows`, `capturas-del-recorrido` y `pruebas-windows`).

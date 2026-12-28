@@ -1,8 +1,9 @@
 # Entrega M1.2.7 · Duplicados y homologación
 
-> **Estado: terminada y probada en Linux y Windows, en espera de la aprobación de Antonio.** Está en `revision/m1.2.7`, no en
-> `main`, y no se considera cerrada: eso lo decide él. Los diez pasos a mano en Windows (sección 7) no se han hecho.
-> Plan: `PLAN_M1.2.7.md`. Diseño: `DISEÑO_M1.2.md`, revisión 2.24, §6.7 y §6.8. Decisiones: D-160 a D-171.
+> **Estado: APROBADA Y CERRADA por Antonio el 27/12/2026** (bitácora D-172). Commit aprobado: `2d63194`, que está en `main` y
+> pasó completo en Linux y en Windows. El cierre está en `CIERRE_M1.2.7.md`. **Quedan pendientes sus diez pasos a mano en
+> Windows** (sección 7), y ninguno está hecho; lo que salga se corrige.
+> Plan: `PLAN_M1.2.7.md`. Diseño: `DISEÑO_M1.2.md`, revisión 2.24, §6.7 y §6.8. Decisiones: D-160 a D-172.
 >
 > Las páginas son las impresas del manual de OPUS, Módulo 1. [D] lo dice el manual, [R] se deduce de él y [P] es
 > regla propia de NEODAPUS.
@@ -155,7 +156,7 @@ La hizo sobre `9e251df` y encontró dos defectos menores y una inconsistencia en
 Se agregaron dos pruebas a las 852 de `9e251df`: `a_changed_project_and_a_changed_library_are_told_apart` y
 `a_two_after_a_slash_is_not_half_recognized`. No se quitó ni se cambió ninguna.
 
-## 6. Riesgos y lo que queda pendiente
+## 6. Riesgos y lo que queda pendiente después del cierre
 
 | Quién | Qué |
 |---|---|
@@ -172,7 +173,8 @@ Se agregaron dos pruebas a las 852 de `9e251df`: `a_changed_project_and_a_change
 - **«m2» y «m²» son unidades distintas,** como en M1.2.6, así que esos dos no se homologan.
 - **«THWN-2/0», con guion,** se resalta y no se reconoce: no se sabe si el 2 es del aislamiento o del calibre.
 - **«THWN/2/0» y «THWN / 2», con espacios,** se siguen leyendo como THWN. El plan no dice qué hacer con ellas: en la
-  primera el calibre 2/0 se reconoce completo, y en la segunda la diagonal separa dos datos.
+  primera el calibre 2/0 se reconoce completo, y en la segunda la diagonal separa dos datos. Antonio dejó la segunda para
+  la siguiente etapa (D-172).
 - **Miles a la vez:** con 20 000 seleccionados, cada casilla que marques en Homologar tarda entre 1 y 1.5 segundos.
 - **Con la computadora muy ocupada, detener la búsqueda puede tardar más.** En la revisión, con otras pruebas corriendo al
   mismo tiempo, llegó a 1.07 segundos; con el equipo libre, 0.17. El límite de 0.5 se exige en la CI.

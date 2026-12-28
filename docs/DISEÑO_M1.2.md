@@ -2,7 +2,7 @@
 
 > Documento de análisis funcional y especificación técnica. **No es una entrega
 > de código.** Aprobado el 22/12/2026 (revisión 2.4), antes de programar M1.2.1. M1.2 está en
-> curso: M1.2.1 a M1.2.6 cerradas (`ROADMAP_M1.md`). Esquema vigente: obra 8 y
+> curso: M1.2.1 a M1.2.7 cerradas (`ROADMAP_M1.md`). Esquema vigente: obra 8 y
 > biblioteca 3 (§8.5).
 >
 > Revisión 2.24 (cuatro detalles del plan de M1.2.7, con su clasificación) · 26/12/2026. La 2.23 fue la de la selección vacía en Depurar y el aislamiento y la pared en los parecidos. La 2.22 fue la de las decisiones sobre M1.2.6 después de sus revisiones. La 2.20 fue la de las decisiones del plan de M1.2.6. La 2.19 fue la de los proveedores inactivos en el comparativo. La 2.18 fue la de la auditoría final de M1.2.5. La 2.17 fue la de lo que se precisó al terminar M1.2.5. La 2.16 fue la de la corrección de su revisión aparte. La 2.15 fue la de las decisiones de su plan. La 2.14 fue la de las correcciones de la auditoría de M1.2.4 y la 2.13, la de lo que se precisó al construirla. La 2.12 asignó dos detalles a su entrega. La 2.11 corrigió la cita de la clave única. La 2.10 fue de coherencia del documento. Ninguna
@@ -3193,6 +3193,7 @@ siguiente.
 
 ### M1.2.7 · Duplicados, homologación, depuración y consulta de utilización
 
+- **Estado:** aprobada y cerrada el 27/12/2026 (`CIERRE_M1.2.7.md`).
 - **Objetivo:** catálogos limpios sin perder información, y el puente hacia
   M1.3.
 - **Incluye:** «Duplicados posibles» (§6.7); homologar con RN‑50 a RN‑55;
