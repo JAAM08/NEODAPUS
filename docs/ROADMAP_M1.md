@@ -9,7 +9,7 @@ cuando M1 se cierre.
 |-------|--------|--------|
 | M1.0 | Aplicación base | Aprobada (19/12/2026) |
 | M1.1 | Obra y hoja de presupuesto | **APROBADA Y CERRADA** (21/12/2026) |
-| M1.2 | Catálogos de recursos | En curso: M1.2.1 y M1.2.2 cerradas (23/12/2026); M1.2.3 cerrada (24/12/2026); M1.2.4 y M1.2.5 cerradas (25/12/2026); M1.2.6 cerrada (26/12/2026); M1.2.7 cerrada (27/12/2026); M1.2.8 con su plan en revisión, sin aprobar |
+| M1.2 | Catálogos de recursos | En curso: M1.2.1 y M1.2.2 cerradas (23/12/2026); M1.2.3 cerrada (24/12/2026); M1.2.4 y M1.2.5 cerradas (25/12/2026); M1.2.6 cerrada (26/12/2026); M1.2.7 cerrada (27/12/2026); M1.2.8 con su plan terminado, pendiente de la autorización final de Antonio y de construirse |
 | M1.3 | Matrices y análisis de precios unitarios | — |
 | M1.4 | Mano de obra: salario real y cuadrillas | — |
 | M1.5 | Maquinaria: costo horario | — |
@@ -86,7 +86,7 @@ orden, cada una con la revisión de Antonio antes de la siguiente:
 | M1.2.5 Historial de precios, proveedores y cotizaciones | **APROBADA Y CERRADA** (25/12/2026), `1dc018e` (`ENTREGA_M1.2.5.md`, `AUDITORIA_M1.2.5.md`, `CIERRE_M1.2.5.md`). Quedan pendientes los diez pasos a mano en Windows |
 | M1.2.6 Biblioteca y F5 | **APROBADA Y CERRADA** (26/12/2026), `a129b06` (`PLAN_M1.2.6.md`, `ENTREGA_M1.2.6.md`, `CIERRE_M1.2.6.md`). Quedan pendientes los once pasos a mano en Windows |
 | M1.2.7 Duplicados y homologación | **APROBADA Y CERRADA** (27/12/2026), `2d63194` (`PLAN_M1.2.7.md`, `ENTREGA_M1.2.7.md`, `CIERRE_M1.2.7.md`). Quedan pendientes los diez pasos a mano en Windows |
-| M1.2.8 Adjuntos y campos personalizados | **Plan en revisión, sin aprobar.** No se ha construido ni autorizado (`PLAN_M1.2.8.md`, `TRAZABILIDAD_M1.2.8.md`, D-173 a D-175). 18B y 21F se eligieron por encargo de Antonio; las 30 propuestas siguen por autorizar |
+| M1.2.8 Adjuntos y campos personalizados | **Pendiente de la autorización final de Antonio y de construirse.** El plan pasó su auditoría final y está completo, pero sus 30 decisiones no están aprobadas y no se ha programado nada (`PLAN_M1.2.8.md`, `TRAZABILIDAD_M1.2.8.md`, D-173 a D-176). 18B (b) y 21F (a) ya están decididas |
 | M1.2.9 | Sin iniciar |
 
 El catálogo de **proveedores** ya se captura en Insumos › Proveedores y desde la ficha del recurso.

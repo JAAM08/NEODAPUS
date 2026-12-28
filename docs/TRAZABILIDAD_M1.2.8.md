@@ -1,8 +1,8 @@
 # Trazabilidad de la revisión de M1.2.8
 
-> **28/12/2026. M1.2.8 sigue sin aprobar y sin construir.** Este documento dice qué pasó con cada observación de las auditorías de ChatGPT sobre `bfba5d0` (la última) y sobre `795587e`, con los 13 cambios de `RESPUESTA_AUDITORIA_M1.2.8.md` (`be817db`) y con las 30 decisiones de `PLAN_M1.2.8.md`. Solo cambiaron documentos: ni código, ni migraciones, ni `main`. Ninguna prueba se ha ejecutado.
+> **28/12/2026. Cierre documental. M1.2.8 está pendiente de la autorización final de Antonio y sin construir.** Este documento dice qué pasó con cada observación de las auditorías de ChatGPT sobre `11ba4b4` (la final), `bfba5d0` y `795587e`, con los 13 cambios de `RESPUESTA_AUDITORIA_M1.2.8.md` (`be817db`) y con las 30 decisiones de `PLAN_M1.2.8.md`. Solo cambiaron documentos: ni código, ni migraciones, ni `main`. Ninguna prueba se ha ejecutado.
 
-> **18B y 21F ya no están abiertas.** El encargo del 28/12/2026 pedía dejarlas abiertas en sus secciones 3, 4, 6, 7 y 10, pero termina con esta línea de Antonio: «La decisión 18B y 21F. Toma la mejor opción de acuerdo a como lo maneje OPUS». Se siguió esa línea, por ser la última y ser suya. Qué se eligió y qué dice OPUS está en la sección 3.4.
+> **18B y 21F están decididas:** 18B, opción b; 21F, opción a. Antonio encargó elegirlas con esta línea: «La decisión 18B y 21F. Toma la mejor opción de acuerdo a como lo maneje OPUS» (D‑175), y después las dejó como vigentes en su instrucción de cierre (D‑176). Ya no se preguntan. Eso no aprueba ninguna de las 30. Qué dice OPUS y qué se descartó está en la sección 3.4.
 
 **Cómo leer los dictámenes.** «Aprobado», «ajustar» y «conservar» son la opinión de ChatGPT, que Antonio trajo. No son una aprobación de Antonio.
 
@@ -78,9 +78,31 @@ El número del hallazgo es el de cada instrucción. «Sin observación» quiere 
 | **5.3** Etiquetas | Conservar | Ninguna regla propia lleva [D]. Se dice que leer no es probar | Los seis | Plan, inicio y §13. Este documento, inicio y §8 | Diseño, §0.4 | No aplica | Resuelto documentalmente | No |
 | **6** Seis documentos | No aplica | Los seis se corrigieron. Lo histórico se conserva: D‑173 no cambió y D‑174 dice qué se corrigió | Los seis | Bitácora D‑174. Diseño, revisión 2.26 | D‑173 | No aplica | Resuelto documentalmente | No |
 
+### 1.4 Auditoría final, sobre `11ba4b4`
+
+| Hallazgo | Dictamen anterior | Corrección realizada | Documento | Sección | Referencia | Clasificación | Estado | Autorización |
+|---|---|---|---|---|---|---|---|---|
+| **3.1** Confirmación obsoleta de 18B y 21F | Corregir | Se quitó de la sección 7 el renglón que pedía confirmarlas. Los seis documentos dicen lo mismo: 18B, b; 21F, a. Las descartadas quedan como registro | Trazabilidad; Plan; Diseño; Bitácora; Roadmap; Respuesta | Secciones 3.4 y 7. Plan §1, «18B y 21F». Diseño §5.12. Bitácora D‑176 | D‑175 | [P] | Resuelto documentalmente | Ya decididas |
+| **3.2** Clasificación de cinco decisiones | Corregir | 1b modifica RN‑65; 2, 5 y 22 amplían RN‑66, RN‑59 y RN‑68; 14 es una función nueva que no modifica RN‑57. Se separan integridad, repetidos, correspondencia y transferencia | Plan; Trazabilidad; Diseño | Plan §1. Secciones 3.2 y 5. Diseño §5.12 | RN‑57, RN‑59, RN‑65, RN‑66 y RN‑68 | [P] | Resuelto documentalmente | Sí: 1b, 2, 5, 14 y 22 |
+| **3.3** Definición mal formada y valor antiguo largo | Corregir | Son dos problemas. La definición sale como «Error». El valor largo se conserva completo, se avisa y se lee; el campo no sale como «Error» | Plan; Diseño | Plan §4.2 y §4.7; detalles 27 y 30; CF‑05a y CT‑04a a CT‑04e. Diseño §5.12 | RN‑65, D‑021 y D‑036 | [P] | Resuelto documentalmente. Pendiente de implementación y ejecución | Sí: 27 y 30 |
+| **3.4** Mensajes y límites de un documento alterado | Corregir | Los mensajes dicen qué no coincide y no quién lo cambió. No se abre, no se copia a otra obra ni a una biblioteca y no se saca. El respaldo lleva sus bytes y lo nombra | Plan; Diseño | Plan §3.2 y §3.6; CA‑03, CA‑05 y CA‑05a a CA‑05d. Diseño §5.12 | RN‑57, 18B y §8.4.7 | [P] | Resuelto documentalmente. Pendiente de implementación y ejecución | Sí, detalle 18 |
+| **3.5** Porcentajes en columnas mixtas | Corregir | Se decide celda por celda. Lo elegido vale solo para las que no se pueden saber. Mientras falte una, Pegar está apagado | Plan; Diseño | Plan §4.3; CE‑05a a CE‑05e. Diseño §5.12 | RN‑65 y RN‑07 | [P] | Resuelto documentalmente. Pendiente de implementación y ejecución | Sí, 1b y 21 |
+| **3.6** CM‑04, captura de SQLite | Parcial | Procedimiento en seis pasos: qué diario se usa, dónde se detiene el proceso y cómo se copian la obra y su diario del mismo instante. Se dice qué no demuestra | Plan | Plan §6, «Cómo se interrumpe en CM‑04», y CM‑04 | RN‑72 y D‑037 | [P] | Resuelto documentalmente. Pendiente de implementación y ejecución. El corte de luz real queda a mano | Sí, 1b |
+| **3.7** CM‑01, textos largos | Ampliar | Uno de 257 y uno de 2 001 en una obra del formato 8 | Plan | CM‑01a y CM‑01b | §8.5 y detalle 27 | [P] | Resuelto documentalmente. Pendiente de implementación y ejecución | Sí, 1b y 27 |
+| **4** Decisión 7 | Precisar | No reemplaza sin confirmar, no deja copias a medias y conserva los bytes | Plan; Diseño | Plan §3.7; CA‑08a a CA‑08d. Diseño §5.12, RN‑60 | RN‑60 | [P] | Resuelto documentalmente. Pendiente de implementación y ejecución | Sí, decisión 7 |
+| **4** Decisión 8 | Precisar | 8a y 8b por separado. Qué pasa sin programa asociado y cuando la marca no se puede poner. La lista de tipos no cambia | Plan; Diseño | Plan §1, decisión 8, y §3.7; CA‑06a y CA‑06b. Diseño §5.12 | RN‑59 y RN‑60 | [P] | Resuelto documentalmente. Pendiente de implementación y ejecución | Sí, decisión 8 |
+| **4** Detalle 12 | Precisar | Qué quiere decir editar: valores, agregar o quitar documentos, y describirlos. Se prueba en los cuatro estados | Plan | Plan §4.9; CA‑11a | §4.5 y RN‑54 | [P] | Resuelto documentalmente. Pendiente de implementación y ejecución | Sí, detalle 12 |
+| **4** Detalle 13 | Precisar | Pruebas de control, texto invertido, reservados con extensión, punto o espacio final, rutas y Unicode | Plan | CA‑02a y CA‑02b | RN‑58 | [P] | Resuelto documentalmente. Pendiente de implementación y ejecución | Sí, detalle 13 |
+| **4** Detalle 15 | Precisar | Cambiar la copia no cambia el original. La versión nueva se agrega como otro documento | Plan | Plan §3.7; CA‑06c | RN‑60 | [P] | Resuelto documentalmente. Pendiente de implementación y ejecución | Sí, detalle 15 |
+| **4** Detalle 23 | Precisar | Se ven los documentos de cada lado. Ni el nombre ni la cantidad demuestran que sean los mismos | Plan; Diseño | Plan, detalle 23; CT‑07a. Diseño §5.12 | §6.9 y D‑153 | [P] | Resuelto documentalmente. Pendiente de implementación y ejecución | Sí, detalle 23 |
+| **4** Detalle 27 | Precisar | 256, 257, 2 000 y 2 001, nuevos y antiguos, por los cuatro caminos, y la reducción bloqueada | Plan | Plan §4.2; CT‑04a a CT‑04e | RN‑65 | [P] | Resuelto documentalmente. Pendiente de implementación y ejecución | Sí, detalle 27 |
+| **5** Casos de prueba | Revisar | Los 44 conservan su clave. Se agregaron 28 subescenarios con su criterio de falla, y una regla general de cuándo falla un caso | Plan; Trazabilidad | Plan §8 y §8.7. Sección 2 | No aplica | No aplica | Resuelto documentalmente. Pendiente de implementación y ejecución | No |
+| **6** Las 30 decisiones | Completar | Una tabla con marca, alcance, exclusiones, casos y riesgo de cada una | Plan | Plan §1, «Alcance, exclusiones y casos» | Sección 5 | [P] | Resuelto documentalmente | Sí, las 30 |
+| **7** Alcance | Conservar | No se agregó ninguna función. Lo excluido sigue excluido | Plan; Roadmap | Plan §2, «Qué queda fuera» | D‑137 | No aplica | Resuelto documentalmente | No |
+
 ## 2. Qué caso comprueba cada prueba pedida
 
-**Los 44 casos conservan su clave.** Los 44 están en el mismo estado: **especificación escrita, pendiente de implementación y ejecución.** En esta revisión se reescribieron CF‑10, CA‑06, CA‑08, CA‑12, CM‑01 y CM‑04; CA‑05 se ajustó a 18B y CE‑07 a 21F.
+**Los 44 casos conservan su clave.** Los 44 están en el mismo estado: **especificación escrita, pendiente de implementación y ejecución.** En el cierre se reescribieron CA‑05 y CM‑04 y se precisaron CF‑05, CE‑05, CT‑04, CA‑03 y CM‑01. **28 subescenarios** completan a sus casos con la clave y una letra (Plan, §8.7); no son casos aparte.
 
 | Tema | Prueba pedida | Caso del Plan, §8 | Qué comprueba |
 |---|---|---|---|
@@ -88,6 +110,7 @@ El número del hallazgo es el de cada instrucción. «Sin observación» quiere 
 | Campos y fórmulas | Choque entre variable y campo | CF‑02 | `peso` da 2 y nunca 5 |
 | Campos y fórmulas | Acentos y nombres parecidos | CF‑03 y CF‑06 | La suma da 25; los parecidos no se tocan |
 | Campos y fórmulas | Referencias inexistentes y ambiguas | CF‑04 y CF‑05 | Se rechazan con su nombre y posición; nunca se elige una |
+| Campos y fórmulas | Definición mal formada | CF‑05a | La obra abre, cada una sale como «Error» y nada se corrige solo. Un valor largo no cuenta |
 | Campos y fórmulas | Renombrar con varias fórmulas | CF‑06 y CF‑08 | Dan 20, 13 y 40 antes y después; si una no cabe, no cambia nada |
 | Campos y fórmulas | Deshacer el renombrado | CF‑07 | Las tres fórmulas regresan como se escribieron |
 | Campos y fórmulas | Eliminar un campo usado; quitar antes la fórmula | CF‑09 | Primero se bloquea y nombra; después elimina y deshace con sus 5 000 valores |
@@ -97,29 +120,36 @@ El número del hallazgo es el de cada instrucción. «Sin observación» quiere 
 | Excel | Elegir la lectura | CE‑02 y CE‑04 | Se guarda la elegida, comparada fecha por fecha |
 | Excel | Cancelar si no se resuelve | CE‑03 | No cambia nada y Ctrl+Z no gana pasos |
 | Excel | Pegado completo y deshacer | CE‑05 | 50 costos y 150 valores entran y salen con un Ctrl+Z |
+| Excel | Porcentajes en columnas mixtas | CE‑05a a CE‑05e | Lo elegido solo cambia las celdas que lo pedían; cancelar, deshacer y rehacer |
 | Excel | Encabezados engañosos o ambiguos | CE‑06 | Ningún costo cambia sin elegirlo |
 | Excel | Que los costos y las fechas del recurso sigan igual (21F) | CE‑07 | Los mismos datos que en M1.2.7; 01/02/2026 entra como 1 de febrero |
 | Copia e importación | «Año» y «Ano» | CT‑01 y CT‑02 | No pasa ningún valor hasta elegir el destino |
 | Copia e importación | Tipos incompatibles | CT‑03 | No pasa ni al elegirlo a mano |
 | Copia e importación | Longitud insuficiente | CT‑04 | El de 60 no pasa ni se recorta |
+| Copia e importación | Longitud nueva, antigua y reducida | CT‑04a a CT‑04e | 257 y 2 001 nuevos no entran; los antiguos se conservan punto por punto |
 | Copia e importación | Monedas distintas | CT‑05 | No pasa ni se convierte |
 | Copia e importación | Crear la definición que falta | CT‑06 | Solo se crea al confirmarla |
 | Copia e importación | Copiar sin cambiar el esquema | CT‑07 | Las definiciones del destino son idénticas antes y después |
+| Copia e importación | Comparar con la biblioteca | CT‑07a | Enseña las diferencias sin dar por iguales dos documentos y sin cambiar nada |
 | Adjuntos | Repetido con bytes idénticos | CA‑01 | Se comparan los bytes y queda uno |
 | Adjuntos | Mismo nombre, bytes diferentes | CA‑02 | Quedan dos, cada uno con sus bytes |
+| Adjuntos | Nombres que se admiten y que no | CA‑02a y CA‑02b | Control, invertidos, reservados, punto o espacio final, rutas y Unicode |
 | Adjuntos | Huella alterada | CA‑03 | La obra abre y el documento no |
 | Adjuntos | Contenido ausente | CA‑04 | La obra no abre y el archivo no cambia |
-| Adjuntos | Tamaño distinto (18B) | CA‑05 | La obra abre; no se abren los de otro tamaño, y los demás sí |
+| Adjuntos | Tamaño distinto (18B) | CA‑05 y CA‑05a a CA‑05d | La obra abre. Los de otro tamaño no se abren, no se copian, no se envían y no se sacan; los demás sí, y nada se modifica |
 | Adjuntos | Error de lectura | CA‑06, CA‑08 y CA‑09 | Falla provocada: mensaje propio, nada a medias, sin temporales |
+| Adjuntos | Abrir: sin programa, marca de internet y copia cambiada | CA‑06a a CA‑06c | Mensaje claro, ninguna promesa de seguridad, y el original idéntico |
 | Adjuntos | «Guardar como» y .zip con falla | CA‑08 | Original y destinos anteriores idénticos; ningún .zip incompleto |
+| Adjuntos | «Guardar una copia…» | CA‑08a a CA‑08d | Destino libre, ocupado, cancelación y falla de escritura |
 | Adjuntos | Documento de una cotización aplicada | CA‑07 | Precios, importes, proveedor, renglones e historial idénticos |
 | Adjuntos | Codificación de los textos | CA‑10 | Entran solo los admitidos, byte por byte |
-| Adjuntos | Homologado, inactivo y revertido | CA‑11 | Quién se edita en cada estado |
+| Adjuntos | Homologado, inactivo y revertido | CA‑11 y CA‑11a | Quién se edita en cada estado, en las cinco operaciones y por los cuatro caminos |
 | Adjuntos | Descripción | CA‑12 | 256 entra, 257 no, y el documento queda intacto |
 | Migraciones | Obra 8 a 9 | CM‑01 | Dato por dato con un programa aparte |
+| Migraciones | Textos largos al pasar de 8 a 9 | CM‑01a y CM‑01b | 257 y 2 001 completos; el campo queda en 2 000 y solo el segundo avisa |
 | Migraciones | Biblioteca 3 a 4 | CM‑02 | Formato y recurso enviado en la misma transacción |
 | Migraciones | Falla a la mitad y reversión completa | CM‑03 | El archivo sigue en su formato y M1.2.7 lo abre |
-| Migraciones | Interrupción en varios momentos | CM‑04 | Un estado íntegro anterior o uno íntegro nuevo; nunca uno a medias |
+| Migraciones | Interrupción en varios momentos | CM‑04 | Con una captura de la obra y su diario del mismo instante: el estado anterior íntegro antes de confirmar, y el nuevo íntegro después |
 | Migraciones | El original no se toca | CM‑05 | Idéntico byte por byte al abrir y cerrar |
 | Migraciones | Sin destinos parciales o corruptos | CM‑06 | No aparece ningún archivo a medias |
 
@@ -141,7 +171,7 @@ No cambié ninguna regla aprobada.
 
 **La cita equivocada.** La versión anterior apoyaba el primer renglón en D‑036. D‑036 trata de cómo se leen los números guardados al abrir. §8.4.7 la menciona solo para decir que un archivo dañado se rechaza «con el mismo tratamiento» que un dato ilegible; no es una regla de adjuntos. El choque del que hablaba esa versión, que el plan dejaba abrir siempre la obra, era con §8.4.7, y se resolvió a favor de §8.4.7.
 
-### 3.2 Cinco decisiones que tocarían una regla aprobada
+### 3.2 Cinco decisiones relacionadas con una regla aprobada
 
 **No son cinco contradicciones.** La regla base de cada una ya está aprobada y sigue vigente; lo que falta autorizar es la última columna.
 
@@ -150,7 +180,7 @@ No cambié ninguna regla aprobada.
 | 1b | RN‑65 | **Modifica** el contrato de los campos | Más propiedades y un cambio de formato de los archivos |
 | 2 | RN‑66 | **Amplía** la unicidad, para evitar ambigüedad | Único también entre «Todos» y cada naturaleza |
 | 5 | RN‑59 | **Amplía** lo que se admite | HEIC, y textos en Windows‑1252 |
-| 14 | RN‑57 | **Agrega** una función. No contradice la integridad | Avisar de un documento repetido |
+| 14 | Ninguna. RN‑57 no cambia | **Función nueva.** Usa la huella SHA‑256 para detectar, no para comprobar la integridad | Avisar de un documento repetido |
 | 22 | RN‑68 | **Amplía** los criterios y las fuentes de la copia | Formato, moneda, longitud y destino elegido; desde otra obra y hacia la biblioteca |
 
 **En la decisión 14 hay tres cosas distintas:**
@@ -158,6 +188,8 @@ No cambié ninguna regla aprobada.
 1. **La huella como control de integridad:** dice si un documento cambió. Es RN‑57 y no se toca.
 2. **La huella como aviso:** dos iguales en el mismo dueño son un posible repetido. Es nuevo.
 3. **La comparación byte por byte:** confirma antes de no agregar la copia. Es nuevo.
+
+**Y en la 22 hay dos:** la **correspondencia de definiciones** dice qué campo de un archivo es cuál del otro, y no mueve nada; la **transferencia de valores** lleva el dato cuando el campo ya corresponde y el valor cabe, y no crea ni cambia campos.
 
 ### 3.3 Diferencias que conviene conocer
 
@@ -175,18 +207,25 @@ Busqué en el manual con sus imágenes y en el folleto. No probé OPUS.
 |---|---|---|
 | **Qué documenta OPUS** | Un documento se abre aparte, desde su lista [D, pág. 121]. **Nada** sobre documentos dañados o de otro tamaño | Fechas en día/mes/año: 21/06/2012 en un catálogo [D, figura, pág. 121], 20/02/2016 [D, figura, pág. 140] y 31/07/2026 [folleto, pág. 16]. La importación desde Excel lleva una columna de fecha [D, figura, pág. 128]. **No dice** cómo lee una fecha de texto ni si pregunta |
 | **Qué se deduce** | Nada que decida. No se le atribuye esta regla | Que el orden de OPUS es día/mes/año [R]. Puede venir de la configuración de Windows de las figuras |
-| **Elegida** | **b.** La obra abre, avisa y solo se bloquea ese documento [P] | **a.** Siguen en día/mes/año, sin preguntar, con el mes en letra [P] aprobado en M1.2.4 |
+| **Vigente** | **b.** La obra abre, avisa y solo se bloquea ese documento: no se abre, no se copia y no se saca. El respaldo lo lleva y lo nombra [P] | **a.** Siguen en día/mes/año, sin preguntar, con el mes en letra [P] aprobado en M1.2.4 |
 | **Por qué** | RN‑57 y la aceptación del Diseño, §10, ya tratan así un contenido cambiado, y ningún importe depende de un documento | Es lo más parecido a lo que enseña OPUS, y no cambia nada aprobado |
 | **Descartada** | a. Que la obra completa no abra, como hace hoy el programa | b. Que también pregunten |
 | **Qué cambia al construir** | La revisión de M1.2.1, su prueba y el texto de §8.4.7 | Nada |
 
-Las dos se eligieron por el encargo de Antonio citado al inicio. No aprueban ninguna de las 30 ni autorizan construir.
+Las dos se eligieron por el encargo de Antonio citado al inicio (D‑175) y él las dejó como vigentes en el cierre (D‑176). No aprueban ninguna de las 30 ni autorizan construir.
 
 ### 3.5 Contradicciones que encontró la revisión cruzada
 
 - **Detalle 30 y D‑036.** El plan decía que la obra abre con «un campo mal formado», sin separar la definición del valor. D‑036 y D‑021 piden rechazar un número o una fecha ilegible, también en los campos, y el programa lo hace. Ahora el detalle 30 habla solo de la definición.
 - **Una referencia cruzada.** El Plan, §13, mandaba a la sección 5 de este documento para lo que falta saber de OPUS; es la 8.
 - **Las 30 decisiones.** Se decían todas pendientes, sin nombrar la regla base. Ver la sección 5.
+
+**En el cierre, sobre `11ba4b4`:**
+
+- **Un texto largo no es una definición mal formada.** El detalle 30 lo ponía como ejemplo y la sección 4.2 decía que se conserva y se lee. Ver Plan, §4.2.
+- **D‑037 no es un corte de luz.** El Plan, §6, lo citaba así. Esa prueba termina el programa de golpe; ahora se dice.
+- **Sí existen fallas provocadas,** pero solo para los pasos del guardado (`fault.rs`). El Plan, §8, decía que ninguna.
+- **El mensaje de §8.4.7,** aprobado, dice que el catálogo «fue modificado fuera de NEODAPUS». No se cambió. Para los documentos se propone uno que no diga la causa (detalle 18).
 
 ## 4. Los 13 cambios de la primera auditoría
 
@@ -217,7 +256,7 @@ Se incorporaron como estaban propuestos, con las condiciones del dictamen.
 
 ## 5. Las 30 decisiones: regla base y ampliación
 
-**No son 30 reglas nuevas.** La regla base de cada una ya está aprobada, sigue vigente y no se vuelve a preguntar. «Por autorizar» habla solo de lo que se propone. Es la misma tabla del Plan, §1, con el último dictamen que ChatGPT dio de cada una. **Ninguna propuesta de las 30 está autorizada,** salvo lo elegido en 18B y 21F.
+**No son 30 reglas nuevas.** La regla base de cada una ya está aprobada, sigue vigente y no se vuelve a preguntar. «Por autorizar» habla solo de lo que se propone. Es la misma tabla del Plan, §1, con el último dictamen que ChatGPT dio de cada una. **Ninguna de las 30 está autorizada todavía.** 18B y 21F ya están decididas, pero eso no aprueba las decisiones 18 y 21 ni las demás. El alcance, las exclusiones, los casos y el riesgo de cada una están en el Plan, §1.
 
 | # | Asunto | Regla base, ya aprobada | Lo que se propone | Qué es | Autorización | Dictamen de ChatGPT |
 |---|---|---|---|---|---|---|
@@ -227,30 +266,30 @@ Se incorporaron como estaban propuestos, con las condiciones del dictamen.
 | 4 | Documentos al copiar | RN‑56 y RN‑68: el documento tiene un solo dueño; la copia lleva los valores de los campos | Llevar los documentos solo si se marca la casilla | **Nueva** | Por autorizar | Ajustar |
 | 5 | Tipos de archivo | DP‑7 y RN‑59: lista cerrada, tipo comprobado por dentro, textos en UTF‑8 | HEIC, y textos en Windows‑1252 | **Amplía** formatos y codificaciones | Por autorizar | Ajustar: falta el contrato de codificación |
 | 6 | Respaldo .zip de bibliotecas | §9.5, RN‑63, D‑044 y D‑046: el respaldo es estricto y también será para bibliotecas | Hacerlo en M1.2.8 y reconocer la biblioteca por su identidad | **Amplía:** fija la etapa y el detalle | Por autorizar | Aprobar, con identidad interna y sin sobrescribir ni fusionar por nombre |
-| 7 | «Guardar una copia…» | RN‑60: el documento se abre desde una copia temporal comprobada | Sacar una copia a una carpeta | **Nueva** | Por autorizar | Aprobar |
+| 7 | «Guardar una copia…» | RN‑60: el documento se abre desde una copia temporal comprobada | Sacar una copia a una carpeta, sin reemplazar sin preguntar | **Nueva** | Por autorizar | Aprobar |
 | 8 | Cómo se abre en Windows | RN‑60: lo abre la aplicación del sistema, sin línea de comandos | 8a, la biblioteca «open». 8b, la marca de archivo de internet | 8a **amplía;** 8b es **nueva** | Por autorizar | Mantener y precisar |
 | 9 | «THWN / 2» | §6.7, D‑171 y D‑172: «THWN/2» ya se resalta y no descarta | Lo mismo con espacios, y con XHHW. Ninguna otra escritura | **Amplía** a seis escrituras | Por autorizar | Aprobar, sin ampliar la normalización |
 | 10 | Nombres dentro de las fórmulas | RN‑65 y D‑031: qué datos lee la fórmula y cómo se escribe | Reservados, caracteres, referencias inexistentes y ambiguas | **Amplía** | Por autorizar | Ajustar |
 | 11 | Cambiar o eliminar un campo | RN‑67 y RN‑71: eliminar confirma, dice cuántos recursos y se deshace | Renombrar por referencia; bloquear eliminar y cambiar tipo | **Amplía** | Por autorizar | Ajustar |
 | 12 | Homologados e inactivos | §4.5, RN‑49, RN‑53 y RN‑54: qué se edita en cada estado | Que campos y documentos sigan esa regla | **Amplía** | Por autorizar | Conservar y precisar |
 | 13 | Archivo vacío y nombres | RN‑56 y RN‑58: límites y nombres prohibidos | Rechazar 0 bytes, invisibles, y reservados con extensión | **Amplía** | Por autorizar | Aprobar con precisión |
-| 14 | El mismo documento dos veces | RN‑57: la huella SHA‑256 comprueba la integridad. No cambia | Avisar de un repetido y confirmarlo byte por byte | **Nueva,** separada de la integridad | Por autorizar | Ajustar la clasificación |
+| 14 | El mismo documento dos veces | Ninguna que se modifique. RN‑57 (integridad) no cambia | Avisar de un repetido y confirmarlo byte por byte | **Nueva,** separada de la integridad | Por autorizar | Ajustar la clasificación |
 | 15 | Cambios hechos al abrir | RN‑60: la copia es temporal y de solo lectura | Decirlo en la ventana y no recoger cambios | **Amplía** | Por autorizar | Aprobar con precisión |
 | 16 | Documento quitado | RN‑62: quitar es explícito, se confirma y se deshace | Decir qué puede quedar dentro del archivo; no prometer borrado seguro | **Amplía** | Por autorizar | Ajustar sustancialmente |
 | 17 | Documento de una cotización aplicada | RN‑41, RN‑42 y RN‑62: la cotización aplicada no se elimina; quitar un documento se confirma | La confirmación enseña los precios aplicados | **Amplía** | Por autorizar | Ajustar |
-| 18 | Documento alterado o dañado | RN‑57 y §8.4.7: huella distinta, no se abre el documento; sin contenido, no se abre la obra | Distinguir el error de lectura y dejar que el respaldo lleve un alterado, nombrándolo. Otro tamaño: 18B | **Amplía** | Por autorizar. **18B: elegida la b** por encargo de Antonio | Ajustar |
+| 18 | Documento alterado o dañado | RN‑57 y §8.4.7: huella distinta, no se abre el documento; sin contenido, no se abre la obra | Distinguir el error de lectura y dejar que el respaldo lleve un alterado, nombrándolo. Otro tamaño: 18B | **Amplía** | Por autorizar. **18B: vigente la b** (D‑175 y D‑176) | Ajustar |
 | 19 | «Guardar como» sin poder leer | RN‑72, RN‑73 y D‑052: todo o nada | Decir qué documento falló y no sustituir el destino | **Amplía** | Por autorizar | Conservar y precisar |
 | 20 | Qué columnas se ven | RN‑64 y D‑118: alcance de los campos y columnas configurables | Qué campos salen en cada lista, y filtro de con y sin documentos | **Amplía** | Por autorizar | Conservar y probar |
-| 21 | Pegar desde Excel | RN‑07 a RN‑07e y D‑121: el pegado de recursos, sus costos y sus fechas. No cambia | Pegar también en campos, con sus reglas y sus fechas ambiguas | **Amplía** el pegado a los campos | Por autorizar. **21F: elegida la a** por encargo de Antonio | Ajustar |
+| 21 | Pegar desde Excel | RN‑07 a RN‑07e y D‑121: el pegado de recursos, sus costos y sus fechas. No cambia | Pegar también en campos, con sus reglas y sus fechas ambiguas | **Amplía** el pegado a los campos | Por autorizar. **21F: vigente la a** (D‑175 y D‑176) | Ajustar |
 | 22 | Campos entre archivos | RN‑68: pasan al campo del mismo nombre y tipo; si falta, se ofrece importarlo | Formato, moneda, longitud, acentos y destino elegido; desde otra obra y hacia la biblioteca | **Amplía** criterios y fuentes | Por autorizar | Ajustar |
-| 23 | Comparar con la biblioteca | §6.9 y D‑153: la comparación que ya existe | Enseñar diferencias de campos y cuántos documentos hay | **Amplía** | Por autorizar | Mostrar diferencias, sin volverlas criterio |
+| 23 | Comparar con la biblioteca | §6.9 y D‑153: la comparación que ya existe | Enseñar diferencias de campos y qué documentos hay en cada lado | **Amplía** | Por autorizar | Mostrar diferencias, sin volverlas criterio |
 | 24 | Homologar | RN‑52 a RN‑54: vista previa; el sustituido conserva todo y se puede revertir | Nombrar los campos y documentos que quedan fuera | **Amplía** | Por autorizar | Mostrar lo que queda fuera y garantizar que regrese |
 | 25 | Dónde se definen los campos | RN‑64: distintos de los de la hoja, para todos o para una naturaleza | El lugar en pantalla y la columna Alcance | **Amplía** | Por autorizar | Conservar y precisar |
 | 26 | Resultado de un calculado | RN‑65 y D‑031: fórmula sobre datos numéricos | Declarar que el resultado siempre es número y listar lo que falta frente a OPUS | **Amplía:** precisa el límite | Por autorizar | Mantener como límite deliberado |
-| 27 | Qué se captura en un campo | RN‑65: los tipos. D‑020 y D‑036: lectura estricta de números | Texto de 256 a 2 000 sin recortar; vacío distinto de 0, No y $0.00 | **Amplía;** va con la 1b | Por autorizar | Aplicar el cambio 4 |
+| 27 | Qué se captura en un campo | RN‑65: los tipos. D‑020 y D‑036: lectura estricta de números | Texto de 256 a 2 000 sin recortar; un valor antiguo más largo se conserva; vacío distinto de 0, No y $0.00 | **Amplía;** va con la 1b | Por autorizar | Aplicar el cambio 4 |
 | 28 | Descripción de cada documento | §8.3: el dato ya existe en el archivo | Límite de 256 en un renglón y cómo se edita | **Amplía** | Por autorizar | Precisar |
 | 29 | Tareas largas | RN‑72, RN‑73 y D‑046: todo o nada | Avance, Cancelar y un solo momento de cambio | **Amplía** | Por autorizar | Definir cancelación segura y punto de compromiso |
-| 30 | Campo mal formado | D‑021 y D‑036: un número o una fecha ilegible impide abrir. No cambia | Que una **definición** mal formada no impida abrir y salga como «Error» | **Amplía** | Por autorizar | Conservar el dato |
+| 30 | Campo mal formado | D‑021 y D‑036: un número o una fecha ilegible impide abrir. No cambia | Que una **definición** mal formada no impida abrir y salga como «Error». Un valor largo no lo es (27) | **Amplía** | Por autorizar | Conservar el dato |
 
 ## 6. Qué encontré al comprobar las condiciones
 
@@ -275,15 +314,14 @@ La Respuesta se deja como registro, con una nota al inicio que dice qué puntos 
 
 **Pendiente de decisión de Antonio**
 
-- Autorizar lo que proponen las 30 decisiones. Cinco tocan más de cerca una regla aprobada: 1b, 2, 5, 14 y 22.
-- Confirmar que su última línea quería decir elegir 18B y 21F ahora. Si no, se cambian.
+- Autorizar las 30 decisiones. Todas tienen su contrato completo: no falta ninguna definición ni información externa para decidir. Cinco se relacionan con una regla aprobada: 1b, 2, 5, 14 y 22.
 - Después de medir, los límites de tiempo y memoria. Y, cada una aparte, construir y pasar a `main`.
 
 **Pendiente de implementación y ejecución**
 
-- Los 44 casos críticos y los demás del Plan, §8.6. Ninguno está programado.
-- Las fallas provocadas y el programa aparte que compara los archivos.
-- 18B en el programa y en el Diseño, §8.4.7.
+- Los 44 casos críticos, sus 28 subescenarios (Plan, §8.7) y los demás del Plan, §8.6. Ninguno está programado.
+- Las fallas provocadas al leer un documento y al escribir una copia, y el programa aparte que compara los archivos.
+- 18B, ya decidida, en el programa y en el Diseño, §8.4.7.
 - Las comprobaciones a mano: desconectar una USB, cortar la luz, y Excel, AutoCAD y Windows reales.
 
 **Mejoras no bloqueantes, sin etapa**
