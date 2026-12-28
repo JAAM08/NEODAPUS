@@ -253,6 +253,8 @@ fn insulation_at(t: &[Token], i: usize) -> Option<(Found, usize)> {
         (I::Thwn | I::Xhhw, Some("2")) if !matches!(gap, Gap::Other | Gap::None | Gap::Dash) => (Found::Ambiguous, 2),
         // «THWN—2», con raya o signo menos: no es una escritura autorizada, y no se toma por THWN.
         (_, Some(n)) if n.starts_with('2') && gap == Gap::Dash => (Found::Unlisted, 2),
+        // «THWN/2», «THWN.2» y «THWN_2», pegados, tampoco. «THWN/2/0» trae el calibre 2/0, que es otra palabra.
+        (_, Some("2")) if matches!(t[i].gap.as_str(), "/" | "." | "_") => (Found::Unlisted, 2),
         // «THW - LSX» no es THW-LS, y tampoco se toma por THW.
         (I::Thw | I::Thhw, Some(n)) if n.starts_with("ls") && gap != Gap::Other => (Found::Unlisted, 2),
         // «RHW-2», «THW-X»: una variante que no está en la lista no se toma por la corta.
@@ -764,6 +766,48 @@ mod tests {
         for w in ["THHW –LS", "THHW– LS", "THW — LS", "THW—LS", "THW – LSX"] {
             assert_eq!((names(w), unclear(w).len()), (vec![], 1), "{w}");
         }
+    }
+
+    /// Una diagonal, un punto o un guion bajo antes del 2 no es una escritura autorizada: el
+    /// aislamiento no se toma por la mitad (revisión de ChatGPT de `9e251df`).
+    #[test]
+    fn a_two_after_a_slash_is_not_half_recognized() {
+        for w in ["THWN/2", "THWN.2", "THWN_2", "XHHW/2", "thwn/2"] {
+            for text in [w.to_string(), format!("{w} AWG"), format!("Cable {w} AWG rojo"), format!("calibre 10 {w}")] {
+                assert_eq!((names(&text), unclear(&text)), (vec![], vec![(w.to_string(), false)]), "{text}");
+                for other in ["THWN", "THWN-2", "XHHW", "XHHW-2", "THHN", "THW-LS"] {
+                    assert!(!read(&text).contradicts(&read(other)), "{text} | {other}");
+                    assert!(!read(other).contradicts(&read(&text)), "{other} | {text}");
+                }
+            }
+        }
+        // No se propone solo por eso: el parecido se sigue pidiendo igual.
+        assert!(proposed("Cable THWN/2 rojo", "Cable THWN-2 rojo", 80));
+        assert!(!proposed("Cable THWN/2 rojo", "Tubo conduit THWN-2", 80));
+        // Lo autorizado y lo ambiguo siguen igual.
+        for (w, own) in [
+            ("THWN", I::Thwn),
+            ("THWN-2", I::Thwn2),
+            ("THW - LS", I::ThwLs),
+            ("THW LS", I::ThwLs),
+            ("THHW - LS", I::ThhwLs),
+            ("XHHW 2/0", I::Xhhw),
+        ] {
+            assert_eq!((names(w), unclear(w)), (vec![own], vec![]), "{w}");
+        }
+        assert!(read("THHW - LS").contradicts(&read("THW - LS")));
+        for w in ["THWN 2 AWG", "XHHW 2"] {
+            let r = read(w);
+            assert!(r.insulation.is_empty() && r.is_ambiguous(), "{w}");
+        }
+        assert_eq!(read("XHHW 2/0").measures[0].text, "calibre 2/0");
+        // Una diagonal entre dos aislamientos los separa, y la de un calibre es del calibre.
+        assert_eq!(names("THHN/THWN-2"), [I::Thhn, I::Thwn2]);
+        assert_eq!(names("THW/THWN"), [I::Thw, I::Thwn]);
+        for (w, size) in [("THWN 1/0", "calibre 1/0"), ("THWN/2/0", "calibre 2/0"), ("THWN/1/0", "calibre 1/0")] {
+            assert_eq!((names(w), read(w).measures[0].text.as_str()), (vec![I::Thwn], size), "{w}");
+        }
+        assert_eq!((names("THHN/THWN/2"), unclear("THHN/THWN/2").len()), (vec![I::Thhn], 1));
     }
 
     /// Una raya o un signo menos no valen como guion: se resaltan y no descartan (precisión 1).

@@ -1,9 +1,9 @@
 # Entrega M1.2.7 · Duplicados y homologación
 
 > **Estado: en revisión, en `revision/m1.2.7`.** No está en `main` ni se considera cerrada: eso lo decide Antonio.
-> Plan: `PLAN_M1.2.7.md`. Diseño: `DISEÑO_M1.2.md`, revisión 2.24, §6.7 y §6.8. Decisiones: D-160 a D-170.
+> Plan: `PLAN_M1.2.7.md`. Diseño: `DISEÑO_M1.2.md`, revisión 2.24, §6.7 y §6.8. Decisiones: D-160 a D-171.
 >
-> Las páginas son las impresas del manual de OPUS, Módulo 1. [D] lo dice el manual, [R] es un requisito técnico y [P] es
+> Las páginas son las impresas del manual de OPUS, Módulo 1. [D] lo dice el manual, [R] se deduce de él y [P] es
 > regla propia de NEODAPUS.
 
 ## 1. Resultado
@@ -102,7 +102,7 @@ El 27/12/2026 contestó «Sí a los dos» (D‑170):
 | Grupo | Resultado en el equipo de desarrollo, Linux |
 |---|---|
 | Formato y Clippy con `-D warnings` | Sin avisos |
-| Suite automática | **852 pasan, 0 fallan** y las que solo corren si se piden |
+| Suite automática | **854 pasan, 0 fallan** y las que solo corren si se piden |
 | Prueba de uso (`--prueba-de-uso`) | **597 de 597**; el recorrido de la interfaz, 87 de 87 |
 | Mini Súper | Cuadra al centavo |
 | Errores puestos a propósito | Más de 130 en la construcción. Los que pasaban sin notarse ya tienen prueba. Quedan dos que no cambian nada de lo que se ve: volver a enseñar el recurso conservado, que la lista ya deja elegido, y qué recursos lleva la ventana de reemplazar, que cuida otra prueba |
@@ -126,6 +126,20 @@ La revisión final, sobre `0efee36` y los dos commits que le siguen, tampoco enc
 bajas y los diez avisos sin prueba están corregidos (D‑169 y D‑170). Comparó la búsqueda rápida con una cuenta suya en
 80 341 catálogos al azar: los mismos grupos.
 
+### Revisión de Antonio con ChatGPT
+
+La hizo sobre `9e251df` y encontró dos defectos menores y una inconsistencia en este documento. Los tres están corregidos
+(D‑171):
+
+1. **El rechazo de una biblioteca** que otro programa cambió decía «la obra». Ahora dice «la biblioteca». Sigue sin abrirse
+   y el archivo no se toca.
+2. **«THWN/2» se leía como THWN** y descartaba a THWN-2. Ahora se resalta como aislamiento que no se reconoce y no descarta.
+   Con la misma causa y el mismo cambio, también «THWN.2» y «THWN_2».
+3. **[R] es «deducido»,** como en el diseño (§0.4). Aquí decía «requisito técnico».
+
+Se agregaron dos pruebas a las 852 de `9e251df`: `a_changed_project_and_a_changed_library_are_told_apart` y
+`a_two_after_a_slash_is_not_half_recognized`. No se quitó ni se cambió ninguna.
+
 ## 6. Riesgos y lo que queda pendiente
 
 | Quién | Qué |
@@ -142,6 +156,8 @@ bajas y los diez avisos sin prueba están corregidos (D‑169 y D‑170). Compar
   el parecido puede quedar abajo de 80 %. Se encuentran con el filtro de Homologar claves o bajando el parecido.
 - **«m2» y «m²» son unidades distintas,** como en M1.2.6, así que esos dos no se homologan.
 - **«THWN-2/0», con guion,** se resalta y no se reconoce: no se sabe si el 2 es del aislamiento o del calibre.
+- **«THWN/2/0» y «THWN / 2», con espacios,** se siguen leyendo como THWN. El plan no dice qué hacer con ellas: en la
+  primera el calibre 2/0 se reconoce completo, y en la segunda la diagonal separa dos datos.
 - **Miles a la vez:** con 20 000 seleccionados, cada casilla que marques en Homologar tarda cerca de un segundo.
 - **Con la computadora muy ocupada, detener la búsqueda puede tardar más.** En la revisión, con otras pruebas corriendo al
   mismo tiempo, llegó a 1.07 segundos; con el equipo libre, 0.17. El límite de 0.5 se exige en la CI.

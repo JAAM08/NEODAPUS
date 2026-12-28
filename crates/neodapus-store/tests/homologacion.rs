@@ -303,6 +303,54 @@ fn a_file_with_a_chain_or_mixed_units_is_not_opened() {
     }
 }
 
+/// El rechazo dice si lo que se cambió con otro programa es una obra o una biblioteca. No se
+/// guarda nada sobre el archivo, ni al abrirlo ni al guardar encima desde otra sesión.
+#[test]
+fn a_changed_project_and_a_changed_library_are_told_apart() {
+    let d = tempfile::tempdir().unwrap();
+    let mut s = mxn("Obra");
+    let [a, b] = ["A", "B"].map(|x| add(&mut s, mat(x, "m", 1)));
+    merged(&mut s, b, &[a]).unwrap();
+    let (work, library) = (d.path().join("obra.neodapus"), d.path().join("maestra.neodapuslib"));
+    s.save_as(&SqliteStore, &work).unwrap();
+    as_library(&s, &library, "Maestra");
+    let unit = format!("UPDATE resource SET unit = 'rollo' WHERE id = {}", b.0);
+    // Este lo rechaza el registro mismo, no la comparación con los recursos.
+    let itself = format!("UPDATE merge_record SET target_id = {}", a.0);
+    for (path, own, other) in [(&work, "la obra", "la biblioteca"), (&library, "la biblioteca", "la obra")] {
+        let is_library = *path == library;
+        let open = || {
+            if is_library {
+                Session::open_library(&SqliteLibraryStore, path)
+            } else {
+                Session::open(&SqliteStore, path)
+            }
+        };
+        let good = std::fs::read(path).unwrap();
+        for sql in [&unit, &itself] {
+            std::fs::write(path, &good).unwrap();
+            // Ya estaba abierto, con un cambio sin guardar, cuando otro lo cambió y guardó.
+            let mut before = open().unwrap();
+            add(&mut before, mat("C", "m", 1));
+            tamper(path, &format!("{sql}; UPDATE app_meta SET value = 'otra' WHERE key = 'save_token'"));
+            let (bytes, content) = (std::fs::read(path).unwrap(), File::read(path));
+            let e = open().map(|_| ()).unwrap_err().to_string();
+            assert!(e.contains(&format!("Pasa si {own} se cambió con otro programa")), "{e}");
+            assert!(!e.contains(other), "{e}");
+            assert!(e.contains("El archivo quedó como estaba: abra un respaldo"), "{e}");
+            assert_eq!(std::fs::read(path).unwrap(), bytes, "abrirlo no lo cambia");
+            let saved = if is_library {
+                before.save_library(&SqliteLibraryStore).map(|_| ())
+            } else {
+                before.save(&SqliteStore).map(|_| ())
+            };
+            let e = saved.unwrap_err().to_string();
+            assert!(e.contains("otra sesión modificó este archivo") && e.contains("No se escribió nada"), "{e}");
+            assert_eq!(File::read(path), content, "y no cambia nada");
+        }
+    }
+}
+
 /// Cambia un archivo como quien quita las protecciones y las vuelve a poner.
 fn tamper(path: &Path, sql: &str) {
     let c = Connection::open(path).unwrap();

@@ -130,14 +130,23 @@ impl Fields<'_, '_> {
 }
 
 fn inconsistent(e: neodapus_domain::DomainError) -> StoreFailure {
-    match e {
-        neodapus_domain::DomainError::InvalidValue { field: "homologación", reason } => StoreFailure(format!(
-            "sus homologaciones y sus recursos no coinciden: {reason}. Pasa si la obra se cambió con otro programa o con \
-             una versión anterior de NEODAPUS. El archivo quedó como estaba: abra un respaldo, o deshaga ese cambio con el \
-             programa donde se hizo"
-        )),
-        e => StoreFailure(format!("catálogo de recursos inconsistente: {e}")),
-    }
+    StoreFailure(format!("catálogo de recursos inconsistente: {e}"))
+}
+
+/// Como [`inconsistent`]; si son las homologaciones, dice qué pasó y qué hacer.
+fn inconsistent_merges(kind: FileKind, e: neodapus_domain::DomainError) -> StoreFailure {
+    let neodapus_domain::DomainError::InvalidValue { field: "homologación", reason } = e else {
+        return inconsistent(e);
+    };
+    let file = match kind {
+        FileKind::Project => "la obra",
+        FileKind::Library => "la biblioteca",
+    };
+    StoreFailure(format!(
+        "sus homologaciones y sus recursos no coinciden: {reason}. Pasa si {file} se cambió con otro programa o con una \
+         versión anterior de NEODAPUS. El archivo quedó como estaba: abra un respaldo, o deshaga ese cambio con el \
+         programa donde se hizo"
+    ))
 }
 
 /// Datos por naturaleza, valores y liga de cada recurso.
@@ -338,7 +347,7 @@ fn read_prices(conn: &Connection) -> Res<PriceBook> {
     PriceBook::from_stored(records).map_err(inconsistent)
 }
 
-fn read_merges(conn: &Connection) -> Res<Table<MergeRecord>> {
+fn read_merges(conn: &Connection, kind: FileKind) -> Res<Table<MergeRecord>> {
     let mut sources: BTreeMap<u64, Vec<MergeSource>> = BTreeMap::new();
     for (id, s) in rows(conn, "homologaciones", "SELECT * FROM merge_source ORDER BY merge_id, source_id", |f| {
         let s = MergeSource {
@@ -361,7 +370,7 @@ fn read_merges(conn: &Connection) -> Res<Table<MergeRecord>> {
             sources: sources.remove(&id).unwrap_or_default(),
         })
     })?;
-    Table::from_stored(merges).map_err(inconsistent)
+    Table::from_stored(merges).map_err(|e| inconsistent_merges(kind, e))
 }
 
 fn read_attachments(conn: &Connection) -> Res<Table<Attachment>> {
@@ -490,7 +499,7 @@ pub(crate) fn read_catalog(conn: &Connection, kind: FileKind) -> Res<Catalog> {
         prices: read_prices(conn)?,
         quotes: Table::from_stored(quotes).map_err(inconsistent)?,
         quote_lines: Table::from_stored(lines).map_err(inconsistent)?,
-        merges: read_merges(conn)?.into(),
+        merges: read_merges(conn, kind)?.into(),
         fields,
         attachments: read_attachments(conn)?,
     };
@@ -507,7 +516,7 @@ pub(crate) fn read_catalog(conn: &Connection, kind: FileKind) -> Res<Catalog> {
     set("next_merge_id", &mut |n| c.merges.set_next_id(n))?;
     set("next_resource_field_id", &mut |n| c.fields.set_next_id(n))?;
     set("next_attachment_id", &mut |n| c.attachments.set_next_id(n))?;
-    c.check().map_err(inconsistent)?;
+    c.check().map_err(|e| inconsistent_merges(kind, e))?;
     Ok(c)
 }
 

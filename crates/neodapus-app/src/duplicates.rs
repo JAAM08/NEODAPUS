@@ -660,6 +660,10 @@ mod tests {
         assert_eq!((a, b), (vec!["THWN 2".to_string()], vec!["THWN 2".to_string()]));
         assert_eq!(say("Cable RHW-2", "Cable RHW").1[0], "Aislamiento: — | RHW");
         assert_eq!(say("Cable RHW-2", "Cable RHW").1[1], "Aislamiento que no se reconoce: RHW-2 | —");
+        assert_eq!(
+            say("Cable THWN/2 AWG", "Cable THWN AWG").1[..2],
+            ["Aislamiento: — | THWN", "Aislamiento que no se reconoce: THWN/2 | —"]
+        );
         // La misma descripción con acentos y mayúsculas distintas no tiene nada que resaltar.
         let same = say("Interruptor TERMOMAGNÉTICO, 20 A", "interruptor termomagnetico 20 A");
         assert_eq!(same, (100, vec![], vec![], vec![]));
