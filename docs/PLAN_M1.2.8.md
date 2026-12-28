@@ -1,6 +1,6 @@
 # M1.2.8: documentos adjuntos y campos personalizados del catálogo
 
-> **Estado: pendiente de la autorización final de Antonio. Quinta versión, 28/12/2026.** Es el cierre documental: incorpora la auditoría final de ChatGPT sobre `11ba4b4`, que Antonio trajo ese día. **Ninguna de las 30 decisiones está aprobada todavía.** Las reglas base que aquí se citan **ya están aprobadas y siguen vigentes**; lo que falta autorizar es lo que cada decisión les cambia o les agrega. 18B y 21F ya están decididas: Antonio encargó elegirlas y ese mismo día las dejó como vigentes (sección 1). No se ha programado nada y nadie ha autorizado construir. Está en la rama `revision/m1.2.8`; el código es el de `main` en `153e09b`, con M1.2.7 cerrada. Las reglas RN, DP y § están en `DISEÑO_M1.2.md` y las D en `BITACORA.md`; «sección» sin más es de este plan. Qué cambió y por qué está en `TRAZABILIDAD_M1.2.8.md`.
+> **Estado: autorizado y en construcción.** El 28/12/2026, a las 09:38, hora de México, Antonio contestó «Las 30 y construir». Con eso aprobó las 30 decisiones como estaban recomendadas (la 1 en su opción b), con 18B en la b y 21F en la a, y autorizó construir M1.2.8 **solo en la rama `revision/m1.2.8`** (D‑177). **Pasar a `main` no está autorizado:** se pregunta aparte. El trabajo sigue la sección 9 y se detiene al terminar el paso 3, para que él fije los límites con las mediciones. Esta es la quinta versión del plan; se construye sobre `main` en `153e09b`, con M1.2.7 cerrada. Las reglas RN, DP y § están en `DISEÑO_M1.2.md` y las D en `BITACORA.md`; «sección» sin más es de este plan. Qué cambió y por qué está en `TRAZABILIDAD_M1.2.8.md`.
 
 Al terminar esta entrega vas a poder guardar dentro de la obra la ficha técnica de un cable, la foto de un equipo o la cotización de un proveedor, y agregar a tus catálogos los datos que te falten, como calibre, norma o costo por kilo.
 
@@ -13,55 +13,57 @@ Cada punto lleva una marca:
 - **[D]** Documentado en OPUS, con su página.
 - **[R]** Se deduce de algo que el manual documenta, y se dice de qué (diseño, §0.4). Es una deducción, no una prueba.
 - **[P] aprobado** Regla propia de NEODAPUS que ya aprobaste en el diseño o en la bitácora. No se vuelve a preguntar.
-- **[P] por aprobar** Propuesta de este plan. Todas están en la sección 1, con su número. Ninguna se construye sin tu aprobación.
+- **[P] aprobado** con un número de decisión o detalle: regla propia que aprobaste el 28/12/2026 (D‑177). Todas están en la sección 1.
 - **[P] elegido por encargo** Lo elegí porque me pediste tomar la mejor opción según OPUS, y después lo dejaste como vigente. Solo son 18B y 21F.
 
 ## 1. Todas tus decisiones
 
-Son 30, en una sola lista. Todas tienen ya su comportamiento, sus límites y sus casos escritos, y se pueden autorizar juntas. **No son 30 reglas nuevas.** Todas parten de algo que ya aprobaste, y esa parte sigue igual y no se vuelve a preguntar. Lo que falta autorizar es lo que cada una cambia o agrega, y está en la tabla de abajo.
+**Autorizadas las 30 el 28/12/2026, como están recomendadas (D‑177).** Lo que sigue conserva cómo se presentaron: la regla que ya había, lo que cada una cambia o agrega y las opciones descartadas.
 
-Las primeras nueve cambian lo que vas a ver o cómo quedan tus archivos, y cada una trae su recomendación. De la 10 a la 30 son detalles. Puedes autorizar las 30 como están recomendadas o decirme cuáles no.
+Son 30, en una sola lista. Todas tienen su comportamiento, sus límites y sus casos escritos. **No son 30 reglas nuevas.** Todas parten de algo que ya aprobaste, y esa parte sigue igual. Lo que autorizaste es lo que cada una cambia o agrega, y está en la tabla de abajo.
 
-### Qué ya está aprobado y qué falta autorizar
+Las primeras nueve cambian lo que vas a ver o cómo quedan tus archivos, y cada una trae su recomendación. De la 10 a la 30 son detalles.
+
+### Qué había y qué se autorizó
 
 - **Modifica:** cambia lo que dice una regla aprobada.
 - **Amplía:** la regla aprobada sigue igual, y se le agrega un caso, un límite o una precisión.
 - **Nueva:** una función que hoy no existe en ninguna regla.
 
-Las tres necesitan tu autorización. «Por autorizar» habla solo de la columna «Lo que se propone».
+La autorización es de la columna «Lo que se propone».
 
 | # | Asunto | Regla base, ya aprobada | Lo que se propone | Qué es | Autorización |
 |---|---|---|---|---|---|
-| 1 | Datos de cada campo | RN‑64 y RN‑65: alcance, cinco tipos, nombre, decimales y fórmula | 1b: descripción, comentario, longitud y formato. Obra 9 y biblioteca 4 | **Modifica** el contrato de campos | Por autorizar |
-| 2 | Mismo nombre en «Todos» y en un catálogo | RN‑66: único en su alcance y distinto de los datos fijos | Único también entre «Todos» y cada naturaleza | **Amplía** la unicidad | Por autorizar |
-| 3 | Falta un dato en un calculado | RN‑65: el calculado usa datos y campos numéricos. RN‑24 y D‑031 siguen en costos y en la hoja | Sin el dato no hay resultado, y se dice cuál falta | **Amplía:** la base no lo dice | Por autorizar |
-| 4 | Documentos al copiar | RN‑56 y RN‑68: el documento tiene un solo dueño; la copia lleva los valores de los campos | Llevar los documentos solo si se marca la casilla | **Nueva** | Por autorizar |
-| 5 | Tipos de archivo | DP‑7 y RN‑59: lista cerrada, tipo comprobado por dentro, textos en UTF‑8 | HEIC, y textos en Windows‑1252 | **Amplía** formatos y codificaciones | Por autorizar |
-| 6 | Respaldo .zip de bibliotecas | §9.5, RN‑63, D‑044 y D‑046: el respaldo es estricto y también será para bibliotecas | Hacerlo en M1.2.8 y reconocer la biblioteca por su identidad | **Amplía:** fija la etapa y el detalle | Por autorizar |
-| 7 | «Guardar una copia…» | RN‑60: el documento se abre desde una copia temporal comprobada | Sacar una copia a una carpeta, sin reemplazar sin preguntar | **Nueva** | Por autorizar |
-| 8 | Cómo se abre en Windows | RN‑60: lo abre la aplicación del sistema, sin línea de comandos | 8a, la biblioteca «open». 8b, la marca de archivo de internet | 8a **amplía;** 8b es **nueva** | Por autorizar |
-| 9 | «THWN / 2» | §6.7, D‑171 y D‑172: «THWN/2» ya se resalta y no descarta | Lo mismo con espacios, y con XHHW. Ninguna otra escritura | **Amplía** a seis escrituras | Por autorizar |
-| 10 | Nombres dentro de las fórmulas | RN‑65 y D‑031: qué datos lee la fórmula y cómo se escribe | Reservados, caracteres, referencias inexistentes y ambiguas | **Amplía** | Por autorizar |
-| 11 | Cambiar o eliminar un campo | RN‑67 y RN‑71: eliminar confirma, dice cuántos recursos y se deshace | Renombrar por referencia; bloquear eliminar y cambiar tipo | **Amplía** | Por autorizar |
-| 12 | Homologados e inactivos | §4.5, RN‑49, RN‑53 y RN‑54: qué se edita en cada estado | Que campos y documentos sigan esa regla | **Amplía** | Por autorizar |
-| 13 | Archivo vacío y nombres | RN‑56 y RN‑58: límites y nombres prohibidos | Rechazar 0 bytes, invisibles, y reservados con extensión | **Amplía** | Por autorizar |
-| 14 | El mismo documento dos veces | Ninguna que se modifique. RN‑57 (integridad) no cambia | Avisar de un repetido y confirmarlo byte por byte | **Nueva,** separada de la integridad | Por autorizar |
-| 15 | Cambios hechos al abrir | RN‑60: la copia es temporal y de solo lectura | Decirlo en la ventana y no recoger cambios | **Amplía** | Por autorizar |
-| 16 | Documento quitado | RN‑62: quitar es explícito, se confirma y se deshace | Decir qué puede quedar dentro del archivo; no prometer borrado seguro | **Amplía** | Por autorizar |
-| 17 | Documento de una cotización aplicada | RN‑41, RN‑42 y RN‑62: la cotización aplicada no se elimina; quitar un documento se confirma | La confirmación enseña los precios aplicados | **Amplía** | Por autorizar |
+| 1 | Datos de cada campo | RN‑64 y RN‑65: alcance, cinco tipos, nombre, decimales y fórmula | 1b: descripción, comentario, longitud y formato. Obra 9 y biblioteca 4 | **Modifica** el contrato de campos | Autorizada, D‑177 |
+| 2 | Mismo nombre en «Todos» y en un catálogo | RN‑66: único en su alcance y distinto de los datos fijos | Único también entre «Todos» y cada naturaleza | **Amplía** la unicidad | Autorizada, D‑177 |
+| 3 | Falta un dato en un calculado | RN‑65: el calculado usa datos y campos numéricos. RN‑24 y D‑031 siguen en costos y en la hoja | Sin el dato no hay resultado, y se dice cuál falta | **Amplía:** la base no lo dice | Autorizada, D‑177 |
+| 4 | Documentos al copiar | RN‑56 y RN‑68: el documento tiene un solo dueño; la copia lleva los valores de los campos | Llevar los documentos solo si se marca la casilla | **Nueva** | Autorizada, D‑177 |
+| 5 | Tipos de archivo | DP‑7 y RN‑59: lista cerrada, tipo comprobado por dentro, textos en UTF‑8 | HEIC, y textos en Windows‑1252 | **Amplía** formatos y codificaciones | Autorizada, D‑177 |
+| 6 | Respaldo .zip de bibliotecas | §9.5, RN‑63, D‑044 y D‑046: el respaldo es estricto y también será para bibliotecas | Hacerlo en M1.2.8 y reconocer la biblioteca por su identidad | **Amplía:** fija la etapa y el detalle | Autorizada, D‑177 |
+| 7 | «Guardar una copia…» | RN‑60: el documento se abre desde una copia temporal comprobada | Sacar una copia a una carpeta, sin reemplazar sin preguntar | **Nueva** | Autorizada, D‑177 |
+| 8 | Cómo se abre en Windows | RN‑60: lo abre la aplicación del sistema, sin línea de comandos | 8a, la biblioteca «open». 8b, la marca de archivo de internet | 8a **amplía;** 8b es **nueva** | Autorizada, D‑177 |
+| 9 | «THWN / 2» | §6.7, D‑171 y D‑172: «THWN/2» ya se resalta y no descarta | Lo mismo con espacios, y con XHHW. Ninguna otra escritura | **Amplía** a seis escrituras | Autorizada, D‑177 |
+| 10 | Nombres dentro de las fórmulas | RN‑65 y D‑031: qué datos lee la fórmula y cómo se escribe | Reservados, caracteres, referencias inexistentes y ambiguas | **Amplía** | Autorizada, D‑177 |
+| 11 | Cambiar o eliminar un campo | RN‑67 y RN‑71: eliminar confirma, dice cuántos recursos y se deshace | Renombrar por referencia; bloquear eliminar y cambiar tipo | **Amplía** | Autorizada, D‑177 |
+| 12 | Homologados e inactivos | §4.5, RN‑49, RN‑53 y RN‑54: qué se edita en cada estado | Que campos y documentos sigan esa regla | **Amplía** | Autorizada, D‑177 |
+| 13 | Archivo vacío y nombres | RN‑56 y RN‑58: límites y nombres prohibidos | Rechazar 0 bytes, invisibles, y reservados con extensión | **Amplía** | Autorizada, D‑177 |
+| 14 | El mismo documento dos veces | Ninguna que se modifique. RN‑57 (integridad) no cambia | Avisar de un repetido y confirmarlo byte por byte | **Nueva,** separada de la integridad | Autorizada, D‑177 |
+| 15 | Cambios hechos al abrir | RN‑60: la copia es temporal y de solo lectura | Decirlo en la ventana y no recoger cambios | **Amplía** | Autorizada, D‑177 |
+| 16 | Documento quitado | RN‑62: quitar es explícito, se confirma y se deshace | Decir qué puede quedar dentro del archivo; no prometer borrado seguro | **Amplía** | Autorizada, D‑177 |
+| 17 | Documento de una cotización aplicada | RN‑41, RN‑42 y RN‑62: la cotización aplicada no se elimina; quitar un documento se confirma | La confirmación enseña los precios aplicados | **Amplía** | Autorizada, D‑177 |
 | 18 | Documento alterado o dañado | RN‑57 y §8.4.7: huella distinta, no se abre el documento; sin contenido, no se abre la obra | Distinguir el error de lectura y dejar que el respaldo lleve un alterado, nombrándolo. Otro tamaño: 18B | **Amplía** | Por autorizar. **18B: vigente la b** (D‑175 y D‑176) |
-| 19 | «Guardar como» sin poder leer | RN‑72, RN‑73 y D‑052: todo o nada | Decir qué documento falló y no sustituir el destino | **Amplía** | Por autorizar |
-| 20 | Qué columnas se ven | RN‑64 y D‑118: alcance de los campos y columnas configurables | Qué campos salen en cada lista, y filtro de con y sin documentos | **Amplía** | Por autorizar |
+| 19 | «Guardar como» sin poder leer | RN‑72, RN‑73 y D‑052: todo o nada | Decir qué documento falló y no sustituir el destino | **Amplía** | Autorizada, D‑177 |
+| 20 | Qué columnas se ven | RN‑64 y D‑118: alcance de los campos y columnas configurables | Qué campos salen en cada lista, y filtro de con y sin documentos | **Amplía** | Autorizada, D‑177 |
 | 21 | Pegar desde Excel | RN‑07 a RN‑07e y D‑121: el pegado de recursos, sus costos y sus fechas. No cambia | Pegar también en campos, con sus reglas y sus fechas ambiguas | **Amplía** el pegado a los campos | Por autorizar. **21F: vigente la a** (D‑175 y D‑176) |
-| 22 | Campos entre archivos | RN‑68: pasan al campo del mismo nombre y tipo; si falta, se ofrece importarlo | Formato, moneda, longitud, acentos y destino elegido; desde otra obra y hacia la biblioteca | **Amplía** criterios y fuentes | Por autorizar |
-| 23 | Comparar con la biblioteca | §6.9 y D‑153: la comparación que ya existe | Enseñar diferencias de campos y qué documentos hay en cada lado | **Amplía** | Por autorizar |
-| 24 | Homologar | RN‑52 a RN‑54: vista previa; el sustituido conserva todo y se puede revertir | Nombrar los campos y documentos que quedan fuera | **Amplía** | Por autorizar |
-| 25 | Dónde se definen los campos | RN‑64: distintos de los de la hoja, para todos o para una naturaleza | El lugar en pantalla y la columna Alcance | **Amplía** | Por autorizar |
-| 26 | Resultado de un calculado | RN‑65 y D‑031: fórmula sobre datos numéricos | Declarar que el resultado siempre es número y listar lo que falta frente a OPUS | **Amplía:** precisa el límite | Por autorizar |
-| 27 | Qué se captura en un campo | RN‑65: los tipos. D‑020 y D‑036: lectura estricta de números | Texto de 256 a 2 000 sin recortar; un valor antiguo más largo se conserva; vacío distinto de 0, No y $0.00 | **Amplía;** va con la 1b | Por autorizar |
-| 28 | Descripción de cada documento | §8.3: el dato ya existe en el archivo | Límite de 256 en un renglón y cómo se edita | **Amplía** | Por autorizar |
-| 29 | Tareas largas | RN‑72, RN‑73 y D‑046: todo o nada | Avance, Cancelar y un solo momento de cambio | **Amplía** | Por autorizar |
-| 30 | Campo mal formado | D‑021 y D‑036: un número o una fecha ilegible impide abrir. No cambia | Que una **definición** mal formada no impida abrir y salga como «Error». Un valor largo no lo es (27) | **Amplía** | Por autorizar |
+| 22 | Campos entre archivos | RN‑68: pasan al campo del mismo nombre y tipo; si falta, se ofrece importarlo | Formato, moneda, longitud, acentos y destino elegido; desde otra obra y hacia la biblioteca | **Amplía** criterios y fuentes | Autorizada, D‑177 |
+| 23 | Comparar con la biblioteca | §6.9 y D‑153: la comparación que ya existe | Enseñar diferencias de campos y qué documentos hay en cada lado | **Amplía** | Autorizada, D‑177 |
+| 24 | Homologar | RN‑52 a RN‑54: vista previa; el sustituido conserva todo y se puede revertir | Nombrar los campos y documentos que quedan fuera | **Amplía** | Autorizada, D‑177 |
+| 25 | Dónde se definen los campos | RN‑64: distintos de los de la hoja, para todos o para una naturaleza | El lugar en pantalla y la columna Alcance | **Amplía** | Autorizada, D‑177 |
+| 26 | Resultado de un calculado | RN‑65 y D‑031: fórmula sobre datos numéricos | Declarar que el resultado siempre es número y listar lo que falta frente a OPUS | **Amplía:** precisa el límite | Autorizada, D‑177 |
+| 27 | Qué se captura en un campo | RN‑65: los tipos. D‑020 y D‑036: lectura estricta de números | Texto de 256 a 2 000 sin recortar; un valor antiguo más largo se conserva; vacío distinto de 0, No y $0.00 | **Amplía;** va con la 1b | Autorizada, D‑177 |
+| 28 | Descripción de cada documento | §8.3: el dato ya existe en el archivo | Límite de 256 en un renglón y cómo se edita | **Amplía** | Autorizada, D‑177 |
+| 29 | Tareas largas | RN‑72, RN‑73 y D‑046: todo o nada | Avance, Cancelar y un solo momento de cambio | **Amplía** | Autorizada, D‑177 |
+| 30 | Campo mal formado | D‑021 y D‑036: un número o una fecha ilegible impide abrir. No cambia | Que una **definición** mal formada no impida abrir y salga como «Error». Un valor largo no lo es (27) | **Amplía** | Autorizada, D‑177 |
 
 **Cinco se relacionan de cerca con una regla aprobada, y no de la misma manera:**
 
@@ -82,7 +84,7 @@ Las tres necesitan tu autorización. «Por autorizar» habla solo de la columna 
 | Correspondencia de definiciones entre archivos | ¿Qué campo de allá es este de aquí? Compara nombre, tipo, formato y moneda. No mueve nada | Decisión 22, sección 4.6 |
 | Transferencia de valores entre archivos | Lleva el valor cuando el campo ya corresponde y el valor cabe. No crea ni cambia campos | RN‑68 y decisión 22, sección 4.6 |
 
-### Nueve por contestar
+### Las nueve primeras
 
 | # | Asunto | Lo que recomiendo |
 |---|---|---|
@@ -159,7 +161,7 @@ Recomiendo las dos. Se pueden aprobar por separado.
 
 **9. «THWN / 2» con espacios.** Es el pendiente D‑5 de M1.2.7 (D‑172). Hoy se lee como THWN y descarta a THWN‑2, así que un repetido puede no salir. Recomiendo tratarla como «THWN 2»: se resalta y no descarta. Vale igual para «THWN/ 2», «THWN /2» y las mismas con XHHW. No se agrega ninguna otra escritura. No cambian «THWN / 2/0», que trae un calibre completo, ni «THHN / THWN‑2», que son dos aislamientos.
 
-### Veintiún detalles para aprobar juntos
+### Los veintiún detalles
 
 | # | Asunto | Propuesta |
 |---|---|---|
@@ -187,7 +189,7 @@ Recomiendo las dos. Se pueden aprobar por separado.
 
 ### Alcance, exclusiones y casos de cada decisión
 
-El comportamiento y la regla base están en la primera tabla. Todo es **[P] por aprobar**; en «Marca» se dice qué parte se apoya en OPUS. Los casos son los de la sección 8, y ninguno se ha ejecutado.
+El comportamiento y la regla base están en la primera tabla. Todo es **[P] aprobado**; en «Marca» se dice qué parte se apoya en OPUS. Los casos son los de la sección 8, y ninguno se ha ejecutado.
 
 | # | Asunto | Marca | Alcance | Qué no incluye | Casos | Riesgo o límite |
 |---|---|---|---|---|---|---|
@@ -224,7 +226,7 @@ El comportamiento y la regla base están en la primera tabla. Todo es **[P] por 
 
 ### 18B y 21F: elegidas por tu encargo
 
-El 28/12/2026 me encargaste elegirlas: «La decisión 18B y 21F. Toma la mejor opción de acuerdo a como lo maneje OPUS». Quedaron elegidas ese día (D‑175) y en tu instrucción siguiente las dejaste como vigentes: **18B, opción b; 21F, opción a** (D‑176). Ya no se preguntan. La otra opción de cada una queda escrita como registro. **Elegirlas no aprueba ninguna de las 30 ni autoriza construir.**
+El 28/12/2026 me encargaste elegirlas: «La decisión 18B y 21F. Toma la mejor opción de acuerdo a como lo maneje OPUS». Quedaron elegidas ese día (D‑175) y en tu instrucción siguiente las dejaste como vigentes: **18B, opción b; 21F, opción a** (D‑176). Ya no se preguntan. La otra opción de cada una queda escrita como registro.
 
 **18B. Un documento cuyo contenido mide otra cosa.** La lista dice que pesa 2 MB y en el archivo hay 1.9. NEODAPUS puede ver la diferencia, pero no por qué ocurrió.
 
@@ -274,9 +276,9 @@ En **tus campos personalizados** la fecha ambigua sí se pregunta (sección 4.7)
 | **Capturarlos** en la ficha, en la celda y a varios recursos a la vez | [P] aprobado, §6.2 |
 | **Usarlos como columna,** para ordenar, filtrar y agrupar | [D] pág. 38: referirlo como una nueva columna. Ordenar, filtrar y agrupar con él: [R], porque el manual lo describe para las columnas de los catálogos (págs. 66 a 70) y no menciona los personalizados |
 | **Importar la definición de un campo** de los catálogos, de otra obra o de la biblioteca. No trae valores | [P] aprobado, §10. El folleto (pág. 13) documenta que OPUS importa definiciones entre obras, pero su ejemplo es de vistas del presupuesto y del proyecto: no demuestra que lo haga con los catálogos de recursos ni con bibliotecas |
-| **Copiar los valores** junto con el recurso. Es otra operación y no crea ni cambia campos | [P] aprobado, RN‑68. Las condiciones y las otras fuentes: [P] por aprobar, detalle 22 |
+| **Copiar los valores** junto con el recurso. Es otra operación y no crea ni cambia campos | [P] aprobado, RN‑68. Las condiciones y las otras fuentes: [P] aprobado, detalle 22 |
 | **Copiar los campos hacia Excel** | [R]: se copia la información de las columnas de la vista (págs. 60, 251 y 252) y un campo es una columna (pág. 38) |
-| **Pegar valores de campos desde Excel** | Pegar en la vista: [D] pág. 60. Que alcance a los campos personalizados: [R], el manual no lo muestra ni lo prohíbe. Las reglas: [P] por aprobar, detalle 21 |
+| **Pegar valores de campos desde Excel** | Pegar en la vista: [D] pág. 60. Que alcance a los campos personalizados: [R], el manual no lo muestra ni lo prohíbe. Las reglas: [P] aprobado, detalle 21 |
 
 ### Qué queda fuera
 
@@ -331,8 +333,8 @@ Son cuatro casos distintos del documento sano. Ninguno se repara en silencio. **
 |---|---|---|---|---|---|
 | **A. Sin contenido.** El documento está en la lista y en el archivo no hay contenido | **No abre.** El archivo no se toca | No se llega | «El archivo está dañado: hay un documento sin su contenido. Abra un respaldo» | No desde NEODAPUS, porque la obra no abre. El archivo sigue ahí y se puede copiar a mano | [P] aprobado: diseño, §8.4.7, puntos 3 y 4. El programa ya lo hace |
 | **B. Otro tamaño.** Hay contenido, pero mide otra cosa que lo anotado | Abre y avisa cuál es. Se trabaja normal | No se abre, no se copia a otra obra ni a una biblioteca y no se saca | «El tamaño de ficha.pdf no coincide con el registrado (1.9 MB en vez de 2.0). El documento no se abrirá. El resto de la obra permanece disponible» | Sí, como en C | [P] elegido por encargo, 18B. Se apoya en RN‑57 y §10 del diseño. **Hoy el programa no abre la obra** (`verify_data`, M1.2.1) y sigue así hasta construir |
-| **C. Alterado.** Mide lo mismo, pero la huella no coincide | Abre y se trabaja normal | No se abre, no se copia a otra obra ni a una biblioteca y no se saca | «El contenido de ficha.pdf no coincide con su huella registrada. El documento no se abrirá. El resto de la obra permanece disponible» | Sí. El respaldo y «Guardar como» lo llevan con los bytes que tiene y lo nombran como alterado. Al restaurar se vuelve a decir | Avisar y no abrir: [P] aprobado, RN‑57. Que el respaldo siga: [P] por aprobar, detalle 18 |
-| **D. Ilegible.** El sistema da un error al leerlo del disco | Si pasa al abrir la obra, no abre y dice que no se pudo leer, no que esté dañada | No se abre. Se puede volver a intentar | «No se pudo leer ficha.pdf del archivo de la obra. Revise que el disco siga conectado» | No se termina a medias. Se repite cuando el disco se pueda leer | Que nada quede a medias: [P] aprobado, RN‑72 y D‑037. Distinguirlo de A, B y C: [P] por aprobar, detalle 18 |
+| **C. Alterado.** Mide lo mismo, pero la huella no coincide | Abre y se trabaja normal | No se abre, no se copia a otra obra ni a una biblioteca y no se saca | «El contenido de ficha.pdf no coincide con su huella registrada. El documento no se abrirá. El resto de la obra permanece disponible» | Sí. El respaldo y «Guardar como» lo llevan con los bytes que tiene y lo nombran como alterado. Al restaurar se vuelve a decir | Avisar y no abrir: [P] aprobado, RN‑57. Que el respaldo siga: [P] aprobado, detalle 18 |
+| **D. Ilegible.** El sistema da un error al leerlo del disco | Si pasa al abrir la obra, no abre y dice que no se pudo leer, no que esté dañada | No se abre. Se puede volver a intentar | «No se pudo leer ficha.pdf del archivo de la obra. Revise que el disco siga conectado» | No se termina a medias. Se repite cuando el disco se pueda leer | Que nada quede a medias: [P] aprobado, RN‑72 y D‑037. Distinguirlo de A, B y C: [P] aprobado, detalle 18 |
 
 **Por qué el caso A sí impide abrir.** Es una inconsistencia de la estructura, no de un documento. NEODAPUS escribe la ficha del documento y su contenido en la misma transacción (RN‑61), y el archivo tiene un candado que impide borrar el contenido mientras exista la ficha (§8.4.5). Si falta, no se sabe por qué ni qué más cambió. El diseño manda rechazarlo sin repararlo. Hoy el programa lo dice con el mensaje general de §8.4.7: «el catálogo fue modificado fuera de NEODAPUS». El rechazo no cambia; para los documentos propongo el mensaje neutral de la tabla (detalle 18), y el mensaje general de los demás datos se queda como está aprobado.
 
@@ -359,7 +361,7 @@ Desde ese momento el botón Cancelar se apaga, porque ya no se puede detener a l
 
 ### 3.4 Textos: TXT, CSV y DXF
 
-Un PDF o un HEIC empiezan con una firma. Un texto no: la extensión y el contenido permiten decir «es texto y se puede leer así», pero **no garantizan con qué codificación se escribió**. Todo esto es [P] por aprobar, decisión 5b.
+Un PDF o un HEIC empiezan con una firma. Un texto no: la extensión y el contenido permiten decir «es texto y se puede leer así», pero **no garantizan con qué codificación se escribió**. Todo esto es [P] aprobado, decisión 5b.
 
 **Qué se admite, y nada más:**
 
@@ -389,7 +391,7 @@ Un PDF o un HEIC empiezan con una firma. Un texto no: la extensión y el conteni
 
 ### 3.5 Quitar el documento de una cotización con precios aplicados
 
-Detalle 17, [P] por aprobar. El documento es de la **cotización**, no de un precio: en el archivo, cada precio aplicado apunta a su renglón de cotización, y ninguno apunta al documento. Al quitarlo solo se borran la ficha del documento y su contenido.
+Detalle 17, [P] aprobado. El documento es de la **cotización**, no de un precio: en el archivo, cada precio aplicado apunta a su renglón de cotización, y ninguno apunta al documento. Al quitarlo solo se borran la ficha del documento y su contenido.
 
 **No cambia:** ningún precio aplicado, ningún importe, el proveedor, los renglones, la fecha, el folio ni el estado de la cotización, y ningún registro del historial. Desde el historial se sigue llegando a la cotización de donde salió cada precio.
 
@@ -399,7 +401,7 @@ No se agrega ninguna función de cotizaciones. Los candados de un renglón aplic
 
 ### 3.6 Cuando un documento no se puede leer al copiar o guardar
 
-El **original** es el archivo `.neodapus` o `.neodapuslib` que lleva los documentos adentro. El PDF que elegiste al adjuntar ya no hace falta: puedes borrarlo o moverlo. Lo que sigue es [P] por aprobar, detalle 19; que nada quede a medias ya es [P] aprobado (RN‑72 y RN‑73).
+El **original** es el archivo `.neodapus` o `.neodapuslib` que lleva los documentos adentro. El PDF que elegiste al adjuntar ya no hace falta: puedes borrarlo o moverlo. Lo que sigue es [P] aprobado, detalle 19; que nada quede a medias ya es [P] aprobado (RN‑72 y RN‑73).
 
 | Operación | ¿Necesita el contenido de los documentos? | Si uno no se puede leer |
 |---|---|---|
@@ -414,7 +416,7 @@ Cuando se cancela: se dice qué documento fue y de qué recurso, proveedor o cot
 
 ### 3.7 Abrir un documento y guardar una copia
 
-Todo es [P] por aprobar (decisiones 7 y 8, y detalle 15), menos lo que cita una regla.
+Todo es [P] aprobado (decisiones 7 y 8, y detalle 15), menos lo que cita una regla.
 
 **Guardar una copia…**
 
@@ -435,13 +437,13 @@ Todo es [P] por aprobar (decisiones 7 y 8, y detalle 15), menos lo que cita una 
 ### 4.1 Reglas generales
 
 - **Nombre.** De 1 a 80 caracteres, distinto de los datos fijos como Clave o Unidad (RN‑66), de los nombres reservados (sección 4.5.1) y de otro campo que valga en el mismo recurso (decisión 2).
-- **Descripción y Comentario.** Opcionales, de hasta 256 y 2 000 caracteres. Se ven al definir el campo y al pasar el ratón por su encabezado [P] por aprobar.
+- **Descripción y Comentario.** Opcionales, de hasta 256 y 2 000 caracteres. Se ven al definir el campo y al pasar el ratón por su encabezado [P] aprobado.
 - **Eliminar.** Dice cuántos recursos tienen valor, pide confirmar y se deshace completo (RN‑67).
 - **Eliminar un recurso.** Los valores no lo impiden (RN‑44); los documentos sí.
 
 ### 4.2 Longitud de un texto
 
-OPUS pide la longitud «si el tipo de campo lo permite» y da 256 por omisión en las cadenas [D, págs. 35 y 38]. No dice cómo cuenta, cuál es el máximo ni qué hace con un texto que no cabe. Lo que sigue es [P] por aprobar.
+OPUS pide la longitud «si el tipo de campo lo permite» y da 256 por omisión en las cadenas [D, págs. 35 y 38]. No dice cómo cuenta, cuál es el máximo ni qué hace con un texto que no cabe. Lo que sigue es [P] aprobado.
 
 **La unidad es una sola: el punto de código Unicode.** Se cuenta el texto tal como se va a guardar. No se cuentan bytes ni lo que el ojo ve como una letra.
 
@@ -484,7 +486,7 @@ OPUS pide la longitud «si el tipo de campo lo permite» y da 256 por omisión e
 
 ### 4.3 Formato Porcentaje
 
-OPUS dice que un Decimal se puede tratar como Numérico, Moneda o Porcentaje, para mostrarlo [D, págs. 35 y 38]. No dice si se captura 12.5 o 0.125. La regla de NEODAPUS es [P] por aprobar:
+OPUS dice que un Decimal se puede tratar como Numérico, Moneda o Porcentaje, para mostrarlo [D, págs. 35 y 38]. No dice si se captura 12.5 o 0.125. La regla de NEODAPUS es [P] aprobado:
 
 | Dónde | Qué hay |
 |---|---|
@@ -525,7 +527,7 @@ Un `12.5%` en un campo que no es de porcentaje se rechaza, como hoy en las canti
 
 ### 4.4 Formato Moneda
 
-Todo es [P] por aprobar. El manual ofrece el formato Moneda, pero no dice de qué moneda es [D, págs. 35 y 38].
+Todo es [P] aprobado. El manual ofrece el formato Moneda, pero no dice de qué moneda es [D, págs. 35 y 38].
 
 - **Se elige la moneda.** Al escoger el formato se pide un código de tres letras de la lista oficial (ISO 4217), como en las monedas de la obra (D‑071). Ninguno viene marcado.
 - **El código siempre se ve,** en el encabezado y en la celda: «Flete (USD)» y «1,250.00 USD». Nunca un signo $ solo.
@@ -541,11 +543,11 @@ Todo es [P] por aprobar. El manual ofrece el formato Moneda, pero no dice de qu�
 
 **M1.2.8 usa** los datos del detalle 10, tus campos numéricos, números, + − * / , paréntesis, `redondear`, `abs`, `min` y `max`. Es el motor que ya tienen la hoja y las fórmulas de costo: no se hace otro ni se le agregan funciones.
 
-**Reglas propias, que el manual no dice:** un calculado no usa otro calculado, para que no haya vueltas [P] por aprobar en catálogos (en la hoja es D‑031); no entra a las fórmulas de costo ([P] aprobado, RN‑65); si falta un dato no da resultado (decisión 3); y su resultado siempre es un número (detalle 26). Un error enseña «Error» con el motivo y no detiene nada.
+**Reglas propias, que el manual no dice:** un calculado no usa otro calculado, para que no haya vueltas [P] aprobado en catálogos (en la hoja es D‑031); no entra a las fórmulas de costo ([P] aprobado, RN‑65); si falta un dato no da resultado (decisión 3); y su resultado siempre es un número (detalle 26). Un error enseña «Error» con el motivo y no detiene nada.
 
 #### 4.5.1 Nombres y referencias
 
-El manual enseña fórmulas con nombres de campos (págs. 35 a 38), pero no dice cómo se escriben los nombres con espacios, cuáles están reservados ni qué pasa con uno repetido. Esto es [P] por aprobar, detalle 10.
+El manual enseña fórmulas con nombres de campos (págs. 35 a 38), pero no dice cómo se escriben los nombres con espacios, cuáles están reservados ni qué pasa con uno repetido. Esto es [P] aprobado, detalle 10.
 
 **La regla que evita las confusiones:** una palabra **sin corchetes** solo puede ser un dato o una función del sistema. Lo que va **entre corchetes** solo puede ser un campo tuyo. Nunca se busca en los dos lados.
 
@@ -565,7 +567,7 @@ El manual enseña fórmulas con nombres de campos (págs. 35 a 38), pero no dice
 
 #### 4.5.2 Renombrar, eliminar y cambiar el tipo
 
-[P] por aprobar, detalle 11. Son reglas internas de NEODAPUS; el manual no las documenta.
+[P] aprobado, detalle 11. Son reglas internas de NEODAPUS; el manual no las documenta.
 
 **Renombrar.** Es un solo cambio, completo o nada:
 
@@ -589,7 +591,7 @@ Antes de aceptar se ve qué calculados se van a actualizar. Ctrl+Z regresa el no
 - El residuo (%), las comparaciones y los operadores lógicos.
 - Las funciones de condición (IIF), de texto y de fecha, y IVA, RedondearMas, RedondearMenos y Truncar.
 - Constantes de texto, variables del usuario, porcentajes de sobrecosto y fórmulas estándar dentro de la fórmula.
-- El generador de expresiones con sus siete partes. En su lugar propongo una lista para insertar datos y funciones, con su descripción [P] por aprobar. Insertar desde ahí escribe la referencia completa, con sus corchetes.
+- El generador de expresiones con sus siete partes. En su lugar propongo una lista para insertar datos y funciones, con su descripción [P] aprobado. Insertar desde ahí escribe la referencia completa, con sus corchetes.
 
 Estas ausencias son límites de NEODAPUS. No son restricciones de OPUS.
 
@@ -604,7 +606,7 @@ Son dos operaciones distintas y así se llaman en pantalla y en el diseño (§5.
 | **Trae valores** | Nunca | Sí |
 | **Crea o cambia campos** | Crea. Nunca cambia uno que ya existe | **Nunca** |
 | **En OPUS** | [D] folleto pág. 13: importa definiciones entre obras y enumera nombre, tipo, longitud y fórmula; descripción y comentario salen en su figura. No demuestra que lo haga con campos de catálogos de recursos | No documentado |
-| **De otra obra** | [P] aprobado, §10. Que incluya formato y moneda, [P] por aprobar | [P] por aprobar, detalle 22 |
+| **De otra obra** | [P] aprobado, §10. Que incluya formato y moneda, [P] aprobado | [P] aprobado, detalle 22 |
 | **De la biblioteca** | [P] aprobado, §10 | [P] aprobado, RN‑68 |
 
 **Si al copiar un recurso falta un campo en el destino,** RN‑68 pide ofrecer importarlo. Se cumple así: la vista previa dice «El campo “Norma” no existe aquí; su valor no pasa» y ofrece **Importar definiciones…**. Ese botón abre la operación A, con la lista de los campos que faltan sin marcar y su propia confirmación. Si la confirmas, el campo se crea y la vista previa se vuelve a calcular; entonces B ya tiene a dónde copiar. Si no, el recurso se copia sin ese valor. Copiar por sí solo no crea nada. Cada operación es su propio paso de Ctrl+Z. En una biblioteca, lo que ya se envió se corrige en la biblioteca, como hoy.
@@ -639,7 +641,7 @@ Los decimales del destino solo cambian cómo se ve; el número pasa completo. Lo
 
 ### 4.7 Pegar valores desde Excel
 
-Es la misma ventana del pegado de recursos, con sus reglas ya aprobadas (RN‑07 a RN‑07e), que no cambian. **No es la Liga Office ni un vínculo con Excel:** se pega una vez y los dos quedan separados. Para los campos, todo esto es [P] por aprobar, menos lo que cita al manual:
+Es la misma ventana del pegado de recursos, con sus reglas ya aprobadas (RN‑07 a RN‑07e), que no cambian. **No es la Liga Office ni un vínculo con Excel:** se pega una vez y los dos quedan separados. Para los campos, todo esto es [P] aprobado, menos lo que cita al manual:
 
 1. **La vista previa sale siempre.** Enseña cada columna con su destino, y el destino se puede cambiar. Enseña también el valor final que se va a guardar. Nada se aplica hasta que presionas Pegar.
 2. **El encabezado solo sugiere.** Si coincide sin duda con el nombre de un campo (sección 4.6), con o sin su moneda, lo propone. No evita la revisión. «Limite» no propone «Límite»: queda en «Elija qué es».
@@ -679,7 +681,7 @@ Es la misma ventana del pegado de recursos, con sus reglas ya aprobadas (RN‑07
 
 ### 4.9 Qué se puede editar según el estado del recurso
 
-Usa los tres estados que ya existen (diseño, §4.5): activo, inactivo y homologado. No se agrega ninguno. Que los documentos y campos sigan esa regla es [P] por aprobar, detalle 12. «Editar» quiere decir tres cosas: cambiar los valores de los campos personalizados, agregar o quitar documentos, y cambiar la descripción de uno.
+Usa los tres estados que ya existen (diseño, §4.5): activo, inactivo y homologado. No se agrega ninguno. Que los documentos y campos sigan esa regla es [P] aprobado, detalle 12. «Editar» quiere decir tres cosas: cambiar los valores de los campos personalizados, agregar o quitar documentos, y cambiar la descripción de uno.
 
 | Recurso | Estado en el archivo | Sus campos y documentos |
 |---|---|---|
@@ -1041,7 +1043,7 @@ Con el .exe de la rama y una copia de una obra tuya:
 
 ## 12. Qué cambiaría en el diseño
 
-Las reglas aprobadas del diseño siguen igual. En `DISEÑO_M1.2.md`, §5.12, anoté estas propuestas como **pendientes**, para que los documentos no se contradigan. Si apruebas el plan, pasan a las reglas antes de construir.
+Con tu autorización, `DISEÑO_M1.2.md`, §5.12, dejó de ser una lista de propuestas: son reglas aprobadas (revisión 2.29). Las tablas de §8.3, §8.4.7 y §8.5 se escriben ahí en el paso 2, junto con el programa.
 
 | Línea | Qué le falta o qué choca | Con qué se resuelve |
 |---|---|---|

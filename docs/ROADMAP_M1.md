@@ -9,7 +9,7 @@ cuando M1 se cierre.
 |-------|--------|--------|
 | M1.0 | Aplicación base | Aprobada (19/12/2026) |
 | M1.1 | Obra y hoja de presupuesto | **APROBADA Y CERRADA** (21/12/2026) |
-| M1.2 | Catálogos de recursos | En curso: M1.2.1 y M1.2.2 cerradas (23/12/2026); M1.2.3 cerrada (24/12/2026); M1.2.4 y M1.2.5 cerradas (25/12/2026); M1.2.6 cerrada (26/12/2026); M1.2.7 cerrada (27/12/2026); M1.2.8 con su plan terminado, pendiente de la autorización final de Antonio y de construirse |
+| M1.2 | Catálogos de recursos | En curso: M1.2.1 y M1.2.2 cerradas (23/12/2026); M1.2.3 cerrada (24/12/2026); M1.2.4 y M1.2.5 cerradas (25/12/2026); M1.2.6 cerrada (26/12/2026); M1.2.7 cerrada (27/12/2026); M1.2.8 autorizada el 28/12/2026 y en construcción en su rama |
 | M1.3 | Matrices y análisis de precios unitarios | — |
 | M1.4 | Mano de obra: salario real y cuadrillas | — |
 | M1.5 | Maquinaria: costo horario | — |
@@ -86,7 +86,7 @@ orden, cada una con la revisión de Antonio antes de la siguiente:
 | M1.2.5 Historial de precios, proveedores y cotizaciones | **APROBADA Y CERRADA** (25/12/2026), `1dc018e` (`ENTREGA_M1.2.5.md`, `AUDITORIA_M1.2.5.md`, `CIERRE_M1.2.5.md`). Quedan pendientes los diez pasos a mano en Windows |
 | M1.2.6 Biblioteca y F5 | **APROBADA Y CERRADA** (26/12/2026), `a129b06` (`PLAN_M1.2.6.md`, `ENTREGA_M1.2.6.md`, `CIERRE_M1.2.6.md`). Quedan pendientes los once pasos a mano en Windows |
 | M1.2.7 Duplicados y homologación | **APROBADA Y CERRADA** (27/12/2026), `2d63194` (`PLAN_M1.2.7.md`, `ENTREGA_M1.2.7.md`, `CIERRE_M1.2.7.md`). Quedan pendientes los diez pasos a mano en Windows |
-| M1.2.8 Adjuntos y campos personalizados | **Pendiente de la autorización final de Antonio y de construirse.** El plan pasó su auditoría final y está completo, pero sus 30 decisiones no están aprobadas y no se ha programado nada (`PLAN_M1.2.8.md`, `TRAZABILIDAD_M1.2.8.md`, D-173 a D-176). 18B (b) y 21F (a) ya están decididas |
+| M1.2.8 Adjuntos y campos personalizados | **En construcción en `revision/m1.2.8`.** Antonio autorizó las 30 decisiones y la construcción el 28/12/2026 (D-177, `PLAN_M1.2.8.md`). Se detiene en la medición, para que él fije los límites. Pasar a `main` pide otra autorización |
 | M1.2.9 | Sin iniciar |
 
 El catálogo de **proveedores** ya se captura en Insumos › Proveedores y desde la ficha del recurso.
@@ -129,7 +129,7 @@ corrige. La lista y las limitaciones vigentes están en `CIERRE_M1.2.7.md`, §4 
 | Qué | Quién |
 |---|---|
 | Los diez pasos a mano en Windows, con una copia de una obra | Antonio |
-| «THWN / 2», con espacios, se lee como THWN y descarta a THWN-2: tratarla como ambigua | Propuesto en el plan de M1.2.8, decisión 9, sin aprobar |
+| «THWN / 2», con espacios, se lee como THWN y descarta a THWN-2: tratarla como ambigua | Aprobado: M1.2.8, decisión 9 (D-177) |
 
 ### Lo que se dejó para otra etapa
 
@@ -148,7 +148,7 @@ Ninguno es de M1.2.4. Los de la segunda tabla solo tienen etapa propuesta.
 | S-02 | «Factor de demanda» y «Salario tabulado» en mano de obra (pág. 10) | M1.4 (D-137) |
 | S-03 | Editar en la lista de equipo las variables del costo horario (pág. 10) | M1.5 (D-137) |
 | S-06 | Vínculo vivo con una celda de Excel (págs. 122 a 125) | Fuera de alcance (D-137) |
-| Excel por archivo | Importar y exportar un archivo de Excel; al importar: renglón de inicio y de fin, una celda por columna y «confirmar actualización» (págs. 127 y 128). **Sigue en el roadmap.** El manual lo pone dentro de Liga Office, pero no es el vínculo vivo de S-06, que es lo único que excluye D-137. El pegado puntual (M1.2.4 para los datos del recurso y propuesto en M1.2.8 para los campos) no lo sustituye | M1.9 (`DISEÑO_M1.2.md`, §2) |
+| Excel por archivo | Importar y exportar un archivo de Excel; al importar: renglón de inicio y de fin, una celda por columna y «confirmar actualización» (págs. 127 y 128). **Sigue en el roadmap.** El manual lo pone dentro de Liga Office, pero no es el vínculo vivo de S-06, que es lo único que excluye D-137. El pegado puntual (M1.2.4 para los datos del recurso y aprobado en M1.2.8 para los campos) no lo sustituye | M1.9 (`DISEÑO_M1.2.md`, §2) |
 
 | Id | Qué es | Etapa propuesta; decide Antonio |
 |---|---|---|
@@ -156,7 +156,7 @@ Ninguno es de M1.2.4. Los de la segunda tabla solo tienen etapa propuesta.
 | F-22 y O-1 | Orden de los botones; un doble clic lento al cerrar | Revisión de la interfaz |
 | Sin id | Actualizar precios desde un archivo de Excel, por clave y unidad (págs. 243 y 244). No tenía renglón aquí | Sin etapa; cerca de lo que ya está en M1.9 |
 | Sin id | Fórmulas con comparaciones, condiciones, texto y fechas (págs. 35 a 38), a la vez en la hoja y en los catálogos | Sin etapa |
-| Sin id | Descripción, comentario, longitud y formato en los campos de la hoja (págs. 35 y 38) | Sin etapa; depende de que se apruebe la decisión 1b de M1.2.8 |
+| Sin id | Descripción, comentario, longitud y formato en los campos de la hoja (págs. 35 y 38) | Sin etapa. La decisión 1b de M1.2.8 es solo de los campos de catálogo |
 | Sin id | Renombrar un campo de la **hoja** corrige sus fórmulas con reemplazo de texto (`app/fields.rs`). Leído en el código, sin probarlo: `[ Peso ]`, con espacios adentro, no se corregiría y la fórmula daría error; no daría un número equivocado | Sin etapa; mejora no bloqueante, fuera de M1.2.8 |
 | F-13 | La versión que se anota en los archivos | Construido en M1.2.5: `0.1.0-m1.2.5` (D‑137) |
 | Q-21 | Una nota del historial escrita a mano con la frase del programa y otra unidad hace que una cotización buena deje de contar | Sin etapa |

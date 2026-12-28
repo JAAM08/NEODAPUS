@@ -5,7 +5,7 @@
 > curso: M1.2.1 a M1.2.7 cerradas (`ROADMAP_M1.md`). Esquema vigente: obra 8 y
 > biblioteca 3 (§8.5).
 >
-> Revisión 2.28 (cierre documental de las propuestas de M1.2.8, sin aprobar, en §5.12) · 28/12/2026. La 2.27 separó esas propuestas de sus reglas base, el mismo día. La 2.26 fue la de las correcciones de la auditoría a esas propuestas, del mismo día. La 2.25 fue la que agregó esas propuestas, del 27/12/2026. La 2.24 fue la de los cuatro detalles del plan de M1.2.7, con su clasificación, del 26/12/2026. La 2.23 fue la de la selección vacía en Depurar y el aislamiento y la pared en los parecidos. La 2.22 fue la de las decisiones sobre M1.2.6 después de sus revisiones. La 2.20 fue la de las decisiones del plan de M1.2.6. La 2.19 fue la de los proveedores inactivos en el comparativo. La 2.18 fue la de la auditoría final de M1.2.5. La 2.17 fue la de lo que se precisó al terminar M1.2.5. La 2.16 fue la de la corrección de su revisión aparte. La 2.15 fue la de las decisiones de su plan. La 2.14 fue la de las correcciones de la auditoría de M1.2.4 y la 2.13, la de lo que se precisó al construirla. La 2.12 asignó dos detalles a su entrega. La 2.11 corrigió la cita de la clave única. La 2.10 fue de coherencia del documento. Ninguna
+> Revisión 2.29 (las reglas de M1.2.8 quedan aprobadas, §5.12) · 28/12/2026. La 2.28 fue la del cierre documental de esas propuestas, el mismo día. La 2.27 separó esas propuestas de sus reglas base, el mismo día. La 2.26 fue la de las correcciones de la auditoría a esas propuestas, del mismo día. La 2.25 fue la que agregó esas propuestas, del 27/12/2026. La 2.24 fue la de los cuatro detalles del plan de M1.2.7, con su clasificación, del 26/12/2026. La 2.23 fue la de la selección vacía en Depurar y el aislamiento y la pared en los parecidos. La 2.22 fue la de las decisiones sobre M1.2.6 después de sus revisiones. La 2.20 fue la de las decisiones del plan de M1.2.6. La 2.19 fue la de los proveedores inactivos en el comparativo. La 2.18 fue la de la auditoría final de M1.2.5. La 2.17 fue la de lo que se precisó al terminar M1.2.5. La 2.16 fue la de la corrección de su revisión aparte. La 2.15 fue la de las decisiones de su plan. La 2.14 fue la de las correcciones de la auditoría de M1.2.4 y la 2.13, la de lo que se precisó al construirla. La 2.12 asignó dos detalles a su entrega. La 2.11 corrigió la cita de la clave única. La 2.10 fue de coherencia del documento. Ninguna
 > de esas tres cambia una regla. La 2.9 es la
 > de la protección del historial con todos los decimales y los pendientes con su etapa. La 2.8 definió los costos en 0.00 heredados de M1.1, Año y Ubicación actual, y
 > la ficha de matriz hasta M1.3. La 2.7 precisó que el mismo importe con otra fecha es
@@ -49,6 +49,7 @@
 | 2.26 | 28/12/2026 | **Propuesta, sin aprobar.** Se corrige §5.12 con la auditoría de ChatGPT sobre `795587e` que trajo Antonio: codificación de los textos (RN‑59), referencias y renombrado en fórmulas (RN‑65), dos operaciones con un solo vocabulario para importar definiciones y copiar valores (RN‑65 y RN‑68), fechas ambiguas al pegar en campos, y los cuatro casos de un adjunto dañado. **Corrige una cita:** la 2.25 no lo decía aquí, pero el plan y su trazabilidad apoyaban en D‑036 el rechazo de un adjunto sin contenido; el apoyo es §8.4.7. Ninguna regla aprobada cambia. Quedan dos preguntas abiertas: 18B y 21F. M1.2.8 no se ha construido ni autorizado |
 | 2.27 | 28/12/2026 | **Propuesta, sin aprobar.** Con la auditoría de ChatGPT sobre `bfba5d0`, §5.12 separa la regla base ya aprobada de lo que se propone. Quedan elegidas 18B y 21F, por encargo de Antonio ese día (D‑175): un adjunto de otro tamaño se tratará como alterado y no impedirá abrir la obra; las fechas propias del recurso siguen en día/mes/año. Mientras no se construya, el programa sigue rechazando la obra con un adjunto de otro tamaño. Ninguna regla aprobada cambia: RN‑57, RN‑07 a RN‑07e y §8.4.7 dicen lo mismo. M1.2.8 no se ha construido ni autorizado |
 | 2.28 | 28/12/2026 | **Propuesta, sin aprobar.** Con la auditoría final de ChatGPT sobre `11ba4b4` (D‑176), §5.12 separa una definición de campo mal formada de un texto antiguo más largo que su límite, que se conserva y se lee; precisa los mensajes y las restricciones de un adjunto de otro tamaño o alterado, los porcentajes en columnas mixtas y la decisión 7; y clasifica como función nueva el aviso de repetidos, que no modifica RN‑57. 18B (b) y 21F (a) quedan como vigentes por instrucción de Antonio. Ninguna regla aprobada cambia. M1.2.8 no se ha autorizado ni construido |
+| 2.29 | 28/12/2026 | **Aprobada.** Antonio autorizó las 30 decisiones de M1.2.8 y su construcción en `revision/m1.2.8` (D‑177). §5.12 pasa de propuestas a reglas, sin cambiar su contenido. `main` no cambia |
 
 ## Índice
 
@@ -1387,6 +1388,8 @@ Todas [P] salvo marca distinta. Las que vienen de un dictamen llevan [A].
 
 ### 5.9 Adjuntos [A DP‑7]
 
+> Completadas por las reglas de M1.2.8, en §5.12.
+
 - **RN‑56** Pertenecen a exactamente un recurso, proveedor o cotización, con
   llave foránea real hacia su dueño (§8.3); un adjunto no cambia de dueño. Se
   guardan dentro
@@ -1429,6 +1432,8 @@ Todas [P] salvo marca distinta. Las que vienen de un dictamen llevan [A].
 
 ### 5.10 Campos personalizados del catálogo
 
+> Completadas por las reglas de M1.2.8, en §5.12.
+
 - **RN‑64** Son distintos de los campos de la hoja (M1.1): se definen para
   recursos con alcance «todos los tipos» o una naturaleza.
 - **RN‑65** Tipos: texto, número (con decimales), fecha, sí/no y calculado
@@ -1458,17 +1463,16 @@ Todas [P] salvo marca distinta. Las que vienen de un dictamen llevan [A].
   obra no cambia; no se promete atomicidad entre dos archivos y se informa con
   claridad.
 
-### 5.12 Propuestas pendientes de M1.2.8 (sin aprobar)
+### 5.12 Reglas de M1.2.8 (aprobadas el 28/12/2026)
 
-> Nada de esta sección es una regla vigente ni autoriza construir. Dice qué cambiaría en
-> cada regla si Antonio aprueba `PLAN_M1.2.8.md`. Mientras tanto valen RN‑56 a RN‑68 como
-> están. Las decisiones, los detalles y las secciones de la tercera columna son los de ese
-> plan. Todo es [P], salvo lo que cita una página.
+> **Aprobadas por Antonio el 28/12/2026 («Las 30 y construir», D‑177) y en construcción en
+> `revision/m1.2.8`.** Completan o cambian la regla de la primera columna, y donde choquen
+> vale esta sección. Lo que no se menciona sigue como está. Las decisiones, los detalles y
+> las secciones de la tercera columna son los de `PLAN_M1.2.8.md`. Todo es [P], salvo lo que
+> cita una página.
 >
-> **La regla de la primera columna ya está aprobada y sigue vigente;** no se somete otra vez.
-> Lo que falta autorizar es la segunda columna. Si cada propuesta modifica, amplía o es nueva
-> está en el plan, sección 1. 18B y 21F las eligió Claude por encargo de Antonio (D‑175) y él
-> las dejó como vigentes (D‑176); eso no aprueba ninguna otra propuesta.
+> El programa publicado en `main` sigue con las reglas anteriores hasta que se autorice
+> integrar esta etapa. §8.3, §8.4.7 y §8.5 reciben sus tablas en el paso 2 de la obra.
 
 **Vocabulario de los campos.** Son dos operaciones y no se mezclan:
 
@@ -1478,7 +1482,7 @@ Todas [P] salvo marca distinta. Las que vienen de un dictamen llevan [A].
 - **B. Copiar valores:** lleva los valores de un recurso a campos que ya existen y son
   compatibles. **No crea, no cambia y no elimina definiciones.**
 
-| Regla | Qué se propone | En el plan |
+| Regla | Qué se aprobó | En el plan |
 |---|---|---|
 | RN‑65, propiedades | Agregar descripción, comentario, longitud (texto) y formato (número y calculado: numérico, porcentaje o moneda). Las propiedades son [D p. 35 y 38]; sus reglas, [P] | Decisión 1b |
 | RN‑65, longitud | Se cuentan puntos de código Unicode del texto que se guarda: `chars().count()` en Rust y `length()` en SQLite. 256 por omisión [D p. 35 y 38], de 1 a 2 000. La misma función en captura, pegado, importación y copia. Nunca se recorta. No se reduce por debajo de lo guardado: se dice qué recursos lo impiden. **Un valor antiguo más largo que el límite** se conserva completo, se avisa y se puede leer; no impide abrir ni guardar y no vuelve «Error» al campo | Detalle 27 y §4.2 |

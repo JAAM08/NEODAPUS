@@ -1,5 +1,7 @@
 # Trazabilidad de la revisión de M1.2.8
 
+> **28/12/2026, 09:38, hora de México. Antonio autorizó las 30 decisiones y la construcción en `revision/m1.2.8`: «Las 30 y construir» (D‑177).** `main` no está incluida. Lo que sigue es el registro de las auditorías, como quedó antes de esa autorización: donde dice que algo falta autorizar o está sin construir, habla de ese momento. La tabla de la sección 5 sí está al día.
+
 > **28/12/2026. Cierre documental. M1.2.8 está pendiente de la autorización final de Antonio y sin construir.** Este documento dice qué pasó con cada observación de las auditorías de ChatGPT sobre `11ba4b4` (la final), `bfba5d0` y `795587e`, con los 13 cambios de `RESPUESTA_AUDITORIA_M1.2.8.md` (`be817db`) y con las 30 decisiones de `PLAN_M1.2.8.md`. Solo cambiaron documentos: ni código, ni migraciones, ni `main`. Ninguna prueba se ha ejecutado.
 
 > **18B y 21F están decididas:** 18B, opción b; 21F, opción a. Antonio encargó elegirlas con esta línea: «La decisión 18B y 21F. Toma la mejor opción de acuerdo a como lo maneje OPUS» (D‑175), y después las dejó como vigentes en su instrucción de cierre (D‑176). Ya no se preguntan. Eso no aprueba ninguna de las 30. Qué dice OPUS y qué se descartó está en la sección 3.4.
@@ -256,40 +258,40 @@ Se incorporaron como estaban propuestos, con las condiciones del dictamen.
 
 ## 5. Las 30 decisiones: regla base y ampliación
 
-**No son 30 reglas nuevas.** La regla base de cada una ya está aprobada, sigue vigente y no se vuelve a preguntar. «Por autorizar» habla solo de lo que se propone. Es la misma tabla del Plan, §1, con el último dictamen que ChatGPT dio de cada una. **Ninguna de las 30 está autorizada todavía.** 18B y 21F ya están decididas, pero eso no aprueba las decisiones 18 y 21 ni las demás. El alcance, las exclusiones, los casos y el riesgo de cada una están en el Plan, §1.
+**No son 30 reglas nuevas.** La regla base de cada una ya está aprobada, sigue vigente y no se vuelve a preguntar. La autorización es de lo que se propone. Es la misma tabla del Plan, §1, con el último dictamen que ChatGPT dio de cada una. **Antonio autorizó las 30 el 28/12/2026 (D‑177).** El alcance, las exclusiones, los casos y el riesgo de cada una están en el Plan, §1.
 
 | # | Asunto | Regla base, ya aprobada | Lo que se propone | Qué es | Autorización | Dictamen de ChatGPT |
 |---|---|---|---|---|---|---|
-| 1 | Datos de cada campo | RN‑64 y RN‑65: alcance, cinco tipos, nombre, decimales y fórmula | 1b: descripción, comentario, longitud y formato. Obra 9 y biblioteca 4 | **Modifica** el contrato de campos | Por autorizar | 1b es la opción correcta |
-| 2 | Mismo nombre en «Todos» y en un catálogo | RN‑66: único en su alcance y distinto de los datos fijos | Único también entre «Todos» y cada naturaleza | **Amplía** la unicidad | Por autorizar | Aprobar |
-| 3 | Falta un dato en un calculado | RN‑65: el calculado usa datos y campos numéricos. RN‑24 y D‑031 siguen en costos y en la hoja | Sin el dato no hay resultado, y se dice cuál falta | **Amplía:** la base no lo dice | Por autorizar | Aprobar |
-| 4 | Documentos al copiar | RN‑56 y RN‑68: el documento tiene un solo dueño; la copia lleva los valores de los campos | Llevar los documentos solo si se marca la casilla | **Nueva** | Por autorizar | Ajustar |
-| 5 | Tipos de archivo | DP‑7 y RN‑59: lista cerrada, tipo comprobado por dentro, textos en UTF‑8 | HEIC, y textos en Windows‑1252 | **Amplía** formatos y codificaciones | Por autorizar | Ajustar: falta el contrato de codificación |
-| 6 | Respaldo .zip de bibliotecas | §9.5, RN‑63, D‑044 y D‑046: el respaldo es estricto y también será para bibliotecas | Hacerlo en M1.2.8 y reconocer la biblioteca por su identidad | **Amplía:** fija la etapa y el detalle | Por autorizar | Aprobar, con identidad interna y sin sobrescribir ni fusionar por nombre |
-| 7 | «Guardar una copia…» | RN‑60: el documento se abre desde una copia temporal comprobada | Sacar una copia a una carpeta, sin reemplazar sin preguntar | **Nueva** | Por autorizar | Aprobar |
-| 8 | Cómo se abre en Windows | RN‑60: lo abre la aplicación del sistema, sin línea de comandos | 8a, la biblioteca «open». 8b, la marca de archivo de internet | 8a **amplía;** 8b es **nueva** | Por autorizar | Mantener y precisar |
-| 9 | «THWN / 2» | §6.7, D‑171 y D‑172: «THWN/2» ya se resalta y no descarta | Lo mismo con espacios, y con XHHW. Ninguna otra escritura | **Amplía** a seis escrituras | Por autorizar | Aprobar, sin ampliar la normalización |
-| 10 | Nombres dentro de las fórmulas | RN‑65 y D‑031: qué datos lee la fórmula y cómo se escribe | Reservados, caracteres, referencias inexistentes y ambiguas | **Amplía** | Por autorizar | Ajustar |
-| 11 | Cambiar o eliminar un campo | RN‑67 y RN‑71: eliminar confirma, dice cuántos recursos y se deshace | Renombrar por referencia; bloquear eliminar y cambiar tipo | **Amplía** | Por autorizar | Ajustar |
-| 12 | Homologados e inactivos | §4.5, RN‑49, RN‑53 y RN‑54: qué se edita en cada estado | Que campos y documentos sigan esa regla | **Amplía** | Por autorizar | Conservar y precisar |
-| 13 | Archivo vacío y nombres | RN‑56 y RN‑58: límites y nombres prohibidos | Rechazar 0 bytes, invisibles, y reservados con extensión | **Amplía** | Por autorizar | Aprobar con precisión |
-| 14 | El mismo documento dos veces | Ninguna que se modifique. RN‑57 (integridad) no cambia | Avisar de un repetido y confirmarlo byte por byte | **Nueva,** separada de la integridad | Por autorizar | Ajustar la clasificación |
-| 15 | Cambios hechos al abrir | RN‑60: la copia es temporal y de solo lectura | Decirlo en la ventana y no recoger cambios | **Amplía** | Por autorizar | Aprobar con precisión |
-| 16 | Documento quitado | RN‑62: quitar es explícito, se confirma y se deshace | Decir qué puede quedar dentro del archivo; no prometer borrado seguro | **Amplía** | Por autorizar | Ajustar sustancialmente |
-| 17 | Documento de una cotización aplicada | RN‑41, RN‑42 y RN‑62: la cotización aplicada no se elimina; quitar un documento se confirma | La confirmación enseña los precios aplicados | **Amplía** | Por autorizar | Ajustar |
+| 1 | Datos de cada campo | RN‑64 y RN‑65: alcance, cinco tipos, nombre, decimales y fórmula | 1b: descripción, comentario, longitud y formato. Obra 9 y biblioteca 4 | **Modifica** el contrato de campos | Autorizada, D‑177 | 1b es la opción correcta |
+| 2 | Mismo nombre en «Todos» y en un catálogo | RN‑66: único en su alcance y distinto de los datos fijos | Único también entre «Todos» y cada naturaleza | **Amplía** la unicidad | Autorizada, D‑177 | Aprobar |
+| 3 | Falta un dato en un calculado | RN‑65: el calculado usa datos y campos numéricos. RN‑24 y D‑031 siguen en costos y en la hoja | Sin el dato no hay resultado, y se dice cuál falta | **Amplía:** la base no lo dice | Autorizada, D‑177 | Aprobar |
+| 4 | Documentos al copiar | RN‑56 y RN‑68: el documento tiene un solo dueño; la copia lleva los valores de los campos | Llevar los documentos solo si se marca la casilla | **Nueva** | Autorizada, D‑177 | Ajustar |
+| 5 | Tipos de archivo | DP‑7 y RN‑59: lista cerrada, tipo comprobado por dentro, textos en UTF‑8 | HEIC, y textos en Windows‑1252 | **Amplía** formatos y codificaciones | Autorizada, D‑177 | Ajustar: falta el contrato de codificación |
+| 6 | Respaldo .zip de bibliotecas | §9.5, RN‑63, D‑044 y D‑046: el respaldo es estricto y también será para bibliotecas | Hacerlo en M1.2.8 y reconocer la biblioteca por su identidad | **Amplía:** fija la etapa y el detalle | Autorizada, D‑177 | Aprobar, con identidad interna y sin sobrescribir ni fusionar por nombre |
+| 7 | «Guardar una copia…» | RN‑60: el documento se abre desde una copia temporal comprobada | Sacar una copia a una carpeta, sin reemplazar sin preguntar | **Nueva** | Autorizada, D‑177 | Aprobar |
+| 8 | Cómo se abre en Windows | RN‑60: lo abre la aplicación del sistema, sin línea de comandos | 8a, la biblioteca «open». 8b, la marca de archivo de internet | 8a **amplía;** 8b es **nueva** | Autorizada, D‑177 | Mantener y precisar |
+| 9 | «THWN / 2» | §6.7, D‑171 y D‑172: «THWN/2» ya se resalta y no descarta | Lo mismo con espacios, y con XHHW. Ninguna otra escritura | **Amplía** a seis escrituras | Autorizada, D‑177 | Aprobar, sin ampliar la normalización |
+| 10 | Nombres dentro de las fórmulas | RN‑65 y D‑031: qué datos lee la fórmula y cómo se escribe | Reservados, caracteres, referencias inexistentes y ambiguas | **Amplía** | Autorizada, D‑177 | Ajustar |
+| 11 | Cambiar o eliminar un campo | RN‑67 y RN‑71: eliminar confirma, dice cuántos recursos y se deshace | Renombrar por referencia; bloquear eliminar y cambiar tipo | **Amplía** | Autorizada, D‑177 | Ajustar |
+| 12 | Homologados e inactivos | §4.5, RN‑49, RN‑53 y RN‑54: qué se edita en cada estado | Que campos y documentos sigan esa regla | **Amplía** | Autorizada, D‑177 | Conservar y precisar |
+| 13 | Archivo vacío y nombres | RN‑56 y RN‑58: límites y nombres prohibidos | Rechazar 0 bytes, invisibles, y reservados con extensión | **Amplía** | Autorizada, D‑177 | Aprobar con precisión |
+| 14 | El mismo documento dos veces | Ninguna que se modifique. RN‑57 (integridad) no cambia | Avisar de un repetido y confirmarlo byte por byte | **Nueva,** separada de la integridad | Autorizada, D‑177 | Ajustar la clasificación |
+| 15 | Cambios hechos al abrir | RN‑60: la copia es temporal y de solo lectura | Decirlo en la ventana y no recoger cambios | **Amplía** | Autorizada, D‑177 | Aprobar con precisión |
+| 16 | Documento quitado | RN‑62: quitar es explícito, se confirma y se deshace | Decir qué puede quedar dentro del archivo; no prometer borrado seguro | **Amplía** | Autorizada, D‑177 | Ajustar sustancialmente |
+| 17 | Documento de una cotización aplicada | RN‑41, RN‑42 y RN‑62: la cotización aplicada no se elimina; quitar un documento se confirma | La confirmación enseña los precios aplicados | **Amplía** | Autorizada, D‑177 | Ajustar |
 | 18 | Documento alterado o dañado | RN‑57 y §8.4.7: huella distinta, no se abre el documento; sin contenido, no se abre la obra | Distinguir el error de lectura y dejar que el respaldo lleve un alterado, nombrándolo. Otro tamaño: 18B | **Amplía** | Por autorizar. **18B: vigente la b** (D‑175 y D‑176) | Ajustar |
-| 19 | «Guardar como» sin poder leer | RN‑72, RN‑73 y D‑052: todo o nada | Decir qué documento falló y no sustituir el destino | **Amplía** | Por autorizar | Conservar y precisar |
-| 20 | Qué columnas se ven | RN‑64 y D‑118: alcance de los campos y columnas configurables | Qué campos salen en cada lista, y filtro de con y sin documentos | **Amplía** | Por autorizar | Conservar y probar |
+| 19 | «Guardar como» sin poder leer | RN‑72, RN‑73 y D‑052: todo o nada | Decir qué documento falló y no sustituir el destino | **Amplía** | Autorizada, D‑177 | Conservar y precisar |
+| 20 | Qué columnas se ven | RN‑64 y D‑118: alcance de los campos y columnas configurables | Qué campos salen en cada lista, y filtro de con y sin documentos | **Amplía** | Autorizada, D‑177 | Conservar y probar |
 | 21 | Pegar desde Excel | RN‑07 a RN‑07e y D‑121: el pegado de recursos, sus costos y sus fechas. No cambia | Pegar también en campos, con sus reglas y sus fechas ambiguas | **Amplía** el pegado a los campos | Por autorizar. **21F: vigente la a** (D‑175 y D‑176) | Ajustar |
-| 22 | Campos entre archivos | RN‑68: pasan al campo del mismo nombre y tipo; si falta, se ofrece importarlo | Formato, moneda, longitud, acentos y destino elegido; desde otra obra y hacia la biblioteca | **Amplía** criterios y fuentes | Por autorizar | Ajustar |
-| 23 | Comparar con la biblioteca | §6.9 y D‑153: la comparación que ya existe | Enseñar diferencias de campos y qué documentos hay en cada lado | **Amplía** | Por autorizar | Mostrar diferencias, sin volverlas criterio |
-| 24 | Homologar | RN‑52 a RN‑54: vista previa; el sustituido conserva todo y se puede revertir | Nombrar los campos y documentos que quedan fuera | **Amplía** | Por autorizar | Mostrar lo que queda fuera y garantizar que regrese |
-| 25 | Dónde se definen los campos | RN‑64: distintos de los de la hoja, para todos o para una naturaleza | El lugar en pantalla y la columna Alcance | **Amplía** | Por autorizar | Conservar y precisar |
-| 26 | Resultado de un calculado | RN‑65 y D‑031: fórmula sobre datos numéricos | Declarar que el resultado siempre es número y listar lo que falta frente a OPUS | **Amplía:** precisa el límite | Por autorizar | Mantener como límite deliberado |
-| 27 | Qué se captura en un campo | RN‑65: los tipos. D‑020 y D‑036: lectura estricta de números | Texto de 256 a 2 000 sin recortar; un valor antiguo más largo se conserva; vacío distinto de 0, No y $0.00 | **Amplía;** va con la 1b | Por autorizar | Aplicar el cambio 4 |
-| 28 | Descripción de cada documento | §8.3: el dato ya existe en el archivo | Límite de 256 en un renglón y cómo se edita | **Amplía** | Por autorizar | Precisar |
-| 29 | Tareas largas | RN‑72, RN‑73 y D‑046: todo o nada | Avance, Cancelar y un solo momento de cambio | **Amplía** | Por autorizar | Definir cancelación segura y punto de compromiso |
-| 30 | Campo mal formado | D‑021 y D‑036: un número o una fecha ilegible impide abrir. No cambia | Que una **definición** mal formada no impida abrir y salga como «Error». Un valor largo no lo es (27) | **Amplía** | Por autorizar | Conservar el dato |
+| 22 | Campos entre archivos | RN‑68: pasan al campo del mismo nombre y tipo; si falta, se ofrece importarlo | Formato, moneda, longitud, acentos y destino elegido; desde otra obra y hacia la biblioteca | **Amplía** criterios y fuentes | Autorizada, D‑177 | Ajustar |
+| 23 | Comparar con la biblioteca | §6.9 y D‑153: la comparación que ya existe | Enseñar diferencias de campos y qué documentos hay en cada lado | **Amplía** | Autorizada, D‑177 | Mostrar diferencias, sin volverlas criterio |
+| 24 | Homologar | RN‑52 a RN‑54: vista previa; el sustituido conserva todo y se puede revertir | Nombrar los campos y documentos que quedan fuera | **Amplía** | Autorizada, D‑177 | Mostrar lo que queda fuera y garantizar que regrese |
+| 25 | Dónde se definen los campos | RN‑64: distintos de los de la hoja, para todos o para una naturaleza | El lugar en pantalla y la columna Alcance | **Amplía** | Autorizada, D‑177 | Conservar y precisar |
+| 26 | Resultado de un calculado | RN‑65 y D‑031: fórmula sobre datos numéricos | Declarar que el resultado siempre es número y listar lo que falta frente a OPUS | **Amplía:** precisa el límite | Autorizada, D‑177 | Mantener como límite deliberado |
+| 27 | Qué se captura en un campo | RN‑65: los tipos. D‑020 y D‑036: lectura estricta de números | Texto de 256 a 2 000 sin recortar; un valor antiguo más largo se conserva; vacío distinto de 0, No y $0.00 | **Amplía;** va con la 1b | Autorizada, D‑177 | Aplicar el cambio 4 |
+| 28 | Descripción de cada documento | §8.3: el dato ya existe en el archivo | Límite de 256 en un renglón y cómo se edita | **Amplía** | Autorizada, D‑177 | Precisar |
+| 29 | Tareas largas | RN‑72, RN‑73 y D‑046: todo o nada | Avance, Cancelar y un solo momento de cambio | **Amplía** | Autorizada, D‑177 | Definir cancelación segura y punto de compromiso |
+| 30 | Campo mal formado | D‑021 y D‑036: un número o una fecha ilegible impide abrir. No cambia | Que una **definición** mal formada no impida abrir y salga como «Error». Un valor largo no lo es (27) | **Amplía** | Autorizada, D‑177 | Conservar el dato |
 
 ## 6. Qué encontré al comprobar las condiciones
 
