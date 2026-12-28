@@ -97,6 +97,11 @@ pub struct FormDialog {
 }
 
 impl FormDialog {
+    /// Si está preguntando por los cambios que se perderían.
+    pub fn is_discarding(&self) -> bool {
+        self.discarding
+    }
+
     fn new(form: ResourceForm) -> Self {
         let focus_code = form.is_new();
         Self {
@@ -451,6 +456,10 @@ fn form(app: &mut NeoApp, ctx: &egui::Context) {
         app.dialogs.resource.form = Some(dlg);
         return;
     }
+    // También al aceptar: lo escrito en la descripción de un documento se aplica.
+    if let Some((owner, asks)) = document_ask {
+        crate::views::documents::run_all(app, owner, asks);
+    }
     match answer {
         None => {
             app.dialogs.resource.form = Some(dlg);
@@ -459,9 +468,6 @@ fn form(app: &mut NeoApp, ctx: &egui::Context) {
                 Some(PriceAsk::AddSupplier) => suppliers::open(app, None, suppliers::Origin::Resource),
                 Some(PriceAsk::Record(id, i)) => history::open(app, id, i),
                 None => {}
-            }
-            if let Some((owner, a)) = document_ask {
-                crate::views::documents::run(app, owner, a);
             }
         }
         Some(Answer::Cancel) => {
@@ -482,17 +488,17 @@ fn documents(
     catalog: &Catalog,
     current: Option<&Resource>,
     st: &mut crate::views::documents::DocumentsState,
-) -> Option<(neodapus_domain::AttachmentOwner, crate::views::documents::Ask)> {
+) -> Option<(neodapus_domain::AttachmentOwner, Vec<crate::views::documents::Ask>)> {
     let Some(r) = current else {
         let l = ui.label("Acepte primero la ficha. Después de darlo de alta se le pueden agregar documentos.");
         mark(ui.ctx(), "documentos.alta", l.rect);
         return None;
     };
     let owner = neodapus_domain::AttachmentOwner::Resource(r.id);
-    let ask = crate::views::documents::list(ui, &pal, place, catalog, owner, st, 190.0);
+    let asks = crate::views::documents::list(ui, &pal, place, catalog, owner, st, 190.0);
     let text = "Los cambios de esta pestaña se hacen al momento, sin esperar a «Aceptar». Ctrl+Z los deshace.";
     ui.label(RichText::new(text).small().color(pal.text_muted));
-    ask.map(|a| (owner, a))
+    Some((owner, asks))
 }
 
 /// Las teclas modificadoras con que se pulsó Enter en este cuadro. Van en el evento: el

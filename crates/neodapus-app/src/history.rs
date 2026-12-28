@@ -107,6 +107,11 @@ impl History {
         self.saved_depth = Some(self.undo.len());
     }
 
+    /// Lo guardado no es lo de ahora: queda pendiente hasta el siguiente guardado.
+    pub fn mark_pending(&mut self) {
+        self.saved_depth = None;
+    }
+
     /// Como [`Self::is_dirty`], sin contar los cambios de columnas.
     pub(crate) fn is_dirty_beyond_columns(&self) -> bool {
         let Some(saved) = self.saved_depth else { return true };

@@ -779,6 +779,22 @@ pub fn can_export(a: &Attachment, place: FileKind) -> Result<(), String> {
     known.map_or(Ok(()), |d| Err(d.message(&a.file_name, place)))
 }
 
+/// Una copia nunca se pone en el lugar de una obra ni de una biblioteca, abierta o no: se
+/// perdería completa.
+pub fn can_replace(to: &Path) -> Result<(), String> {
+    let mut first = [0; 16];
+    let database = File::open(to).and_then(|mut f| f.read_exact(&mut first)).is_ok() && first == *b"SQLite format 3\0";
+    let own = [crate::PROJECT_FILE_EXTENSION, crate::LIBRARY_FILE_EXTENSION];
+    let named = to.extension().is_some_and(|e| own.iter().any(|x| e.eq_ignore_ascii_case(x)));
+    if database || (named && to.exists()) {
+        return Err(format!(
+            "{} es una obra o una biblioteca y se perdería completa. Elija otro nombre para la copia",
+            to.display()
+        ));
+    }
+    Ok(())
+}
+
 /// Guarda una copia del documento fuera de la obra (decisión 7). Escribe un archivo temporal
 /// en la misma carpeta, comprueba sus bytes y solo entonces le pone su nombre. `replace` es
 /// `true` solo si el usuario ya confirmó que se sustituya el que había.
@@ -792,6 +808,7 @@ pub fn export(a: &Attachment, place: FileKind, to: &Path, replace: bool, control
     if to.is_dir() {
         return Err(format!("{shown} es una carpeta"));
     }
+    can_replace(to)?;
     let dir = to.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
     let staged = Staged::new(dir);
     let mut file = File::create_new(staged.path()).map_err(|e| format!("no se pudo guardar {name} en {shown}: {e}"))?;
@@ -1168,6 +1185,17 @@ mod tests {
         export(&a, true).unwrap();
         assert_eq!(std::fs::read(&to).unwrap(), pdf("bien"));
         assert!(super::export(&a, FileKind::Project, &dir.path().join("no/x.pdf"), false, &Control::new()).is_err());
+        // Nunca en el lugar de una obra o de una biblioteca, aunque se confirme.
+        for (name, before) in [
+            ("obra.neodapus", &b"rota"[..]),
+            ("OBRA.NEODAPUSLIB", b""),
+            ("sin extension", b"SQLite format 3\0lo demas"),
+        ] {
+            let own = dir.path().join(name);
+            std::fs::write(&own, before).unwrap();
+            let e = super::export(&a, FileKind::Project, &own, true, &Control::new()).unwrap_err();
+            assert!(e.contains("se perdería completa") && std::fs::read(&own).unwrap() == before, "{e}");
+        }
     }
 
     /// CA‑02b: el nombre se conserva; la copia temporal se acorta si el sistema no lo admite.

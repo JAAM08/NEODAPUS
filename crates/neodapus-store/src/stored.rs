@@ -37,7 +37,11 @@ impl StoredContent for InFile {
         let failed = |e: rusqlite::Error| io::Error::other(e.to_string());
         let gone = |what: String| io::Error::new(io::ErrorKind::NotFound, what);
         if !self.path.is_file() {
-            return Err(gone(format!("ya no está el archivo {}", self.path.display())));
+            return Err(gone(format!(
+                "ya no está el archivo {}, donde se guarda. Regréselo a su lugar y vuelva a intentarlo. Si ya no existe, \
+                 quite sus documentos y use «Guardar como»: lo demás sí se guarda",
+                self.path.display()
+            )));
         }
         let conn = open_for_reading(&self.path).map_err(|e| io::Error::other(e.0))?;
         conn.execute_batch("BEGIN").map_err(failed)?;

@@ -19,6 +19,9 @@ pub type After = Box<dyn FnOnce(&mut NeoApp) + Send>;
 /// Con menos bytes que estos una tarea se hace en el momento, sin otro hilo.
 pub const LIGHT: u64 = 4 * 1024 * 1024;
 
+/// Lo que se contesta a lo que llega con una tarea en curso.
+pub const BUSY: &str = "Espere a que termine la tarea en curso.";
+
 /// Lo que tarda en aparecer la ventana de avance: una tarea rápida no la enseña.
 const DELAY: Duration = Duration::from_millis(300);
 
@@ -39,8 +42,7 @@ impl NeoApp {
     /// Corre `work` y después lo que devuelva. Con pocos `bytes` termina antes de regresar;
     /// si no, sigue en otro hilo y `self.task` lo dice.
     pub fn run_task(&mut self, title: &str, bytes: u64, work: impl FnOnce(&Control) -> After + Send + 'static) {
-        if self.task.is_some() {
-            self.log.warn("Espere a que termine la tarea en curso.");
+        if self.busy() {
             return;
         }
         let control = Arc::new(Control::new());
@@ -63,6 +65,15 @@ impl NeoApp {
             ctx.request_repaint();
         });
         self.task = Some(Task { title: title.into(), control, answer, worker, started: Instant::now() });
+    }
+
+    /// Si hay una tarea en curso, y lo dice. Todo lo que cambia lo abierto pregunta aquí: lo
+    /// que se está guardando no lo tendría.
+    pub fn busy(&mut self) -> bool {
+        if self.task.is_some() {
+            self.log.warn(BUSY);
+        }
+        self.task.is_some()
     }
 
     /// Se llama en cada cuadro: aplica el resultado de la tarea que terminó.
@@ -89,6 +100,28 @@ impl NeoApp {
         if let Some(t) = &self.task {
             t.control.cancel();
         }
+    }
+}
+
+/// Con una tarea en curso, el teclado y el portapapeles no llegan a ninguna vista ni diálogo:
+/// la ventana de avance solo tapa el ratón. Esc pide detenerla.
+pub fn hold_input(app: &mut NeoApp, ctx: &egui::Context) {
+    use egui::Event as E;
+    if app.task.is_none() {
+        return;
+    }
+    let escape = ctx.input_mut(|i| {
+        let escape = i.key_pressed(egui::Key::Escape);
+        i.events.retain(|e| {
+            !matches!(
+                e,
+                E::Copy | E::Cut | E::Paste(_) | E::Text(_) | E::Key { .. } | E::Ime(_) | E::AccessKitActionRequest(_)
+            )
+        });
+        escape
+    });
+    if escape {
+        app.cancel_task();
     }
 }
 
@@ -124,7 +157,7 @@ pub fn show(app: &mut NeoApp, ctx: &egui::Context) {
             }
         });
     });
-    if cancel || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+    if cancel {
         app.cancel_task();
     }
 }

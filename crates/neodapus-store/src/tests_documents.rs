@@ -581,6 +581,91 @@ fn canceling_leaves_everything_as_it_was() {
     }
 }
 
+/// Una obra dañada no deja sin respaldo a las demás, y se dice cuál es.
+#[test]
+fn a_damaged_file_does_not_stop_the_zip_of_the_rest() {
+    let dir = tempfile::tempdir().unwrap();
+    let made = |name: &str| {
+        let folder = dir.path().join(name);
+        std::fs::create_dir(&folder).unwrap();
+        let from = three(&folder, Project).1;
+        let to = dir.path().join(format!("{name}.neodapus"));
+        std::fs::copy(from, &to).unwrap();
+        to
+    };
+    let (first, bad, last) = (made("primera"), made("mala"), made("ultima"));
+    crate::testkit::conn(&bad).execute("UPDATE project SET exchange_rate = 'abc'", []).unwrap();
+    let zip = dir.path().join("respaldo.zip");
+    let out = backup_many_zip(&SqliteStore, &[first, bad, last], &zip);
+    assert_eq!(out.outcomes.iter().map(|o| o.result.is_ok()).collect::<Vec<_>>(), [true, false, true]);
+    assert!(out.outcomes[1].result.as_ref().unwrap_err().contains("mala.neodapus"));
+    let back = dir.path().join("restaurado");
+    std::fs::create_dir(&back).unwrap();
+    assert!(restore_zip(&SqliteStore, &zip, &back).unwrap().iter().all(|o| o.result.is_ok()));
+    assert_eq!(files_in(&back), ["primera.neodapus", "ultima.neodapus"]);
+}
+
+/// Si el archivo de la obra ya no está, se dice qué hacer; quitando sus documentos se salva.
+#[test]
+fn a_file_that_is_gone_says_what_to_do() {
+    for kind in [Project, Library] {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut s, path, _) = three(dir.path(), kind);
+        std::fs::remove_file(&path).unwrap();
+        let fresh = dir.path().join(format!("nueva.{}", extension(kind)));
+        let e = save_as(kind, &mut s, &fresh).unwrap_err();
+        assert!(e.contains("Regréselo a su lugar") && e.contains("quite sus documentos"), "{e}");
+        let ids = s.doc().catalog.attachments.all().iter().map(|a| a.id).collect();
+        s.execute(Command::RemoveAttachments { ids }).unwrap();
+        save_as(kind, &mut s, &fresh).unwrap();
+        assert!(fresh.exists() && !s.is_dirty());
+    }
+}
+
+/// Lo que cambia mientras se guarda queda pendiente: ni se pierde ni se da por guardado.
+#[test]
+fn a_change_made_while_saving_is_still_pending() {
+    for kind in [Project, Library] {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut s, path, _) = three(dir.path(), kind);
+        attach(&mut s, "M-4", "nuevo.pdf", &pdf(40, 80_000));
+        let control = Control::new();
+        let run = |s: &Session| {
+            let job = s.save_job(None).unwrap();
+            match kind {
+                Project => job.run_project(&SqliteStore, &control).unwrap(),
+                Library => job.run_library(&SqliteLibraryStore, &control).unwrap(),
+            }
+        };
+        let written = run(&s);
+        attach(&mut s, "M-4", "tarde.pdf", &pdf(41, 500));
+        s.finish_save(written);
+        assert!(s.is_dirty());
+        let names = |s: &Session| s.doc().catalog.attachments.all().iter().map(|a| a.file_name.clone()).collect();
+        let (mine, file): (Vec<_>, Vec<_>) = (names(&s), names(&open(kind, &path)));
+        assert!(mine.contains(&"tarde.pdf".to_string()) && !file.contains(&"tarde.pdf".to_string()));
+        // Deshacer lo tardío no lo da por guardado; el siguiente guardado escribe lo que falta.
+        s.undo().unwrap();
+        assert!(s.is_dirty());
+        s.redo().unwrap();
+        let written = run(&s);
+        s.finish_save(written);
+        assert!(!s.is_dirty());
+        assert_eq!(names(&open(kind, &path)), mine);
+        // Un cambio de precio tardío tampoco cuenta como escrito: al deshacerlo no deja registro.
+        let id = id_of(&s.doc().catalog, ResourceKind::Material, "M-4");
+        let before = s.doc().catalog.prices.all().count();
+        let written = run(&s);
+        let mut r = s.doc().catalog.resources.get(id).unwrap().clone();
+        r.price = Some(price("987.65"));
+        s.execute(Command::SetResource { resource: Box::new(r), at: at(5), origin: PriceChange::Captured }).unwrap();
+        assert_eq!(s.doc().catalog.prices.all().count(), before + 1);
+        s.finish_save(written);
+        s.undo().unwrap();
+        assert_eq!(s.doc().catalog.prices.all().count(), before);
+    }
+}
+
 /// Cancelar justo antes del momento del cambio, y lo que se escribe distinto de lo leído.
 #[test]
 fn the_last_moment_and_a_bad_write_leave_the_files_alone() {

@@ -836,6 +836,11 @@ impl ResourceCatalog {
         self.in_file = self.legacy.clone();
     }
 
+    /// El archivo tiene ahora lo de `written`.
+    pub(crate) fn mark_saved_as(&mut self, written: &Self) {
+        self.in_file = written.legacy.clone();
+    }
+
     fn check_uid_free(&self, r: &Resource) -> Result<(), DomainError> {
         if self.uids.contains(&uid_number(&r.uid)) {
             return Err(DomainError::InvalidResource {

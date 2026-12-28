@@ -351,6 +351,19 @@ fn a_file_that_is_being_saved_is_not_replaced() {
     assert_eq!(listing(dir.path()), ["obra.neodapus", "respaldo.neodapus"]);
 }
 
+/// Un diario que ya no sirve no es otro programa guardando: «Guardar como» encima sí se puede.
+#[test]
+fn a_dead_journal_does_not_stop_save_as() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("obra.neodapus");
+    SqliteStore.save(&path, &demo_document()).unwrap();
+    std::fs::write(dir.path().join("obra.neodapus-journal"), [0; 700]).unwrap();
+    let doc = big_document();
+    SqliteStore.save(&path, &doc).unwrap();
+    assert_eq!(SqliteStore.load(&path).unwrap(), doc);
+    assert_eq!(listing(dir.path()), ["obra.neodapus"]);
+}
+
 /// Un archivo que otro programa dejó en modo WAL lleva cambios aparte: tampoco se mezclan.
 #[test]
 fn a_wal_file_is_replaced_with_its_side_files() {

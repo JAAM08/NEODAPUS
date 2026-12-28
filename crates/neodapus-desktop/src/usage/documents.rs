@@ -16,7 +16,7 @@ use super::*;
 use crate::dialogs::resource::FormTab;
 use crate::views::documents::Question;
 
-pub(super) const STEPS: [(&str, Setup, Setup); 15] = [
+pub(super) const STEPS: [(&str, Setup, Setup); 18] = [
     ("u300_adjuntar_con_el_teclado", attach, attach_check),
     ("u301_columna_y_filtro_de_documentos", column, column_check),
     ("u302_repetidos_y_no_admitidos", refused, refused_check),
@@ -32,6 +32,9 @@ pub(super) const STEPS: [(&str, Setup, Setup); 15] = [
     ("u312_guardar_cerrar_y_abrir", reopen, reopen_check),
     ("u313_respaldo_de_una_biblioteca", library, library_check),
     ("u314_documentos_a_960x600", small, small_check),
+    ("u314b_teclado_mientras_se_guarda", busy, busy_check),
+    ("u314c_teclas_de_la_ficha_con_una_tarea", held, held_check),
+    ("u314d_la_descripcion_se_aplica_al_salir", left, left_check),
 ];
 
 fn folder() -> PathBuf {
@@ -667,4 +670,166 @@ fn small_check(_app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
         fits(ctx, &keys)
     });
     crate::script::set_opener(None);
+}
+
+/// Más de lo que se guarda en el momento: el guardado sigue en otro hilo.
+const LONG: usize = 24_000_000;
+
+fn slow() -> PathBuf {
+    paths().0.join(ext("Guardado largo"))
+}
+
+fn idle_now(app: &NeoApp) -> bool {
+    app.task.is_none()
+}
+
+/// Con el guardado en curso, lo que se teclea o se pega no entra en la obra (revisión 1).
+fn busy(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    app.injected.push_back(Injected::Call(|app, ctx| {
+        app.save_to(Some(&slow()));
+        for n in 1..=4 {
+            let mut bytes = pdf(&format!("plano grande {n}"));
+            bytes.resize(LONG, b' ');
+            prepare(&format!("plano grande {n}.pdf"), &bytes);
+        }
+        app.pick_documents(cable(app, "TUB-1"));
+        app.dispatch(ctx, Action::OpenView(ViewId::BudgetSheet));
+    }));
+    app.injected.push_back(Injected::Until(idle_now, 500));
+    app.injected.push_back(Injected::Call(|app, ctx| {
+        app.dialogs.documents = Default::default();
+        app.dispatch(ctx, Action::OpenView(ViewId::BudgetSheet));
+        ctx.memory_mut(egui::Memory::stop_text_input);
+    }));
+    idle(app, 5);
+    // Antes de guardar sí entra: así se sabe que estas teclas llegan a la hoja.
+    push(app, [Some(Event::Paste(EXCEL_BLOCK.into())), None]);
+    note_midway(app, |app| concepts(app) == 3 && names(app, "TUB-1").contains(&"plano grande 4.pdf".into()));
+    push(app, key(Key::S, ctrl()));
+    app.injected.push_back(Injected::Until(|app| app.task.is_some(), 100));
+    push(app, [Some(Event::Paste(EXCEL_BLOCK.into())), None]);
+    push(app, key(Key::Delete, Modifiers::NONE));
+    push(app, key(Key::Z, ctrl()));
+    note_midway(app, |app| app.task.is_some() && concepts(app) == 3);
+    app.injected.push_back(Injected::Until(idle_now, 500));
+    idle(app, 3);
+}
+
+fn busy_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    let opened = neodapus_app::ProjectStore::open(&app.store, &slow(), None);
+    let written = match opened {
+        Ok(neodapus_app::Opening::Ready(o)) => Some(o.doc.budget),
+        _ => None,
+    };
+    let own = app.session.as_ref().expect("obra").doc();
+    check(c, "Guardar con documentos grandes: lo que se pega, borra o deshace mientras tanto no entra en la obra", {
+        midway() && idle_now(app) && concepts(app) == 3
+    });
+    check(c, "Guardar con documentos grandes: el archivo tiene lo mismo que la pantalla y no quedan cambios", {
+        !app.is_dirty() && written.is_some_and(|w| w == own.budget)
+    });
+}
+
+/// Una tarea que no termina hasta que se cancela.
+fn endless(app: &mut NeoApp) {
+    app.injected.push_back(Injected::Call(|app, _| {
+        app.run_task("Una tarea larga…", u64::MAX, |control| {
+            while !control.is_canceled() {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            Box::new(|_| ())
+        });
+    }));
+    idle(app, 3);
+}
+
+fn the_form(app: &NeoApp) -> Option<(FormTab, &str, bool)> {
+    app.dialogs.resource.form.as_ref().map(|f| (f.tab, f.form.description.as_str(), f.is_discarding()))
+}
+
+/// La ficha de TUB-1 en Documentos, con otra descripción sin aceptar.
+fn changed_form(app: &mut NeoApp) {
+    app.injected.push_back(Injected::Call(|app, ctx| {
+        app.dispatch(ctx, Action::OpenView(ViewId::Catalog(M)));
+        app.show_resources(&[find(app, M, "TUB-1").expect("recurso").id]);
+    }));
+    idle(app, 5);
+    double_click(app, "celda.TUB-1.Code");
+    idle(app, 5);
+    click(app, "ficha.descripcion");
+    type_cell(app, "Sin aceptar");
+    click(app, "ficha.pestana.Documentos");
+    idle(app, 3);
+}
+
+/// Con una tarea en curso, Intro no acepta la ficha de abajo y Esc solo cancela la tarea.
+fn held(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    changed_form(app);
+    endless(app);
+    let same = |app: &NeoApp| the_form(app) == Some((FormTab::Documents, "Sin aceptar", false));
+    push(app, key(Key::Enter, Modifiers::NONE));
+    idle(app, 3);
+    note_midway(app, |app| app.task.is_some());
+    note_midway(app, same);
+    push(app, key(Key::Escape, Modifiers::NONE));
+    app.injected.push_back(Injected::Until(idle_now, 200));
+    idle(app, 3);
+    note_midway(app, same);
+    // Ya sin tarea, Esc es de la ficha.
+    press(app, Key::Escape);
+    idle(app, 2);
+    note_midway(app, |app| the_form(app).is_some_and(|(.., asking)| asking));
+    press(app, Key::Escape);
+    idle(app, 2);
+}
+
+fn held_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "Una tarea en curso: Intro no acepta la ficha de abajo y Esc solo cancela la tarea", {
+        midway() && idle_now(app) && find(app, M, "TUB-1").is_some_and(|r| r.description != "Sin aceptar")
+    });
+}
+
+fn told_of(app: &NeoApp, n: usize) -> String {
+    docs(app, cable(app, "TUB-1")).get(n).map(|a| a.description.clone()).unwrap_or_default()
+}
+
+fn write_description(app: &mut NeoApp, row: usize, text: &str) {
+    click(app, &format!("documentos.renglon.{row}"));
+    click(app, "documentos.descripcion");
+    type_cell(app, text);
+    idle(app, 2);
+}
+
+/// La descripción escrita se aplica al elegir otro documento, al presionar un botón, al
+/// cambiar de pestaña y al aceptar la ficha.
+fn left(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    write_description(app, 0, "Al elegir otro");
+    write_description(app, 1, "Al agregar");
+    app.injected.push_back(Injected::Call(|_, _| prepare("otro tubo.pdf", &pdf("otro tubo"))));
+    click(app, "documentos.agregar");
+    idle(app, 5);
+    note_midway(app, |app| names(app, "TUB-1").contains(&"otro tubo.pdf".into()));
+    write_description(app, 2, "Al cambiar de pestaña");
+    click(app, "ficha.pestana.General");
+    idle(app, 3);
+    note_midway(app, |app| told_of(app, 2) == "Al cambiar de pestaña");
+    click(app, "ficha.pestana.Documentos");
+    write_description(app, 3, "Al aceptar");
+    click(app, "ficha.aceptar");
+    idle(app, 3);
+}
+
+fn left_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(
+        c,
+        "Descripción de un documento: se aplica al elegir otro, al agregar, al cambiar de pestaña y al aceptar",
+        {
+            midway()
+                && the_form(app).is_none()
+                && ["Al elegir otro", "Al agregar", "Al cambiar de pestaña", "Al aceptar"]
+                    .iter()
+                    .enumerate()
+                    .all(|(n, t)| told_of(app, n) == *t)
+        },
+    );
 }

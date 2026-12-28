@@ -116,7 +116,17 @@ impl DerefMut for MergeBook {
 
 impl MergeBook {
     pub(crate) fn mark_saved(&mut self) {
-        self.in_file = self.table.all().iter().map(|m| (m.id, !m.is_live())).collect();
+        self.in_file = self.kept();
+    }
+
+    /// El archivo tiene ahora lo de `written`.
+    pub(crate) fn mark_saved_as(&mut self, written: &Self) {
+        self.in_file = written.kept();
+    }
+
+    /// Qué homologaciones hay y si ya se deshicieron.
+    fn kept(&self) -> BTreeMap<u64, bool> {
+        self.table.all().iter().map(|m| (m.id, !m.is_live())).collect()
     }
 
     /// La homologación vigente en la que se sustituyó un recurso.

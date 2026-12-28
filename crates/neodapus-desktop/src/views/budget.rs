@@ -230,7 +230,8 @@ fn keyboard(app: &mut NeoApp, ui: &mut egui::Ui, rows: &[VisibleRow]) {
     if app.focused_view != Some(ViewId::BudgetSheet) || app.views.budget.editing.is_some() {
         return;
     }
-    if ui.ctx().memory(|m| m.focused().is_some()) {
+    // Con una ventana encima, lo que se teclea o se pega no es de la hoja.
+    if app.dialogs.covers_lists() || ui.ctx().memory(|m| m.focused().is_some() || m.top_modal_layer().is_some()) {
         return;
     }
     let st = &mut app.views.budget;
@@ -430,6 +431,13 @@ pub fn start_edit(app: &mut NeoApp, id: NodeId, col: impl Into<ColumnKey>) {
 /// Intenta aplicar la edición; devuelve `true` si terminó (aplicada o sin cambios).
 pub fn commit_edit(app: &mut NeoApp) -> bool {
     let Some(edit) = app.views.budget.editing.clone() else { return true };
+    if app.task.is_some() {
+        // La celda sigue abierta con lo escrito hasta que la tarea termine.
+        if let Some(e) = app.views.budget.editing.as_mut() {
+            e.request_focus = true;
+        }
+        return false;
+    }
     if let ColumnKey::Custom(fid) = edit.column {
         let Some(s) = app.session.as_ref() else { return true };
         let cmd = match neodapus_app::fields::set_value(&s.doc().sheet, edit.id, fid, &edit.buffer) {

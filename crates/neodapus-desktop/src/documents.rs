@@ -4,7 +4,9 @@
 use std::path::{Path, PathBuf};
 
 use neodapus_app::Command;
-use neodapus_app::attachments::{Addition, can_export, copy_to_open, export, locked, plan_add, read_new, shown_name};
+use neodapus_app::attachments::{
+    Addition, can_export, can_replace, copy_to_open, export, locked, plan_add, read_new, shown_name,
+};
 use neodapus_domain::{AttachmentOwner, FileKind};
 
 use crate::app::NeoApp;
@@ -59,6 +61,9 @@ impl NeoApp {
         let Some(to) = crate::script::save_file(dialog) else {
             return self.log.info("No se guardó ninguna copia.");
         };
+        if let Err(why) = can_replace(&to) {
+            return self.log.error(format!("{}.", capitalized(&why)));
+        }
         if to.exists() {
             self.dialogs.documents.question = Some(Question::Replace { id, to });
         } else {

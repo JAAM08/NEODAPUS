@@ -110,14 +110,8 @@ impl NewFile<'_> {
             // Al abrirlo, SQLite termina de deshacer un guardado que se hubiera cortado.
             check_identity(&open_for_reading(&target)?, self.kind)?;
         }
-        // Si aún hay uno a su lado, alguien está guardando: se dice antes de escribir nada.
-        for suffix in ["-journal", "-wal"] {
-            let mut side = target.as_os_str().to_os_string();
-            side.push(suffix);
-            if std::fs::metadata(PathBuf::from(side)).is_ok_and(|m| m.len() > 0) {
-                return Err(self.no(format!("otro programa está guardando en {}", target.display())));
-            }
-        }
+        // Si alguien está guardando en él, se dice antes de escribir nada.
+        crate::place::free(&target).map_err(|e| self.no(e))?;
         Ok(target)
     }
 

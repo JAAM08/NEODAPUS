@@ -416,9 +416,10 @@ pub fn backup_many_zip_watched(
             }
             let copy = work.path().join(&name);
             copy_whole(store, s, &copy, kind, control)?;
-            // La estructura se revisa aquí, para que una obra dañada no detenga a las demás.
-            // Sus documentos, al leerlos del `.zip`.
-            store.kind(&copy).map_err(|e| e.0)?;
+            // Se abre completa aquí, para que una dañada no detenga a las demás.
+            let bytes = std::fs::metadata(&copy).map(|m| m.len()).unwrap_or_default();
+            control.expect(bytes);
+            open_entry(store, &name, &copy, control)?;
             size += std::fs::metadata(&copy).map(|m| m.len()).unwrap_or_default();
             Ok(name)
         });

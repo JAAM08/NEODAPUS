@@ -422,7 +422,7 @@ Todo es [P] aprobado (decisiones 7 y 8, y detalle 15), menos lo que cita una reg
 
 1. Se comprueba la huella. Si no coincide, no se saca (sección 3.2).
 2. Eliges carpeta y nombre. El que se propone es el del documento.
-3. **Si ya hay un archivo ahí, no se reemplaza en silencio.** Se enseña su nombre y su carpeta y se pide confirmar. Si dices que no, no cambia nada.
+3. **Si ya hay un archivo ahí, no se reemplaza en silencio.** Se enseña su nombre y su carpeta y se pide confirmar. Si dices que no, no cambia nada. Una obra o una biblioteca, abierta o no, no se reemplaza nunca con la copia: se dice y se pide otro nombre (D‑184).
 4. Se escribe un archivo temporal en esa misma carpeta, se comprueba que sus bytes sean los del documento y solo entonces toma su nombre. Si algo falla, se dice, no queda una copia a medias y el archivo que ya estaba sigue igual.
 5. La copia es independiente. Cambiarla o borrarla no toca el documento de la obra.
 

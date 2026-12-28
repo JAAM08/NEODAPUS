@@ -119,7 +119,12 @@ impl PriceBook {
 
     /// El archivo tiene ahora los mismos registros que este historial.
     fn mark_saved(&mut self) {
-        let now: BTreeSet<u64> = self.all().map(|r| r.id).collect();
+        let now = self.all().map(|r| r.id).collect();
+        self.mark_written(now);
+    }
+
+    /// El archivo tiene ahora esos registros.
+    fn mark_written(&mut self, now: BTreeSet<u64>) {
         self.erased.extend(self.in_file.difference(&now));
         self.erased.retain(|id| !now.contains(id));
         self.in_file = now;
@@ -597,6 +602,14 @@ impl Catalog {
         self.resources.mark_saved();
         self.prices.mark_saved();
         self.merges.mark_saved();
+    }
+
+    /// El archivo tiene ahora lo de `written`, que puede no ser lo de este catálogo: cambió
+    /// mientras se guardaba.
+    pub fn mark_saved_as(&mut self, written: &Catalog) {
+        self.resources.mark_saved_as(&written.resources);
+        self.prices.mark_written(written.prices.all().map(|r| r.id).collect());
+        self.merges.mark_saved_as(&written.merges);
     }
 
     /// Regresa un recurso a un estado anterior (deshacer o rehacer).

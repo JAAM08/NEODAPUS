@@ -227,6 +227,9 @@ impl NeoApp {
 
     /// Como [`Self::execute`], pero quien llama muestra el error.
     pub fn try_execute(&mut self, cmd: Command) -> Result<Effect, AppError> {
+        if self.task.is_some() {
+            return Err(AppError::Invalid(crate::tasks::BUSY.into()));
+        }
         let session = self.session.as_mut().ok_or_else(|| AppError::Invalid("no hay una obra abierta".into()))?;
         let next = session.doc().catalog.resources.next_id();
         let effect = session.execute(cmd)?;
@@ -370,6 +373,9 @@ impl NeoApp {
 
     /// Deshace dando otra clave a los recursos indicados (RN‑05).
     pub fn undo_with(&mut self, codes: BTreeMap<ResourceId, String>) {
+        if self.busy() {
+            return;
+        }
         let Some(result) = self.session.as_mut().map(|s| s.undo_with(&codes)) else { return };
         match result {
             Ok((label, effect)) => {
@@ -468,6 +474,9 @@ impl NeoApp {
     /// Acepta la celda que siga abierta, como al salir de ella con Enter. `false` si no
     /// se puede: se queda abierta con el motivo, o espera la respuesta de un aviso.
     fn accept_open_cell(&mut self) -> bool {
+        if !crate::views::documents::accept_written(self) {
+            return false;
+        }
         if !crate::views::budget::commit_edit(self) {
             self.open_view(ViewId::BudgetSheet);
             return false;
@@ -769,6 +778,9 @@ impl NeoApp {
 
     /// Ejecuta una acción sin preguntar por cambios pendientes.
     fn run(&mut self, ctx: &egui::Context, action: Action) {
+        if self.busy() {
+            return;
+        }
         let needs_session = !matches!(
             action,
             Action::NewProject
@@ -1467,6 +1479,9 @@ impl NeoApp {
     }
 
     pub fn create_project(&mut self, req: crate::dialogs::NewProjectRequest) {
+        if self.busy() {
+            return;
+        }
         let name = req.info.name.clone();
         if let Some(dir) = req.path.parent()
             && let Err(e) = std::fs::create_dir_all(dir)
@@ -1657,6 +1672,7 @@ impl eframe::App for NeoApp {
         }
 
         self.poll_task(&ctx);
+        crate::tasks::hold_input(self, &ctx);
         self.books.poll();
         self.poll_duplicates(&ctx);
         self.propose_new(&ctx);
@@ -1688,7 +1704,6 @@ impl eframe::App for NeoApp {
         }
         crate::shell::workspace::show(self, ui);
         crate::dialogs::show(self, &ctx);
-        crate::tasks::show(self, &ctx);
 
         // Despacho diferido: los controles solo encolan.
         let queued: Vec<Action> = std::mem::take(&mut self.queue);
@@ -1734,6 +1749,9 @@ impl eframe::App for NeoApp {
             }
             self.drafts_discarded = false;
         }
+        crate::views::documents::leave(self);
+        // Al final: una tarea que empezó en este cuadro ya tapa lo demás para el siguiente.
+        crate::tasks::show(self, &ctx);
 
         let title = self.window_title();
         if title != self.last_title {

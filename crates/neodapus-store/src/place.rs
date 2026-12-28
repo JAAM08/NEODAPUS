@@ -72,6 +72,22 @@ pub(crate) fn place(from: &Path, to: &Path, replace: bool) -> io::Result<()> {
     done
 }
 
+/// Que nadie esté guardando en ese archivo. Un diario a su lado no lo dice: puede ser uno que
+/// ya no sirve.
+pub(crate) fn free(path: &Path) -> io::Result<()> {
+    let hold = || open_as_is(path)?.transaction_with_behavior(TransactionBehavior::Immediate)?.rollback();
+    match hold() {
+        Err(e) if held(&e) => Err(busy(path)),
+        _ => Ok(()),
+    }
+}
+
+/// Si el error es que otro programa tiene el archivo.
+fn held(e: &rusqlite::Error) -> bool {
+    matches!(e, rusqlite::Error::SqliteFailure(e, _)
+        if matches!(e.code, ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked))
+}
+
 /// SQLite termina de deshacer el guardado que se hubiera cortado y el archivo queda completo
 /// por sí solo. Un archivo dañado, que ya no se puede recuperar, no es un error: se sustituye.
 /// Sí lo es que alguien esté guardando en él.
@@ -90,11 +106,7 @@ fn settle(path: &Path) -> io::Result<()> {
     match one() {
         Ok(true) => Ok(()),
         Ok(false) => Err(busy(path)),
-        Err(rusqlite::Error::SqliteFailure(e, _))
-            if matches!(e.code, ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked) =>
-        {
-            Err(busy(path))
-        }
+        Err(e) if held(&e) => Err(busy(path)),
         Err(_) => Ok(()),
     }
 }

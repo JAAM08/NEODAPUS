@@ -267,13 +267,14 @@ fn check_package(kind: DocumentType, bytes: &[u8]) -> Result<(), String> {
     if text.len() as u64 > MAX_MANIFEST {
         return Err("La lista de sus partes es demasiado grande para ser un documento normal".into());
     }
-    let text = String::from_utf8_lossy(&text).to_lowercase();
+    let text = plain(&String::from_utf8_lossy(&text)).to_lowercase();
     let macros = names.iter().any(|n| {
         n.ends_with("vbaproject.bin")
             || n.ends_with("vbadata.xml")
+            || n.contains("macrosheets/")
             || (odf && (n.starts_with("basic/") || n.starts_with("scripts/")))
     });
-    if macros || text.contains("macroenabled") || text.contains("vbaproject") {
+    if macros || text.contains("macroenabled") || text.contains("vbaproject") || text.contains("macrosheet") {
         return Err("Trae macros. Guárdelo sin macros o como PDF".into());
     }
     let main = match kind {
@@ -289,6 +290,33 @@ fn check_package(kind: DocumentType, bytes: &[u8]) -> Result<(), String> {
         }
     };
     if text.contains(main) { Ok(()) } else { Err(format!("Su contenido es de otro tipo de documento, no {label}")) }
+}
+
+/// Un XML con sus letras escritas por número (`&#69;`, `&#x45;`) como letras. Solo sirve para
+/// buscar en él.
+fn plain(xml: &str) -> String {
+    let mut out = String::with_capacity(xml.len());
+    let mut rest = xml;
+    while let Some(i) = rest.find("&#") {
+        out.push_str(&rest[..i]);
+        let code = &rest[i + 2..];
+        let end = code.bytes().take(12).position(|b| b == b';');
+        let letter = end.and_then(|n| {
+            let hex = code[..n].strip_prefix(['x', 'X']);
+            hex.map_or_else(|| code[..n].parse().ok(), |h| u32::from_str_radix(h, 16).ok()).and_then(char::from_u32)
+        });
+        match (letter, end) {
+            (Some(c), Some(n)) => {
+                out.push(c);
+                rest = &code[n + 1..];
+            }
+            _ => {
+                out.push_str("&#");
+                rest = code;
+            }
+        }
+    }
+    out + rest
 }
 
 // ---------------------------------------------------------------- textos
@@ -429,11 +457,26 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn letters_written_by_number_are_read() {
+        for (xml, text) in
+            [("a&#69;b&#x46;&#X47;", "aEbFG"), ("&#;&#x;&#9999999999;&#", "&#;&#x;&#9999999999;&#"), ("&#ñ;x", "&#ñ;x")]
+        {
+            assert_eq!(plain(xml), text);
+        }
+    }
+
+    #[test]
     fn a_disguised_document_is_rejected_with_its_reason() {
         let exe = b"MZ\x90\0\x03\0\0\0".to_vec();
         let with_macros = package(&[("[Content_Types].xml", &xlsx()), ("xl/vbaProject.bin", "x")]);
         let enabled = "<Types><Override ContentType=\"application/vnd.ms-excel.sheet.macroEnabled.main+xml\"/></Types>";
+        let by_number = "<Types><Override ContentType=\"application/vnd.ms-word.document.macro&#69;nabled\"/></Types>";
+        let in_hex = "<Types><Override ContentType=\"application/vnd.ms-office.vba&#x50;roject\"/></Types>";
+        let sheet = [("[Content_Types].xml", &xlsx()[..]), ("xl/macrosheets/sheet1.xml", "")];
         for (name, bytes, why) in [
+            ("a.xlsx", package(&sheet), "macros"),
+            ("a.docx", package(&[("[Content_Types].xml", by_number)]), "macros"),
+            ("a.docx", package(&[("[Content_Types].xml", in_hex)]), "macros"),
             ("a.pdf", exe.clone(), "no es un PDF"),
             ("plano.pdf.exe", b"%PDF-1.7".to_vec(), ".exe no se admiten"),
             ("a.pdf", b"\x89PNG\r\n\x1a\n".to_vec(), "su contenido es PNG"),

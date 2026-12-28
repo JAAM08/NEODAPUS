@@ -40,6 +40,8 @@ pub struct DocumentsState {
     owner: Option<AttachmentOwner>,
     pub selected: Option<u64>,
     edit: Option<Edit>,
+    /// El cuadro de la descripción se dibujó en este cuadro de la ventana.
+    drawn: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -51,17 +53,24 @@ struct Edit {
 
 impl DocumentsState {
     /// Al ver los de otro dueño se empieza de nuevo.
-    fn follow(&mut self, owner: AttachmentOwner, c: &Catalog) {
+    fn follow(&mut self, owner: AttachmentOwner, c: &Catalog) -> Vec<Ask> {
+        let mut left = Vec::new();
         if self.owner != Some(owner) {
+            // Lo escrito para el de antes se aplica: salir del cuadro lo acepta.
+            left.extend(self.written(c));
             *self = Self { owner: Some(owner), ..Self::default() };
         }
         let gone = |id: u64| c.attachments.get(id).is_none_or(|a| a.owner != owner);
         if self.selected.is_some_and(gone) {
             self.selected = None;
         }
-        if self.edit.as_ref().is_some_and(|e| Some(e.id) != self.selected) {
-            self.edit = None;
-        }
+        left
+    }
+
+    /// La descripción escrita que todavía no se aplica.
+    fn written(&self, c: &Catalog) -> Option<Ask> {
+        let e = self.edit.as_ref()?;
+        c.attachments.get(e.id).filter(|a| a.description != e.text).map(|_| Ask::Describe(e.id, e.text.clone()))
     }
 }
 
@@ -118,11 +127,10 @@ pub fn list(
     owner: AttachmentOwner,
     st: &mut DocumentsState,
     rows: f32,
-) -> Option<Ask> {
-    st.follow(owner, c);
+) -> Vec<Ask> {
+    let mut ask = st.follow(owner, c);
     let docs: Vec<_> = of_owner(c, owner).collect();
     let closed = locked(c, owner);
-    let mut ask = None;
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = egui::vec2(4.0, 3.0);
         let one = st.selected;
@@ -130,7 +138,7 @@ pub fn list(
             let r = small_ribbon_button(ui, pal, g, text, on, tip);
             mark(ui.ctx(), format!("documentos.{key}"), r.rect);
             if r.clicked() && on {
-                ask = a;
+                ask.extend(a);
             }
         };
         let free = closed.is_none();
@@ -176,7 +184,7 @@ fn table(
     docs: &[&neodapus_domain::Attachment],
     st: &mut DocumentsState,
     height: f32,
-    ask: &mut Option<Ask>,
+    ask: &mut Vec<Ask>,
 ) {
     ui.scope(|ui| {
         ui.style_mut().interaction.selectable_labels = false;
@@ -231,7 +239,7 @@ fn table(
                         st.selected = Some(a.id);
                     }
                     if r.double_clicked() {
-                        *ask = Some(Ask::Open(a.id));
+                        ask.push(Ask::Open(a.id));
                     }
                 });
             });
@@ -246,9 +254,15 @@ fn description(
     c: &Catalog,
     enabled: bool,
     st: &mut DocumentsState,
-    ask: &mut Option<Ask>,
+    ask: &mut Vec<Ask>,
 ) {
+    if st.edit.as_ref().is_some_and(|e| Some(e.id) != st.selected) {
+        // Se eligió otro: lo escrito para el anterior se aplica antes que lo demás.
+        ask.splice(0..0, st.written(c));
+        st.edit = None;
+    }
     let Some(a) = st.selected.and_then(|id| c.attachments.get(id)) else { return };
+    st.drawn = true;
     let edit = st.edit.get_or_insert_with(|| Edit { id: a.id, text: a.description.clone(), error: None });
     ui.horizontal(|ui| {
         ui.label("Descripción");
@@ -273,7 +287,8 @@ fn description(
                 (edit.text, edit.error) = (a.description.clone(), None);
                 ui.memory_mut(|m| m.surrender_focus(id));
             } else if (enter || r.lost_focus()) && edit.text != a.description {
-                *ask = Some(Ask::Describe(a.id, edit.text.clone()));
+                // Antes que el botón que se haya presionado para salir.
+                ask.insert(0, Ask::Describe(a.id, edit.text.clone()));
             }
             if enter {
                 ui.memory_mut(|m| m.surrender_focus(id));
@@ -282,13 +297,57 @@ fn description(
     });
     // Un cambio que llegó de otro lado (Ctrl+Z) se ve de inmediato.
     let writing = ui.ctx().memory(|m| m.focused()) == Some(egui::Id::unique(("descripcion_de_documento", a.id)));
-    if !writing && edit.error.is_none() && ask.is_none() && edit.text != a.description {
+    if !writing && edit.error.is_none() && ask.is_empty() && edit.text != a.description {
         edit.text = a.description.clone();
     }
     if let Some(e) = &edit.error {
         let r = ui.label(RichText::new(e).small().color(pal.error));
         mark(ui.ctx(), "documentos.descripcion.error", r.rect);
     }
+}
+
+/// Hace todo lo que se pidió, en orden. Una descripción que no se admite detiene lo demás.
+pub fn run_all(app: &mut NeoApp, owner: AttachmentOwner, asks: Vec<Ask>) {
+    for ask in asks {
+        run(app, owner, ask);
+        if app.views.documents.edit.as_ref().is_some_and(|e| e.error.is_some()) {
+            return;
+        }
+    }
+}
+
+/// Aplica la descripción que quedó escrita. `false` si no se admite: el cuadro dice por qué.
+pub fn accept_written(app: &mut NeoApp) -> bool {
+    let Some(c) = app.session.as_ref().map(|s| &s.doc().catalog) else { return true };
+    let Some(Ask::Describe(id, text)) = app.views.documents.written(c) else { return true };
+    describe(app, id, text)
+}
+
+/// Al final de cada cuadro: si el de la descripción ya no está (otra pestaña, otra vista, se
+/// aceptó la ficha), lo escrito se aplica como al salir de él.
+pub fn leave(app: &mut NeoApp) {
+    if std::mem::take(&mut app.views.documents.drawn) || app.task.is_some() {
+        return;
+    }
+    if !accept_written(app)
+        && let Some(why) = app.views.documents.edit.as_ref().and_then(|e| e.error.clone())
+    {
+        app.log.warn(format!("La descripción del documento no cambió. {why}"));
+    }
+    app.views.documents.edit = None;
+}
+
+/// `false` si no se admite. Entonces ese documento queda elegido, con lo escrito y el motivo.
+fn describe(app: &mut NeoApp, id: u64, text: String) -> bool {
+    let done = app.try_execute(neodapus_app::Command::DescribeAttachment { id, text: text.clone() });
+    let error = done.err().map(|e| format!("{} Quedó la anterior.", capitalized(&e.to_string())));
+    let (st, failed) = (&mut app.views.documents, error.is_some());
+    if failed {
+        (st.selected, st.edit) = (Some(id), Some(Edit { id, text, error }));
+    } else if let Some(e) = st.edit.as_mut().filter(|e| e.id == id) {
+        e.error = None;
+    }
+    !failed
 }
 
 /// Hace lo que se pidió de los documentos de `owner`.
@@ -299,12 +358,7 @@ pub fn run(app: &mut NeoApp, owner: AttachmentOwner, ask: Ask) {
         Ask::Open(id) => app.open_document(id),
         Ask::Export(id) => app.export_document(id),
         Ask::Remove(id) => app.dialogs.documents.question = Some(Question::Remove(id)),
-        Ask::Describe(id, text) => {
-            let done = app.try_execute(neodapus_app::Command::DescribeAttachment { id, text });
-            if let Some(e) = app.views.documents.edit.as_mut().filter(|e| e.id == id) {
-                e.error = done.err().map(|e| format!("{} Quedó la anterior.", capitalized(&e.to_string())));
-            }
-        }
+        Ask::Describe(id, text) => drop(describe(app, id, text)),
     }
 }
 
@@ -339,7 +393,7 @@ pub fn panel(app: &mut NeoApp, ui: &mut egui::Ui, place: ListPlace) {
         Some(r) => {
             let owner = AttachmentOwner::Resource(r.id);
             egui::ScrollArea::vertical().id_salt("panel_documentos").auto_shrink([false, false]).show(ui, |ui| {
-                ask = list(ui, &pal, kind, catalog, owner, &mut views.documents, 110.0).map(|a| (owner, a));
+                ask = Some((owner, list(ui, &pal, kind, catalog, owner, &mut views.documents, 110.0)));
             });
         }
     }
@@ -347,7 +401,7 @@ pub fn panel(app: &mut NeoApp, ui: &mut egui::Ui, place: ListPlace) {
         views.documents_panel = false;
     }
     if let Some((owner, a)) = ask {
-        run(app, owner, a);
+        run_all(app, owner, a);
     }
 }
 
@@ -364,7 +418,7 @@ pub fn window(app: &mut NeoApp, ctx: &egui::Context) {
         AttachmentOwner::Quote(_) => format!("Documentos de la {}", owner_label(c, owner)),
         _ => format!("Documentos del {}", owner_label(c, owner)),
     };
-    let (mut ask, mut close) = (None, false);
+    let (mut ask, mut close) = (Vec::new(), false);
     let width = 640.0_f32.min(ctx.content_rect().width() - 40.0);
     let esc = modal(ctx, "documentos_adjuntos", &title, width, |ui| {
         let rows = (ctx.content_rect().height() - 300.0).clamp(90.0, 320.0);
@@ -379,9 +433,7 @@ pub fn window(app: &mut NeoApp, ctx: &egui::Context) {
     if close || esc {
         app.dialogs.documents.window = None;
     }
-    if let Some(a) = ask {
-        run(app, owner, a);
-    }
+    run_all(app, owner, ask);
 }
 
 /// La pregunta abierta. `true` si hay una: lo demás no se dibuja.

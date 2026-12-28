@@ -173,6 +173,13 @@ pub fn visible_columns(doc: &ProjectDocument, place: ListPlace, status: StatusFi
 /// Aplica la celda en edición con las reglas de la ficha. `true` si terminó.
 pub fn commit_edit(app: &mut NeoApp, place: ListPlace) -> bool {
     let Some(edit) = app.views.list(place).editing.clone() else { return true };
+    if app.task.is_some() {
+        // La celda sigue abierta con lo escrito hasta que la tarea termine.
+        if let Some(e) = app.views.list(place).editing.as_mut() {
+            e.request_focus = true;
+        }
+        return false;
+    }
     let (Some(field), Some(s)) = (CellField::from_column(edit.column), app.session.as_ref()) else { return true };
     let catalog = &s.doc().catalog;
     let Some(r) = catalog.resources.get(edit.id) else { return true };

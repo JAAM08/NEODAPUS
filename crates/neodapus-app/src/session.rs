@@ -153,7 +153,8 @@ impl Session {
     }
 
     /// Prepara un guardado que puede ir en otro hilo, con avance y cancelación: en su archivo,
-    /// o en `path` si se da. Mientras corre, lo abierto no debe cambiar.
+    /// o en `path` si se da. Guarda lo que hay ahora: lo que cambie mientras corre queda
+    /// pendiente ([`Self::finish_save`]).
     pub fn save_job(&self, path: Option<&Path>) -> Result<SaveJob, AppError> {
         let own = self.path.as_deref();
         let target = path.or(own).ok_or(AppError::NoFilePath)?.to_path_buf();
@@ -167,13 +168,26 @@ impl Session {
             base: self.base.clone(),
             library: self.library.clone().map(|l| (l, self.library_document())),
             doc: self.doc.clone(),
+            revision: self.revision,
         })
     }
 
-    /// Adopta el resultado de un guardado que terminó. Devuelve dónde quedó.
+    /// Adopta el resultado de un guardado que terminó. Devuelve dónde quedó. Solo da por
+    /// guardado lo que se escribió: si la obra cambió desde entonces, sigue con cambios.
     pub fn finish_save(&mut self, done: SaveDone) -> PathBuf {
         self.path = Some(done.path.clone());
         self.save_notices = done.notices;
+        if self.revision == done.revision {
+            self.doc.catalog.mark_saved();
+            self.history.mark_saved();
+        } else {
+            let written = match &done.kind {
+                DoneKind::Project(_, doc) => &doc.catalog,
+                DoneKind::Library(saved) => &saved.doc.catalog,
+            };
+            self.doc.catalog.mark_saved_as(written);
+            self.history.mark_pending();
+        }
         match done.kind {
             DoneKind::Project(report, doc) => {
                 self.base =
@@ -183,8 +197,6 @@ impl Session {
             DoneKind::Library(saved) => self.library = Some(saved),
         }
         self.corrected = false;
-        self.doc.catalog.mark_saved();
-        self.history.mark_saved();
         done.path
     }
 
@@ -374,12 +386,16 @@ pub struct SaveJob {
     base: Option<Arc<SavedBase>>,
     library: Option<(Arc<OpenedLibrary>, LibraryDocument)>,
     doc: ProjectDocument,
+    /// Qué versión de lo abierto es `doc`.
+    revision: u64,
 }
 
 /// Un guardado que terminó, para [`Session::finish_save`].
 #[derive(Debug)]
 pub struct SaveDone {
     path: PathBuf,
+    /// La de [`SaveJob`]: lo que se escribió.
+    revision: u64,
     notices: Vec<String>,
     kind: DoneKind,
 }
@@ -428,7 +444,8 @@ impl SaveJob {
         let base = self.base.as_deref().filter(|_| self.same);
         let report = store.save_watched(&self.path, base, &self.doc, control)?;
         notices.extend(report.notices.iter().cloned());
-        Ok(SaveDone { path: self.path, notices, kind: DoneKind::Project(report, Box::new(self.doc)) })
+        let (path, revision) = (self.path, self.revision);
+        Ok(SaveDone { path, revision, notices, kind: DoneKind::Project(report, Box::new(self.doc)) })
     }
 
     pub fn run_library(self, store: &dyn LibraryStore, control: &Control) -> Result<SaveDone, AppError> {
@@ -441,7 +458,8 @@ impl SaveJob {
             store.create_watched(&self.path, doc, control)?
         };
         notices.append(&mut saved.notices);
-        Ok(SaveDone { path: self.path, notices, kind: DoneKind::Library(Arc::new(saved)) })
+        let (path, revision) = (self.path, self.revision);
+        Ok(SaveDone { path, revision, notices, kind: DoneKind::Library(Arc::new(saved)) })
     }
 }
 
