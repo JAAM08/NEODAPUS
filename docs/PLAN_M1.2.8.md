@@ -1,6 +1,6 @@
 # M1.2.8: documentos adjuntos y campos personalizados del catálogo
 
-> **Estado: autorizado y en construcción.** El 28/12/2026, a las 09:38, hora de México, Antonio contestó «Las 30 y construir». Con eso aprobó las 30 decisiones como estaban recomendadas (la 1 en su opción b), con 18B en la b y 21F en la a, y autorizó construir M1.2.8 **solo en la rama `revision/m1.2.8`** (D‑177). **Pasar a `main` no está autorizado:** se pregunta aparte. El trabajo sigue la sección 9 y se detiene al terminar el paso 3, para que él fije los límites con las mediciones. Esta es la quinta versión del plan; se construye sobre `main` en `153e09b`, con M1.2.7 cerrada. Las reglas RN, DP y § están en `DISEÑO_M1.2.md` y las D en `BITACORA.md`; «sección» sin más es de este plan. Qué cambió y por qué está en `TRAZABILIDAD_M1.2.8.md`.
+> **Estado: construido en la rama, en revisión.** Los pasos 1 a 7 están terminados y el 8 en curso; falta la revisión final independiente. Los resultados están en `ENTREGA_M1.2.8.md`. **Historia:** autorizado y en construcción. El 28/12/2026, a las 09:38, hora de México, Antonio contestó «Las 30 y construir». Con eso aprobó las 30 decisiones como estaban recomendadas (la 1 en su opción b), con 18B en la b y 21F en la a, y autorizó construir M1.2.8 **solo en la rama `revision/m1.2.8`** (D‑177). **Pasar a `main` no está autorizado:** se pregunta aparte. El trabajo sigue la sección 9 y se detiene al terminar el paso 3, para que él fije los límites con las mediciones. Esta es la quinta versión del plan; se construye sobre `main` en `153e09b`, con M1.2.7 cerrada. Las reglas RN, DP y § están en `DISEÑO_M1.2.md` y las D en `BITACORA.md`; «sección» sin más es de este plan. Qué cambió y por qué está en `TRAZABILIDAD_M1.2.8.md`.
 
 Al terminar esta entrega vas a poder guardar dentro de la obra la ficha técnica de un cable, la foto de un equipo o la cotización de un proveedor, y agregar a tus catálogos los datos que te falten, como calibre, norma o costo por kilo.
 
@@ -361,7 +361,7 @@ Desde ese momento el botón Cancelar se apaga, porque ya no se puede detener a l
 
 ### 3.4 Textos: TXT, CSV y DXF
 
-Un PDF o un HEIC empiezan con una firma. Un texto no: la extensión y el contenido permiten decir «es texto y se puede leer así», pero **no garantizan con qué codificación se escribió**. Todo esto es [P] aprobado, decisión 5b.
+Un PDF o un HEIC empiezan con una firma. Desde D‑187 un PDF puede traer algo antes, si su firma está en los primeros 1 024 bytes. Un texto no: la extensión y el contenido permiten decir «es texto y se puede leer así», pero **no garantizan con qué codificación se escribió**. Todo esto es [P] aprobado, decisión 5b.
 
 **Qué se admite, y nada más:**
 
@@ -797,7 +797,7 @@ Te presento todos los tiempos con una propuesta para cada límite, y me detengo 
 | Detener una tarea | 1 s |
 | La memoria más alta | 500 MB |
 
-Falta el límite de los campos, que se decide en el paso 6.
+**Los campos se midieron en el paso 6,** con 50 000 materiales. Se propusieron tres límites y falta que los decidas: 3 s para abrir la obra, 2 s para guardar y 0.5 s para ordenar, filtrar, agrupar, deslizar o cambiar un valor.
 
 ## 8. Casos que intentan romperlo
 

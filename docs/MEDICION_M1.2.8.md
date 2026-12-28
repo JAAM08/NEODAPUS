@@ -1,10 +1,10 @@
-# M1.2.8: medición de los documentos guardados en la obra
+# M1.2.8: medición de los documentos y de los campos
 
 Son los tiempos que pide la sección 7 de `PLAN_M1.2.8.md`. Con ellos **Antonio decidió los ocho límites el 28/12/2026, a las 11:45, hora de México: «Sí, los ocho»** (D‑179). Solo él los cambia.
 
-Los campos personalizados se miden aparte en el paso 6, con 50 000 recursos.
+Los campos personalizados se midieron en el paso 6, con 50 000 materiales. Están en su propia sección.
 
-## Límites
+## Límites de los documentos
 
 La CI de Linux y Windows los exige a lo peor de todas las cargas, con el ejecutable optimizado. En otro equipo los tiempos solo se anotan.
 
@@ -44,9 +44,81 @@ El programa completo de los pasos 1 a 4, sin las dos esperas que se explican aba
 
 Procesadores: AMD EPYC 9V74 en Linux y AMD EPYC 9V45 en Windows, con 4 núcleos y 16 GB.
 
+## Los campos personalizados, con 50 000 materiales
+
+Es lo que pide la misma sección 7 para el paso 6. **Todavía no tienen límite.** Se le proponen a Antonio tres, y solo él los decide:
+
+| Qué se limita | Lo peor en Linux | Lo peor en Windows | Límite propuesto |
+|---|---|---|---|
+| Abrir la obra | 1.2 s | 1.5 s | 3 s |
+| Guardar | 0.8 s | 1.0 s | 2 s |
+| Ordenar, filtrar, agrupar, deslizar, cambiar un valor o deshacerlo | 0.09 s | 0.11 s | 0.5 s |
+
+- **Programa:** el de verdad, optimizado y con su ventana. Commit `4887db4b860cd8376191e0a7d6fe15fce625288b`, corrida [52392199510](https://github.com/JAAM08/NEODAPUS/actions/runs/52392199510).
+- **Datos:** 50 000 materiales inventados con diez campos, dos de ellos calculados, y las diez columnas a la vista.
+- **Repeticiones:** cinco de cada caso.
+- **Tiempo:** desde que se pide hasta que la ventana ya lo enseña con la lista calculada otra vez.
+- **Además se comprueba el resultado:** el orden, cuántos quedan con cada filtro y el valor del calculado, con una cuenta aparte.
+- **Procesadores:** Intel Xeon Platinum 8573C en Linux y AMD EPYC 9V74 en Windows, con 4 núcleos y 16 GB.
+
+### Lo peor de cinco veces, en milisegundos
+
+| Qué se hace | Linux | Windows |
+|---|---|---|
+| Abrir la obra | 1 249 | 1 536 |
+| Ordenar por un texto | 51 | 80 |
+| Ordenar por un número | 40 | 51 |
+| Ordenar por un calculado | 83 | 107 |
+| Filtrar por un texto | 50 | 65 |
+| Filtrar por una fecha | 40 | 54 |
+| Filtrar por un calculado | 86 | 103 |
+| Agrupar por un campo | 59 | 78 |
+| Deslizar la lista: el cuadro más lento | 23 | 34 |
+| Cambiar un valor que usa un calculado | 76 | 98 |
+| Deshacer ese cambio | 76 | 98 |
+| Guardar | 807 | 997 |
+
+**Por qué la primera vez guarda más lento.** La obra de la prueba trae 50 000 precios sin su registro en el historial. Al abrirla el programa los registra, como a cualquier obra así, y el primer guardado escribe los 50 000 registros. Después solo escribe lo que cambió: 0.15 s en Linux y 0.22 s en Windows. Es lo que tardaría guardar un cambio en todos los materiales a la vez, y mientras tanto la ventana no responde.
+
+**Ordenar por un texto se corrigió antes de proponer los límites.** Tardaba cerca de 0.4 s y ahora 0.05 s en Linux (D‑185). Una medición anterior, la corrida 52390410024, no sirve para la lista: medía cuadros en que la lista no estaba a la vista. Ahora la medición exige que se haya calculado y dibujado.
+
+### Las cinco veces: Linux
+
+| Qué se hace | Tiempo | Pausa más larga |
+|---|---|---|
+| Abrir la obra | 1 024 · 1 249 · 1 162 · 1 129 · 1 211 | 44 |
+| Ordenar por un texto | 48 · 51 · 49 · 48 · 48 | 51 |
+| Ordenar por un número | 38 · 40 · 39 · 38 · 39 | 40 |
+| Ordenar por un calculado | 79 · 81 · 83 · 80 · 81 | 83 |
+| Filtrar por un texto | 50 · 43 · 46 · 44 · 43 | 50 |
+| Filtrar por una fecha | 39 · 39 · 40 · 40 · 39 | 40 |
+| Filtrar por un calculado | 86 · 82 · 85 · 83 · 83 | 86 |
+| Agrupar por un campo | 56 · 54 · 59 · 56 · 57 | 59 |
+| Deslizar la lista: el cuadro más lento | 21 · 21 · 23 · 21 · 22 | 23 |
+| Cambiar un valor que usa un calculado | 76 · 73 · 71 · 76 · 72 | 76 |
+| Deshacer ese cambio | 75 · 72 · 70 · 76 · 72 | 76 |
+| Guardar | 807 · 146 · 144 · 150 · 143 | 807 |
+
+### Las cinco veces: Windows
+
+| Qué se hace | Tiempo | Pausa más larga |
+|---|---|---|
+| Abrir la obra | 1 314 · 1 497 · 1 513 · 1 536 · 1 506 | 55 |
+| Ordenar por un texto | 78 · 80 · 80 · 78 · 78 | 80 |
+| Ordenar por un número | 49 · 49 · 51 · 50 · 49 | 51 |
+| Ordenar por un calculado | 106 · 106 · 107 · 107 · 106 | 107 |
+| Filtrar por un texto | 65 · 53 · 54 · 53 · 53 | 65 |
+| Filtrar por una fecha | 51 · 54 · 53 · 54 · 53 | 54 |
+| Filtrar por un calculado | 101 · 103 · 103 · 101 · 102 | 103 |
+| Agrupar por un campo | 76 · 77 · 77 · 78 · 76 | 78 |
+| Deslizar la lista: el cuadro más lento | 20 · 24 · 33 · 34 · 33 | 34 |
+| Cambiar un valor que usa un calculado | 98 · 97 · 97 · 98 · 98 | 98 |
+| Deshacer ese cambio | 95 · 98 · 97 · 98 · 97 | 98 |
+| Guardar | 997 · 216 · 215 · 218 · 215 | 997 |
+
 ## Dos esperas de más que se quitaron
 
-Las tablas de abajo son de la primera corrida, con la que se decidieron los límites. Después se midió dos veces más en Windows. **La segunda corrida, con el mismo programa, habría rebasado dos de los ocho límites:** abrir un documento de 25 MB tardó una vez 12.2 s (límite: 10) y detener un guardado, una vez 1.13 s (límite: 1). No era solo la computadora de GitHub.
+Las tablas de documentos de abajo son de la primera corrida, con la que se decidieron los límites. Después se midió dos veces más en Windows. **La segunda corrida, con el mismo programa, habría rebasado dos de los ocho límites:** abrir un documento de 25 MB tardó una vez 12.2 s (límite: 10) y detener un guardado, una vez 1.13 s (límite: 1). No era solo la computadora de GitHub.
 
 1. **Al agregar o abrir un documento.** El programa hace una copia temporal y esperaba a que Windows la dejara escrita en el disco. Si el disco tenía otras escrituras pendientes, esperaba también por ellas. No hacía falta: es una copia que se borra al cerrar, y su contenido se comprueba con la huella. Se quitó en `838fa49`. Guardar la obra sigue esperando al disco, porque ahí sí hace falta.
 2. **Al detener un guardado.** Con un documento grande, SQLite empezaba a escribir en el archivo antes de confirmar. Cancelar obligaba a regresarlo y a esperar al disco. Ahora hasta 64 MB esperan en memoria: con un documento de 25 MB el archivo no se toca hasta confirmar, y cancelar solo suelta memoria. Una prueba lo comprueba.
@@ -60,7 +132,7 @@ Las tablas de abajo son de la primera corrida, con la que se decidieron los lím
 
 **Lo que no está comprobado.** Las corridas usaron procesadores distintos, así que no son una comparación exacta. Y quedan dos casos de cerca de 1.5 s, seguidos, sin una causa vista. Desde ahora, cuando un documento tarda más de medio segundo, la medición anota lo que el disco tarda por su cuenta en ese momento.
 
-## Cómo se midió
+## Cómo se midieron los documentos
 
 - **Programa:** el de verdad, optimizado y con su ventana. Commit `bf3f20997b6a29543fae6087bc9eb180a50f19d0`, corrida [52347069181](https://github.com/JAAM08/NEODAPUS/actions/runs/52347069181) de GitHub Actions.
 - **Datos:** una obra inventada de 500 recursos, sin documentos, con 50 MB y con 300 MB. En pocos archivos de 25 MB o en muchos chicos.

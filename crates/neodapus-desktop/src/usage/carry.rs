@@ -11,12 +11,13 @@ use neodapus_domain::{
 
 use super::lists::{fits, undo_once};
 use super::merges::cables;
-use super::search::{M, day, put, resource, settle};
+use super::search::{M, day, press, put, resource, settle};
 use super::*;
 use crate::dialogs::resource_compare::Way;
 use crate::dialogs::resource_copy::CopyDraft;
+use crate::views::documents::Question;
 
-pub(super) const STEPS: [(&str, Setup, Setup); 7] = [
+pub(super) const STEPS: [(&str, Setup, Setup); 9] = [
     ("u327_copiar_dice_que_campos_pasan", preview, preview_check),
     ("u328_importar_la_definicion_que_falta", import, import_check),
     ("u329_copiar_con_campos_y_documentos", copy, copy_check),
@@ -24,6 +25,8 @@ pub(super) const STEPS: [(&str, Setup, Setup); 7] = [
     ("u331_comparar_campos_y_documentos", compare, compare_check),
     ("u332_homologar_dice_que_se_queda", merge, merge_check),
     ("u333_los_campos_al_copiar_a_960x600", small, small_check),
+    ("u334_un_campo_solo_con_el_teclado", keys_field, keys_field_check),
+    ("u335_documentos_solo_con_el_teclado", keys_documents, keys_documents_check),
 ];
 
 const CODE: &str = "INT-3";
@@ -33,7 +36,7 @@ fn other() -> PathBuf {
 }
 
 fn library() -> PathBuf {
-    paths().0.join("Campos.neodapuslib")
+    paths().0.join("Campos por enviar.neodapuslib")
 }
 
 fn pdf(text: &str) -> Vec<u8> {
@@ -102,6 +105,8 @@ fn open_copy(app: &mut NeoApp) {
 
 fn preview(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
     low_screen(ctx);
+    // El pegado del paso anterior se queda abierto para su captura.
+    app.dialogs.paste = None;
     app.prefs.show_context = true;
     app.session = None;
     cables(app, ctx);
@@ -347,3 +352,150 @@ fn small_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
         fits(ctx, &keys) && app.dialogs.copy.is_some()
     });
 }
+
+/// Presiona Tab hasta llegar al control marcado, como quien no usa el ratón.
+fn tab_to(app: &mut NeoApp, target: &'static str) {
+    static TARGETS: Mutex<VecDeque<(&'static str, u32)>> = Mutex::new(VecDeque::new());
+    fn look(app: &mut NeoApp, ctx: &egui::Context) {
+        let mut waiting = TARGETS.lock().expect("estado");
+        let Some((target, left)) = waiting.pop_front() else { return };
+        let at = ctx.memory(|m| m.focused()).and_then(|id| ctx.read_response(id)).map(|r| r.rect.center());
+        let there = crate::script::last_rect(ctx, target).zip(at).is_some_and(|(r, at)| r.contains(at));
+        if there {
+            return;
+        }
+        if left == 0 {
+            tracing::warn!("prueba: con Tab no se llegó a «{target}»");
+            return;
+        }
+        waiting.push_front((target, left - 1));
+        app.injected.push_front(Injected::Call(look));
+        for e in key(Key::Tab, Modifiers::NONE).into_iter().rev() {
+            app.injected.push_front(e.map_or(Injected::Frame, Injected::Event));
+        }
+    }
+    TARGETS.lock().expect("estado").push_back((target, 250));
+    app.injected.push_back(Injected::Call(look));
+}
+
+fn write(app: &mut NeoApp, text: &str) {
+    push(app, [Some(Event::Text(text.into())), None]);
+}
+
+/// Crear un campo y capturarlo en la lista, sin tocar el ratón.
+fn keys_field(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    app.dialogs.copy = None;
+    app.session = None;
+    cables(app, ctx);
+    low_screen(ctx);
+    app.dispatch(ctx, Action::OpenView(ViewId::CustomFields));
+    idle(app, 15);
+    tab_to(app, "campos.parte.catalogos");
+    press(app, Key::Space);
+    tab_to(app, "campos.agregar");
+    press(app, Key::Space);
+    tab_to(app, "campo.alcance");
+    press(app, Key::Space);
+    tab_to(app, "campo.alcance.1");
+    press(app, Key::Space);
+    tab_to(app, "campo.nombre");
+    write(app, "Garantía");
+    tab_to(app, "campo.tipo.numero");
+    press(app, Key::Space);
+    tab_to(app, "campo.aceptar");
+    press(app, Key::Space);
+    note_midway(app, |app| {
+        let f = catalog(app).fields.all();
+        f.len() == 1 && f[0].name == "Garantía" && (f[0].scope, f[0].kind) == (Some(M), F::Number)
+    });
+    app.injected.push_back(Injected::Call(|app, ctx| {
+        app.dispatch(ctx, Action::OpenView(ViewId::Catalog(M)));
+        app.show_resources(&[find(app, M, "TUB-1").expect("recurso").id]);
+    }));
+    idle(app, 5);
+    press(app, Key::F2);
+    // Con Tab se pasa de una celda a otra; el campo es la última que se puede escribir.
+    fn to_field(app: &mut NeoApp, _ctx: &egui::Context) {
+        let Some(e) = &app.views.list(ListPlace::Catalog(M)).editing else { return };
+        if !matches!(e.column, neodapus_domain::ResourceColumn::Field(_)) {
+            app.injected.push_front(Injected::Call(to_field));
+            for e in key(Key::Tab, Modifiers::NONE).into_iter().rev() {
+                app.injected.push_front(e.map_or(Injected::Frame, Injected::Event));
+            }
+        }
+    }
+    app.injected.push_back(Injected::Call(to_field));
+    type_cell(app, "24");
+    press(app, Key::Enter);
+    idle(app, 5);
+}
+
+fn keys_field_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "Solo con el teclado se crea un campo: Tab, espacio y escribir", midway());
+    check(c, "Solo con el teclado se captura en la lista: F2, Tab, escribir e Intro", {
+        values(catalog(app), "TUB-1") == ["Garantía=24"]
+    });
+}
+
+/// Agregar, elegir con las flechas, describir y quitar un documento, sin tocar el ratón.
+fn keys_documents(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    crate::script::set_opener(Some(|p: &std::path::Path| {
+        OPENED.lock().expect("estado").push(p.to_path_buf());
+        Ok(())
+    }));
+    app.injected.push_back(Injected::Call(|_, _| {
+        for name in ["uno.pdf", "dos.pdf"] {
+            let path = paths().0.join(name);
+            std::fs::write(&path, pdf(name)).expect("archivo de la prueba");
+            crate::script::prepare_pick(path);
+        }
+    }));
+    push(app, key(Key::J, ctrl() | Modifiers::SHIFT));
+    idle(app, 5);
+    note_midway(app, |app| document_names(catalog(app), "TUB-1").len() == 2);
+    push(app, key(Key::F2, Modifiers::SHIFT));
+    idle(app, 5);
+    tab_to(app, "ficha.pestana.Documentos");
+    press(app, Key::Space);
+    idle(app, 3);
+    tab_to(app, "documentos.lista");
+    press(app, Key::ArrowDown);
+    note_midway(app, |app| chosen(app) == "dos.pdf");
+    press(app, Key::Enter);
+    idle(app, 5);
+    tab_to(app, "documentos.descripcion");
+    write(app, "Segunda hoja");
+    press(app, Key::Enter);
+    idle(app, 3);
+    tab_to(app, "documentos.lista");
+    press(app, Key::ArrowUp);
+    note_midway(app, |app| chosen(app) == "uno.pdf");
+    press(app, Key::Delete);
+    idle(app, 5);
+}
+
+/// El documento elegido en la lista.
+fn chosen(app: &NeoApp) -> String {
+    let one = app.views.documents.selected.and_then(|id| catalog(app).attachments.get(id));
+    one.map(|a| a.file_name.clone()).unwrap_or_default()
+}
+
+fn keys_documents_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "Solo con el teclado: Ctrl+Mayús+J agrega documentos y en la lista las flechas los eligen", midway());
+    let id = find(app, M, "TUB-1").expect("recurso").id;
+    let docs = listed(catalog(app), id);
+    check(c, "Solo con el teclado: Intro abre el elegido y su descripción se escribe", {
+        OPENED.lock().expect("estado").len() == 1
+            && catalog(app)
+                .attachments
+                .all()
+                .iter()
+                .any(|a| a.file_name == "dos.pdf" && a.description == "Segunda hoja")
+    });
+    check(c, "Solo con el teclado: Supr pregunta antes de quitar", {
+        docs.len() == 2 && matches!(app.dialogs.documents.question, Some(Question::Remove(_)))
+    });
+    crate::script::set_opener(None);
+}
+
+static OPENED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());

@@ -594,6 +594,26 @@ fn a_chosen_field_is_compared_with_the_chosen_one() {
     assert_eq!(one(&own, &picked(&[(from, to)])), (Datum::Field(to), "Campo «Ano»".into(), false, passes));
 }
 
+/// Vacío allá, el campo que solo se parece no propone vaciar el de aquí. El elegido sí.
+#[test]
+fn an_empty_one_that_only_looks_alike_never_clears_mine() {
+    let lib = site(Library, &[text("Año", 20)], &[("A", &[])]);
+    let mut own = site(Project, &[text("Ano", 20)], &[]);
+    let book = lib.book();
+    own.copy(&book, &Carry::default(), &["A"]).1.unwrap();
+    let c = &own.doc().catalog;
+    let mut r = c.resources.get(id_of(c, MATERIAL, "A")).unwrap().clone();
+    r.values.insert(own.fields[0], t("2026"));
+    own.s.execute(Command::SetResource { resource: Box::new(r), at: at(4), origin: PriceChange::Captured }).unwrap();
+    let found = |carry: &Carry| {
+        let rows = compare::linked(own.doc(), &Source { carry, ..book.source() });
+        rows[0].differences().iter().map(|d| (d.datum, d.there.clone())).collect::<Vec<_>>()
+    };
+    assert_eq!(found(&Carry::default()), []);
+    let to = own.fields[0];
+    assert_eq!(found(&picked(&[(lib.fields[0], to)])), [(Datum::Field(to), "—".to_string())]);
+}
+
 /// Lo elegido se olvida si el campo ya no es el mismo al leer otra vez el archivo.
 #[test]
 fn a_choice_is_forgotten_when_its_field_changes() {

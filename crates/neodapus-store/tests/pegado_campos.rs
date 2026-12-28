@@ -131,6 +131,33 @@ fn sheet(title: &str, cells: &[&str]) -> String {
     format!("Clave\t{title}\n{}", rows.collect::<String>())
 }
 
+/// CE‑07: sin columnas de campos se pega como en M1.2.7. Las dos fechas del recurso son
+/// día/mes/año y no se pregunta nada (21F), también si hay un campo de fecha.
+#[test]
+fn the_dates_and_costs_of_a_resource_are_read_as_before() {
+    let sheet = "Clave\tFecha\tFecha del precio\tCosto nacional MXN\nM-01\t01/02/2026\t01/02/2026\t$150.00\n\
+                 M-02\t03/04/2026\t05/06/2026\t200\n";
+    let run = |fields: &[ResourceField]| {
+        let mut w = site(2, fields);
+        let setup = w.setup(sheet);
+        let said = w.paste(&setup);
+        w.reopen();
+        let of = |r: &Resource| {
+            let p = r.price.unwrap();
+            (r.code.clone(), r.date, p.date, p.national.map(|m| m.0), p.foreign)
+        };
+        let mut all: Vec<_> = w.catalog().resources.all().iter().map(of).collect();
+        all.sort_by(|a, b| a.0.cmp(&b.0));
+        assert!(w.catalog().resources.all().iter().all(|r| r.values.is_empty()));
+        (said, all)
+    };
+    let day = |m: u32, d: u32| NaiveDate::from_ymd_opt(2026, m, d).unwrap();
+    let plain = run(&[]);
+    assert_eq!(plain.1[0], ("M-01".into(), Some(day(2, 1)), day(2, 1), Some("150".parse().unwrap()), None));
+    assert_eq!(plain.1[1], ("M-02".into(), Some(day(4, 3)), day(6, 5), Some("200".parse().unwrap()), None));
+    assert_eq!(run(&[date("Vence"), text("Norma"), money("Flete", "USD")]), plain);
+}
+
 /// CE‑01, CE‑02 y CE‑03.
 #[test]
 fn an_ambiguous_date_is_chosen_before_pasting() {

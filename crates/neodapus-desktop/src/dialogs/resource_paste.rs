@@ -370,7 +370,7 @@ fn fields(ui: &mut egui::Ui, pal: &crate::theme::Palette, d: &mut PasteDraft) {
         let (what, all) = readings(about);
         ui.horizontal(|ui| {
             let text = match n {
-                0 => format!("«{name}»: {what} ya están elegidos"),
+                0 => format!("«{name}»: ya eligió {what}"),
                 1 => format!("«{name}»: falta elegir 1. {}", why(about)),
                 n => format!("«{name}»: faltan elegir {n}. {} Los que faltan", why(about)),
             };

@@ -395,6 +395,12 @@ La migración 9 de la obra y la 4 de la biblioteca (`migrations::catalog_4`, D-1
 - **En la ventana** (D-180)**:** `views::documents` tiene la lista, que es la misma en la ficha, el
   panel del catálogo y la ventana, y las preguntas; `desktop::documents` hace lo que lee o escribe
   archivos. Abrir usa `open::that_detached`, que en Windows llama a `ShellExecuteEx`.
+- **Campos del catálogo** (D-185)**:** las definiciones y sus valores están en `domain::fields`; las reglas para
+  definir, renombrar y eliminar, en `app::catalog_fields`; leer y escribir un valor, en `app::field_values`, igual para
+  la celda, la ficha, el lote y el pegado. `calc::resource_fields` liga cada `[Nombre]` a un solo campo y calcula al
+  pedirlo.
+- **Entre archivos** (D-186)**:** `app::carry` decide qué valor pasa y a qué campo, y prepara los documentos leídos y
+  comprobados. Lo usan copiar (`transfer`), enviar (`send`) y comparar (`compare`); el comando vuelve a revisar todo.
 
 Reglas de evolución: nunca se edita una migración publicada; cada etapa agrega
 la suya. M2 agregará tablas propias referidas a `budget_node.id` sin alterar las

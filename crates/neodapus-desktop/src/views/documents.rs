@@ -160,7 +160,9 @@ pub fn list(
         let r = ui.label(RichText::new("No tiene documentos adjuntos.").color(pal.text_muted));
         mark(ui.ctx(), "documentos.ninguno", r.rect);
     } else {
-        table(ui, pal, place, &docs, st, rows, &mut ask);
+        let ids: Vec<u64> = docs.iter().map(|a| a.id).collect();
+        let area = table(ui, pal, place, &docs, st, rows, &mut ask);
+        ask.extend(keys(ui, pal, area, &ids, closed.is_none(), st));
         description(ui, pal, c, closed.is_none(), st, &mut ask);
     }
     let own: u64 = docs.iter().map(|a| a.data.len()).sum();
@@ -177,6 +179,39 @@ pub fn list(
     ask
 }
 
+/// La lista con el teclado: con Tab se llega a ella, las flechas eligen, Intro abre y Supr
+/// quita, como el doble clic y el botón.
+fn keys(
+    ui: &egui::Ui,
+    pal: &Palette,
+    area: egui::Rect,
+    docs: &[u64],
+    free: bool,
+    st: &mut DocumentsState,
+) -> Option<Ask> {
+    let id = ui.scope_id().with("lista_de_documentos");
+    let r = ui.interact(area, id, Sense::focusable_noninteractive());
+    mark(ui.ctx(), "documentos.lista", area);
+    if !r.has_focus() {
+        return None;
+    }
+    let filter = egui::EventFilter { vertical_arrows: true, ..Default::default() };
+    ui.memory_mut(|m| m.set_focus_lock_filter(id, filter));
+    ui.painter().rect_stroke(area, 2.0, egui::Stroke::new(1.0, pal.accent), egui::StrokeKind::Inside);
+    let pressed = |k| ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, k));
+    let by = isize::from(pressed(Key::ArrowDown)) - isize::from(pressed(Key::ArrowUp));
+    if by != 0 || r.gained_focus() {
+        let now = docs.iter().position(|d| st.selected == Some(*d));
+        let to = now.map_or(0, |n| n.saturating_add_signed(by).min(docs.len() - 1));
+        st.selected = Some(docs[to]);
+    }
+    let one = st.selected?;
+    if pressed(Key::Enter) {
+        return Some(Ask::Open(one));
+    }
+    (free && pressed(Key::Delete)).then_some(Ask::Remove(one))
+}
+
 fn table(
     ui: &mut egui::Ui,
     pal: &Palette,
@@ -185,14 +220,14 @@ fn table(
     st: &mut DocumentsState,
     height: f32,
     ask: &mut Vec<Ask>,
-) {
+) -> egui::Rect {
     ui.scope(|ui| {
         ui.style_mut().interaction.selectable_labels = false;
         let name = ((ui.available_width() - 200.0) * 0.5).max(150.0);
         TableBuilder::new(ui)
             .id_salt("documentos")
             .striped(true)
-            .sense(Sense::click())
+            .sense(Sense::CLICK)
             .cell_layout(Layout::left_to_right(Align::Center))
             .auto_shrink([false, true])
             .min_scrolled_height(44.0)
@@ -243,7 +278,9 @@ fn table(
                     }
                 });
             });
-    });
+    })
+    .response
+    .rect
 }
 
 /// La descripción del elegido. Se aplica con Intro o al salir del cuadro; si no se admite,
@@ -407,6 +444,12 @@ pub fn panel(app: &mut NeoApp, ui: &mut egui::Ui, place: ListPlace) {
     }
 }
 
+/// «del recurso …», «de la cotización …».
+fn of_whom(c: &Catalog, owner: AttachmentOwner) -> String {
+    let article = if matches!(owner, AttachmentOwner::Quote(_)) { "de la" } else { "del" };
+    format!("{article} {}", owner_label(c, owner))
+}
+
 /// La ventana con los de un dueño.
 pub fn window(app: &mut NeoApp, ctx: &egui::Context) {
     let Some(owner) = app.dialogs.documents.window else { return };
@@ -416,10 +459,7 @@ pub fn window(app: &mut NeoApp, ctx: &egui::Context) {
         app.dialogs.documents.window = None;
         return;
     };
-    let title = match owner {
-        AttachmentOwner::Quote(_) => format!("Documentos de la {}", owner_label(c, owner)),
-        _ => format!("Documentos del {}", owner_label(c, owner)),
-    };
+    let title = format!("Documentos {}", of_whom(c, owner));
     let (mut ask, mut close) = (Vec::new(), false);
     let width = 640.0_f32.min(ctx.content_rect().width() - 40.0);
     let esc = modal(ctx, "documentos_adjuntos", &title, width, |ui| {
@@ -453,8 +493,8 @@ pub fn question(app: &mut NeoApp, ctx: &egui::Context) -> bool {
     let esc = match &q {
         Question::Remove(_) => modal(ctx, "quitar_documento", &format!("Quitar «{name}»"), 520.0, |ui| {
             ui.label(format!(
-                "Es de {}. Ya no estará en {here}. Ctrl+Z lo regresa mientras no la cierre.",
-                owner_label(c, a.owner)
+                "Es {}. Ya no estará en {here}. Ctrl+Z lo regresa mientras no la cierre.",
+                of_whom(c, a.owner)
             ));
             ui.label(
                 "Una parte de su contenido puede quedar en este archivo hasta que use «Guardar como». Si va a mandarle \

@@ -1,6 +1,6 @@
 # Diseño de interfaz y experiencia de usuario: M1 (Presupuesto programable)
 
-Versión del documento: M1.2.7, cerrada · 27 de diciembre de 2026 · producto NEODAPUS (antes neoøpus).
+Versión del documento: M1.2.8, en revisión · 28 de diciembre de 2026 · producto NEODAPUS (antes neoøpus).
 Primera versión: M1.0, 18 de diciembre de 2026.
 
 Este documento define **todas** las pantallas de M1, aunque la mayoría se
@@ -9,7 +9,7 @@ etapa con una insignia `[M1.x]`. Las capturas reales de lo ya construido están
 en `docs/capturas/`: salen del programa, con la obra de demostración o de la prueba de uso, y
 sus datos son ficticios. Hasta la 87 son de M1.2.4 y de la 88 a la 100, de M1.2.5, salvo la 39, 40, 41, 44, 45, 46, 47, 52, 58
 y 59, que se conservan como quedaron en las entregas ya cerradas que las citan. Las de
-`docs/capturas/prueba-de-uso` son de M1.1 a M1.2.3, de M1.2.6 y de M1.2.7.
+`docs/capturas/prueba-de-uso` son de M1.1 a M1.2.3 y de M1.2.6 a M1.2.8.
 
 ## 0. Fuentes y criterio de sala limpia
 
@@ -774,7 +774,7 @@ Capturas 40 a 44 en `docs/capturas`.
 ## 18. Lo que agregó M1.2.3 (24/12/2026)
 
 - **Ficha del recurso:** una ventana con General, Precio, Fórmulas e índices, Datos del
-  tipo y Datos adicionales; Campos y Adjuntos salen apagados hasta M1.2.8. El motivo de
+  tipo y Datos adicionales; Campos y Documentos se encendieron en M1.2.8 (§23). El motivo de
   un rechazo va debajo de su dato y su pestaña se marca en rojo. En un alta no se reclama
   lo que falta hasta pulsar Aceptar; una clave repetida sí se dice de inmediato, con un
   botón para ir al recurso que la tiene. Enter acepta, Ctrl+Enter acepta y abre otra, Esc
@@ -1239,3 +1239,85 @@ Antes de quitar algo dice cuáles son y pide confirmar que ya se revisaron. Todo
 | Marcar el recurso donde está la barra, en Homologar y en Depurar | Espacio |
 | Detener la búsqueda de duplicados | Esc |
 | Cerrar cualquiera de estas ventanas sin cambiar nada | Esc |
+
+## 23. Lo que agregó M1.2.8 (28/12/2026)
+
+### 23.1 Documentos
+
+La misma lista está en tres lugares: la pestaña «Documentos» de la ficha, el panel de abajo del catálogo y su propia
+ventana, que se abre con doble clic en la columna «Documentos adjuntos». Proveedores y cotizaciones tienen su botón.
+
+![Los documentos de un recurso](capturas/prueba-de-uso/u303_descripcion_de_un_documento.png)
+
+Se agregan uno o varios. El que no se admite dice su motivo y no detiene a los demás. La columna empieza oculta, cuenta los
+documentos de cada recurso y se puede filtrar.
+
+![La columna de documentos](capturas/prueba-de-uso/u308_documentos_en_la_ficha.png)
+
+Con doble clic se abre una copia de solo lectura. Si el equipo no tiene con qué abrirlo, se dice y se ofrece guardar una
+copia. Guardar una copia nunca reemplaza un archivo sin preguntar.
+
+Al quitar el documento de una cotización ya aplicada se nombran los recursos que tomaron su precio de ella. El precio no
+cambia.
+
+### 23.2 Campos personalizados de los catálogos
+
+Están en la vista «Campos personalizados», parte «De los catálogos». Se dice para qué recursos es, su tipo y su formato. Los calculados usan los
+costos, el peso, los índices y otros campos entre corchetes; «Insertar…» los escribe por usted.
+
+Una fórmula mal escrita dice qué le falta y no deja aceptar:
+
+![Campo calculado](capturas/prueba-de-uso/u316_campo_calculado.png)
+
+Se capturan en la ficha, en la lista con F2 o en varios recursos a la vez. Cada campo tiene su columna: se ordena, se filtra
+y se agrupa por ella.
+
+![En la ficha](capturas/prueba-de-uso/u317_campos_en_la_ficha.png)
+
+![En la lista](capturas/prueba-de-uso/u318_campos_en_la_lista.png)
+
+Al pegar desde Excel, lo que se puede leer de dos maneras se pregunta: el orden de una fecha, el signo «$» y un número
+pequeño en un porcentaje. No se pega nada mientras falte una respuesta.
+
+![Pegar desde Excel](capturas/prueba-de-uso/u321_pegar_campos_desde_excel.png)
+
+### 23.3 Entre archivos
+
+Al copiar de otra obra o de la biblioteca, al enviar y al comparar, se dice campo por campo qué pasa y qué no, y por qué. El
+que solo se parece no pasa hasta que se elige a cuál va. «Traer sus documentos» empieza siempre sin marcar.
+
+![Qué campos pasan](capturas/prueba-de-uso/u327_copiar_dice_que_campos_pasan.png)
+
+Comparar enseña las diferencias de los campos, sin marcar, y los documentos de cada lado, sin decir que sean los mismos.
+
+![Comparar](capturas/prueba-de-uso/u331_comparar_campos_y_documentos.png)
+
+Homologar nombra los valores y los documentos que se quedan en el sustituido.
+
+![Homologar](capturas/prueba-de-uso/u332_homologar_dice_que_se_queda.png)
+
+### 23.4 Tareas que tardan
+
+Con más de 4 MB de documentos, guardar, abrir, respaldar y restaurar siguen en segundo plano, con su avance y «Cancelar».
+Mientras tanto nada de lo abierto se puede cambiar. Con menos terminan en el momento.
+
+### 23.5 Teclas
+
+| Acción | Tecla |
+|---|---|
+| Agregar documentos al recurso seleccionado | Ctrl+Mayús+J |
+| Llegar a la lista de documentos o a cualquier control de una ventana | Tab |
+| Elegir un documento en la lista | Flechas |
+| Abrir el documento elegido | Intro |
+| Quitar el documento elegido, con su pregunta | Supr |
+| Aplicar la descripción de un documento, o dejar la que tenía | Intro, o Esc |
+| Capturar el campo de una celda y pasar a la siguiente | F2 y Tab |
+| Detener una tarea que tarda | Esc |
+
+### 23.6 Pantallas chicas
+
+Las ventanas nuevas se comprueban a 1366 × 768 y a 960 × 600, con sus botones a la vista.
+
+![Documentos a 960 × 600](capturas/prueba-de-uso/u314_documentos_a_960x600.png)
+
+![Campos a 960 × 600](capturas/prueba-de-uso/u333_los_campos_al_copiar_a_960x600.png)

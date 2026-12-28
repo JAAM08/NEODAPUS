@@ -695,6 +695,31 @@ mod tests {
         }
     }
 
+    /// CT‑04e: la longitud cambia solo hasta donde caben los valores, y se deshace.
+    #[test]
+    fn a_length_changes_only_down_to_the_longest_value() {
+        let mut s = session(&[(ResourceKind::Material, "A"), (ResourceKind::Material, "B")]);
+        let long = ResourceField { max_length: Some(300), ..ResourceField::new(None, "Norma", K::Text) };
+        let t = try_add(&mut s, long).unwrap();
+        for (r, n) in [(1, 200), (2, 257)] {
+            put(&mut s, r, t, Some(V::Text("ñ".repeat(n)))).unwrap();
+        }
+        let values = |s: &Session| s.doc().catalog.resources.all().iter().map(|r| r.values.clone()).collect::<Vec<_>>();
+        let length = |s: &Session| s.doc().catalog.fields.get(t).unwrap().max_length;
+        let before = values(&s);
+        let why = change_field(&mut s, t, |f| f.max_length = Some(256)).unwrap_err().to_string();
+        assert!(why.contains("«B» (Material) mide 257") && !why.contains("«A»"), "{why}");
+        assert_eq!(length(&s), Some(300));
+        for n in [257, 400] {
+            change_field(&mut s, t, |f| f.max_length = Some(n)).unwrap();
+            assert_eq!((length(&s), values(&s)), (Some(n), before.clone()));
+        }
+        for n in [257, 300] {
+            s.undo().unwrap();
+            assert_eq!((length(&s), values(&s)), (Some(n), before.clone()));
+        }
+    }
+
     /// CA‑11 para los campos: un homologado no cambia y un inactivo sí.
     #[test]
     fn values_follow_the_status_of_the_resource() {
