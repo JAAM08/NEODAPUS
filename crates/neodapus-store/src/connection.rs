@@ -27,6 +27,8 @@ pub(crate) fn open_rw(path: &Path) -> Result<Connection, StoreFailure> {
     let conn = Connection::open_with_flags(path, flags).map_err(fail("no se pudo abrir el archivo"))?;
     // Antes que los ajustes de las pruebas, que piden la mínima para interrumpir a medias.
     conn.pragma_update(None, "cache_size", -WRITE_CACHE).map_err(fail("configuración"))?;
+    // Al actualizar un recurso solo van sus datos cambiados: hay más órdenes distintas.
+    conn.set_prepared_statement_cache_capacity(64);
     prepare(&conn)?;
     Ok(conn)
 }

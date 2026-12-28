@@ -185,7 +185,7 @@ fn each_datum_changed_alone_reaches_the_file() {
     let family = c.families.all().first().map(|x| x.id);
     assert!(family.is_some());
     type Change = fn(&mut Resource, Option<u64>, Option<u64>);
-    let changes: [Change; 8] = [
+    let changes: [Change; 10] = [
         |r, _, _| r.code = "l-mat".into(),
         |r, _, _| r.code = "L-MAT-2".into(),
         |r, family, _| r.family = if r.family == family { None } else { family },
@@ -193,6 +193,9 @@ fn each_datum_changed_alone_reaches_the_file() {
         |r, _, _| r.status = ResourceStatus::Inactive,
         |r, _, _| r.description = "Otra descripción".into(),
         |r, _, _| r.weight_kg = Some("2.5".parse().unwrap()),
+        // El mismo número con otros decimales también queda como se escribió.
+        |r, _, _| (r.weight_kg, r.unit) = (Some("2.50".parse().unwrap()), "caja".into()),
+        |r, _, _| r.indices[3] = Some("1.1".parse().unwrap()),
         |r, _, _| (r.specs, r.status) = ("Todo junto".into(), ResourceStatus::Active),
     ];
     for (i, change) in changes.into_iter().enumerate() {

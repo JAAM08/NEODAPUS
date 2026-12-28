@@ -5,6 +5,8 @@
 //! de ese momento. Solo se agregan registros; de uno existente solo cambia la
 //! nota (RN‑18 a RN‑20).
 
+use std::sync::Arc;
+
 use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -302,8 +304,24 @@ impl PriceRecord {
 }
 
 /// Historial de un recurso, en orden de identificador. Solo se agrega.
+///
+/// Guardar copia la obra para compararla después: así las copias comparten los registros y
+/// solo se copian los del recurso que cambia (D‑190).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PriceHistory(Vec<PriceRecord>);
+#[serde(from = "Vec<PriceRecord>", into = "Vec<PriceRecord>")]
+pub struct PriceHistory(Arc<Vec<PriceRecord>>);
+
+impl From<Vec<PriceRecord>> for PriceHistory {
+    fn from(records: Vec<PriceRecord>) -> Self {
+        Self(Arc::new(records))
+    }
+}
+
+impl From<PriceHistory> for Vec<PriceRecord> {
+    fn from(h: PriceHistory) -> Self {
+        Arc::unwrap_or_clone(h.0)
+    }
+}
 
 impl PriceHistory {
     pub fn records(&self) -> &[PriceRecord] {
@@ -322,20 +340,20 @@ impl PriceHistory {
         {
             return Err(DomainError::InvalidId { what: "historial de precios", id: r.id });
         }
-        self.0.push(r);
+        Arc::make_mut(&mut self.0).push(r);
         Ok(())
     }
 
     /// Quita los registros finales que todavía no llegan al archivo (RN‑20).
     pub(crate) fn truncate(&mut self, len: usize) {
-        self.0.truncate(len);
+        Arc::make_mut(&mut self.0).truncate(len);
     }
 
     /// Lo único que se puede cambiar de un registro (RN‑20).
     pub fn set_note(&mut self, id: u64, note: &str) -> Result<(), DomainError> {
-        let r =
-            self.0.iter_mut().find(|r| r.id == id).ok_or(DomainError::NotFound { what: "historial de precios", id })?;
-        r.note = note.to_string();
+        let at = self.0.iter().position(|r| r.id == id);
+        let at = at.ok_or(DomainError::NotFound { what: "historial de precios", id })?;
+        Arc::make_mut(&mut self.0)[at].note = note.to_string();
         Ok(())
     }
 

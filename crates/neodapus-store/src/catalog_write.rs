@@ -112,110 +112,83 @@ fn put_supplier(tx: &Transaction<'_>, s: &Supplier, new: bool) -> Saved {
     ])?)
 }
 
-/// Ficha común de un recurso. `new` = alta, con su marca de repetición heredada
-/// (solo la escritura completa la lleva; un alta en sitio entra con `false`). Al
-/// actualizar no toca `uid`, `legacy_dup` ni `merged_into`.
-fn put_resource(tx: &Transaction<'_>, old: Option<&Resource>, r: &Resource, new: Option<bool>) -> Saved {
+/// El mismo número, escrito igual: 1.5 y 1.50 no lo son.
+fn exact(a: Option<Decimal>, b: Option<Decimal>) -> bool {
+    a.map(|n| n.serialize()) == b.map(|n| n.serialize())
+}
+
+/// Ficha común de un recurso. Un alta (`legacy`) lleva su marca de repetición heredada: solo la
+/// escritura completa la pone; una en sitio entra con `false`. Al actualizar (`old`) solo se
+/// escriben los datos que cambiaron: volver a escribir los demás, con sus índices, era casi la
+/// mitad del tiempo de guardar 50 000 recursos cambiados (D‑190). No toca `uid`, `legacy_dup`
+/// ni `merged_into`.
+fn put_resource(tx: &Transaction<'_>, old: Option<&Resource>, r: &Resource, legacy: bool) -> Saved {
     use rusqlite::types::Value;
-    const COLUMNS: [&str; 30] = [
-        "kind",
-        "code",
-        "code_norm",
-        "user_code",
-        "description",
-        "unit",
-        "subkind",
-        "is_compound",
-        "percent_base",
-        "family_id",
-        "supplier_id",
-        "resource_date",
-        "cost_national",
-        "cost_foreign",
-        "cost_date",
-        "cost_origin",
-        "formula_national",
-        "formula_foreign",
-        "index1",
-        "index2",
-        "index3",
-        "index4",
-        "index5",
-        "index6",
-        "weight_kg",
-        "inegi_index",
-        "specs",
-        "status",
-        "created",
-        "updated",
-    ];
-    let p = r.price.as_ref();
-    let i = &r.indices;
-    let mut values: Vec<Value> = vec![
-        r.kind.key().to_string().into(),
-        r.code.clone().into(),
-        r.code_norm().into(),
-        r.user_code.clone().into(),
-        r.description.clone().into(),
-        r.unit.clone().into(),
-        r.subkind.map(|s| s.key().to_string()).into(),
-        i64::from(r.is_compound).into(),
-        r.percent_base.map(|b| b.key().to_string()).into(),
-        opt_id(r.family)?.into(),
-        opt_id(r.supplier)?.into(),
-        date_to_sql(r.date).into(),
-        p.and_then(|p| money(&p.national)).into(),
-        p.and_then(|p| money(&p.foreign)).into(),
-        date_to_sql(p.map(|p| p.date)).into(),
-        r.cost_origin.key().to_string().into(),
-        r.formula_national.clone().into(),
-        r.formula_foreign.clone().into(),
-        dec(&i[0]).into(),
-        dec(&i[1]).into(),
-        dec(&i[2]).into(),
-        dec(&i[3]).into(),
-        dec(&i[4]).into(),
-        dec(&i[5]).into(),
-        dec(&r.weight_kg).into(),
-        r.inegi_index.clone().into(),
-        r.specs.clone().into(),
-        r.status.key().to_string().into(),
-        r.created.map(time).into(),
-        r.updated.map(time).into(),
-    ];
-    values.push(id_to_sql(r.id.0)?.into());
-    let sql = match new {
-        Some(legacy) => {
-            values.push(r.uid.clone().into());
-            values.push(i64::from(legacy).into());
-            let marks = vec!["?"; values.len()].join(", ");
-            format!("INSERT INTO resource ({}, id, uid, legacy_dup) VALUES ({marks})", COLUMNS.join(", "))
-        }
-        None => {
-            let kept = old.is_some_and(|o| same_place(o, r));
-            if kept {
-                let mut listed = COLUMNS.iter().chain(&["id"]).map(|c| INDEXED.contains(c));
-                values.retain(|_| !listed.next().unwrap_or(false));
+    let mut names: Vec<&str> = Vec::with_capacity(33);
+    let mut values: Vec<Value> = Vec::with_capacity(33);
+    // Se escribe si es un alta o si `$datum` no es igual en los dos.
+    macro_rules! put {
+        ($($column:literal: |$x:ident| $datum:expr => $value:expr;)*) => {$(
+            if old.is_none_or(|$x| $datum) {
+                names.push($column);
+                values.push($value.into());
             }
-            let set = COLUMNS.iter().filter(|c| !(kept && INDEXED.contains(c)));
-            let set: Vec<String> = set.map(|c| format!("{c} = ?")).collect();
-            format!("UPDATE resource SET {} WHERE id = ?", set.join(", "))
-        }
+        )*};
+    }
+    let (p, i) = (r.price.as_ref(), &r.indices);
+    let national = |r: &Resource| r.price.as_ref().and_then(|p| p.national).map(|m| m.0);
+    let foreign = |r: &Resource| r.price.as_ref().and_then(|p| p.foreign).map(|m| m.0);
+    // Al que cambia de clave o de naturaleza se le puso antes una temporal: van las tres.
+    let moved = |o: &Resource| o.kind != r.kind || o.code != r.code;
+    let date = |r: &Resource| r.price.as_ref().map(|p| p.date);
+    put! {
+        "kind": |o| moved(o) => r.kind.key().to_string();
+        "code": |o| moved(o) => r.code.clone();
+        "code_norm": |o| moved(o) => r.code_norm();
+        "user_code": |o| o.user_code != r.user_code => r.user_code.clone();
+        "description": |o| o.description != r.description => r.description.clone();
+        "unit": |o| o.unit != r.unit => r.unit.clone();
+        "subkind": |o| o.subkind != r.subkind => r.subkind.map(|s| s.key().to_string());
+        "is_compound": |o| o.is_compound != r.is_compound => i64::from(r.is_compound);
+        "percent_base": |o| o.percent_base != r.percent_base => r.percent_base.map(|b| b.key().to_string());
+        "family_id": |o| o.family != r.family => opt_id(r.family)?;
+        "supplier_id": |o| o.supplier != r.supplier => opt_id(r.supplier)?;
+        "resource_date": |o| o.date != r.date => date_to_sql(r.date);
+        "cost_national": |o| !exact(national(o), national(r)) => p.and_then(|p| money(&p.national));
+        "cost_foreign": |o| !exact(foreign(o), foreign(r)) => p.and_then(|p| money(&p.foreign));
+        "cost_date": |o| date(o) != date(r) => date_to_sql(p.map(|p| p.date));
+        "cost_origin": |o| o.cost_origin != r.cost_origin => r.cost_origin.key().to_string();
+        "formula_national": |o| o.formula_national != r.formula_national => r.formula_national.clone();
+        "formula_foreign": |o| o.formula_foreign != r.formula_foreign => r.formula_foreign.clone();
+        "index1": |o| !exact(o.indices[0], i[0]) => dec(&i[0]);
+        "index2": |o| !exact(o.indices[1], i[1]) => dec(&i[1]);
+        "index3": |o| !exact(o.indices[2], i[2]) => dec(&i[2]);
+        "index4": |o| !exact(o.indices[3], i[3]) => dec(&i[3]);
+        "index5": |o| !exact(o.indices[4], i[4]) => dec(&i[4]);
+        "index6": |o| !exact(o.indices[5], i[5]) => dec(&i[5]);
+        "weight_kg": |o| !exact(o.weight_kg, r.weight_kg) => dec(&r.weight_kg);
+        "inegi_index": |o| o.inegi_index != r.inegi_index => r.inegi_index.clone();
+        "specs": |o| o.specs != r.specs => r.specs.clone();
+        "status": |o| o.status != r.status => r.status.key().to_string();
+        "created": |o| o.created != r.created => r.created.map(time);
+        "updated": |o| o.updated != r.updated => r.updated.map(time);
+    }
+    values.push(id_to_sql(r.id.0)?.into());
+    let sql = if old.is_none() {
+        values.push(r.uid.clone().into());
+        values.push(i64::from(legacy).into());
+        let marks = vec!["?"; values.len()].join(", ");
+        format!("INSERT INTO resource ({}, id, uid, legacy_dup) VALUES ({marks})", names.join(", "))
+    } else if names.is_empty() {
+        return Ok(0); // cambió algo que va en otra tabla
+    } else {
+        format!("UPDATE resource SET {} = ? WHERE id = ?", names.join(" = ?, "))
     };
     let rows = tx.prepare_cached(&sql)?.execute(rusqlite::params_from_iter(values))?;
     if rows != 1 {
         return Err(SaveError::Rule(format!("el recurso «{}» no está en el archivo", r.code)));
     }
     Ok(rows)
-}
-
-/// Las columnas de `resource` que están en algún índice.
-const INDEXED: [&str; 6] = ["kind", "code", "code_norm", "family_id", "supplier_id", "status"];
-
-/// Lo que va en los índices no cambió: no se escribe otra vez. Actualizarlos con lo mismo era
-/// la mitad del tiempo de guardar 50 000 recursos cambiados (D‑190).
-fn same_place(o: &Resource, n: &Resource) -> bool {
-    (o.kind, &o.code, o.family, o.supplier, o.status) == (n.kind, &n.code, n.family, n.supplier, n.status)
 }
 
 fn put_merged_into(tx: &Transaction<'_>, r: &Resource) -> Saved {
@@ -594,7 +567,7 @@ pub(crate) fn write_all(tx: &Transaction<'_>, c: &Catalog, w: &mut Writing<'_>) 
         rows += put_supplier(tx, s, true)?;
     }
     for r in c.resources.all() {
-        rows += put_resource(tx, None, r, Some(c.resources.is_legacy_duplicate(r.id)))?;
+        rows += put_resource(tx, None, r, c.resources.is_legacy_duplicate(r.id))?;
     }
     for r in c.resources.all().iter().filter(|r| r.merged_into.is_some()) {
         put_merged_into(tx, r)?;
@@ -730,8 +703,12 @@ fn survivor<'a>(base: &'a Catalog, r: &Resource) -> Option<&'a Resource> {
 fn check_append_only(base: &Catalog, doc: &Catalog) -> Result<(), SaveError> {
     let rule = |m: String| Err(SaveError::Rule(m));
     for r in doc.resources.all().iter().filter(|r| survivor(base, r).is_some()) {
-        let old = base.prices.of(r.id).map_or(&[][..], |h| h.records());
-        let new = doc.prices.of(r.id).map_or(&[][..], |h| h.records());
+        let (old, new) = (base.prices.of(r.id), doc.prices.of(r.id));
+        if old == new {
+            continue; // casi siempre, y si comparten los registros no hay que leerlos
+        }
+        let old = old.map_or(&[][..], |h| h.records());
+        let new = new.map_or(&[][..], |h| h.records());
         let same = |a: &PriceRecord, b: &PriceRecord| {
             // Casi siempre son iguales con todo y nota: copiarlos solo para comparar era lento.
             a == b
@@ -844,14 +821,14 @@ pub(crate) fn write_changes(tx: &Transaction<'_>, base: &Catalog, doc: &Catalog,
 
     // Paso 3: valores finales.
     for (o, n) in &changed {
-        rows += put_resource(tx, Some(o), n, None)?;
+        rows += put_resource(tx, Some(o), n, false)?;
     }
     fault::check(3)?;
 
     // Paso 4: altas, siempre sin marca. Al final, el recurso que sustituye a
     // cada homologado: puede ser uno que acaba de entrar.
     for r in doc.resources.all().iter().filter(|r| survivor(base, r).is_none()) {
-        rows += put_resource(tx, None, r, Some(false))?;
+        rows += put_resource(tx, None, r, false)?;
     }
     for r in doc.resources.all() {
         if survivor(base, r).and_then(|o| o.merged_into) != r.merged_into {
