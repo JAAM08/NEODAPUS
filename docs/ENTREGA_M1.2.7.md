@@ -84,12 +84,23 @@ Todos son [P].
 - **Depurar cuenta aparte los ya inactivos.** No los ofrece: ya están como los dejaría.
 - **«Lo sustituye» es una columna que aparece sola** con el filtro «Homologados».
 
+### Sin confirmar por Antonio
+
+Estas dos ya funcionan así, pero las decidí yo y faltan de su visto bueno.
+
+1. **Tres guiones cortos que se ven igual al del teclado** (U+2010, U+2011 y U+2012) se leen como ese guion en los
+   aislamientos. A veces llegan al pegar desde Word o desde un PDF. Los guiones largos que Antonio autorizó van aparte
+   (D‑166); la raya «—» no se acepta.
+2. **Una obra alterada fuera de NEODAPUS no se abre** si su registro de homologaciones y sus recursos no dicen lo mismo, por
+   ejemplo un recurso marcado como homologado sin registro que lo respalde. NEODAPUS no guarda obras así, pero en ese caso
+   hay que abrir un respaldo. La alternativa sería abrirla con un aviso.
+
 ## 5. Verificación
 
 | Grupo | Resultado en el equipo de desarrollo, Linux |
 |---|---|
 | Formato y Clippy con `-D warnings` | Sin avisos |
-| Suite automática | **848 pasan, 0 fallan** y las que solo corren si se piden |
+| Suite automática | **849 pasan, 0 fallan** y las que solo corren si se piden |
 | Prueba de uso (`--prueba-de-uso`) | **594 de 594**; el recorrido de la interfaz, 87 de 87 |
 | Mini Súper | Cuadra al centavo |
 | Errores puestos a propósito | Más de 130 en la construcción. Los que pasaban sin notarse ya tienen prueba. Quedan dos que no cambian nada de lo que se ve: volver a enseñar el recurso conservado, que la lista ya deja elegido, y qué recursos lleva la ventana de reemplazar, que cuida otra prueba |

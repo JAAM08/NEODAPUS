@@ -584,6 +584,9 @@ fn a_matrix_is_not_merged_with_what_it_contains() {
     s.set_usage(Arc::new(sim));
     for (t, x) in [(b, a), (a, b), (c, a), (a, c)] {
         assert!(refused(&mut s, t, x).contains("contiene a"), "{t:?} {x:?}");
+        // Se dice desde la vista previa, no hasta terminar.
+        let v = merge::preview(s.doc(), s.usage(), s.costs(), t, &[x], day(300)).unwrap();
+        assert!(v.rows[0].block.as_ref().is_some_and(|b| b.contains("contiene a")), "{t:?} {x:?}");
     }
     // Entre dos sustituidos también.
     let before = s.doc().clone();

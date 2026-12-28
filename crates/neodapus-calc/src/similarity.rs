@@ -490,14 +490,23 @@ impl Discards {
 pub struct Corpus {
     words: Vec<Vec<u32>>,
     discards: Vec<Discards>,
+    /// Un bit por cada palabra; dos palabras pueden compartir el suyo.
+    marks: Vec<u64>,
 }
 
-/// Lugar de una palabra en una descripción: cuál, en qué sitio y cuántas tiene en total.
-#[derive(Clone, Copy)]
-struct Posting {
-    item: u32,
-    at: u32,
-    size: u32,
+/// Las descripciones que tienen una palabra, juntas las del mismo largo que la llevan en el
+/// mismo sitio: de todas ellas se sabe a la vez si alcanzarían el porcentaje.
+struct Run {
+    size: usize,
+    at: usize,
+    /// Cuál es y sus marcas, en orden.
+    items: Vec<(u32, u64)>,
+}
+
+/// Cuántas palabras han de compartir dos descripciones que suman `both` para llegar al
+/// porcentaje; es [`reaches`] despejada.
+fn least(both: usize, percent: u8) -> usize {
+    (both * usize::from(percent)).div_ceil(100 + usize::from(percent))
 }
 
 impl Corpus {
@@ -516,7 +525,9 @@ impl Corpus {
             w.sort_unstable();
             w
         };
-        Self { words: readings.clone().map(words).collect(), discards: readings.map(Discards::of).collect() }
+        let words: Vec<Vec<u32>> = readings.clone().map(words).collect();
+        let marks = words.iter().map(|w| w.iter().fold(0, |all, w| all | 1 << (w % 64))).collect();
+        Self { words, discards: readings.map(Discards::of).collect(), marks }
     }
 
     /// Junta cada descripción con las que se le parecen al menos `percent`.
@@ -534,13 +545,19 @@ impl Corpus {
         // que son las menos repetidas.
         let first = |size: usize| size - (size * usize::from(percent)).div_ceil(100) + 1;
         let total = self.words.iter().flatten().max().map_or(0, |w| *w as usize + 1);
-        let mut index: Vec<Vec<Posting>> = vec![Vec::new(); total];
+        let mut index: Vec<Vec<Run>> = Vec::new();
+        index.resize_with(total, Vec::new);
         for (i, words) in self.words.iter().enumerate().filter(|(_, w)| !w.is_empty()) {
             if i % 256 == 0 && !go_on(0) {
                 return None;
             }
             for (at, w) in words[..first(words.len())].iter().enumerate() {
-                index[*w as usize].push(Posting { item: i as u32, at: at as u32, size: words.len() as u32 });
+                let runs = &mut index[*w as usize];
+                let own = (i as u32, self.marks[i]);
+                match runs.iter_mut().find(|r| (r.size, r.at) == (words.len(), at)) {
+                    Some(run) => run.items.push(own),
+                    None => runs.push(Run { size: words.len(), at, items: vec![own] }),
+                }
             }
         }
         let mut placed = vec![false; n];
@@ -555,22 +572,28 @@ impl Corpus {
             }
             let mut like: Vec<usize> = Vec::new();
             for (at, w) in words[..first(words.len())].iter().enumerate() {
-                let list = &index[*w as usize];
-                // Con las anteriores ya se comparó.
-                let past = list.partition_point(|p| p.item as usize <= i);
-                let list = &list[past..];
-                for p in list {
-                    let most = 1 + (words.len() - at - 1).min((p.size - p.at) as usize - 1);
-                    let j = p.item as usize;
-                    if (placed[i] && placed[j])
-                        || seen[j] == i as u32
-                        || !reaches(most, words.len() + p.size as usize - most, percent)
-                    {
+                for run in &index[*w as usize] {
+                    let both = words.len() + run.size;
+                    let least = least(both, percent);
+                    let most = (words.len() - at).min(run.size - run.at);
+                    if most < least {
                         continue;
                     }
-                    seen[j] = i as u32;
-                    if !self.discards[i].contradicts(self.discards[j]) && self.reach(i, j, percent) {
-                        like.push(j);
+                    // Con las anteriores ya se comparó.
+                    let past = run.items.partition_point(|(j, _)| *j as usize <= i);
+                    for (j, marks) in &run.items[past..] {
+                        // Cada marca que no comparten es al menos una palabra que tampoco.
+                        let j = *j as usize;
+                        if (marks ^ self.marks[i]).count_ones() as usize > both - 2 * least
+                            || (placed[i] && placed[j])
+                            || seen[j] == i as u32
+                        {
+                            continue;
+                        }
+                        seen[j] = i as u32;
+                        if !self.discards[i].contradicts(self.discards[j]) && self.reach(i, j, percent) {
+                            like.push(j);
+                        }
                     }
                 }
             }
@@ -879,7 +902,9 @@ mod tests {
             let texts: Vec<String> = (0..70)
                 .map(|i| {
                     let (same, n) = if i % 2 == 0 { ("tubo cobre suave liso 38 mm ", 3) } else { ("", 9) };
-                    let own: Vec<&str> = (0..pick(n + 1)).map(|_| bits[pick(bits.len())]).collect();
+                    let mut own: Vec<String> = (0..pick(n + 1)).map(|_| bits[pick(bits.len())].into()).collect();
+                    // Más de 64 palabras distintas, para que varias lleven la misma marca.
+                    own.extend((0..pick(3)).map(|_| format!("pieza{}", pick(150))));
                     format!("{same}{}", own.join(" "))
                 })
                 .collect();
@@ -890,6 +915,7 @@ mod tests {
             };
             for percent in [70, 80, 93, 100] {
                 let groups = corpus.groups(percent, |_| true).unwrap();
+                assert_eq!(groups, one_by_one(&corpus, |a, b| alike(a, b, percent)));
                 for g in &groups {
                     assert!(g.len() > 1 && g.windows(2).all(|w| w[0] < w[1]), "{g:?}");
                     for (k, a) in g.iter().enumerate() {
@@ -903,6 +929,29 @@ mod tests {
                     // Nadie que tenga una parecida se queda sin salir.
                     assert_eq!(!all.is_empty(), groups.iter().any(|g| g.contains(&a)), "{}", text);
                 }
+            }
+        }
+    }
+
+    /// Los mismos grupos, comparando cada una con todas las que le siguen.
+    fn one_by_one(corpus: &Corpus, alike: impl Fn(usize, usize) -> bool) -> Vec<Vec<usize>> {
+        let (n, mut placed, mut out) = (corpus.words.len(), BTreeSet::new(), Vec::new());
+        for a in 0..n {
+            let like: Vec<usize> =
+                (a + 1..n).filter(|b| alike(a, *b) && !(placed.contains(&a) && placed.contains(b))).collect();
+            let groups = corpus.apart(a, &like);
+            placed.extend(groups.iter().flatten().copied());
+            out.extend(groups);
+        }
+        out
+    }
+
+    #[test]
+    fn the_least_shared_words_are_the_first_that_reach() {
+        for percent in 1..=100 {
+            for both in 1..300 {
+                let first = (0..=both).find(|c| reaches(*c, both - c, percent)).unwrap();
+                assert_eq!(least(both, percent), first, "{both} palabras al {percent} %");
             }
         }
     }
