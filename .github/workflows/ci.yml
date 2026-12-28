@@ -15,6 +15,14 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      # Para una corrida a la mitad de una etapa, sin repetir lo que no cambió. La de cada
+      # entrega y la de `main` siempre miden todo.
+      mediciones:
+        description: Qué medir
+        type: choice
+        options: [todas, campos, ninguna]
+        default: todas
 
 permissions:
   contents: read
@@ -172,6 +180,7 @@ jobs:
   # (D-164) y solo él los cambia.
   medicion-linux:
     name: Medición con 50 000 recursos (Linux)
+    if: ${{ inputs.mediciones != 'ninguna' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -185,6 +194,7 @@ jobs:
       - name: Ejecutable optimizado
         run: cargo build --release -p neodapus-desktop --locked
       - name: Medición
+        if: ${{ inputs.mediciones != 'campos' }}
         env:
           NEODAPUS_DIBUJO: sin tarjeta de video (Mesa)
           NEODAPUS_LIMITES: "si"
@@ -192,13 +202,21 @@ jobs:
           export NEODAPUS_SISTEMA="$(. /etc/os-release; echo "$PRETTY_NAME")" NEODAPUS_EQUIPO="$ImageOS $ImageVersion"
           timeout 1500 xvfb-run -a -s "-screen 0 1920x1080x24" target/release/neodapus --medir-duplicados medicion-linux
       - name: Medición de documentos
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && inputs.mediciones != 'campos' }}
         env:
           NEODAPUS_DIBUJO: sin tarjeta de video (Mesa)
           NEODAPUS_LIMITES: "si"
         run: |
           export NEODAPUS_SISTEMA="$(. /etc/os-release; echo "$PRETTY_NAME")" NEODAPUS_EQUIPO="$ImageOS $ImageVersion"
           timeout 1800 xvfb-run -a -s "-screen 0 1920x1080x24" target/release/neodapus --medir-documentos medicion-linux/documentos
+      # Diez campos personalizados, dos calculados, a la vista (docs/PLAN_M1.2.8.md, sección 7).
+      - name: Medición de campos
+        if: ${{ !cancelled() }}
+        env:
+          NEODAPUS_DIBUJO: sin tarjeta de video (Mesa)
+        run: |
+          export NEODAPUS_SISTEMA="$(. /etc/os-release; echo "$PRETTY_NAME")" NEODAPUS_EQUIPO="$ImageOS $ImageVersion"
+          timeout 900 xvfb-run -a -s "-screen 0 1920x1080x24" target/release/neodapus --medir-campos medicion-linux/campos
       - uses: actions/upload-artifact@v6
         if: always()
         with:
@@ -208,6 +226,7 @@ jobs:
 
   medicion-windows:
     name: Medición con 50 000 recursos (Windows)
+    if: ${{ inputs.mediciones != 'ninguna' }}
     runs-on: windows-latest
     needs: windows-ejecutable
     timeout-minutes: 90
@@ -222,6 +241,7 @@ jobs:
         with:
           carpeta: medir-exe
       - name: Medición
+        if: ${{ inputs.mediciones != 'campos' }}
         shell: pwsh
         env:
           GALLIUM_DRIVER: llvmpipe
@@ -239,7 +259,7 @@ jobs:
           Get-Content medicion-windows\medicion.txt -Encoding utf8 -ErrorAction SilentlyContinue
           if ($p.ExitCode -ne 0) { throw "la medición terminó con código $($p.ExitCode)" }
       - name: Medición de documentos
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && inputs.mediciones != 'campos' }}
         shell: pwsh
         env:
           GALLIUM_DRIVER: llvmpipe
@@ -256,6 +276,23 @@ jobs:
           $p = Start-Process medir-exe\neodapus.exe -ArgumentList "--medir-documentos", "medicion-windows\documentos" -Wait -PassThru
           Get-Content medicion-windows\documentos\medicion.txt -Encoding utf8 -ErrorAction SilentlyContinue
           if ($p.ExitCode -ne 0) { throw "la medición de documentos terminó con código $($p.ExitCode)" }
+      - name: Medición de campos
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        env:
+          GALLIUM_DRIVER: llvmpipe
+          NEODAPUS_DIBUJO: sin tarjeta de video (Mesa)
+        run: |
+          $env:PATH = "$env:MESA_BIN;$env:PATH"
+          $env:NEODAPUS_PROCESADOR = (Get-CimInstance Win32_Processor | Select-Object -First 1).Name
+          $env:NEODAPUS_MEMORIA = "{0:N1} GB" -f ((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB)
+          $os = Get-CimInstance Win32_OperatingSystem
+          $env:NEODAPUS_SISTEMA = "$($os.Caption) $($os.Version)"
+          $env:NEODAPUS_EQUIPO = "$env:ImageOS $env:ImageVersion"
+          New-Item -ItemType Directory -Force medicion-windows\campos | Out-Null
+          $p = Start-Process medir-exe\neodapus.exe -ArgumentList "--medir-campos", "medicion-windows\campos" -Wait -PassThru
+          Get-Content medicion-windows\campos\medicion.txt -Encoding utf8 -ErrorAction SilentlyContinue
+          if ($p.ExitCode -ne 0) { throw "la medición de campos terminó con código $($p.ExitCode)" }
       - uses: actions/upload-artifact@v6
         if: always()
         with:

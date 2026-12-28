@@ -14,8 +14,8 @@ use neodapus_app::resources::CellField;
 use neodapus_app::{Command, ProjectDocument};
 use neodapus_calc::CostTable;
 use neodapus_domain::{
-    AttachmentOwner, MAX_COLUMN_WIDTH, MIN_RESOURCE_COLUMN, Resource, ResourceColumn as C, ResourceColumnSpec,
-    ResourceId, ResourceKind, ResourceList, ResourceStatus, compound_sign,
+    AttachmentOwner, Catalog, MAX_COLUMN_WIDTH, MIN_RESOURCE_COLUMN, Resource, ResourceColumn as C, ResourceColumnSpec,
+    ResourceFieldKind, ResourceId, ResourceKind, ResourceList, ResourceStatus, compound_sign,
 };
 
 use crate::actions::Action;
@@ -27,6 +27,7 @@ use crate::theme::Palette;
 use crate::views::catalog::{
     EditOutcome, context_menu, cost_cell, cost_ui, edit_ui, finish_edit, list_keyboard, status_ui, visible_columns,
 };
+use crate::views::catalog_fields::{FieldCell, field_cell, field_ui};
 
 /// Alto de un renglón.
 const ROW_H: f32 = 21.0;
@@ -60,6 +61,7 @@ pub fn column_title(doc: &ProjectDocument, list: ResourceList, c: C) -> String {
         C::NationalCost => &set.national.code,
         C::ForeignCost => set.foreign.as_ref().map_or(&set.national.code, |f| &f.code),
         C::BaseCost | C::FinalCost => &set.project.code,
+        C::Field(_) => return c.name_in(doc.catalog.fields.all()).into_owned(),
         _ => return c.title().to_string(),
     };
     let name = if labor && matches!(c, C::NationalCost | C::ForeignCost) { "Salario base" } else { c.title() };
@@ -93,8 +95,22 @@ fn column_help(list: ResourceList, c: C) -> &'static str {
     }
 }
 
-fn right_aligned(c: C) -> bool {
-    matches!(c, C::NationalCost | C::ForeignCost | C::BaseCost | C::FinalCost | C::Index(_) | C::Documents)
+/// Lo que dice la definición de un campo personalizado (M1.2.8, sección 4.1).
+fn field_help(doc: &ProjectDocument, c: C) -> Option<String> {
+    let C::Field(id) = c else { return None };
+    let f = doc.catalog.fields.get(id)?;
+    let mut out = vec![format!("{} · {} · {}", f.title(), f.kind.label(), f.scope_label())];
+    out.extend([&f.description, &f.comment].into_iter().filter(|t| !t.is_empty()).cloned());
+    if f.kind == ResourceFieldKind::Formula {
+        out.push(format!("= {}", f.expression));
+    }
+    Some(out.join("\n"))
+}
+
+fn right_aligned(doc: &ProjectDocument, c: C) -> bool {
+    let numeric = |id| doc.catalog.fields.get(id).is_some_and(|f| f.kind.is_numeric());
+    matches!(c, C::Field(id) if numeric(id))
+        || matches!(c, C::NationalCost | C::ForeignCost | C::BaseCost | C::FinalCost | C::Index(_) | C::Documents)
 }
 
 /// Texto junto al ratón mientras se arrastra.
@@ -161,6 +177,7 @@ fn toolbar(app: &mut NeoApp, ui: &mut egui::Ui, place: ListPlace) {
         ) => doc.catalog.families.label(Some(id)),
         _ => list.label().to_string(),
     };
+    st.query.forget_missing_fields(list, &doc.catalog);
     ui.horizontal(|ui| {
         ui.label(RichText::new(title).strong());
         let r = ui.label(RichText::new(count_text(&view, filtered)).color(pal.text_muted));
@@ -175,9 +192,10 @@ fn toolbar(app: &mut NeoApp, ui: &mut egui::Ui, place: ListPlace) {
         }
         ui.label(RichText::new("en").color(pal.text_muted));
         let mut options = vec![(None, "Todas las columnas".to_string())];
-        options.extend(C::ALL.into_iter().filter(|c| c.applies_to(list)).map(|c| (Some(c), c.label().to_string())));
-        let shown = s.column.map_or("Todas las columnas", |c| c.label());
-        combo(ui, "buscar_en", &mut s.column, shown, &options);
+        let fields = doc.catalog.fields.all();
+        options.extend(C::in_list(list, fields).into_iter().map(|c| (Some(c), c.name_in(fields).to_string())));
+        let shown = s.column.map_or("Todas las columnas".into(), |c| c.name_in(fields));
+        combo(ui, "buscar_en", &mut s.column, &shown, &options);
         let r = ui.checkbox(&mut s.at_start, "Al inicio");
         mark(ui.ctx(), "lista.al_inicio", r.rect);
         r.on_hover_text("Solo lo que empieza con ese texto");
@@ -202,7 +220,7 @@ fn toolbar(app: &mut NeoApp, ui: &mut egui::Ui, place: ListPlace) {
             }
         }
         ui.separator();
-        groups_bar(ui, &pal, st, place.list());
+        groups_bar(ui, &pal, &doc.catalog, st, place.list());
     });
     if doc.info.is_demo {
         ui.label(RichText::new("Recursos de demostración: costos ficticios.").small().color(pal.warn));
@@ -278,7 +296,7 @@ fn filters_bar(
     let button = egui::Button::new(text);
     let r = ui.add(if q.filters.is_empty() { button } else { button.fill(pal.accent_soft) });
     mark(ui.ctx(), "lista.por_columna", r.rect);
-    let tips: Vec<String> = q.filters.iter().map(crate::dialogs::lists::filter_text).collect();
+    let tips: Vec<String> = q.filters.iter().map(|f| crate::dialogs::lists::filter_text(&doc.catalog, f)).collect();
     let r = r.on_hover_text(if tips.is_empty() { "Condiciones sobre las columnas".into() } else { tips.join("\n") });
     if r.clicked() {
         queue.push(Action::FilterResources(None));
@@ -362,7 +380,8 @@ fn old_prices_filter(ui: &mut egui::Ui, pal: &Palette, q: &mut ListQuery) {
 
 /// Área de agrupar (manual, págs. 66 y 67): se arrastra ahí el título de una columna, se
 /// combinan varias, se cambia su orden y se quitan.
-fn groups_bar(ui: &mut egui::Ui, pal: &Palette, st: &mut ResourceListState, list: ResourceList) {
+fn groups_bar(ui: &mut egui::Ui, pal: &Palette, catalog: &Catalog, st: &mut ResourceListState, list: ResourceList) {
+    let fields = catalog.fields.all();
     let q = &mut st.query;
     let mut remove = None;
     let mut centers: Vec<f32> = Vec::new();
@@ -372,11 +391,11 @@ fn groups_bar(ui: &mut egui::Ui, pal: &Palette, st: &mut ResourceListState, list
         ui.horizontal(|ui| {
             ui.label(RichText::new("Agrupar:").color(pal.text_muted));
             for (i, g) in q.group.iter().enumerate() {
-                let button = egui::Button::new(g.label()).fill(pal.accent_soft).sense(Sense::click_and_drag());
+                let button = egui::Button::new(g.label(fields)).fill(pal.accent_soft).sense(Sense::click_and_drag());
                 let r = ui.add(button);
                 r.dnd_set_drag_payload(DragColumn(g.column()));
                 if r.dragged() {
-                    drag_label(ui.ctx(), pal, g.label());
+                    drag_label(ui.ctx(), pal, &g.label(fields));
                 }
                 centers.push(r.rect.center().x);
                 mark(ui.ctx(), format!("grupo.{}", g.column().key()), r.rect);
@@ -387,8 +406,8 @@ fn groups_bar(ui: &mut egui::Ui, pal: &Palette, st: &mut ResourceListState, list
                     remove = Some(i);
                 }
             }
-            let free: Vec<GroupBy> =
-                GroupBy::ALL.into_iter().filter(|g| g.applies_to(list) && !q.group.contains(g)).collect();
+            let mut free = GroupBy::options(list, catalog);
+            free.retain(|g| !q.group.contains(g));
             if q.group.is_empty() {
                 ui.label(RichText::new("arrastre aquí un título").italics().color(pal.text_muted));
             }
@@ -397,7 +416,7 @@ fn groups_bar(ui: &mut egui::Ui, pal: &Palette, st: &mut ResourceListState, list
                 mark(ui.ctx(), "agrupar.elegir", r.rect);
                 egui::Popup::menu(&r).show(|ui| {
                     for g in free {
-                        let r = ui.button(g.label());
+                        let r = ui.button(g.label(fields));
                         mark(ui.ctx(), format!("agrupar.{}", g.column().key()), r.rect);
                         if r.clicked() {
                             q.group.push(g);
@@ -476,7 +495,7 @@ fn table(app: &mut NeoApp, ui: &mut egui::Ui, place: ListPlace) {
         return;
     }
     let columns = visible_columns(doc, place, st.query.status);
-    let specs = doc.resource_columns.of(list);
+    let specs = doc.columns_of(list);
     let width_of = |c: C| {
         let w = specs.iter().find(|s| s.column == c).and_then(|s| s.width).unwrap_or(c.default_width());
         f32::from(w)
@@ -699,7 +718,7 @@ fn header_cell(
     }
     resp.dnd_set_drag_payload(DragColumn(c));
     if resp.dragged() {
-        drag_label(ui.ctx(), pal, c.label());
+        drag_label(ui.ctx(), pal, &c.name_in(doc.catalog.fields.all()));
     }
     if let Some(from) = resp.dnd_release_payload::<DragColumn>()
         && from.0 != c
@@ -710,7 +729,7 @@ fn header_cell(
     if hint {
         ui.painter().vline(rect.left(), rect.y_range(), egui::Stroke::new(2.0, pal.accent));
     }
-    let help = column_help(list, c);
+    let help = field_help(doc, c).unwrap_or_else(|| column_help(list, c).to_string());
     let order = "Clic para ordenar; Mayús+clic agrega otro criterio";
     let resp = resp.on_hover_text(if help.is_empty() { order.to_string() } else { format!("{help}.\n{order}") });
     resp.context_menu(|ui| {
@@ -766,7 +785,7 @@ fn paint_header(
     let color = if filtered { pal.accent } else { pal.text_muted };
     let title = RichText::new(column_title(doc, list, c)).strong().size(11.5).color(color);
     let layout =
-        if right_aligned(c) { Layout::right_to_left(Align::Center) } else { Layout::left_to_right(Align::Center) };
+        if right_aligned(doc, c) { Layout::right_to_left(Align::Center) } else { Layout::left_to_right(Align::Center) };
     if text_rect.width() > 4.0 {
         ui.scope_builder(egui::UiBuilder::new().max_rect(text_rect).layout(layout), |ui| {
             ui.add(egui::Label::new(title).truncate().selectable(false).show_tooltip_when_elided(false));
@@ -821,6 +840,7 @@ fn cell(
                 ui.label(RichText::new(v.map(|v| v.to_string()).unwrap_or_default()).monospace().color(color));
             });
         }
+        C::Field(id) => field_ui(ui, pal, &field_cell(doc, costs, r, id), right_aligned(doc, c), color),
         C::NationalCost | C::ForeignCost | C::BaseCost | C::FinalCost => {
             cost_ui(ui, pal, &cost_cell(r, costs, &doc.catalog.currencies, c, rounding), color);
         }
@@ -858,7 +878,7 @@ fn overlay(
                 let font = egui::FontId::proportional(12.5);
                 let name = match by {
                     GroupBy::OldPrices => label.clone(),
-                    _ => format!("{}: {label}", by.label()),
+                    _ => format!("{}: {label}", by.label(doc.catalog.fields.all())),
                 };
                 let p = egui::pos2(x + 16.0, y);
                 let r = painter.text(p, egui::Align2::LEFT_CENTER, name, font.clone(), pal.text);
@@ -999,7 +1019,7 @@ pub fn fitted(app: &mut NeoApp, ctx: &egui::Context, place: ListPlace, only: Opt
     let st = app.views.lists.entry(place).or_insert_with(|| ResourceListState::new(list));
     let view = st.view(session, list);
     let (doc, costs) = (session.doc(), session.costs());
-    let mut specs = doc.resource_columns.of(list);
+    let mut specs = doc.columns_of(list);
     let fonts = |text: String, size: f32, mono: bool| {
         let font = if mono { egui::FontId::monospace(size) } else { egui::FontId::proportional(size) };
         ctx.fonts_mut(|f| f.layout_no_wrap(text, font, egui::Color32::BLACK).size().x)
@@ -1018,7 +1038,7 @@ pub fn fitted(app: &mut NeoApp, ctx: &egui::Context, place: ListPlace, only: Opt
                 _ => crate::views::resource_list::shown_text(doc, costs, r, c),
             };
             if seen.insert(text.clone()) {
-                w = w.max(fonts(text, 13.0, right_aligned(c) || c == C::Code) + 12.0);
+                w = w.max(fonts(text, 13.0, right_aligned(doc, c) || c == C::Code) + 12.0);
             }
         }
         if c != C::Status {
@@ -1051,6 +1071,11 @@ pub fn shown_text(doc: &ProjectDocument, costs: &CostTable, r: &Resource, c: C) 
             n => n.to_string(),
         },
         C::Index(n) => r.indices.get(usize::from(n) - 1).copied().flatten().map(|v| v.to_string()).unwrap_or_default(),
+        C::Field(id) => match field_cell(doc, costs, r, id) {
+            FieldCell::Empty(_) => String::new(),
+            FieldCell::Shown(text, _) => text,
+            FieldCell::Error(_) => "Error".into(),
+        },
         C::NationalCost | C::ForeignCost | C::BaseCost | C::FinalCost => {
             match cost_cell(r, costs, &doc.catalog.currencies, c, &doc.info.rounding) {
                 CostCell::Amount(t) => t,

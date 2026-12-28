@@ -289,7 +289,7 @@ fn looking_changes_nothing() {
         let column = |rng: &mut Rng| C::ALL.into_iter().nth(rng.pick(C::ALL.into_iter().count())).unwrap();
         for _ in 0..rng.pick(3) {
             let c = column(&mut rng);
-            let ops = neodapus_app::resource_list::operators(c);
+            let ops = neodapus_app::resource_list::operators(&before.catalog, c);
             let op: FilterOp = ops[rng.pick(ops.len())];
             q.filters.push(ListFilter { column: c, op, value: "1".into(), second: "5000".into() });
         }

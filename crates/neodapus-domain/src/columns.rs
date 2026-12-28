@@ -2,11 +2,13 @@
 //! Cuáles se ven, en qué orden y con qué ancho se guarda con la obra, como en la hoja
 //! de presupuesto (bitácora D‑114).
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
 use crate::error::DomainError;
+use crate::fields::ResourceField;
 use crate::form::takes_supplier;
 use crate::resource::{Resource, ResourceKind, ResourceSubkind};
 use crate::sheet::MAX_COLUMN_WIDTH;
@@ -47,6 +49,9 @@ pub enum ResourceColumn {
     /// Cuál sustituye a un homologado (M1.2.7). Sale sola con el filtro «Homologados»: no se
     /// configura ni se guarda en el archivo, así que no está en [`Self::ALL`].
     ReplacedBy,
+    /// Un campo personalizado, por su número (M1.2.8). Qué campos hay lo dice el catálogo, así
+    /// que tampoco está en [`Self::ALL`]: ver [`ResourceColumns::with_fields`].
+    Field(u64),
 }
 
 impl ResourceColumn {
@@ -76,7 +81,7 @@ impl ResourceColumn {
         Self::Documents,
     ];
 
-    /// Nombre completo.
+    /// Nombre completo. El de un campo está en su definición: [`Self::name_in`].
     pub fn label(self) -> &'static str {
         match self {
             Self::Status => "Estado",
@@ -103,6 +108,7 @@ impl ResourceColumn {
             Self::Index(_) => "Índice 6",
             Self::Documents => "Documentos adjuntos",
             Self::ReplacedBy => "Lo sustituye",
+            Self::Field(_) => "Campo personalizado",
         }
     }
 
@@ -115,9 +121,29 @@ impl ResourceColumn {
         }
     }
 
-    /// Clave con que se guarda.
-    pub fn key(self) -> &'static str {
+    /// El nombre completo, también el de un campo: «Flete (USD)».
+    pub fn name_in(self, fields: &[ResourceField]) -> Cow<'static, str> {
+        let field = |id| fields.iter().find(|f| f.id == id).map(ResourceField::title);
         match self {
+            Self::Field(id) => field(id).map_or(Cow::Borrowed(self.label()), Cow::Owned),
+            c => c.label().into(),
+        }
+    }
+
+    /// Todas las que se pueden ver en una lista: las de siempre y las de sus campos.
+    pub fn in_list(list: ResourceList, fields: &[ResourceField]) -> Vec<Self> {
+        let mut own: Vec<&ResourceField> = fields.iter().filter(|f| list.shows(f)).collect();
+        own.sort_by_key(|f| (f.sort_index, f.id));
+        let fixed = Self::ALL.into_iter().filter(|c| c.applies_to(list));
+        fixed.chain(own.into_iter().map(|f| Self::Field(f.id))).collect()
+    }
+
+    /// Clave con que se guarda.
+    pub fn key(self) -> Cow<'static, str> {
+        if let Self::Field(id) = self {
+            return format!("{FIELD_KEY}{id}").into();
+        }
+        Cow::Borrowed(match self {
             Self::Status => "estado",
             Self::Compound => "compuesto",
             Self::Code => "clave",
@@ -141,11 +167,14 @@ impl ResourceColumn {
             Self::Index(5) => "indice5",
             Self::Index(_) => "indice6",
             Self::Documents => "documentos",
-            Self::ReplacedBy => "lo_sustituye",
-        }
+            Self::ReplacedBy | Self::Field(_) => "lo_sustituye",
+        })
     }
 
     pub fn from_key(k: &str) -> Option<Self> {
+        if let Some(n) = k.strip_prefix(FIELD_KEY) {
+            return n.parse().ok().filter(|n: &u64| n.to_string() == k[FIELD_KEY.len()..]).map(Self::Field);
+        }
         Self::ALL.into_iter().find(|c| c.key() == k)
     }
 
@@ -172,6 +201,7 @@ impl ResourceColumn {
             Self::Date => 80,
             Self::Index(_) => 64,
             Self::Documents => 140,
+            Self::Field(_) => 120,
         }
     }
 
@@ -197,6 +227,9 @@ impl ResourceColumn {
     }
 }
 
+/// Con esto empieza la clave de la columna de un campo.
+const FIELD_KEY: &str = "campo.";
+
 /// Una lista de recursos: un catálogo o «Todos los recursos».
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum ResourceList {
@@ -218,6 +251,15 @@ impl ResourceList {
 
     pub fn from_key(k: &str) -> Option<Self> {
         Self::all().find(|l| l.key() == k)
+    }
+
+    /// Si en esa lista se ve un campo personalizado.
+    pub fn shows(self, f: &ResourceField) -> bool {
+        match (self, f.scope) {
+            (_, None) => true,
+            (Self::All, Some(_)) => false,
+            (Self::Kind(k), Some(s)) => k == s,
+        }
     }
 
     pub fn label(self) -> &'static str {
@@ -256,6 +298,42 @@ impl ResourceColumns {
     /// Todas las columnas de una lista, visibles o no, en su orden.
     pub fn of(&self, list: ResourceList) -> Vec<ResourceColumnSpec> {
         self.lists.get(&list).cloned().unwrap_or_else(|| Self::initial(list))
+    }
+
+    /// Las de [`Self::of`] con las de los campos que valen en esa lista: en «Todos», los de
+    /// todos los recursos; en un catálogo, esos y los suyos (RN‑64 y M1.2.8, detalle 20). La
+    /// de un campo que ya no existe no sale, y la de uno nuevo va al final, a la vista.
+    pub fn with_fields(&self, list: ResourceList, fields: &[&ResourceField]) -> Vec<ResourceColumnSpec> {
+        let mut out = self.of(list);
+        let shown = |f: &&&ResourceField| list.shows(f);
+        out.retain(|c| match c.column {
+            ResourceColumn::Field(id) => fields.iter().filter(shown).any(|f| f.id == id),
+            _ => true,
+        });
+        for f in fields.iter().filter(shown) {
+            let column = ResourceColumn::Field(f.id);
+            if out.iter().all(|c| c.column != column) {
+                out.push(ResourceColumnSpec { column, visible: true, width: None });
+            }
+        }
+        out
+    }
+
+    /// Lo que se guarda: sin las columnas de los campos que ya no existen. Mientras el campo
+    /// se pueda regresar con Ctrl+Z, su lugar y su ancho se conservan aquí.
+    pub fn stored(&self, fields: &[ResourceField]) -> Self {
+        let mut out = Self::default();
+        for (list, columns) in &self.lists {
+            let gone = |c: &ResourceColumnSpec| match c.column {
+                ResourceColumn::Field(id) => fields.iter().all(|f| f.id != id),
+                _ => false,
+            };
+            let kept: Vec<_> = columns.iter().filter(|c| !gone(c)).copied().collect();
+            if kept != Self::initial(*list) {
+                out.lists.insert(*list, kept);
+            }
+        }
+        out
     }
 
     /// Las listas que no están como al principio.
@@ -343,7 +421,7 @@ mod tests {
             assert_eq!(ResourceList::from_key(list.key()), Some(list));
         }
         for c in ResourceColumn::ALL {
-            assert_eq!(ResourceColumn::from_key(c.key()), Some(c));
+            assert_eq!(ResourceColumn::from_key(&c.key()), Some(c));
         }
         assert_eq!((ResourceColumn::from_key("nada"), ResourceList::from_key("nada")), (None, None));
         let has = |list, c| ResourceColumns::initial(list).iter().any(|x| x.column == c);

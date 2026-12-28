@@ -213,6 +213,41 @@ pub enum FieldOutcome {
     Error(String),
 }
 
+/// Las fórmulas de los campos calculados, ya leídas. El resultado de cada recurso se calcula
+/// al pedirlo: con 50 000 recursos solo cuestan los que se ven, se filtran o se ordenan.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FieldFormulas {
+    rounding: RoundingStrategy,
+    formulas: HashMap<u64, Result<FieldFormula, String>>,
+}
+
+impl FieldFormulas {
+    pub fn new(catalog: &Catalog, rounding: RoundingStrategy) -> Self {
+        let all = catalog.fields.all();
+        let own = all.iter().filter(|f| f.kind == ResourceFieldKind::Formula);
+        Self { rounding, formulas: own.map(|f| (f.id, usable_formula(all, f))).collect() }
+    }
+
+    pub(crate) fn rounding(&self) -> RoundingStrategy {
+        self.rounding
+    }
+
+    pub(crate) fn outcome(
+        &self,
+        catalog: &Catalog,
+        costs: &CostTable,
+        r: &Resource,
+        field: u64,
+    ) -> Option<FieldOutcome> {
+        let formula = self.formulas.get(&field)?;
+        let f = catalog.fields.get(field).filter(|f| f.applies_to(r.kind))?;
+        Some(match formula {
+            Err(e) => FieldOutcome::Error(e.clone()),
+            Ok(x) => evaluate(x, f, r, catalog, costs, self.rounding),
+        })
+    }
+}
+
 /// Valores de los campos calculados de todos los recursos.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FieldTable {

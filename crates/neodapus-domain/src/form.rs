@@ -55,6 +55,8 @@ pub enum FormField {
     Scope,
     /// Campos personalizados del catálogo.
     Values,
+    /// Uno de ellos, por su número.
+    Value(u64),
 }
 
 impl FormField {
@@ -96,6 +98,7 @@ impl FormField {
             Self::ImssClass => "clase de riesgo IMSS",
             Self::Scope => "alcance",
             Self::Values => "campos personalizados",
+            Self::Value(_) => "campo personalizado",
         }
     }
 }
@@ -298,6 +301,7 @@ impl Resource {
             | F::ImssClass
             | F::Scope => self.line(field) == o.line(field),
             F::Values => self.values == o.values && self.kind == o.kind,
+            F::Value(id) => self.values.get(&id) == o.values.get(&id) && self.kind == o.kind,
         }
     }
 
@@ -345,7 +349,7 @@ impl Catalog {
         for (id, v) in r.values.iter().filter(|(id, v)| old.and_then(|o| o.values.get(*id)) != Some(*v)) {
             let Some(f) = self.fields.get(*id).filter(|f| f.applies_to(r.kind) && f.kind.accepts(v)) else { continue };
             if let Err(DomainError::InvalidValue { reason, .. }) = f.check_new_value(v) {
-                out.push(FormProblem { field: FormField::Values, reason });
+                out.push(FormProblem { field: FormField::Value(*id), reason });
             }
         }
         if let Some(why) = self.unit_block(r.id, &r.unit) {

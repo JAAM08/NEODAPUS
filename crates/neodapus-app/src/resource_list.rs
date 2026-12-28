@@ -2,17 +2,19 @@
 //! dibuja nada y no cambia la obra. Lo usan los ocho catálogos, «Todos los recursos» y
 //! «Familias y subfamilias».
 
+use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use chrono::NaiveDate;
-use neodapus_calc::CostTable;
+use chrono::{Datelike, NaiveDate};
+use neodapus_calc::{CostTable, FieldOutcome};
 use neodapus_domain::text::{fold, natural_cmp, natural_reading};
 use neodapus_domain::{
-    AttachmentOwner, Catalog, Resource, ResourceColumn, ResourceId, ResourceKind, ResourceList, ResourceStatus,
-    compound_sign,
+    AttachmentOwner, Catalog, Resource, ResourceColumn, ResourceField, ResourceFieldKind, ResourceId, ResourceKind,
+    ResourceList, ResourceStatus, ResourceValue, compound_sign,
 };
 
+use crate::field_values;
 use crate::filters::{CellValue, FilterOp, ListFilter};
 use crate::search::matches;
 
@@ -148,11 +150,18 @@ pub enum GroupBy {
     /// Aparta los que no tienen precio al buscar precios viejos. No se elige: va con ese
     /// filtro.
     OldPrices,
+    /// Un campo personalizado, por su número (manual, págs. 38 y 66).
+    Field(u64),
 }
 
 impl GroupBy {
-    /// Por lo que se puede agrupar.
-    pub const ALL: [GroupBy; 4] = [Self::Kind, Self::Family, Self::Subfamily, Self::Supplier];
+    const FIXED: [GroupBy; 4] = [Self::Kind, Self::Family, Self::Subfamily, Self::Supplier];
+
+    /// Por lo que se puede agrupar en una lista, con sus campos personalizados.
+    pub fn options(list: ResourceList, catalog: &Catalog) -> Vec<GroupBy> {
+        let fields = catalog.fields_in_order().into_iter().filter(|f| list.shows(f)).map(|f| Self::Field(f.id));
+        Self::FIXED.into_iter().filter(|g| g.applies_to(list)).chain(fields).collect()
+    }
 
     pub fn column(self) -> ResourceColumn {
         match self {
@@ -161,13 +170,17 @@ impl GroupBy {
             Self::Subfamily => ResourceColumn::Subfamily,
             Self::Supplier => ResourceColumn::Supplier,
             Self::OldPrices => ResourceColumn::PriceDate,
+            Self::Field(id) => ResourceColumn::Field(id),
         }
     }
     pub fn from_column(c: ResourceColumn) -> Option<Self> {
-        Self::ALL.into_iter().find(|g| g.column() == c)
+        match c {
+            ResourceColumn::Field(id) => Some(Self::Field(id)),
+            c => Self::FIXED.into_iter().find(|g| g.column() == c),
+        }
     }
-    pub fn label(self) -> &'static str {
-        self.column().label()
+    pub fn label(self, fields: &[ResourceField]) -> Cow<'static, str> {
+        self.column().name_in(fields)
     }
     /// En un catálogo la naturaleza es siempre la misma, y no todos llevan proveedor.
     pub fn applies_to(self, list: ResourceList) -> bool {
@@ -258,6 +271,24 @@ impl ListQuery {
         }
     }
 
+    /// Quita lo que pregunta por un campo personalizado que ya no existe o no vale en esa
+    /// lista: si no, seguiría ocultando recursos sin que se vea por qué.
+    pub fn forget_missing_fields(&mut self, list: ResourceList, catalog: &Catalog) {
+        let gone = |c: ResourceColumn| match c {
+            ResourceColumn::Field(id) => !catalog.fields.get(id).is_some_and(|f| list.shows(f)),
+            _ => false,
+        };
+        self.filters.retain(|f| !gone(f.column));
+        self.group.retain(|g| !gone(g.column()));
+        self.search.column = self.search.column.filter(|c| !gone(*c));
+        if self.sort.iter().any(|(c, _)| gone(*c)) {
+            self.sort.retain(|(c, _)| !gone(*c));
+            if self.sort.is_empty() {
+                self.sort.push((ResourceColumn::Code, true));
+            }
+        }
+    }
+
     /// Clic en el título de una columna: la ordena; otro clic invierte. Con Mayús se
     /// agrega como criterio (manual, pág. 70).
     pub fn sort_click(&mut self, column: ResourceColumn, add: bool) {
@@ -318,6 +349,16 @@ pub fn cell_value(catalog: &Catalog, costs: &CostTable, r: &Resource, column: Re
         ResourceColumn::ReplacedBy => text(&replaced_by(catalog, r)),
         ResourceColumn::Documents => counted(document_count(catalog, r.id)),
         ResourceColumn::Index(n) => number(r.indices.get(usize::from(n).wrapping_sub(1)).copied().flatten()),
+        ResourceColumn::Field(id) => match r.values.get(&id) {
+            Some(ResourceValue::Text(t)) => text(t),
+            Some(ResourceValue::Number(n)) => number(Some(*n)),
+            Some(ResourceValue::Date(d)) => date(Some(*d)),
+            Some(ResourceValue::Flag(b)) => text(if *b { "Sí" } else { "No" }),
+            None => match costs.field(catalog, r, id) {
+                Some(FieldOutcome::Value(n)) => number(Some(n)),
+                _ => CellValue::None,
+            },
+        },
     }
 }
 
@@ -363,7 +404,7 @@ pub fn family_names(catalog: &Catalog, id: Option<u64>) -> (&str, &str) {
     }
 }
 
-fn search_accepts(catalog: &Catalog, costs: &CostTable, r: &Resource, s: &ViewSearch) -> bool {
+fn search_accepts(catalog: &Catalog, costs: &CostTable, list: ResourceList, r: &Resource, s: &ViewSearch) -> bool {
     let wanted = s.text.trim();
     if wanted.is_empty() {
         return true;
@@ -380,7 +421,11 @@ fn search_accepts(catalog: &Catalog, costs: &CostTable, r: &Resource, s: &ViewSe
     }
     let (family, subfamily) = family_names(catalog, r.family);
     let supplier = supplier_name(catalog, r.supplier);
-    let fields = [&r.code, &r.user_code, &r.description, &r.unit, family, subfamily, supplier];
+    let mut fields = vec![r.code.as_str(), &r.user_code, &r.description, &r.unit, family, subfamily, supplier];
+    fields.extend(r.values.iter().filter_map(|(id, v)| match v {
+        ResourceValue::Text(t) if catalog.fields.get(*id).is_some_and(|f| list.shows(f)) => Some(t.as_str()),
+        _ => None,
+    }));
     if s.at_start { fields.iter().any(|t| starts(t)) } else { matches(wanted, &fields.join(" ")) }
 }
 
@@ -431,10 +476,27 @@ pub fn sort(catalog: &Catalog, costs: &CostTable, v: &mut [&Resource], by: &[(Re
     let place = |resource| Placed { catalog, costs, resource };
     let documents = by.iter().any(|(c, _)| *c == ResourceColumn::Documents).then(|| document_counts(catalog));
     let has = |r: &Resource| documents.as_ref().and_then(|d| d.get(&r.id)).copied().unwrap_or_default();
+    // Los calculados se evalúan una vez por recurso, no en cada comparación.
+    let mut outcomes: HashMap<u64, HashMap<ResourceId, (u8, Option<rust_decimal::Decimal>)>> = HashMap::new();
+    for (c, _) in by {
+        if let ResourceColumn::Field(id) = c
+            && catalog.fields.get(*id).is_some_and(|f| f.kind == ResourceFieldKind::Formula)
+        {
+            let key = |r: &Resource| match costs.field(catalog, r, *id) {
+                Some(FieldOutcome::Error(_)) => (0, None),
+                Some(FieldOutcome::Value(n)) => (2, Some(n)),
+                Some(FieldOutcome::Missing(_)) | None => (1, None),
+            };
+            outcomes.insert(*id, v.iter().map(|r| (r.id, key(r))).collect());
+        }
+    }
     v.sort_by(|a, b| {
         for (column, ascending) in by {
             let o = match column {
                 ResourceColumn::Documents => has(a).cmp(&has(b)),
+                ResourceColumn::Field(id) if outcomes.contains_key(id) => {
+                    outcomes[id].get(&a.id).cmp(&outcomes[id].get(&b.id))
+                }
                 c => compare(place(a), place(b), *c),
             };
             if o != Ordering::Equal {
@@ -445,10 +507,35 @@ pub fn sort(catalog: &Catalog, costs: &CostTable, v: &mut [&Resource], by: &[(Re
     });
 }
 
+/// Dónde va un grupo entre los demás: los que no tienen el dato, al final; un número o una
+/// fecha, por su valor y no por cómo se escribe.
+type GroupKey = (bool, Option<ResourceKind>, Option<rust_decimal::Decimal>, NaturalText);
+
+/// El grupo de un recurso por un campo personalizado.
+fn field_group(catalog: &Catalog, costs: &CostTable, r: &Resource, id: u64) -> GroupKey {
+    let Some(f) = catalog.fields.get(id) else { return (true, None, None, NaturalText(String::new())) };
+    let missing = |text: String| (true, None, None, NaturalText(text));
+    let number = |n| (false, None, Some(n), NaturalText(field_values::shown_number(f, n, costs.rounding())));
+    match (r.values.get(&id), costs.field(catalog, r, id)) {
+        (Some(ResourceValue::Number(n)), _) => number(*n),
+        (None, Some(FieldOutcome::Value(n))) => number(n),
+        (Some(v), _) => {
+            let at = if let ResourceValue::Date(d) = v { Some(d.num_days_from_ce().into()) } else { None };
+            // Un texto de varios renglones se ve corrido, como en su celda.
+            let text = field_values::shown(f, v, costs.rounding()).replace('\n', " ");
+            (false, None, at, NaturalText(text))
+        }
+        (None, Some(FieldOutcome::Error(_))) => missing("Error".into()),
+        (None, _) => missing(format!("Sin «{}»", f.name)),
+    }
+}
+
 /// Nombre del grupo de un recurso y si es de los que no tienen el dato.
 fn group_of(catalog: &Catalog, q: &ListQuery, r: &Resource, by: GroupBy, with_family: bool) -> (bool, String) {
     let (family, sub) = family_names(catalog, r.family);
     match by {
+        // Tiene su propia función: necesita los costos.
+        GroupBy::Field(_) => (true, String::new()),
         GroupBy::Kind => (false, r.kind.catalog_label().to_string()),
         GroupBy::Family if family.is_empty() => (true, "Sin familia".into()),
         GroupBy::Family => (false, family.to_string()),
@@ -502,7 +589,7 @@ pub fn build(
             && q.family.accepts(catalog, r.family)
             && q.supplier.accepts(r.supplier)
             && q.old_prices.is_none_or(|o| o.is_old(r.cost_date()) != Some(false))
-            && search_accepts(catalog, costs, r, &q.search)
+            && search_accepts(catalog, costs, list, r, &q.search)
             && (q.filters.is_empty() || if q.any { q.filters.iter().any(one) } else { q.filters.iter().all(one) })
     };
     let mut v: Vec<&Resource> = items.into_iter().filter(|r| Some(r.id) == keep || passes(r)).collect();
@@ -511,12 +598,12 @@ pub fn build(
     // Los que no tienen precio, siempre aparte de los que lo tienen viejo.
     let mut group: Vec<GroupBy> = q.old_prices.map(|_| GroupBy::OldPrices).into_iter().collect();
     group.extend(q.group.iter().copied().filter(|g| g.applies_to(list)));
-    push_groups(catalog, q, &group, 0, "", v, &mut out);
+    push_groups((catalog, costs), q, &group, 0, "", v, &mut out);
     out
 }
 
 fn push_groups(
-    catalog: &Catalog,
+    (catalog, costs): (&Catalog, &CostTable),
     q: &ListQuery,
     group: &[GroupBy],
     depth: usize,
@@ -531,18 +618,22 @@ fn push_groups(
     };
     let with_family = path.split('\u{1f}').any(|p| p.starts_with("Family:"));
     // Se ordenan por nombre; las naturalezas, en su orden de siempre; lo que no tiene, al final.
-    let mut groups: BTreeMap<(bool, Option<ResourceKind>, NaturalText), Vec<&Resource>> = BTreeMap::new();
+    let mut groups: BTreeMap<GroupKey, Vec<&Resource>> = BTreeMap::new();
     for r in items {
-        let (missing, name) = group_of(catalog, q, r, *by, with_family);
-        let kind = (*by == GroupBy::Kind).then_some(r.kind);
-        groups.entry((missing, kind, NaturalText(name))).or_default().push(r);
+        let key = if let GroupBy::Field(id) = by {
+            field_group(catalog, costs, r, *id)
+        } else {
+            let (missing, name) = group_of(catalog, q, r, *by, with_family);
+            (missing, (*by == GroupBy::Kind).then_some(r.kind), None, NaturalText(name))
+        };
+        groups.entry(key).or_default().push(r);
     }
-    for ((_, _, NaturalText(label)), items) in groups {
+    for ((_, _, _, NaturalText(label)), items) in groups {
         let path = format!("{path}\u{1f}{by:?}:{label}");
         let collapsed = q.collapsed.contains(&path);
         out.rows.push(ListRow::Group { depth, by: *by, label, path: path.clone(), count: items.len(), collapsed });
         if !collapsed {
-            push_groups(catalog, q, rest, depth + 1, &path, items, out);
+            push_groups((catalog, costs), q, rest, depth + 1, &path, items, out);
         }
     }
 }
@@ -563,19 +654,23 @@ impl PartialOrd for NaturalText {
 }
 
 /// Condiciones que tienen sentido en una columna de recursos.
-pub fn operators(column: ResourceColumn) -> Vec<FilterOp> {
+pub fn operators(catalog: &Catalog, column: ResourceColumn) -> Vec<FilterOp> {
     use ResourceColumn as C;
-    let numeric = matches!(
-        column,
-        C::NationalCost
-            | C::ForeignCost
-            | C::BaseCost
-            | C::FinalCost
-            | C::PriceDate
-            | C::Date
-            | C::Index(_)
-            | C::Documents
-    );
+    let field = |id| catalog.fields.get(id).map(|f| f.kind);
+    let numeric =
+        matches!(column, C::Field(id) if field(id).is_some_and(|k| k.is_numeric() || k == ResourceFieldKind::Date));
+    let numeric = numeric
+        || matches!(
+            column,
+            C::NationalCost
+                | C::ForeignCost
+                | C::BaseCost
+                | C::FinalCost
+                | C::PriceDate
+                | C::Date
+                | C::Index(_)
+                | C::Documents
+        );
     FilterOp::LISTS.into_iter().filter(|op| if numeric { !op.is_text_only() } else { !op.is_numeric_only() }).collect()
 }
 
@@ -826,7 +921,7 @@ mod tests {
         assert_eq!(q.status, StatusFilter::All);
         // No se configura ni se guarda: el archivo no cambia de formato.
         assert!(!ResourceColumn::ALL.contains(&ResourceColumn::ReplacedBy));
-        assert_eq!(ResourceColumn::from_key(ResourceColumn::ReplacedBy.key()), None);
+        assert_eq!(ResourceColumn::from_key(&ResourceColumn::ReplacedBy.key()), None);
     }
 
     #[test]
@@ -903,7 +998,7 @@ mod tests {
 
     #[test]
     fn filters_check_their_values() {
-        let f = |column, op, a: &str, b: &str| ListFilter { column, op, value: a.into(), second: b.into() }.check();
+        let f = |column, op, a: &str, b: &str| ListFilter { column, op, value: a.into(), second: b.into() }.check(&[]);
         use FilterOp as O;
         use ResourceColumn as C;
         assert!(f(C::Code, O::StartsWith, "MAT", "").is_ok());
@@ -913,7 +1008,9 @@ mod tests {
         );
         assert!(f(C::FinalCost, O::Between, "1", "").is_err() && f(C::FinalCost, O::Between, "9", "1").is_ok());
         assert!(f(C::Date, O::Less, "01/02/2026", "").is_ok() && f(C::Date, O::Less, "2026", "").is_err());
-        assert!(!operators(C::Date).contains(&O::Contains) && !operators(C::Code).contains(&O::Between));
+        let catalog = Catalog::default();
+        assert!(!operators(&catalog, C::Date).contains(&O::Contains));
+        assert!(!operators(&catalog, C::Code).contains(&O::Between));
     }
 
     /// La columna «Documentos adjuntos» cuenta los propios, ordena como número, y «está

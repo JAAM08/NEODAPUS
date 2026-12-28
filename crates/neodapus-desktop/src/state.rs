@@ -649,6 +649,8 @@ impl FieldDraft {
 pub struct FieldsViewState {
     pub draft: FieldDraft,
     pub import_report: Vec<String>,
+    /// Se ve la parte de los catálogos y no la de la hoja. En una biblioteca, siempre.
+    pub of_catalogs: bool,
 }
 
 #[cfg(test)]

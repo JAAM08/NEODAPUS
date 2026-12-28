@@ -104,7 +104,7 @@ impl Datum {
             F::Weight => Self::Weight,
             F::Inegi => Self::Inegi,
             F::Specs => Self::Specs,
-            F::Supplier | F::Status | F::Values => return None,
+            F::Supplier | F::Status | F::Values | F::Value(_) => return None,
             F::Owner
             | F::Brand
             | F::Country

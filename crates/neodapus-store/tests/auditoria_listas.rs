@@ -177,7 +177,7 @@ fn filtros_y_o() {
         let mut fs = vec![];
         for _ in 0..r.n(4) {
             let c = cols[r.n(cols.len())];
-            let ops = operators(c);
+            let ops = operators(&d.catalog, c);
             let op = ops[r.n(ops.len())];
             let val = |r: &mut R| match c {
                 C::NationalCost | C::ForeignCost | C::Index(_) => r.n(6).to_string(),
@@ -190,14 +190,14 @@ fn filtros_y_o() {
             let a = val(&mut r);
             let b = if op == FilterOp::Between { val(&mut r) } else { String::new() };
             let f = ListFilter { column: c, op, value: a, second: b };
-            f.check().unwrap();
+            f.check(&[]).unwrap();
             fs.push(f);
         }
         let any = r.n(2) == 0;
         let mut q = ListQuery { filters: fs.clone(), any, ..Default::default() };
         q.sort = (0..r.n(3)).map(|_| (cols[r.n(cols.len())], r.n(2) == 0)).collect();
         if r.n(2) == 0 {
-            q.group = vec![GroupBy::ALL[r.n(3)]];
+            q.group = vec![[GroupBy::Kind, GroupBy::Family, GroupBy::Subfamily][r.n(3)]];
         }
         let Ok(v) = std::panic::catch_unwind(|| build(&d.catalog, &costs, ResourceList::All, &q, None)) else {
             panic!("cierra: {:?}", q.sort)

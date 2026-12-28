@@ -9,7 +9,8 @@ use std::str::FromStr;
 
 use neodapus_domain::text::{MatchOptions, find_all, fold};
 use neodapus_domain::{
-    Budget, BudgetNode, BuiltinColumn, ColumnKey, FieldValue, Money, NodeId, Quantity, ResourceColumn, SheetSettings,
+    Budget, BudgetNode, BuiltinColumn, ColumnKey, FieldFormat, FieldValue, Money, NodeId, Percent, Quantity,
+    ResourceColumn, ResourceField, ResourceFieldKind, SheetSettings,
 };
 use rust_decimal::Decimal;
 
@@ -116,12 +117,16 @@ pub struct ListFilter {
 }
 
 impl ListFilter {
-    fn is_date(&self) -> bool {
+    fn is_date(&self, field: Option<&ResourceField>) -> bool {
         matches!(self.column, ResourceColumn::Date | ResourceColumn::PriceDate)
+            || field.is_some_and(|f| f.kind == ResourceFieldKind::Date)
     }
 
-    fn is_number(&self) -> bool {
+    fn is_number(&self, field: Option<&ResourceField>) -> bool {
         use ResourceColumn as C;
+        if field.is_some_and(|f| f.kind.is_numeric()) {
+            return true;
+        }
         matches!(
             self.column,
             C::NationalCost | C::ForeignCost | C::BaseCost | C::FinalCost | C::Index(_) | C::Documents
@@ -129,7 +134,13 @@ impl ListFilter {
     }
 
     /// Comprueba que los valores tengan sentido para la columna y la condición.
-    pub fn check(&self) -> Result<(), AppError> {
+    /// `fields` son los campos personalizados del archivo.
+    pub fn check(&self, fields: &[ResourceField]) -> Result<(), AppError> {
+        let field = match self.column {
+            ResourceColumn::Field(id) => fields.iter().find(|f| f.id == id),
+            _ => None,
+        };
+        let percent = field.is_some_and(|f| f.format == FieldFormat::Percent);
         let values: &[&String] = match self.op {
             FilterOp::Between => &[&self.value, &self.second],
             op if op.needs_value() => &[&self.value],
@@ -140,9 +151,9 @@ impl ListFilter {
             if v.is_empty() {
                 return Err(AppError::Invalid(format!("escriba el valor para «{}»", self.op.label())));
             }
-            if self.is_date() {
+            if self.is_date(field) {
                 crate::resources::parse_date(v).map_err(|e| AppError::Invalid(format!("«{v}»: {e}")))?;
-            } else if self.is_number() && read_number(v).is_none() {
+            } else if self.is_number(field) && (read_number(v).is_none() || (v.contains('%') && !percent)) {
                 return Err(AppError::Invalid(format!("«{v}» no es un número")));
             }
         }
@@ -180,9 +191,12 @@ impl ListFilter {
     }
 }
 
-/// Un número o un importe con su signo de pesos.
+/// Un número, un importe con su signo de pesos o un porcentaje con el suyo.
 fn read_number(text: &str) -> Option<Decimal> {
     let t = text.trim();
+    if t.contains('%') {
+        return Percent::from_str(t).map(|p| p.0).ok();
+    }
     Money::from_str(t).map(|m| m.0).or_else(|_| Quantity::from_str(t).map(|q| q.0)).ok()
 }
 

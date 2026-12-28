@@ -1,6 +1,6 @@
 //! Punto de entrada de la aplicación de escritorio.
 //!
-//! Uso: `neodapus [archivo.neodapus] [--demo] [--reset-layout] [--screenshot <carpeta>] [--prueba-de-uso <carpeta>] [--medir-duplicados <carpeta>] [--medir-documentos <carpeta>]`
+//! Uso: `neodapus [archivo.neodapus] [--demo] [--reset-layout] [--screenshot <carpeta>] [--prueba-de-uso <carpeta>] [--medir-duplicados <carpeta>] [--medir-documentos <carpeta>] [--medir-campos <carpeta>]`
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -14,6 +14,7 @@ mod icons;
 mod libraries;
 mod measure;
 mod measure_documents;
+mod measure_fields;
 mod screenshot;
 mod script;
 mod shell;
@@ -49,6 +50,11 @@ fn parse_args() -> Result<StartupOptions, String> {
                 let dir = args.next().ok_or("--medir-duplicados requiere una carpeta")?;
                 opts.measure_dir = Some(PathBuf::from(dir));
             }
+            "--medir-campos" => {
+                let dir = args.next().ok_or("--medir-campos requiere una carpeta")?;
+                opts.measure_dir = Some(PathBuf::from(dir));
+                opts.measure_fields = true;
+            }
             "--medir-documentos" => {
                 let dir = args.next().ok_or("--medir-documentos requiere una carpeta")?;
                 opts.measure_dir = Some(PathBuf::from(dir));
@@ -56,7 +62,7 @@ fn parse_args() -> Result<StartupOptions, String> {
             }
             "-h" | "--help" => {
                 println!(
-                    "{APP_DISPLAY_NAME} — uso: {APP_TECHNICAL_NAME} [archivo] [--demo] [--reset-layout] [--screenshot <carpeta>] [--prueba-de-uso <carpeta>] [--medir-duplicados <carpeta>] [--medir-documentos <carpeta>]"
+                    "{APP_DISPLAY_NAME} — uso: {APP_TECHNICAL_NAME} [archivo] [--demo] [--reset-layout] [--screenshot <carpeta>] [--prueba-de-uso <carpeta>] [--medir-duplicados <carpeta>] [--medir-documentos <carpeta>] [--medir-campos <carpeta>]"
                 );
                 std::process::exit(0);
             }

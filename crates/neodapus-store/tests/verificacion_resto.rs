@@ -251,7 +251,7 @@ fn p11_negaciones() {
             "{} distinto de",
             col.label()
         );
-        if operators(col).contains(&FilterOp::NotContains) {
+        if operators(&Catalog::default(), col).contains(&FilterOp::NotContains) {
             assert_eq!(
                 ver(col, FilterOp::NotContains, v),
                 todos.difference(&ver(col, FilterOp::Contains, v)).copied().collect(),

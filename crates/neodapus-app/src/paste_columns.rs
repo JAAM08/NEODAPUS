@@ -6,10 +6,11 @@
 //! usuario responda.
 
 use neodapus_domain::check::check_code;
+use neodapus_domain::fields::exact_name;
 use neodapus_domain::text::fold;
 use neodapus_domain::{
-    CostPart, Currency, CurrencySet, PercentBase, ResourceColumn as C, ResourceKind, ResourceList, ResourceStatus,
-    ResourceSubkind, is_currency_code,
+    Catalog, CostPart, Currency, CurrencySet, FieldFormat, PercentBase, ResourceColumn as C, ResourceField,
+    ResourceFieldKind, ResourceKind, ResourceList, ResourceStatus, ResourceSubkind, is_currency_code, norm_v1,
 };
 
 use crate::resource_paste::{kind_from_text, read_date, subkind_from_text};
@@ -17,6 +18,145 @@ use crate::resources::CellField;
 
 /// Renglones con su número en lo pegado, desde 1.
 pub type Rows = [(usize, Vec<String>)];
+
+/// Lo que se reconoce en un encabezado: las monedas de la obra y los campos personalizados
+/// que se ven en la lista donde se pega.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Words {
+    set: CurrencySet,
+    fields: Vec<ResourceField>,
+}
+
+impl std::ops::Deref for Words {
+    type Target = CurrencySet;
+    fn deref(&self) -> &CurrencySet {
+        &self.set
+    }
+}
+
+/// Lo que dice un título de los campos personalizados.
+enum Own<'a> {
+    /// Es ese campo, con la moneda que escribe el título.
+    Sure(&'a ResourceField, Option<String>),
+    /// Puede ser ese, y hay que decirlo: por qué se duda.
+    Doubt(&'a ResourceField, String),
+}
+
+impl Words {
+    pub fn new(catalog: &Catalog, list: ResourceList) -> Self {
+        let fields = catalog.fields_in_order().into_iter().filter(|f| list.shows(f)).cloned().collect();
+        Self { set: catalog.currencies.clone(), fields }
+    }
+
+    pub fn field(&self, id: u64) -> Option<&ResourceField> {
+        self.fields.iter().find(|f| f.id == id)
+    }
+
+    /// El campo al que va una columna, si va a uno.
+    pub fn field_of(&self, t: Target) -> Option<&ResourceField> {
+        match t {
+            Target::Cell(CellField::Field(id)) => self.field(id),
+            _ => None,
+        }
+    }
+
+    /// El nombre de un destino con su moneda: «Costo nacional MXN», «Flete (USD)».
+    pub fn label(&self, t: Target) -> String {
+        match (self.field_of(t), t.part().and_then(|p| code_of(&self.set, p))) {
+            (Some(f), _) => f.title(),
+            (None, Some(code)) => format!("{} {code}", t.label()),
+            (None, None) => t.label().to_string(),
+        }
+    }
+
+    /// Los destinos que se ofrecen. En un campo calculado no se pega.
+    pub fn options(&self, list: ResourceList) -> Vec<Target> {
+        let mut v = Target::options(list);
+        let own = self.fields.iter().filter(|f| f.kind != ResourceFieldKind::Formula);
+        v.extend(own.map(|f| Target::Cell(CellField::Field(f.id))));
+        v
+    }
+
+    /// Un nombre coincide si es el mismo sin contar mayúsculas; un acento, la ñ o un espacio de
+    /// más bastan para dudar (M1.2.8, sección 4.6).
+    fn own(&self, title: &str) -> Option<Own<'_>> {
+        let loose = |t: &str| norm_v1(t).split_whitespace().collect::<Vec<_>>().join(" ").replace('ñ', "n");
+        let find = |name: &str| {
+            let same: Vec<&ResourceField> =
+                self.fields.iter().filter(|f| exact_name(&f.name) == exact_name(name)).collect();
+            match same.as_slice() {
+                [one] => Some(Own::Sure(one, None)),
+                [first, _, ..] => Some(Own::Doubt(first, "hay dos campos con ese nombre".into())),
+                [] => self
+                    .fields
+                    .iter()
+                    .find(|f| loose(&f.name) == loose(name))
+                    .map(|f| Own::Doubt(f, format!("se parece a su campo «{}» y no es el mismo nombre", f.name))),
+            }
+        };
+        if let Some(o) = find(title) {
+            return Some(o);
+        }
+        // «Flete (USD)», «Flete USD»: el nombre y su moneda.
+        let t = title.trim();
+        let (name, code) = match t.strip_suffix(')').and_then(|t| t.rsplit_once('(')) {
+            Some(x) => x,
+            None => t.rsplit_once(char::is_whitespace)?,
+        };
+        let code = only_currency(code, &self.set)?;
+        match find(name)? {
+            Own::Sure(f, _) if f.format == FieldFormat::Currency && f.currency == code => {
+                Some(Own::Sure(f, Some(code)))
+            }
+            Own::Sure(f, _) if f.format == FieldFormat::Currency => {
+                Some(Own::Doubt(f, format!("dice {code} y su campo «{}» es en {}", f.name, f.currency)))
+            }
+            Own::Sure(f, _) => Some(Own::Doubt(f, format!("dice {code} y su campo «{}» no lleva moneda", f.name))),
+            doubt => Some(doubt),
+        }
+    }
+
+    /// Lee un encabezado, sea de un dato del recurso o de un campo personalizado. Si puede ser
+    /// de los dos, no se adivina (M1.2.8, sección 4.7, regla 4).
+    pub(crate) fn heading(&self, text: &str) -> Option<Heading> {
+        let base = read_heading(text, &self.set);
+        let shown = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let (f, currency, doubt) = match self.own(text) {
+            None => return base,
+            Some(Own::Sure(f, currency)) => (f, currency, None),
+            Some(Own::Doubt(f, why)) => (f, None, Some(why)),
+        };
+        if f.kind == ResourceFieldKind::Formula {
+            // Un calculado no se captura: si el título también es de un dato, es de ese dato.
+            return match (base, doubt) {
+                (None, None) => {
+                    let note = Some(format!("«{shown}» no se usa: ese campo se calcula"));
+                    Some(Heading { note, ..Heading::sure(Target::Ignore) })
+                }
+                (base, _) => base,
+            };
+        }
+        match (base, doubt) {
+            (None, None) => Some(Heading { currency, ..Heading::sure(Target::Cell(CellField::Field(f.id))) }),
+            (Some(h), None) if h.is_cost() => Some(Heading {
+                target: Target::Unset,
+                ask: Some("puede ser un costo del recurso o su campo personalizado"),
+                vague: false,
+                own: Some(f.id),
+                ..h
+            }),
+            (Some(h), None) => {
+                let note = format!("«{shown}» puede ser «{}» o su campo personalizado: elija cuál", h.target.label());
+                Some(Heading { note: Some(note), own: Some(f.id), plain: true, ..Heading::sure(Target::Unset) })
+            }
+            (Some(h), Some(_)) => Some(h),
+            (None, Some(why)) => {
+                let note = Some(format!("«{shown}» {why}: elija qué es, o no la use"));
+                Some(Heading { note, own: Some(f.id), plain: true, ..Heading::sure(Target::Unset) })
+            }
+        }
+    }
+}
 
 /// A qué dato va una columna de lo pegado.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -64,17 +204,10 @@ impl Target {
             Self::Subkind => "Subtipo",
             Self::Compound => C::Compound.label(),
             Self::Currency => "Moneda del renglón",
+            Self::Cell(CellField::Field(_)) => "Campo personalizado",
             Self::Cell(f) => {
                 C::ALL.into_iter().find(|c| CellField::from_column(*c) == Some(f)).map_or("", |c| c.label())
             }
-        }
-    }
-
-    /// El nombre con su moneda: «Costo nacional MXN».
-    pub fn label_in(self, set: &CurrencySet) -> String {
-        match self.part().and_then(|p| code_of(set, p)) {
-            Some(code) => format!("{} {code}", self.label()),
-            None => self.label().to_string(),
         }
     }
 
@@ -114,6 +247,8 @@ impl Target {
             Self::Cell(CellField::Date | CellField::PriceDate) => Shape::Date,
             // Una clave o una descripción pueden ser un número.
             Self::Cell(CellField::Code | CellField::UserCode | CellField::Description) => Shape::Any,
+            // Lo que admite un campo personalizado se revisa celda por celda.
+            Self::Cell(CellField::Field(_)) => Shape::Any,
             _ => Shape::Text,
         }
     }
@@ -182,16 +317,20 @@ pub struct Heading {
     pub ask: Option<&'static str>,
     /// Habla de dinero, pero no dice que sea el costo por unidad: «Importe», «Valor», «USD».
     pub vague: bool,
+    /// El campo personalizado que puede ser, cuando no es seguro.
+    pub own: Option<u64>,
+    /// Le falta decir qué es y no habla de un costo.
+    pub plain: bool,
 }
 
 impl Heading {
     fn sure(target: Target) -> Self {
-        Self { target, currency: None, note: None, ask: None, vague: false }
+        Self { target, currency: None, note: None, ask: None, vague: false, own: None, plain: false }
     }
 
     /// Un encabezado de costo, se sepa o no cuál de los dos es.
     pub(crate) fn is_cost(&self) -> bool {
-        self.target.part().is_some() || self.target == Target::Unset
+        self.target.part().is_some() || (self.target == Target::Unset && !self.plain)
     }
 
     /// Nombra un costo y nada más, con su moneda o sin ella: «Costo», «Precio USD».
@@ -595,11 +734,11 @@ pub enum Start {
 
 /// Si el primer renglón es un encabezado, y si es seguro. `known`: trae la clave de un
 /// recurso en su columna de claves.
-fn guess_header(rows: &Rows, set: &CurrencySet, clicked: Option<C>, known: bool) -> (bool, bool) {
+fn guess_header(rows: &Rows, set: &Words, clicked: Option<C>, known: bool) -> (bool, bool) {
     let Some((_, first)) = rows.first() else { return (false, true) };
     let cells: Vec<(usize, &str)> =
         first.iter().enumerate().filter(|(_, c)| !c.is_empty()).map(|(i, c)| (i, c.as_str())).collect();
-    let read: Vec<Option<Heading>> = cells.iter().map(|(_, c)| read_heading(c, set)).collect();
+    let read: Vec<Option<Heading>> = cells.iter().map(|(_, c)| set.heading(c)).collect();
     let named = read.iter().flatten().count();
     let body = &rows[1..];
     if named == 0 {
@@ -946,14 +1085,14 @@ fn like_code(s: &str) -> bool {
 }
 
 /// Lee la tabla de arriba abajo. `keyed`: el renglón trae la clave de un recurso.
-pub(crate) fn layout(rows: &Rows, set: &CurrencySet, clicked: Option<C>, keyed: &[bool]) -> Layout {
+pub(crate) fn layout(rows: &Rows, set: &Words, clicked: Option<C>, keyed: &[bool]) -> Layout {
     let full: Vec<usize> = (0..rows.len()).filter(|i| rows[*i].1.iter().any(|c| !c.is_empty())).collect();
     let Some(top) = full.first().copied() else { return Layout::default() };
     let plain = |c: &str| !is_amount(c) && read_date(c).is_err();
     // Un renglón de puros nombres de columna.
     let titled = |i: usize| {
         let cells = filled(&rows[i].1);
-        let read: Vec<Heading> = cells.iter().filter_map(|(_, c)| read_heading(c, set)).collect();
+        let read: Vec<Heading> = cells.iter().filter_map(|(_, c)| set.heading(c)).collect();
         let named = read.len();
         !keyed[i]
             && named >= 2
@@ -961,7 +1100,7 @@ pub(crate) fn layout(rows: &Rows, set: &CurrencySet, clicked: Option<C>, keyed: 
             && read.iter().any(|h| !h.vague && h.target != Target::Currency)
             && named * 2 >= cells.len()
             && cells.iter().all(|(_, c)| plain(c))
-            && (read_heading(cells[0].1, set).is_some() || !like_code(cells[0].1))
+            && (set.heading(cells[0].1).is_some() || !like_code(cells[0].1))
     };
     let guess = |i: usize| guess_header(&rows[i..], set, clicked, keyed[i]);
     // Arriba de un encabezado: el nombre de la lista, el proveedor, la fecha.
@@ -983,14 +1122,14 @@ pub(crate) fn layout(rows: &Rows, set: &CurrencySet, clicked: Option<C>, keyed: 
         let cells = filled(&rows[i].1);
         cells.iter().all(|(_, c)| plain(c))
             && cells.iter().any(|(k, c)| {
-                read_heading(c, set).is_some_and(|h| h.is_firm_cost() || (h.is_cost() && !h.vague))
+                set.heading(c).is_some_and(|h| h.is_firm_cost() || (h.is_cost() && !h.vague))
                     && shape_of(&rows[i + 1..], *k) == Shape::Number
             })
     };
     let text = |i: usize| filled(&rows[i].1).iter().all(|(_, c)| !is_amount(c) && !is_gap(c)) && above(i);
     // Un título y abajo el encabezado de una sola columna: «PRECIOS EN USD» y «Costo USD».
     let single = || {
-        let names = |i: usize| filled(&rows[i].1).iter().any(|(_, c)| read_heading(c, set).is_some_and(|h| !h.vague));
+        let names = |i: usize| filled(&rows[i].1).iter().any(|(_, c)| set.heading(c).is_some_and(|h| !h.vague));
         let i = full.iter().copied().take(TITLES).skip(1).find(|i| firm(*i) && !keyed[*i])?;
         full.iter().take_while(|j| **j < i).all(|j| text(*j) && !names(*j)).then_some(i)
     };
@@ -1011,8 +1150,7 @@ pub(crate) fn layout(rows: &Rows, set: &CurrencySet, clicked: Option<C>, keyed: 
         let under = |k: usize| rows[l.head].1.get(k).map_or("", String::as_str);
         let cells = filled(&rows[up].1);
         let wide = |(k, c): &(usize, &str)| {
-            read_heading(c, set).is_some_and(|h| h.is_firm_cost())
-                && !read_heading(under(*k), set).is_some_and(|h| !h.vague)
+            set.heading(c).is_some_and(|h| h.is_firm_cost()) && !set.heading(under(*k)).is_some_and(|h| !h.vague)
         };
         if cells.iter().all(wide) {
             (l.span, l.head) = (l.head - up + 1, up);
@@ -1084,27 +1222,26 @@ pub(crate) fn odd_rows(rows: &Rows, used: &[usize], unit: Option<usize>) -> Vec<
 }
 
 /// Si el renglón que sigue al encabezado es su segunda parte: la moneda, «nacional».
-fn second_row(rows: &Rows, head: usize, set: &CurrencySet, keyed: &[bool]) -> bool {
+fn second_row(rows: &Rows, head: usize, set: &Words, keyed: &[bool]) -> bool {
     let Some(at) = (head + 1..rows.len()).find(|i| !filled(&rows[*i].1).is_empty()) else { return false };
     let cells = filled(&rows[at].1);
     if keyed[at] || cells.iter().any(|(_, c)| is_amount(c) || read_date(c).is_ok() || is_gap(c)) {
         return false;
     }
     let titles = titles(rows, head, at - head + 1, set);
-    let cost = |i: usize| read_heading(&titles[i], set).is_some_and(|h| h.target.part().is_some() || h.ask.is_some());
+    let cost = |i: usize| set.heading(&titles[i]).is_some_and(|h| h.target.part().is_some() || h.ask.is_some());
     // La columna «Moneda» dice «USD» en cada renglón: eso es un dato.
     let data = |i: usize| rows[head].1.get(i).is_some_and(|t| is_currency_heading(t));
     let money = |(i, c): &(usize, &str)| {
-        !data(*i) && (only_currency(c, set).is_some() || read_heading(c, set).is_some_and(|h| h.is_cost()) || cost(*i))
+        !data(*i) && (only_currency(c, set).is_some() || set.heading(c).is_some_and(|h| h.is_cost()) || cost(*i))
     };
     let over_amounts = |(i, _): &(usize, &str)| shape_of(&rows[at + 1..], *i) == Shape::Number;
-    cells.iter().any(|x| money(x) && over_amounts(x))
-        && cells.iter().all(|x| money(x) || read_heading(x.1, set).is_some())
+    cells.iter().any(|x| money(x) && over_amounts(x)) && cells.iter().all(|x| money(x) || set.heading(x.1).is_some())
 }
 
 /// El título de cada columna, con los renglones del encabezado juntos. Un «Costo» que abarca
 /// varias columnas vale para las de su derecha que solo dicen la moneda.
-pub(crate) fn titles(rows: &Rows, head: usize, span: usize, set: &CurrencySet) -> Vec<String> {
+pub(crate) fn titles(rows: &Rows, head: usize, span: usize, set: &Words) -> Vec<String> {
     let width = rows.iter().map(|(_, r)| r.len()).max().unwrap_or(0);
     let cell = |r: usize, i: usize| rows.get(r).and_then(|(_, r)| r.get(i)).map_or("", String::as_str);
     let mut wide = String::new();
@@ -1113,7 +1250,7 @@ pub(crate) fn titles(rows: &Rows, head: usize, span: usize, set: &CurrencySet) -
             let first = cell(head, i);
             let rest: Vec<&str> = (head + 1..head + span).map(|r| cell(r, i)).filter(|c| !c.is_empty()).collect();
             if !first.is_empty() {
-                wide = if read_heading(first, set).is_some_and(|h| h.is_cost() && !h.vague) {
+                wide = if set.heading(first).is_some_and(|h| h.is_cost() && !h.vague) {
                     first.into()
                 } else {
                     String::new()
@@ -1122,14 +1259,14 @@ pub(crate) fn titles(rows: &Rows, head: usize, span: usize, set: &CurrencySet) -
             let first = if first.is_empty() && !rest.is_empty() { wide.as_str() } else { first };
             let whole = std::iter::once(first).chain(rest.iter().copied()).filter(|c| !c.is_empty());
             let whole = whole.collect::<Vec<_>>().join(" ");
-            if rest.is_empty() || read_heading(&whole, set).is_some() {
+            if rest.is_empty() || set.heading(&whole).is_some() {
                 return whole;
             }
             // Dicen lo mismo o cosas que juntas no se entienden: la que se reconozca, si la
             // otra no habla de dinero.
             let known: Vec<&str> =
-                std::iter::once(first).chain(rest.iter().copied()).filter(|c| read_heading(c, set).is_some()).collect();
-            let money = known.iter().any(|c| read_heading(c, set).is_some_and(|h| h.is_cost()));
+                std::iter::once(first).chain(rest.iter().copied()).filter(|c| set.heading(c).is_some()).collect();
+            let money = known.iter().any(|c| set.heading(c).is_some_and(|h| h.is_cost()));
             match known.as_slice() {
                 [one] if !money && mentioned(&whole, set).is_empty() => (*one).to_string(),
                 _ => whole,
@@ -1152,13 +1289,13 @@ pub(crate) struct Signal {
 
 /// Las columnas que dicen la moneda de cada renglón: por su título, o porque no traen otra
 /// cosa.
-pub(crate) fn currency_columns(body: &Rows, titles: &[String], width: usize, set: &CurrencySet) -> Vec<usize> {
+pub(crate) fn currency_columns(body: &Rows, titles: &[String], width: usize, set: &Words) -> Vec<usize> {
     let only = |i: usize| {
         let mut v = values(body, i).filter(|c| !is_gap(c)).peekable();
         v.peek().is_some() && v.all(|c| only_currency(c, set).is_some() && !mentioned(c, set).is_empty())
     };
     let title = |i: usize| titles.get(i).map_or("", String::as_str);
-    let known = |i: usize| read_heading(title(i), set).is_some_and(|h| h.target.is_data() && !h.is_cost());
+    let known = |i: usize| set.heading(title(i)).is_some_and(|h| h.target.is_data() && !h.is_cost());
     (0..width).filter(|i| is_currency_heading(title(*i)) || (only(*i) && !known(*i))).collect()
 }
 

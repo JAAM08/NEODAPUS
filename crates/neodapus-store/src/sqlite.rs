@@ -117,7 +117,7 @@ pub(crate) fn date_to_sql(d: Option<NaiveDate>) -> Option<String> {
 
 /// Lee una fecha guardada. Una fecha que no se puede interpretar es un error
 /// (no se descarta en silencio): el archivo está dañado o lo editó otro programa.
-pub(crate) fn date_from_sql(s: Option<String>, field: &str) -> Result<Option<NaiveDate>, StoreFailure> {
+pub(crate) fn date_from_sql(s: Option<&str>, field: &str) -> Result<Option<NaiveDate>, StoreFailure> {
     match s {
         None => Ok(None),
         Some(s) if s.trim().is_empty() => Ok(None),
@@ -174,7 +174,7 @@ impl SqliteStore {
         let mut rows = Self::write_info(tx, &doc.info)?;
         rows += write_info_extra(tx, &doc.info)?;
         rows += write_sheet(tx, &doc.sheet)?;
-        rows += write_resource_columns(tx, &doc.resource_columns)?;
+        rows += write_resource_columns(tx, &doc.resource_columns.stored(doc.catalog.fields.all()))?;
         rows += TreeWriter::new(tx, Tree::Working)?.insert_all(&doc.budget)?;
         for (i, v) in doc.versions.all().iter().enumerate() {
             rows += write_version(tx, v, i)?;
@@ -413,9 +413,9 @@ impl SqliteStore {
             state: t(5),
             work_type: WorkType::from_key(&t(6))
                 .ok_or_else(|| StoreFailure(format!("tipo de obra desconocido «{}»", t(6))))?,
-            cost_date: date_from_sql(opt(7), "fecha de costos")?,
-            start_date: date_from_sql(opt(8), "fecha de inicio")?,
-            end_date: date_from_sql(opt(9), "fecha de término")?,
+            cost_date: date_from_sql(opt(7).as_deref(), "fecha de costos")?,
+            start_date: date_from_sql(opt(8).as_deref(), "fecha de inicio")?,
+            end_date: date_from_sql(opt(9).as_deref(), "fecha de término")?,
             financial: FinancialSettings {
                 currency: t(10),
                 secondary_currency: opt(11),
@@ -443,14 +443,14 @@ impl SqliteStore {
                 number: t(19),
                 call_number: t(20),
                 description: t(21),
-                publication_date: date_from_sql(opt(22), "publicación de la licitación")?,
-                opening_date: date_from_sql(opt(23), "apertura de propuestas")?,
+                publication_date: date_from_sql(opt(22).as_deref(), "publicación de la licitación")?,
+                opening_date: date_from_sql(opt(23).as_deref(), "apertura de propuestas")?,
             },
             contract: ContractInfo {
                 number: t(24),
-                signing_date: date_from_sql(opt(25), "firma del contrato")?,
-                start_date: date_from_sql(opt(26), "inicio del contrato")?,
-                end_date: date_from_sql(opt(27), "término del contrato")?,
+                signing_date: date_from_sql(opt(25).as_deref(), "firma del contrato")?,
+                start_date: date_from_sql(opt(26).as_deref(), "inicio del contrato")?,
+                end_date: date_from_sql(opt(27).as_deref(), "término del contrato")?,
                 advance_percent: Percent(dec_from_sql(&t(28), "anticipo")?),
             },
             client: Self::read_party(conn, "cliente")?,
@@ -514,6 +514,8 @@ impl SqliteStore {
         if problems.iter().any(|p| p.contains("logotipo") || p.contains("división")) {
             return Err(StoreFailure(format!("datos de la obra inválidos: {}", problems.join(" "))));
         }
+        // La columna de un campo que no está no estorba, y otro campo no la hereda.
+        let resource_columns = resource_columns.stored(catalog.fields.all());
         Ok(ProjectDocument { info, budget, catalog, sheet, versions, resource_columns })
     }
 }

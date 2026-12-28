@@ -11,7 +11,8 @@ use neodapus_app::resources::{
 };
 use neodapus_calc::CostTable;
 use neodapus_domain::{
-    Currency, CurrencySet, Money, Resource, ResourceColumn, ResourceId, ResourceStatus, ResourceSubkind, RoundingPolicy,
+    Catalog, Currency, CurrencySet, Money, Resource, ResourceColumn, ResourceId, ResourceStatus, ResourceSubkind,
+    RoundingPolicy,
 };
 
 use crate::actions::Action;
@@ -128,8 +129,9 @@ pub fn status_ui(
 
 /// Empieza a editar una celda, si se puede.
 pub fn start_edit(app: &mut NeoApp, place: ListPlace, id: ResourceId, column: ResourceColumn) {
-    let (Some(field), Some(s)) = (CellField::from_column(column), app.session.as_ref()) else { return };
+    let Some(s) = app.session.as_ref() else { return };
     let catalog = &s.doc().catalog;
+    let Some(field) = CellField::editable(catalog, column) else { return };
     let Some(r) = catalog.resources.get(id) else { return };
     if r.status == ResourceStatus::Merged {
         app.log.info(format!("«{}» está homologado; solo se consulta.", r.code));
@@ -148,7 +150,8 @@ pub fn column_to_edit(app: &mut NeoApp, place: ListPlace) -> ResourceColumn {
     let Some(s) = app.session.as_ref() else { return ResourceColumn::Description };
     let shown = visible_columns(s.doc(), place, StatusFilter::All);
     let last = app.views.list(place).column;
-    last.filter(|c| shown.contains(c) && CellField::from_column(*c).is_some()).unwrap_or(ResourceColumn::Description)
+    last.filter(|c| shown.contains(c) && CellField::editable(&s.doc().catalog, *c).is_some())
+        .unwrap_or(ResourceColumn::Description)
 }
 
 /// Columnas que se ven en esa lista. Sin moneda extranjera en la obra, su costo no se
@@ -157,7 +160,7 @@ pub fn column_to_edit(app: &mut NeoApp, place: ListPlace) -> ResourceColumn {
 /// Con el filtro «Homologados» sale también cuál sustituye a cada uno.
 pub fn visible_columns(doc: &ProjectDocument, place: ListPlace, status: StatusFilter) -> Vec<ResourceColumn> {
     let foreign = doc.catalog.currencies.foreign.is_some();
-    let list = doc.resource_columns.of(place.list());
+    let list = doc.columns_of(place.list());
     let mut out: Vec<_> = list
         .iter()
         .filter(|c| c.visible && (foreign || c.column != ResourceColumn::ForeignCost))
@@ -220,9 +223,14 @@ pub fn commit_edit(app: &mut NeoApp, place: ListPlace) -> bool {
 }
 
 /// Siguiente celda que se captura en el mismo renglón.
-fn next_cell(columns: &[ResourceColumn], from: ResourceColumn, backwards: bool) -> Option<ResourceColumn> {
+fn next_cell(
+    catalog: &Catalog,
+    columns: &[ResourceColumn],
+    from: ResourceColumn,
+    backwards: bool,
+) -> Option<ResourceColumn> {
     let i = columns.iter().position(|c| *c == from)?;
-    let editable = |c: &&ResourceColumn| CellField::from_column(**c).is_some();
+    let editable = |c: &&ResourceColumn| CellField::editable(catalog, **c).is_some();
     if backwards {
         columns[..i].iter().rev().find(editable).copied()
     } else {
@@ -239,7 +247,8 @@ pub fn finish_edit(app: &mut NeoApp, place: ListPlace, columns: &[ResourceColumn
             if let Some((id, column)) = from
                 && commit_edit(app, place)
                 && !app.dialogs.resource.is_open()
-                && let Some(next) = next_cell(columns, column, backwards)
+                && let Some(s) = app.session.as_ref()
+                && let Some(next) = next_cell(&s.doc().catalog, columns, column, backwards)
             {
                 start_edit(app, place, id, next);
             }
@@ -349,6 +358,7 @@ pub fn context_menu(ui: &mut egui::Ui, pal: &crate::theme::Palette, queue: &mut 
     pick(ui, I::Library, "Comparar con la biblioteca…", "", compare);
     pick(ui, I::Library, "Enviar a la biblioteca…", "", Action::SendToLibrary);
     pick(ui, I::Family, "Cambiar familia…", "Ctrl+Mayús+F", Action::ChangeFamily);
+    pick(ui, I::Formula, "Cambiar un campo…", "", Action::ChangeFieldOfSelection);
     let state = if r.status == ResourceStatus::Active { "Desactivar" } else { "Reactivar" };
     pick(ui, I::Check, state, "Ctrl+Mayús+D", Action::ToggleResourceActive);
     pick(ui, I::Refresh, "Convertir a…", "", Action::ConvertResource);

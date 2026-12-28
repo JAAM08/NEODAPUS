@@ -18,11 +18,12 @@ use std::collections::{BTreeMap, HashMap};
 use neodapus_domain::text::fold;
 use neodapus_domain::{
     CapturedPrice, Catalog, ConvertedPrice, CostPart, CostResult, Costing, DomainError, FormulaSource, Money,
-    PriceSnapshot, ResourceId, ResourceKind, RoundingStrategy,
+    PriceSnapshot, Resource, ResourceId, ResourceKind, RoundingStrategy,
 };
 use rust_decimal::Decimal;
 
 use crate::formula::{Formula, FormulaError, Vocabulary};
+use crate::resource_fields::{FieldFormulas, FieldOutcome};
 
 /// Valor que puede leer una fórmula de costo (RN‑23).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -194,9 +195,11 @@ pub struct DerivedCost {
 }
 
 /// Costos derivados de todos los recursos con precio de un catálogo.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct CostTable {
     costs: BTreeMap<ResourceId, DerivedCost>,
+    /// Los campos calculados se evalúan al pedirlos: su resultado depende del costo.
+    fields: FieldFormulas,
 }
 
 impl CostTable {
@@ -216,7 +219,18 @@ impl CostTable {
             };
             costs.insert(r.id, cost);
         }
-        Self { costs }
+        Self { costs, fields: FieldFormulas::new(catalog, rounding) }
+    }
+
+    /// Con qué regla se redondeó.
+    pub fn rounding(&self) -> RoundingStrategy {
+        self.fields.rounding()
+    }
+
+    /// Lo que da un campo calculado en un recurso. `None` si el campo no es calculado o no
+    /// vale para él.
+    pub fn field(&self, catalog: &Catalog, r: &Resource, field: u64) -> Option<FieldOutcome> {
+        self.fields.outcome(catalog, self, r, field)
     }
 
     /// `None` si el recurso no tiene precio.

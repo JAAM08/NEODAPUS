@@ -35,6 +35,7 @@ pub struct StartupOptions {
     pub measure_dir: Option<PathBuf>,
     /// Medir documentos en vez de duplicados.
     pub measure_documents: bool,
+    pub measure_fields: bool,
     pub reset_layout: bool,
 }
 
@@ -60,6 +61,7 @@ pub struct NeoApp {
     pub screenshot: Option<ScreenshotScript>,
     measure: Option<crate::measure::Measure>,
     measure_documents: Option<crate::measure_documents::Measure>,
+    measure_fields: Option<crate::measure_fields::Measure>,
     /// Vista con foco en el área central durante este cuadro.
     pub focused_view: Option<ViewId>,
     /// Eventos de teclado que la prueba de uso entrega a egui, uno por
@@ -137,7 +139,16 @@ impl NeoApp {
             screenshot: opts
                 .screenshot_dir
                 .map(|d| if opts.usage_test { ScreenshotScript::usage(d) } else { ScreenshotScript::new(d) }),
-            measure: opts.measure_dir.clone().filter(|_| !opts.measure_documents).map(crate::measure::Measure::new),
+            measure_fields: opts
+                .measure_dir
+                .clone()
+                .filter(|_| opts.measure_fields)
+                .map(crate::measure_fields::Measure::new),
+            measure: opts
+                .measure_dir
+                .clone()
+                .filter(|_| !opts.measure_documents && !opts.measure_fields)
+                .map(crate::measure::Measure::new),
             measure_documents: opts
                 .measure_dir
                 .filter(|_| opts.measure_documents)
@@ -1083,13 +1094,19 @@ impl NeoApp {
                     self.dialogs.lists.family = Some(crate::dialogs::lists::FamilyDraft { ids, family, subfamily });
                 }
             }
+            Action::ChangeFieldOfSelection => {
+                let ids = self.selected_resources();
+                crate::views::catalog_fields::ask_batch(self, ids);
+            }
+            Action::ImportFieldDefinitions => crate::views::catalog_fields::ask_import(self, ctx),
             Action::FilterResources(column) => match self.list_place() {
                 Some(place) => {
                     let q = &self.views.list(place).query;
                     let (mut rows, any) = (q.filters.clone(), q.any);
                     if rows.is_empty() || column.is_some() {
                         let c = column.unwrap_or(neodapus_domain::ResourceColumn::Description);
-                        rows.push(crate::dialogs::lists::new_filter(c));
+                        let s = self.session.as_ref().expect("hay una lista abierta");
+                        rows.push(crate::dialogs::lists::new_filter(&s.doc().catalog, c));
                     }
                     self.dialogs.lists.filter = Some(crate::dialogs::lists::FilterDraft {
                         of: crate::dialogs::lists::FilterOf::List(place),
@@ -1116,7 +1133,7 @@ impl NeoApp {
             }
             Action::HideResourceColumn(c) => {
                 if let (Some(place), Some(s)) = (self.list_place(), self.session.as_ref()) {
-                    let mut columns = s.doc().resource_columns.of(place.list());
+                    let mut columns = s.doc().columns_of(place.list());
                     for x in columns.iter_mut().filter(|x| x.column == c) {
                         x.visible = false;
                     }
@@ -1125,7 +1142,7 @@ impl NeoApp {
             }
             Action::ConfigureColumns if self.list_place().is_some() => {
                 let place = self.list_place().expect("verificado");
-                let columns = self.session.as_ref().expect("verificado").doc().resource_columns.of(place.list());
+                let columns = self.session.as_ref().expect("verificado").doc().columns_of(place.list());
                 self.dialogs.lists.columns = Some(crate::dialogs::lists::ColumnsDraft { place, columns, error: None });
             }
             Action::ConfigureColumns => {
@@ -1301,7 +1318,7 @@ impl NeoApp {
     /// Desactiva la selección, o la reactiva si toda está inactiva.
     fn set_resource_columns(&mut self, place: ListPlace, columns: Vec<neodapus_domain::ResourceColumnSpec>) {
         let list = place.list();
-        if self.session.as_ref().is_some_and(|s| s.doc().resource_columns.of(list) != columns) {
+        if self.session.as_ref().is_some_and(|s| s.doc().columns_of(list) != columns) {
             self.execute(Command::SetResourceColumns { list, columns });
         }
     }
@@ -1345,6 +1362,7 @@ impl NeoApp {
     /// Copia los recursos seleccionados y a la vista, con las columnas de la lista (manual,
     /// pág. 60). En «Todos» siempre va la naturaleza: sin ella no se podrían pegar.
     fn copy_resources(&mut self, ctx: &egui::Context, with_header: bool) {
+        use neodapus_app::resource_paste::Copied;
         use neodapus_domain::{ResourceColumn, ResourceList};
         let Some(place) = self.list_place() else { return };
         let chosen: BTreeSet<ResourceId> = self.selected_resources().into_iter().collect();
@@ -1366,8 +1384,9 @@ impl NeoApp {
         // Al pegar exactamente esto se sabe qué era cada columna y en qué moneda, aunque no
         // lleve encabezados y aunque sea en otra obra.
         let currencies = doc.catalog.currencies.clone();
-        self.copied =
-            Some(neodapus_app::resource_paste::Copied { text: text.clone(), columns, currencies, with_header });
+        let fields = doc.catalog.fields.all().to_vec();
+        let copied = Copied { text: text.clone(), columns, currencies, fields, with_header };
+        self.copied = Some(copied);
         ctx.copy_text(text);
         let what = if ids.len() == 1 { "1 recurso copiado".into() } else { format!("{} recursos copiados", ids.len()) };
         let extra = if with_header { " con encabezados" } else { "" };
@@ -1687,6 +1706,10 @@ impl eframe::App for NeoApp {
             m.tick(self, &ctx);
             self.measure = Some(m);
         }
+        if let Some(mut m) = self.measure_fields.take() {
+            m.tick(self, &ctx);
+            self.measure_fields = Some(m);
+        }
         if let Some(mut m) = self.measure_documents.take() {
             m.tick(self, &ctx);
             self.measure_documents = Some(m);
@@ -1761,7 +1784,11 @@ impl eframe::App for NeoApp {
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
-        if self.screenshot.is_some() || self.measure.is_some() || self.measure_documents.is_some() {
+        if self.screenshot.is_some()
+            || self.measure.is_some()
+            || self.measure_documents.is_some()
+            || self.measure_fields.is_some()
+        {
             return; // la corrida de capturas no altera las preferencias del usuario
         }
         eframe::set_value(storage, PREFS_KEY, &self.prefs);

@@ -687,7 +687,8 @@ fn a_copy_without_headers_remembers_its_currencies() {
     let columns = visible(MATERIALS);
     let text = to_tsv(a.catalog(), a.s.costs(), &columns, &[a.id("M-1")], false);
     let currencies = a.catalog().currencies.clone();
-    let copied = Copied { text: text.clone(), columns: columns.clone(), currencies, with_header: false };
+    let copied =
+        Copied { text: text.clone(), columns: columns.clone(), currencies, fields: Vec::new(), with_header: false };
     let b = site_with(Some("EUR"));
     let open = |w: &Site, text: &str| {
         let to = Place { visible: &columns, clicked: None, targets: Vec::new(), copied: Some(&copied) };
@@ -707,7 +708,8 @@ fn what_is_remembered_only_counts_for_that_text() {
     let ids = [w.id("M-1"), w.id("M-2")];
     let text = to_tsv(w.catalog(), w.s.costs(), &columns, &ids, false);
     let currencies = w.catalog().currencies.clone();
-    let copied = Copied { text: text.clone(), columns: columns.to_vec(), currencies, with_header: false };
+    let copied =
+        Copied { text: text.clone(), columns: columns.to_vec(), currencies, fields: Vec::new(), with_header: false };
     let open = |text: &str| {
         let view = visible(MATERIALS);
         let to = Place { visible: &view, clicked: None, targets: Vec::new(), copied: Some(&copied) };

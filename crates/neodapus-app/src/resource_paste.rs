@@ -6,25 +6,28 @@
 //! un [`Plan`] que dice, renglón por renglón, qué va a pasar y por qué, y cada renglón
 //! pasa por la misma revisión que la ficha.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use neodapus_calc::CostTable;
 use neodapus_domain::text::fold;
 use neodapus_domain::{
-    Catalog, CodeOwner, CostPart, CurrencySet, FormField, Money, PercentBase, PriceChange, Resource,
-    ResourceColumn as C, ResourceId, ResourceKind, ResourceList, ResourceStatus, ResourceSubkind, norm_v1,
+    Catalog, CodeOwner, CostPart, CurrencySet, FieldFormat, FormField, Money, PercentBase, PriceChange, Resource,
+    ResourceColumn as C, ResourceField, ResourceFieldKind, ResourceId, ResourceKind, ResourceList, ResourceStatus,
+    ResourceSubkind, ResourceValue, norm_v1,
 };
 
 use crate::clipboard::{clean, is_blank, split_rows};
 use crate::command::Command;
+use crate::field_values::{self, Ambiguity, CellReading, is_foreign_number, read_pasted};
 use crate::filters::CellValue;
 use crate::paste_columns::{
     CompoundMark, Heading, Layout, Order, Signal, amount_with_currency, currency_columns, is_currency_heading,
-    is_number, is_supplier_heading, layout, mentioned, odd_rows, only_currency, read_compound, read_heading, signals,
+    is_number, is_supplier_heading, layout, mentioned, odd_rows, only_currency, read_compound, signals,
     speaks_of_money, stray_title, titles, words_of,
 };
-pub use crate::paste_columns::{Doubt, Start, Target};
+pub use crate::paste_columns::{Doubt, Start, Target, Words};
 use crate::resource_list::cell_value;
 use crate::resources::{CellField, DATE_FORMAT, ResourceForm, date_notice, find_family, parse_date};
 
@@ -34,13 +37,18 @@ use crate::resources::{CellField, DATE_FORMAT, ResourceForm, date_notice, find_f
 pub fn to_tsv(catalog: &Catalog, costs: &CostTable, columns: &[C], ids: &[ResourceId], with_header: bool) -> String {
     let mut lines = Vec::with_capacity(ids.len() + 1);
     if with_header {
-        lines.push(columns.iter().map(|c| heading(*c, &catalog.currencies)).collect::<Vec<_>>().join("\t"));
+        lines.push(columns.iter().map(|c| heading(*c, catalog)).collect::<Vec<_>>().join("\t"));
     }
     for r in ids.iter().filter_map(|id| catalog.resources.get(*id)) {
+        let field = |c: C| if let C::Field(id) = c { catalog.fields.get(id) } else { None };
         let cells = columns.iter().map(|c| match cell_value(catalog, costs, r, *c) {
-            // Entre comillas, como Excel, para que los renglones de la descripción se conserven.
-            CellValue::Text(t) if *c == C::Description && t.contains(['\n', '\t']) => {
+            // Entre comillas, como Excel, para que los renglones de un texto largo se conserven.
+            CellValue::Text(t) if (*c == C::Description || field(*c).is_some()) && t.contains(['\n', '\t']) => {
                 format!("\"{}\"", t.replace("\r\n", "\n").replace('"', "\"\""))
+            }
+            // Con su signo, para que la hoja lo lea como porcentaje (M1.2.8, sección 4.3).
+            CellValue::Number(n) if field(*c).is_some_and(|f| f.format == FieldFormat::Percent) => {
+                format!("{}%", n.normalize())
             }
             CellValue::Text(t) => clean(&t),
             CellValue::Number(n) => n.normalize().to_string(),
@@ -57,15 +65,16 @@ pub(crate) fn read_date(text: &str) -> Result<NaiveDate, String> {
     NaiveDate::parse_from_str(text.trim(), "%Y-%m-%d").or_else(|_| parse_date(text))
 }
 
-/// El encabezado de una columna, con la moneda si es un costo.
-pub fn heading(c: C, set: &CurrencySet) -> String {
+/// El encabezado de una columna, con la moneda si es un costo o un campo de dinero.
+pub fn heading(c: C, catalog: &Catalog) -> String {
+    let set = &catalog.currencies;
     let code = match c {
         C::NationalCost => Some(&set.national),
         C::ForeignCost => set.foreign.as_ref(),
         C::BaseCost | C::FinalCost => Some(&set.project),
         _ => None,
     };
-    code.map_or(c.label().to_string(), |m| format!("{} {}", c.label(), m.code))
+    code.map_or(c.name_in(catalog.fields.all()).into_owned(), |m| format!("{} {}", c.label(), m.code))
 }
 
 /// De dónde sale lo pegado y a dónde va.
@@ -99,6 +108,9 @@ pub struct Copied {
     pub text: String,
     pub columns: Vec<C>,
     pub currencies: CurrencySet,
+    /// Los campos personalizados del archivo de donde se copió: en otro, el mismo número es
+    /// otro campo.
+    pub fields: Vec<ResourceField>,
     pub with_header: bool,
 }
 
@@ -154,8 +166,18 @@ pub struct Setup {
     pub targets: Vec<ResourceId>,
     visible: Vec<C>,
     clicked: Option<C>,
-    copied: Option<Vec<C>>,
-    currencies: CurrencySet,
+    copied: Option<Vec<Target>>,
+    words: Words,
+    /// El campo personalizado que puede ser una columna que se pregunta.
+    offers: BTreeMap<usize, u64>,
+    /// Cómo se lee cada valor que tiene dos lecturas, por columna y renglón: 0 o 1.
+    choices: BTreeMap<(usize, usize), usize>,
+    /// Columnas de las que ya se dijo que su «$» es la moneda del campo.
+    signs: BTreeSet<usize>,
+    /// Las columnas que el usuario ya revisó, cuando se propusieron por su orden.
+    confirmed: Option<Vec<Target>>,
+    /// Con qué destinos se contestó lo anterior: si uno cambia, su respuesta se borra.
+    answered: Vec<Target>,
     /// Moneda que dice cada columna, por su encabezado o por la obra de donde se copió.
     sources: Vec<Option<String>>,
     /// Columnas que dicen la moneda de cada renglón, se usen o no.
@@ -213,11 +235,12 @@ impl Setup {
         let traces = (0..width).map(|i| rows.iter().filter_map(|(_, r)| r.get(i)).any(trace)).collect();
         let keyed = |r: &[String]| r.iter().zip(&codes).any(|(c, codes)| *codes && exists(c));
         let keyed: Vec<bool> = rows.iter().map(|(_, r)| keyed(r)).collect();
+        let words = Words::new(catalog, list);
         let clicked = place.clicked.filter(|c| !place.targets.is_empty() && place.visible.contains(c));
         let copied = place.copied.filter(|c| c.is(text));
         let shape = match copied {
             Some(c) => Layout { head, span: 1, header: c.with_header, sure: true, other: None },
-            None => layout(&rows, &catalog.currencies, clicked, &keyed),
+            None => layout(&rows, &words, clicked, &keyed),
         };
         let mut s = Self {
             list,
@@ -240,8 +263,13 @@ impl Setup {
             targets: place.targets,
             visible: place.visible.to_vec(),
             clicked,
-            copied: copied.map(|c| c.columns.clone()),
-            currencies: catalog.currencies.clone(),
+            copied: copied.map(|c| c.columns.iter().map(|x| target_of(&words, c, *x)).collect()),
+            words,
+            offers: BTreeMap::new(),
+            choices: BTreeMap::new(),
+            signs: BTreeSet::new(),
+            confirmed: None,
+            answered: Vec::new(),
             sources: Vec::new(),
             row_currency: Vec::new(),
             known,
@@ -270,9 +298,10 @@ impl Setup {
         self.notes.clear();
         self.dropped.clear();
         self.unnamed.clear();
+        self.offers.clear();
         let width = self.rows.iter().map(|(_, r)| r.len()).max().unwrap_or(0);
-        let titles = titles(&self.rows, self.head, self.span, &self.currencies);
-        let read: Vec<Option<Heading>> = titles.iter().map(|t| read_heading(t, &self.currencies)).collect();
+        let titles = titles(&self.rows, self.head, self.span, &self.words);
+        let read: Vec<Option<Heading>> = titles.iter().map(|t| self.words.heading(t)).collect();
         if self.copied.is_none() {
             // Aunque el usuario diga que no es un encabezado, la moneda escrita ahí cuenta.
             self.sources = read
@@ -283,7 +312,7 @@ impl Setup {
                         return None; // «US$ 45» es un importe, no el título de su columna
                     }
                     let own = h.as_ref().and_then(|h| h.currency.clone());
-                    own.or_else(|| Some(mentioned(t, &self.currencies)).filter(|m| m.len() == 1)?.pop())
+                    own.or_else(|| Some(mentioned(t, &self.words)).filter(|m| m.len() == 1)?.pop())
                 })
                 .collect();
         }
@@ -292,7 +321,7 @@ impl Setup {
             Some(_) => Vec::new(),
             None => {
                 let named = if self.header { titles.as_slice() } else { &[] };
-                currency_columns(&self.rows[first..], named, width, &self.currencies)
+                currency_columns(&self.rows[first..], named, width, &self.words)
             }
         };
         // Un título que no dice nada de las columnas: se salta y lo de abajo va sin encabezado.
@@ -304,8 +333,12 @@ impl Setup {
             self.with_heading(read, &titles);
         } else if let Some(columns) = &self.copied {
             // Copiado de una lista de NEODAPUS: cada columna es la que era.
-            self.columns = columns.iter().map(|c| Target::of_column(ResourceList::All, *c)).collect();
+            self.columns.clone_from(columns);
             self.columns.resize(width, Target::Ignore);
+            if self.columns.contains(&Target::Unset) {
+                let why = "Una columna es de un campo que aquí no existe igual: elija a cuál va, o no la use";
+                self.notes.push(why.into());
+            }
         }
         if self.copied.is_none() {
             self.doubt_currencies(&titles);
@@ -374,7 +407,14 @@ impl Setup {
                 continue;
             };
             // «Precio anterior» o «Importe» junto a «Precio» no estorban: no se usan y se dice.
-            let aside = h.target == Target::Unset && h.currency.is_none() && priced && (h.vague || h.ask.is_none());
+            let aside = h.target == Target::Unset
+                && h.own.is_none()
+                && h.currency.is_none()
+                && priced
+                && (h.vague || h.ask.is_none());
+            if let Some(f) = h.own {
+                self.offers.insert(i, f);
+            }
             if let Some(ask) = h.ask.filter(|_| data && !aside) {
                 self.unnamed.push((i, format!("«{title}» {ask}")));
                 self.columns.push(Target::Unset);
@@ -413,6 +453,12 @@ impl Setup {
             if let Some(title) = title.filter(|_| t.part().is_some()) {
                 self.unnamed.push((i, format!("«{title}» no dice qué costo es")));
                 *t = Target::Unset;
+            }
+        }
+        for t in columns.iter_mut() {
+            if let Some(f) = self.words.field_of(*t).filter(|f| f.kind == ResourceFieldKind::Formula) {
+                notes.push(format!("La columna de «{}» no se usa: ese campo se calcula", f.name));
+                *t = Target::Ignore;
             }
         }
         if begin == Start::Clicked {
@@ -466,7 +512,7 @@ impl Setup {
             notes.push(format!("La columna {} trae claves de la obra: diga si es la clave o no se usa", i + 1));
         }
         if columns.contains(&Target::Cell(CellField::Foreign))
-            && let Some(f) = &self.currencies.foreign
+            && let Some(f) = &self.words.foreign
         {
             notes.push(format!("Sin encabezados no se sabe la moneda: el costo extranjero se toma en {}", f.code));
         }
@@ -484,23 +530,32 @@ impl Setup {
         let head = if self.by_order { body } else { self.head };
         let text = |t: &Target| matches!(t, Target::Cell(f) if t.part().is_none() && !matches!(f, CellField::Date | CellField::PriceDate));
         let text: Vec<bool> = self.columns.iter().map(text).collect();
-        let mut found = signals(&self.rows, head, body, &self.row_currency, &text, &self.currencies);
+        // Los importes de un campo de dinero se revisan con la moneda del campo.
+        let money = |t: &Target| self.words.field_of(*t).is_some_and(|f| f.format == FieldFormat::Currency);
+        let own = self.columns.iter().enumerate().filter(|(_, t)| money(t)).map(|(i, _)| i);
+        let apart: Vec<usize> = self.row_currency.iter().copied().chain(own).collect();
+        let mut found = signals(&self.rows, head, body, &apart, &text, &self.words);
         // Un título que no es de un costo también puede decirla: «Notas (precios en USD)».
-        let priced = |k: usize| read_heading(&titles[k], &self.currencies).is_some_and(|h| h.is_cost());
-        let other = |k: usize| !priced(k) && !is_currency_heading(&titles[k]);
+        let priced = |k: usize| self.words.heading(&titles[k]).is_some_and(|h| h.is_cost());
+        // «Flete (USD)» dice la moneda de su campo, no la de los costos.
+        let own = |k: usize| {
+            let t = self.words.heading(&titles[k]).map(|h| h.target);
+            t.and_then(|t| self.words.field_of(t)).is_some_and(|f| f.format == FieldFormat::Currency)
+        };
+        let other = |k: usize| !priced(k) && !own(k) && !is_currency_heading(&titles[k]);
         for (_, t) in titles.iter().enumerate().filter(|(k, _)| !self.by_order && other(*k)) {
-            for currency in mentioned(t, &self.currencies) {
+            for currency in mentioned(t, &self.words) {
                 found.push(Signal { currency, place: format!("el encabezado dice «{t}»"), column: None });
             }
         }
         // Al preguntar qué costo es, se dice la otra moneda que nombra lo pegado (R‑07).
-        let national = self.currencies.national.code.clone();
+        let national = self.words.national.code.clone();
         for (i, why) in &mut self.unnamed {
             let of = |s: &&Signal| s.column.is_none_or(|c| c == *i);
             let foreign = |s: &&Signal| !s.currency.trim().eq_ignore_ascii_case(national.trim());
             let by_row = self.rows[body..].iter().find_map(|(line, r)| {
                 let said = self.row_currency.iter().filter_map(|k| r.get(*k)).find(|c| {
-                    only_currency(c, &self.currencies).is_some_and(|c| !c.trim().eq_ignore_ascii_case(national.trim()))
+                    only_currency(c, &self.words).is_some_and(|c| !c.trim().eq_ignore_ascii_case(national.trim()))
                 });
                 said.map(|c| format!("el renglón {line} dice «{c}» en su moneda"))
             });
@@ -526,13 +581,13 @@ impl Setup {
                     .row_currency
                     .iter()
                     .filter_map(|k| r.get(*k))
-                    .find(|c| !c.is_empty() && only_currency(c, &self.currencies).is_none_or(|code| other(&code)));
+                    .find(|c| !c.is_empty() && only_currency(c, &self.words).is_none_or(|code| other(&code)));
                 said.filter(|_| amount).map(|c| format!("el renglón {line} dice «{c}» en su moneda"))
             });
             let Some(why) = row.or_else(|| sign.map(|s| s.place.clone())) else { continue };
             let title = titles.get(i).filter(|t| !self.by_order && !t.is_empty());
             let name = title.map_or_else(
-                || format!("En la columna {}, «{}»", i + 1, self.columns[i].label_in(&self.currencies)),
+                || format!("En la columna {}, «{}»", i + 1, self.words.label(self.columns[i])),
                 |t| format!("En «{t}»"),
             );
             self.unnamed.push((i, format!("{name} hay duda: {why}")));
@@ -543,8 +598,8 @@ impl Setup {
 
     fn code_of(&self, part: CostPart) -> Option<String> {
         match part {
-            CostPart::National => Some(self.currencies.national.code.clone()),
-            CostPart::Foreign => self.currencies.foreign.as_ref().map(|c| c.code.clone()),
+            CostPart::National => Some(self.words.national.code.clone()),
+            CostPart::Foreign => self.words.foreign.as_ref().map(|c| c.code.clone()),
         }
     }
 
@@ -627,7 +682,105 @@ impl Setup {
     }
 
     pub fn currencies(&self) -> &CurrencySet {
-        &self.currencies
+        &self.words
+    }
+
+    pub fn words(&self) -> &Words {
+        &self.words
+    }
+
+    /// El campo personalizado que se ofrece en la pregunta de una columna.
+    pub fn offer(&self, column: usize) -> Option<Target> {
+        self.offers.get(&column).map(|id| Target::Cell(CellField::Field(*id)))
+    }
+
+    /// Borra lo contestado de las columnas a las que se les cambió el destino.
+    pub fn forget_answers(&mut self) {
+        if self.answered == self.columns {
+            return;
+        }
+        let was = std::mem::replace(&mut self.answered, self.columns.clone());
+        let same = |i: usize| was.get(i) == self.columns.get(i);
+        self.choices.retain(|(column, _), _| same(*column));
+        self.signs.retain(|column| same(*column));
+    }
+
+    /// Cómo se lee un valor que se puede leer de dos maneras.
+    pub fn set_choice(&mut self, column: usize, line: usize, reading: usize) {
+        self.choices.insert((column, line), reading);
+    }
+
+    /// Las columnas cuyo «$» no dice qué moneda es: ni el valor ni su encabezado la nombran.
+    pub fn bare_signs(&self) -> Vec<(usize, &ResourceField, bool)> {
+        let mut out = Vec::new();
+        for (i, t) in self.columns.iter().enumerate() {
+            let Some(f) = self.words.field_of(*t).filter(|f| f.format == FieldFormat::Currency) else { continue };
+            let stated = self.header && self.sources.get(i).is_some_and(Option::is_some);
+            let bare = |c: &str| {
+                c.contains('$') && matches!(read_pasted(f, &self.words, c), CellReading::Value { bare_sign: true, .. })
+            };
+            if !stated && self.copied.is_none() && self.used_cells(i).any(|(_, c)| bare(c)) {
+                out.push((i, f, self.signs.contains(&i)));
+            }
+        }
+        out
+    }
+
+    pub fn accept_sign(&mut self, column: usize, yes: bool) {
+        if yes {
+            self.signs.insert(column);
+        } else {
+            self.signs.remove(&column);
+        }
+    }
+
+    /// Si hay que revisar los destinos: sin encabezado, el orden de la vista solo sugiere
+    /// (M1.2.8, sección 4.7, regla 3). `Some(true)` si ya se revisaron.
+    pub fn order_review(&self) -> Option<bool> {
+        let fields = self.columns.iter().any(|t| self.words.field_of(*t).is_some());
+        (self.by_order && fields).then(|| self.confirmed.as_ref() == Some(&self.columns))
+    }
+
+    pub fn review_order(&mut self, done: bool) {
+        self.confirmed = done.then(|| self.columns.clone());
+    }
+
+    /// Las celdas con algo escrito de una columna, con su renglón, sin los que se saltan.
+    fn used_cells(&self, column: usize) -> impl Iterator<Item = (usize, &str)> {
+        let skips = self.skips();
+        let body = self.body().iter().enumerate().filter(move |(i, _)| !skips.contains(i));
+        body.filter_map(move |(_, (line, r))| Some((*line, r.get(column)?.trim()))).filter(|(_, c)| !c.is_empty())
+    }
+
+    /// Un número escrito con la configuración de otra región detiene su columna completa.
+    fn foreign_number(&self) -> Option<(&ResourceField, usize, &str)> {
+        let numbers = self.columns.iter().enumerate().filter_map(|(i, t)| {
+            self.words.field_of(*t).filter(|f| f.kind == ResourceFieldKind::Number).map(|f| (i, f))
+        });
+        numbers
+            .into_iter()
+            .find_map(|(i, f)| self.used_cells(i).find(|(_, c)| is_foreign_number(c)).map(|(line, c)| (f, line, c)))
+    }
+
+    /// Avisos de las fechas: si una columna mezcla día/mes y mes/día.
+    pub fn date_notes(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        for (i, t) in self.columns.iter().enumerate() {
+            let Some(f) = self.words.field_of(*t).filter(|f| f.kind == ResourceFieldKind::Date) else { continue };
+            let (mut day, mut month) = (false, false);
+            for (_, c) in self.used_cells(i) {
+                let mut parts = c.splitn(3, '/').filter_map(|p| p.trim().parse::<u32>().ok());
+                match (parts.next(), parts.next()) {
+                    (Some(a), Some(b)) if a > 12 && b <= 12 => day = true,
+                    (Some(a), Some(b)) if a <= 12 && b > 12 => month = true,
+                    _ => {}
+                }
+            }
+            if day && month {
+                out.push(format!("En «{}» unas fechas vienen en día/mes y otras en mes/día: revíselas", f.name));
+            }
+        }
+        out
     }
 
     /// Los importes de los que falta decir qué costo son: la columna, por qué se pregunta y lo
@@ -740,17 +893,32 @@ impl Setup {
         if self.columns.contains(&Target::Unset) {
             return Err("Falta decir qué es una columna: elíjalo en su título, o «(no usar)».".into());
         }
+        if let Some((f, line, text)) = self.foreign_number() {
+            return Err(format!(
+                "En «{}», el renglón {line} dice «{text}», escrito como en otra región: los demás también podrían \
+                 leerse mal. Corrija la columna en Excel o déjela en «(no usar)».",
+                f.name
+            ));
+        }
+        if let Some((_, f, _)) = self.bare_signs().into_iter().find(|(.., said)| !said) {
+            return Err(format!("El «$» de «{}» no dice qué moneda es: confírmelo arriba.", f.name));
+        }
+        if self.order_review() == Some(false) {
+            return Err("Sin encabezados, el orden solo sugiere a dónde va cada columna: revíselo y confírmelo \
+                        arriba."
+                .into());
+        }
         let mut seen = HashSet::new();
         for t in self.columns.iter().filter(|t| **t != Target::Ignore) {
             if !seen.insert(*t) {
-                return Err(format!("Dos columnas son «{}»: deje una.", t.label()));
+                return Err(format!("Dos columnas son «{}»: deje una.", self.words.label(*t)));
             }
         }
         for (t, source) in self.columns.iter().zip(&self.sources) {
             let (Some(part), Some(from)) = (t.part(), source) else { continue };
             let own = match part {
-                CostPart::National => Some(&self.currencies.national),
-                CostPart::Foreign => self.currencies.foreign.as_ref(),
+                CostPart::National => Some(&self.words.national),
+                CostPart::Foreign => self.words.foreign.as_ref(),
             };
             if own.is_none_or(|c| !c.code.trim().eq_ignore_ascii_case(from.trim())) {
                 let own = own.map_or("ninguna moneda".into(), |c| c.code.clone());
@@ -787,7 +955,7 @@ impl Setup {
 pub enum Outcome {
     Create,
     /// Los datos que cambian.
-    Update(Vec<&'static str>),
+    Update(Vec<Cow<'static, str>>),
     Same,
     /// No trae nada que pegar; guarda su lugar.
     Blank,
@@ -826,6 +994,22 @@ pub struct Plan {
     pub needs_subkind: BTreeSet<ResourceKind>,
     /// Hay renglones sin naturaleza.
     pub needs_kind: bool,
+    /// Los valores que se pueden leer de dos maneras, con lo que se contestó.
+    pub choices: Vec<CellChoice>,
+}
+
+/// Una fecha o un porcentaje que se puede leer de dos maneras: no se adivina (M1.2.8,
+/// secciones 4.3 y 4.7).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CellChoice {
+    pub line: usize,
+    pub column: usize,
+    /// Lo que llegó.
+    pub text: String,
+    pub about: Ambiguity,
+    /// Las dos lecturas, como se ven.
+    pub options: [String; 2],
+    pub answer: Option<usize>,
 }
 
 impl Plan {
@@ -849,6 +1033,10 @@ impl Plan {
     }
     pub fn rejected(&self) -> usize {
         self.count(|o| matches!(o, Outcome::Reject(_)))
+    }
+    /// Cuántos valores faltan de elegir: mientras haya uno no se pega nada.
+    pub fn pending(&self) -> usize {
+        self.choices.iter().filter(|c| c.answer.is_none()).count()
     }
     /// Cuántos pierden su costo al volverse porcentuales.
     pub fn losing_cost(&self) -> usize {
@@ -1026,7 +1214,11 @@ fn attempt(
 }
 
 fn one_line(t: Target, text: &str) -> String {
-    if t == Target::Cell(CellField::Description) { text.to_string() } else { text.replace('\n', " ") }
+    if matches!(t, Target::Cell(CellField::Description | CellField::Field(_))) {
+        text.to_string()
+    } else {
+        text.replace('\n', " ")
+    }
 }
 
 fn add_family(c: &mut Catalog, parent: Option<u64>, name: &str, commands: &mut Vec<Command>) -> Option<u64> {
@@ -1195,10 +1387,11 @@ fn read_row(
             }
             // La clave que ya tenía el recurso se queda como estaba escrita.
             CellField::Code if old.is_some() => {}
-            CellField::Family | CellField::Subfamily => {}
+            CellField::Family | CellField::Subfamily | CellField::Field(_) => {}
             field => form.write(catalog, field, text)?,
         }
     }
+    write_fields(s, cells, row, &mut form, out)?;
     // Primero la familia y después la subfamilia, en cualquier orden que vengan.
     let mut unknown_family = None;
     for field in [CellField::Family, CellField::Subfamily] {
@@ -1242,7 +1435,7 @@ fn read_row(
         }
         return Err(problems.iter().map(ToString::to_string).collect::<Vec<_>>().join("; "));
     }
-    let (new, _) = form.read(today);
+    let new = form.resource(catalog, today);
     for (name, now, before) in [
         ("la fecha", new.date, old.and_then(|r| r.date)),
         ("la fecha del precio", new.price.map(|p| p.date), old.and_then(|r| r.price).map(|p| p.date)),
@@ -1263,6 +1456,9 @@ fn read_row(
                 row.detail.push(format!("{}: {}", part_label(part), amount(&catalog.currencies, m, part)));
             }
         }
+        for (f, v) in catalog.fields_for(kind).into_iter().filter_map(|f| Some((f, new.values.get(&f.id)?))) {
+            row.detail.push(format!("«{}»: {}", f.name, exact(f, v)));
+        }
         return Ok(Some(Command::AddResource { resource: Box::new(new), at: now }));
     };
     if old.status == ResourceStatus::Inactive {
@@ -1272,9 +1468,82 @@ fn read_row(
     if changed.is_empty() {
         return Ok(None);
     }
-    row.detail = changed.iter().map(|(name, was, is)| format!("{name}: de {was} a {is}")).collect();
+    let line = |(name, was, is): &(Cow<'static, str>, String, String)| match name {
+        // El nombre de un campo, como se escribió.
+        Cow::Owned(name) => format!("«{name}»: de {was} a {is}"),
+        Cow::Borrowed(name) => format!("{name}: de {was} a {is}"),
+    };
+    row.detail = changed.iter().map(line).collect();
     row.outcome = Outcome::Update(changed.into_iter().map(|(name, ..)| name).collect());
     Ok(Some(Command::SetResource { resource: Box::new(new), at: now, origin: PriceChange::Pasted }))
+}
+
+/// Los campos personalizados del renglón, revisados como en la ficha (M1.2.8, sección 4.7).
+fn write_fields(
+    s: &Setup,
+    cells: &[String],
+    row: &mut PlanRow,
+    form: &mut ResourceForm,
+    out: &mut Plan,
+) -> Result<(), String> {
+    let mut waiting = None;
+    for (i, (t, text)) in s.columns.iter().zip(cells).enumerate() {
+        let Some(f) = s.words.field_of(*t) else { continue };
+        let value = match read_pasted(f, &s.words, text) {
+            CellReading::Empty => continue,
+            CellReading::Invalid(why) if why.contains(&format!("«{}»", f.name)) => return Err(why),
+            CellReading::Invalid(why) => return Err(format!("«{}»: {why}", f.name)),
+            CellReading::Value { value, note, .. } => {
+                row.notes.extend(note.map(|n| format!("«{}»: {n}", f.name)));
+                value
+            }
+            CellReading::Choose { about, options } => {
+                // Lo que se copió de NEODAPUS está en día/mes y con su signo: no hay duda.
+                let own = s.copied.is_some().then_some(0);
+                let answer = own.or_else(|| s.choices.get(&(i, row.line)).copied());
+                if own.is_none() {
+                    out.choices.push(CellChoice {
+                        line: row.line,
+                        column: i,
+                        text: text.trim().to_string(),
+                        about,
+                        options: options.clone().map(|o| o.text),
+                        answer,
+                    });
+                }
+                let Some(o) = answer.and_then(|a| options.into_iter().nth(a)) else {
+                    waiting.get_or_insert(format!("falta elegir cómo se lee «{}» en «{}»", text.trim(), f.name));
+                    continue;
+                };
+                o.value
+            }
+        };
+        form.set_value(f, field_values::edit_text(f, &value));
+    }
+    waiting.map_or(Ok(()), Err)
+}
+
+/// Un valor tal como se va a guardar, con su moneda o su signo.
+fn exact(f: &ResourceField, v: &ResourceValue) -> String {
+    let text = field_values::edit_text(f, v).replace('\n', " ");
+    match (v, &f.format) {
+        (ResourceValue::Number(_), FieldFormat::Currency) => format!("{text} {}", f.currency),
+        _ => text,
+    }
+}
+
+/// A dónde va una columna copiada en NEODAPUS. Un campo personalizado va al que se llama igual
+/// y es igual; en otro archivo su número no dice nada.
+fn target_of(words: &Words, from: &Copied, c: C) -> Target {
+    let C::Field(id) = c else { return Target::of_column(ResourceList::All, c) };
+    let Some(f) = from.fields.iter().find(|f| f.id == id) else { return Target::Ignore };
+    if f.kind == ResourceFieldKind::Formula {
+        return Target::Ignore;
+    }
+    match words.heading(&f.title()).map(|h| h.target) {
+        Some(t) if words.field_of(t).is_some_and(|x| (x.kind, &x.format) == (f.kind, &f.format)) => t,
+        _ => Target::Unset,
+    }
 }
 
 /// La moneda que dice el propio renglón debe ser la de la columna de su importe.
@@ -1285,10 +1554,11 @@ fn check_currency(s: &Setup, cells: &[String], row: &mut PlanRow) -> Result<(), 
     for (t, text) in s.columns.iter().zip(cells) {
         let Some(own) = t.part().filter(|_| !text.is_empty()).and_then(|p| s.code_of(p)) else { continue };
         let same = |code: &String| code.trim().eq_ignore_ascii_case(own.trim());
-        for (at, c) in s.columns.iter().zip(cells).filter(|(at, _)| at.part().is_none() && **at != Target::Currency) {
-            let named = mentioned(c, &s.currencies);
-            let speaks =
-                !matches!(at, Target::Cell(_)) || only_currency(c, &s.currencies).is_some() || speaks_of_money(c);
+        let money = |t: &Target| s.words.field_of(*t).is_some_and(|f| f.format == FieldFormat::Currency);
+        let others = s.columns.iter().zip(cells);
+        for (at, c) in others.filter(|(at, _)| at.part().is_none() && **at != Target::Currency && !money(at)) {
+            let named = mentioned(c, &s.words);
+            let speaks = !matches!(at, Target::Cell(_)) || only_currency(c, &s.words).is_some() || speaks_of_money(c);
             // «USD/MXN 18.50» nombra también la suya: es un tipo de cambio.
             if let Some(code) = named.first().filter(|_| speaks && !named.iter().any(same)) {
                 return Err(format!("dice «{c}», que es {code}, y «{}» es en {own}", t.label()));
@@ -1308,7 +1578,7 @@ fn check_currency(s: &Setup, cells: &[String], row: &mut PlanRow) -> Result<(), 
             row.notes.push(format!("no dice su moneda; se toma en {own}, la de la columna"));
         }
         for c in said {
-            match only_currency(c, &s.currencies) {
+            match only_currency(c, &s.words) {
                 Some(code) if code.trim().eq_ignore_ascii_case(own.trim()) => {}
                 Some(code) => return Err(format!("está en {code} y «{}» es en {own}", t.label())),
                 None => return Err(format!("su moneda dice «{c}», que no se reconoce")),
@@ -1339,12 +1609,17 @@ fn amount(set: &CurrencySet, m: Money, part: CostPart) -> String {
 }
 
 /// Datos distintos: el nombre de su columna, lo que había y lo que queda.
-fn changes(catalog: &Catalog, old: &Resource, new: &Resource) -> Vec<(&'static str, String, String)> {
+fn changes(catalog: &Catalog, old: &Resource, new: &Resource) -> Vec<(Cow<'static, str>, String, String)> {
     let mut v = Vec::new();
+    for f in catalog.fields_for(old.kind).into_iter().filter(|f| old.values.get(&f.id) != new.values.get(&f.id)) {
+        let show = |r: &Resource| r.values.get(&f.id).map_or("(vacío)".into(), |v| exact(f, v));
+        v.push((Cow::Owned(f.name.clone()), show(old), show(new)));
+    }
+    let own = v.len();
     let mut add = |name: &'static str, was: String, is: String, differs: bool| {
         if differs {
             let or = |t: String| if t.is_empty() { "(vacío)".to_string() } else { t };
-            v.push((name, or(was), or(is)));
+            v.push((Cow::Borrowed(name), or(was), or(is)));
         }
     };
     let mut text = |c: C, was: &str, is: &str| add(c.label(), was.into(), is.into(), was != is);
@@ -1373,6 +1648,8 @@ fn changes(catalog: &Catalog, old: &Resource, new: &Resource) -> Vec<(&'static s
     add(Target::Subkind.label(), sub(old), sub(new), old.subkind != new.subkind);
     let yes = |r: &Resource| if r.is_compound { "sí" } else { "no" }.to_string();
     add(C::Compound.label(), yes(old), yes(new), old.is_compound != new.is_compound);
+    // Primero los datos del recurso y al final sus campos.
+    v.rotate_left(own);
     v
 }
 
@@ -1450,6 +1727,7 @@ mod tests {
                 text: text.clone(),
                 columns: columns.clone(),
                 currencies: doc.catalog.currencies.clone(),
+                fields: Vec::new(),
                 with_header: header,
             };
             let to = Place { visible: &columns, clicked: None, targets: Vec::new(), copied: Some(&copied) };

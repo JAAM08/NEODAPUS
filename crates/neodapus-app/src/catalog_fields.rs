@@ -2,13 +2,17 @@
 //! RN‑67 y `docs/DISEÑO_M1.2.md` §5.12). Lo que se revisa aquí necesita leer fórmulas; lo
 //! demás está en `neodapus_domain::fields`.
 
+use std::collections::BTreeSet;
+
 use neodapus_calc::{check_field_formula, field_use, parse_field_formula, rename_reference};
 use neodapus_domain::currency::MAX_FORMULA_CHARS;
 use neodapus_domain::fields::{clean_field_name, clean_text};
 use neodapus_domain::{
-    Catalog, DomainError, FieldFormat, FieldState, ResourceField, ResourceFieldKind, ResourceId, ResourceValue,
+    Catalog, DomainError, FieldEntry, FieldFormat, FieldState, ResourceField, ResourceFieldKind, ResourceId,
+    ResourceStatus, ResourceValue,
 };
 
+use crate::command::Command;
 use crate::error::AppError;
 
 /// Una definición como se guarda: textos sin espacios de más y sin lo que su tipo no lleva.
@@ -51,14 +55,20 @@ fn invalid<T>(why: String) -> Result<T, AppError> {
     Err(AppError::Invalid(why))
 }
 
-/// Agrega un campo. Devuelve su identificador y cómo deshacerlo.
-pub(crate) fn add(c: &mut Catalog, f: ResourceField) -> Result<(u64, FieldState), AppError> {
+/// Revisa un campo que se quiere agregar y lo devuelve como se va a guardar.
+pub fn plan_add(c: &Catalog, f: ResourceField) -> Result<ResourceField, AppError> {
     let next = c.fields.all().iter().map(|x| x.sort_index).max().map_or(0, |n| n.saturating_add(1));
     let f = ResourceField { id: 0, sort_index: next, ..tidy(f) };
     // La definición va primero: su motivo es más claro que el de la fórmula.
     f.check_new()?;
     c.check_name_free(&f)?;
     check_formula(c.fields.all(), &f)?;
+    Ok(f)
+}
+
+/// Agrega un campo. Devuelve su identificador y cómo deshacerlo.
+pub(crate) fn add(c: &mut Catalog, f: ResourceField) -> Result<(u64, FieldState), AppError> {
+    let f = plan_add(c, f)?;
     let id = c.add_field(f)?;
     Ok((id, FieldState { fields: vec![(id, None)], ..FieldState::default() }))
 }
@@ -294,15 +304,141 @@ pub(crate) fn remove(c: &mut Catalog, id: u64) -> Result<FieldState, AppError> {
     Ok(c.remove_field(id)?)
 }
 
+// ---------------------------------------------------------------- importar definiciones
+
+/// Una definición de otro archivo, para elegir si se importa (M1.2.8, sección 4.6, A).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ImportRow {
+    pub field: ResourceField,
+    /// Por qué no se puede importar tal como está la selección.
+    pub blocked: Option<String>,
+    /// Lo que conviene saber y no lo impide.
+    pub note: Option<String>,
+}
+
+/// Las definiciones de `from`, con lo que pasaría al importar cada una junto con las que ya
+/// están elegidas. Primero las que no son calculadas: una fórmula puede usar un campo que
+/// llega con ella.
+pub fn import_rows(c: &Catalog, from: &Catalog, picked: &BTreeSet<u64>) -> Vec<ImportRow> {
+    let mut trial = Catalog { fields: c.fields.clone(), currencies: c.currencies.clone(), ..Catalog::default() };
+    let mut order = from.fields_in_order();
+    order.sort_by_key(|f| f.kind == ResourceFieldKind::Formula);
+    let mut rows = Vec::new();
+    for f in &order {
+        let clash = trial.fields.all().iter().find(|x| neodapus_domain::fields::names_clash(x, f));
+        let mut blocked = match clash {
+            Some(x) => Some(format!("ya hay un campo «{}» en {}; no se cambia", x.name, x.scope_label())),
+            None => match plan_add(&trial, (*f).clone()) {
+                Ok(ready) => {
+                    if picked.contains(&f.id)
+                        && let Err(e) = trial.add_field(ready)
+                    {
+                        rows.push(ImportRow { field: (*f).clone(), blocked: Some(e.to_string()), note: None });
+                        continue;
+                    }
+                    None
+                }
+                Err(e) => Some(e.to_string()),
+            },
+        };
+        if let Some(why) = blocked.as_mut()
+            && clash_free(&trial, f)
+            && f.kind == ResourceFieldKind::Formula
+        {
+            let missing = missing_fields(from, f, picked);
+            if !missing.is_empty() {
+                *why = format!("su fórmula usa {}: elíjalo también, o cree antes ese campo aquí", missing.join(", "));
+            }
+        }
+        rows.push(ImportRow { field: (*f).clone(), blocked, note: None });
+    }
+    for r in rows.iter_mut().filter(|r| r.blocked.is_none() && r.field.kind == ResourceFieldKind::Formula) {
+        r.note = neodapus_calc::currency_warning(trial.fields.all(), &c.currencies, &r.field);
+    }
+    let place = |id| from.fields.get(id).map(|f| (f.sort_index, f.id));
+    rows.sort_by_key(|r| place(r.field.id));
+    rows
+}
+
+fn clash_free(c: &Catalog, f: &ResourceField) -> bool {
+    c.fields.all().iter().all(|x| !neodapus_domain::fields::names_clash(x, f))
+}
+
+/// Los campos que usa una fórmula de `from` y que no están entre los elegidos.
+fn missing_fields(from: &Catalog, f: &ResourceField, picked: &BTreeSet<u64>) -> Vec<String> {
+    let Ok(formula) = parse_field_formula(from.fields.all(), f.scope, &f.expression) else { return Vec::new() };
+    let mut out: Vec<String> = Vec::new();
+    for v in formula.references() {
+        if let neodapus_calc::FieldVar::Field(id) = v
+            && !picked.contains(&id)
+            && let Some(x) = from.fields.get(id)
+            && !out.contains(&format!("«{}»", x.name))
+        {
+            out.push(format!("«{}»", x.name));
+        }
+    }
+    out
+}
+
+/// El comando que importa las definiciones elegidas, todas o ninguna. No trae valores y no
+/// cambia ninguna que ya exista.
+pub fn import(c: &Catalog, from: &Catalog, picked: &BTreeSet<u64>) -> Result<Command, AppError> {
+    let rows = import_rows(c, from, picked);
+    let chosen: Vec<&ImportRow> = rows.iter().filter(|r| picked.contains(&r.field.id)).collect();
+    if let Some((r, why)) = chosen.iter().find_map(|r| Some((r, r.blocked.as_ref()?))) {
+        return invalid(format!("«{}» no se importa: {why}", r.field.name));
+    }
+    let label = match chosen.as_slice() {
+        [] => return invalid("elija al menos una definición".into()),
+        [one] => format!("Importar la definición de «{}»", one.field.name),
+        many => format!("Importar {} definiciones de campos", many.len()),
+    };
+    let mut fields: Vec<ResourceField> = chosen.iter().map(|r| r.field.clone()).collect();
+    fields.sort_by_key(|f| f.kind == ResourceFieldKind::Formula);
+    let commands = fields.into_iter().map(|f| Command::AddCatalogField(Box::new(f))).collect();
+    Ok(Command::Batch { label, commands })
+}
+
+// ---------------------------------------------------------------- en lote
+
+/// Lo que va a pasar al poner el mismo valor en varios recursos.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct BatchPlan {
+    /// Los que cambian.
+    pub items: Vec<FieldEntry>,
+    /// Homologados: solo se consultan (sección 4.9).
+    pub merged: Vec<ResourceId>,
+    /// De otra naturaleza: el campo no vale en ellos.
+    pub elsewhere: usize,
+    /// Ya tenían ese valor.
+    pub same: usize,
+}
+
+pub fn assign(c: &Catalog, ids: &[ResourceId], field: u64, value: Option<ResourceValue>) -> BatchPlan {
+    let mut out = BatchPlan::default();
+    let Some(f) = c.fields.get(field) else { return out };
+    for r in ids.iter().filter_map(|id| c.resources.get(*id)) {
+        if !f.applies_to(r.kind) {
+            out.elsewhere += 1;
+        } else if r.status == ResourceStatus::Merged {
+            out.merged.push(r.id);
+        } else if r.values.get(&field) == value.as_ref() {
+            out.same += 1;
+        } else {
+            out.items.push(FieldEntry { resource: r.id, field, value: value.clone() });
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::command::Command;
     use crate::document::ProjectDocument;
     use crate::session::Session;
     use ResourceFieldKind as K;
     use neodapus_calc::{FieldOutcome, FieldTable};
-    use neodapus_domain::{FieldEntry, ProjectInfo, Resource, ResourceKind, ResourceStatus, ResourceValue as V};
+    use neodapus_domain::{ProjectInfo, Resource, ResourceKind, ResourceValue as V};
     use rust_decimal::Decimal;
     use rust_decimal_macros::dec;
 
@@ -589,5 +725,126 @@ mod tests {
         assert!(notices[0].contains("se queda") && doc.catalog.fields.len() == 1);
         assert_eq!(back, FieldState::default());
         doc.catalog.check().unwrap();
+    }
+
+    /// Sección 4.6, operación A: crea lo que no existe, sin valores y sin tocar lo que hay.
+    #[test]
+    fn importing_definitions_creates_only_what_is_missing() {
+        let mut from = session(&[(ResourceKind::Material, "A")]);
+        let flete = number(&mut from, "Flete");
+        let cal = try_add(&mut from, ResourceField::new(MATERIAL, "Calibre", K::Text)).unwrap();
+        let double = try_add(&mut from, formula("Doble", None, "[Flete] * 2")).unwrap();
+        put(&mut from, 1, flete, Some(V::Number(dec!(5)))).unwrap();
+        let from = &from.doc().catalog;
+        let mut s = session(&[(ResourceKind::Material, "A")]);
+        try_add(&mut s, ResourceField::new(None, "calibre", K::Number)).unwrap();
+        let before = s.doc().catalog.clone();
+        let pick = |ids: &[u64]| ids.iter().copied().collect::<BTreeSet<_>>();
+        let why = |rows: &[ImportRow], id| rows.iter().find(|r| r.field.id == id).unwrap().blocked.clone();
+
+        let rows = import_rows(&before, from, &pick(&[]));
+        assert_eq!(rows.iter().map(|r| r.field.id).collect::<Vec<_>>(), [flete, cal, double]);
+        assert_eq!(why(&rows, flete), None);
+        assert!(why(&rows, cal).unwrap().contains("ya hay un campo «calibre»"));
+        assert!(why(&rows, double).unwrap().contains("«Flete»"));
+        assert!(import(&before, from, &pick(&[double])).is_err());
+        assert!(import(&before, from, &pick(&[cal, flete])).is_err());
+        assert!(import(&before, from, &pick(&[])).is_err());
+
+        s.execute(import(&before, from, &pick(&[double, flete])).unwrap()).unwrap();
+        let c = &s.doc().catalog;
+        let names: Vec<_> = c.fields_in_order().iter().map(|f| f.name.clone()).collect();
+        assert_eq!(names, ["calibre", "Flete", "Doble"]);
+        assert!(c.resources.all().iter().all(|r| r.values.is_empty()), "nunca trae valores");
+        s.undo().unwrap();
+        assert_eq!(s.doc().catalog.fields.all(), before.fields.all());
+    }
+
+    #[test]
+    fn a_malformed_definition_is_not_imported_and_mixed_currencies_are_noted() {
+        let mut from = Catalog::default();
+        let money = |name: &str, code: &str| ResourceField {
+            format: FieldFormat::Currency,
+            currency: code.into(),
+            ..ResourceField::new(None, name, K::Number)
+        };
+        let usd = from.add_field(money("Flete", "USD")).unwrap();
+        let sum = from.add_field(formula("Total", None, "[Flete] + costo_base")).unwrap();
+        // Aquí no se puede definir; en un archivo cambiado por fuera sí puede venir.
+        let bad = ResourceField { id: 9, max_length: Some(0), ..ResourceField::new(None, "Norma", K::Text) };
+        let all = from.fields.all().iter().cloned().chain([bad]).collect();
+        from.fields = neodapus_domain::Table::from_stored(all).unwrap();
+        let rows = import_rows(&Catalog::default(), &from, &[usd, sum].into());
+        let get = |id| rows.iter().find(|r| r.field.id == id).unwrap();
+        assert!(get(9).blocked.as_ref().unwrap().contains("longitud"));
+        assert_eq!(get(sum).blocked, None);
+        assert!(get(sum).note.as_ref().unwrap().contains("USD"), "{:?}", get(sum).note);
+    }
+
+    /// CF‑12: columnas, lista para elegirlas, filtros, ficha y pegado, en las nueve listas.
+    #[test]
+    fn a_field_is_only_seen_where_it_belongs() {
+        use crate::paste_columns::Words;
+        use crate::resource_list::GroupBy;
+        use neodapus_domain::{ResourceColumn, ResourceList};
+        let mut s = session(&[]);
+        let scopes: Vec<Option<ResourceKind>> = std::iter::once(None).chain(ResourceKind::ALL.map(Some)).collect();
+        let mut own: Vec<(u64, Option<ResourceKind>)> = Vec::new();
+        for scope in scopes {
+            let name = scope.map_or("Global".to_string(), |k| format!("De {}", k.key()));
+            own.push((try_add(&mut s, ResourceField::new(scope, name, K::Text)).unwrap(), scope));
+        }
+        let doc = s.doc();
+        let mut foreign = 0;
+        for list in ResourceList::all() {
+            let seen = |id: u64| {
+                let c = ResourceColumn::Field(id);
+                let words = Words::new(&doc.catalog, list);
+                let to = crate::paste_columns::Target::Cell(crate::resources::CellField::Field(id));
+                let mut places = vec![
+                    doc.columns_of(list).iter().any(|x| x.column == c),
+                    ResourceColumn::in_list(list, doc.catalog.fields.all()).contains(&c),
+                    GroupBy::options(list, &doc.catalog).contains(&GroupBy::Field(id)),
+                    words.options(list).contains(&to),
+                ];
+                if let ResourceList::Kind(k) = list {
+                    places.push(doc.catalog.fields_for(k).iter().any(|f| f.id == id));
+                }
+                assert!(places.iter().all(|p| *p == places[0]), "{list:?} {id}: {places:?}");
+                places[0]
+            };
+            for (id, scope) in &own {
+                let expected = match list {
+                    ResourceList::All => scope.is_none(),
+                    ResourceList::Kind(k) => scope.is_none_or(|x| x == k),
+                };
+                assert_eq!(seen(*id), expected, "{list:?} {scope:?}");
+                foreign += usize::from(!expected && list != ResourceList::All);
+            }
+        }
+        assert_eq!(foreign, 56);
+    }
+
+    /// CA‑11a, por el camino del lote.
+    #[test]
+    fn a_batch_skips_what_only_can_be_seen_and_says_so() {
+        use ResourceKind::{Labor, Material};
+        let mut s = session(&[(Material, "A"), (Material, "B"), (Labor, "C"), (Material, "D")]);
+        let f = try_add(&mut s, ResourceField::new(MATERIAL, "Norma", K::Text)).unwrap();
+        let v = Some(V::Text("NMX".into()));
+        put(&mut s, 4, f, v.clone()).unwrap();
+        let mut c = s.doc().catalog.clone();
+        let mut b = c.resources.get(ResourceId(2)).unwrap().clone();
+        (b.status, b.merged_into) = (ResourceStatus::Merged, Some(ResourceId(1)));
+        c.resources = neodapus_domain::ResourceCatalog::from_stored(
+            c.resources.all().iter().map(|r| if r.id == b.id { b.clone() } else { r.clone() }).collect(),
+            Default::default(),
+        )
+        .unwrap();
+        let ids: Vec<_> = (1..=4).map(ResourceId).collect();
+        let plan = assign(&c, &ids, f, v);
+        assert_eq!(plan.items.iter().map(|x| x.resource).collect::<Vec<_>>(), [ResourceId(1)]);
+        assert_eq!((plan.merged, plan.elsewhere, plan.same), (vec![ResourceId(2)], 1, 1));
+        assert_eq!(assign(&c, &ids, f, None).items.len(), 1, "quitarlo solo cambia al que lo tiene");
     }
 }

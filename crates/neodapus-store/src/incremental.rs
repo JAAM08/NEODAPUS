@@ -105,8 +105,9 @@ pub(crate) fn write_changes(
         }
         rows += write_sheet(tx, &doc.sheet)?;
     }
-    if base.resource_columns != doc.resource_columns {
-        rows += replace_resource_columns(tx, &doc.resource_columns)?;
+    let columns = |d: &ProjectDocument| d.resource_columns.stored(d.catalog.fields.all());
+    if columns(base) != columns(doc) {
+        rows += replace_resource_columns(tx, &columns(doc))?;
     }
     rows += write_budget_changes(tx, &base.budget, &doc.budget)?;
     if base.budget.next_id() != doc.budget.next_id()

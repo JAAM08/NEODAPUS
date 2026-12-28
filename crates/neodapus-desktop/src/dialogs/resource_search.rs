@@ -394,7 +394,7 @@ pub fn show(app: &mut NeoApp, ctx: &egui::Context) {
         use super::lists::{FilterDraft, FilterOf, new_filter};
         let mut rows = d.query.filters.clone();
         if rows.is_empty() {
-            rows.push(new_filter(C::FinalCost));
+            rows.push(new_filter(&neodapus_domain::Catalog::default(), C::FinalCost));
         }
         app.dialogs.lists.filter = Some(FilterDraft { of: FilterOf::Search, rows, any: d.query.any, error: None });
     }
@@ -797,8 +797,8 @@ fn results(ui: &mut egui::Ui, app: &NeoApp, d: &mut ResourceSearchDraft, height:
         t.header(20.0, |mut h| {
             for (c, _) in &columns {
                 let (title, key) = match c {
-                    SortBy::Source => ("Fuente", "fuente"),
-                    SortBy::Column(c) => (c.title(), c.key()),
+                    SortBy::Source => ("Fuente", "fuente".to_string()),
+                    SortBy::Column(c) => (c.title(), c.key().into_owned()),
                 };
                 let (_, r) = h.col(|ui| {
                     ui.label(RichText::new(title).strong().size(11.5).color(pal.text_muted));

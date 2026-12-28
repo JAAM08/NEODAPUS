@@ -225,6 +225,7 @@ fn pasting_with_the_supplier_column_in_sight_never_changes_it() {
             text: text.clone(),
             columns: view.clone(),
             currencies: d.catalog.currencies.clone(),
+            fields: Vec::new(),
             with_header: header,
         };
         let place = Place { visible: &view, clicked: Some(C::Code), targets: few.clone(), copied: Some(&copied) };

@@ -12,14 +12,15 @@ use std::str::FromStr;
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use neodapus_domain::{
     CapturedPrice, Catalog, CostPart, EquipmentData, FormField, FormProblem, KindData, LaborData, MaterialData, Money,
-    Ownership, PercentBase, PriceChange, Provenance, Quantity, RelatedInfo, Resource, ResourceColumn, ResourceId,
-    ResourceKind, ResourceStatus, ResourceSubkind, WorkData, norm_v1,
+    Ownership, PercentBase, PriceChange, Provenance, Quantity, RelatedInfo, Resource, ResourceColumn, ResourceField,
+    ResourceFieldKind, ResourceId, ResourceKind, ResourceStatus, ResourceSubkind, WorkData, norm_v1,
 };
 use rust_decimal::Decimal;
 
 use crate::command::Command;
 use crate::document::ProjectDocument;
 use crate::error::AppError;
+use crate::field_values;
 use crate::usage::{ResourceUse, UsageSource};
 use crate::validation::{Issue, Severity};
 
@@ -115,6 +116,9 @@ pub struct ResourceForm {
     pub hours_used: String,
     pub imss_class: String,
     pub scope: String,
+    /// Los campos personalizados que se escribieron, por su número. Los demás se quedan como
+    /// están: ver [`Self::value_text`].
+    values: BTreeMap<u64, String>,
 }
 
 fn number_text(v: Option<Decimal>) -> String {
@@ -181,6 +185,7 @@ impl ResourceForm {
             hours_used: String::new(),
             imss_class: String::new(),
             scope: String::new(),
+            values: BTreeMap::new(),
             base: r.clone(),
         };
         match &r.data {
@@ -226,8 +231,47 @@ impl ResourceForm {
             CellField::Foreign => self.foreign = value,
             CellField::Date => self.date = value,
             CellField::PriceDate => self.price_date = value,
+            CellField::Field(id) => {
+                if let Some(f) = catalog.fields.get(id) {
+                    self.set_value(f, value);
+                }
+            }
         }
         Ok(())
+    }
+
+    /// Lo que se ve al editar un campo personalizado: lo escrito, o su valor completo.
+    pub fn value_text(&self, f: &ResourceField) -> String {
+        let kept = || self.base.values.get(&f.id).map(|v| field_values::edit_text(f, v));
+        self.values.get(&f.id).cloned().or_else(kept).unwrap_or_default()
+    }
+
+    /// Escribe un campo personalizado. Con el texto que ya tenía, no cuenta como cambio: así
+    /// un valor antiguo que no cabe se queda como estaba (M1.2.8, detalle 27).
+    pub fn set_value(&mut self, f: &ResourceField, text: String) {
+        self.values.remove(&f.id);
+        if text != self.value_text(f) {
+            self.values.insert(f.id, text);
+        }
+    }
+
+    /// La ficha completa que resulta de lo escrito, sin decir lo que no se pudo leer.
+    pub(crate) fn resource(&self, catalog: &Catalog, today: NaiveDate) -> Resource {
+        let (mut r, mut bad) = self.read(today);
+        self.read_values(catalog, &mut r, &mut bad);
+        r
+    }
+
+    /// La ficha con los campos personalizados que se escribieron, y los que no se admiten.
+    fn read_values(&self, catalog: &Catalog, r: &mut Resource, bad: &mut Vec<FormProblem>) {
+        for (id, text) in &self.values {
+            let Some(f) = catalog.fields.get(*id) else { continue };
+            match field_values::read_typed(f, &catalog.currencies, text) {
+                Ok(Some(v)) => drop(r.values.insert(*id, v)),
+                Ok(None) => drop(r.values.remove(id)),
+                Err(reason) => bad.push(FormProblem { field: FormField::Value(*id), reason }),
+            }
+        }
     }
 
     pub fn is_new(&self) -> bool {
@@ -369,7 +413,8 @@ impl ResourceForm {
 
     /// Todas las observaciones que impiden aceptar.
     pub fn problems(&self, catalog: &Catalog, today: NaiveDate) -> Vec<FormProblem> {
-        let (r, mut out) = self.read(today);
+        let (mut r, mut out) = self.read(today);
+        self.read_values(catalog, &mut r, &mut out);
         // De un dato que no se pudo leer solo se dice eso.
         let unread: Vec<FormField> = out.iter().map(|p| p.field).collect();
         out.extend(problems(catalog, &r).into_iter().filter(|p| !unread.contains(&p.field)));
@@ -409,7 +454,7 @@ impl ResourceForm {
         if !p.is_empty() {
             return Err(p);
         }
-        let (r, _) = self.read(today);
+        let r = self.resource(catalog, today);
         Ok(if self.is_new() {
             Some(Command::AddResource { resource: Box::new(r), at: now })
         } else if r == self.base {
@@ -437,9 +482,17 @@ pub enum CellField {
     PriceDate,
     /// Índice 1 a 6 (A‑01).
     Index(u8),
+    /// Un campo personalizado, por su número (M1.2.8).
+    Field(u64),
 }
 
 impl CellField {
+    /// El dato que se captura en esa columna de este archivo. Un campo calculado no.
+    pub fn editable(catalog: &Catalog, c: ResourceColumn) -> Option<Self> {
+        let captured = |id| catalog.fields.get(id).is_some_and(|f| f.kind != ResourceFieldKind::Formula);
+        Self::from_column(c).filter(|f| !matches!(f, Self::Field(id) if !captured(*id)))
+    }
+
     /// El dato que se captura en esa columna; `None` si solo se consulta.
     pub fn from_column(c: ResourceColumn) -> Option<Self> {
         use ResourceColumn as C;
@@ -455,6 +508,7 @@ impl CellField {
             C::PriceDate => Self::PriceDate,
             C::Date => Self::Date,
             C::Index(n) => Self::Index(n),
+            C::Field(id) => Self::Field(id),
             C::Status
             | C::Compound
             | C::Kind
@@ -481,6 +535,7 @@ impl CellField {
             Self::Foreign => "costo extranjero",
             Self::Date => "fecha",
             Self::PriceDate => "fecha del precio",
+            Self::Field(_) => "campo personalizado",
         }
     }
 }
@@ -500,6 +555,7 @@ pub fn cell_text(catalog: &Catalog, r: &Resource, field: CellField) -> String {
         CellField::Foreign => f.foreign,
         CellField::Date => f.date,
         CellField::PriceDate => f.price_date,
+        CellField::Field(id) => catalog.fields.get(id).map(|x| f.value_text(x)).unwrap_or_default(),
     }
 }
 

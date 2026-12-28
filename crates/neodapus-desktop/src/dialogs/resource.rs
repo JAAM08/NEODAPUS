@@ -13,8 +13,8 @@ use neodapus_app::resources::{COMMON_UNITS, RemovalPlan, ResourceForm, problems,
 use neodapus_app::{CURRENCIES_PATH, Command, ProjectDocument, Session, cost_ops};
 use neodapus_domain::text::natural_cmp;
 use neodapus_domain::{
-    Catalog, CodeOwner, CostPart, FormField, FormProblem, Ownership, PercentBase, Provenance, Resource, ResourceId,
-    ResourceKind, ResourceStatus, ResourceSubkind, takes_supplier,
+    Catalog, CodeOwner, CostPart, FormField, FormProblem, Ownership, PercentBase, Provenance, Resource,
+    ResourceFieldKind, ResourceId, ResourceKind, ResourceStatus, ResourceSubkind, takes_supplier,
 };
 
 use crate::app::NeoApp;
@@ -34,11 +34,14 @@ pub enum FormTab {
     Formulas,
     Kind,
     More,
+    /// Los personalizados que valen para su naturaleza (M1.2.8).
+    Fields,
     Documents,
 }
 
 impl FormTab {
-    pub const ALL: [FormTab; 6] = [Self::General, Self::Price, Self::Formulas, Self::Kind, Self::More, Self::Documents];
+    pub const ALL: [FormTab; 7] =
+        [Self::General, Self::Price, Self::Formulas, Self::Kind, Self::More, Self::Fields, Self::Documents];
     pub fn label(self) -> &'static str {
         match self {
             Self::General => "General",
@@ -46,6 +49,7 @@ impl FormTab {
             Self::Formulas => "Fórmulas e índices",
             Self::Kind => "Datos del tipo",
             Self::More => "Datos adicionales",
+            Self::Fields => "Campos",
             Self::Documents => "Documentos",
         }
     }
@@ -64,7 +68,8 @@ impl FormTab {
             | F::Date => Self::General,
             F::National | F::Foreign | F::PriceDate | F::Supplier => Self::Price,
             F::Formula(_) | F::Index(_) => Self::Formulas,
-            F::Weight | F::Inegi | F::Specs | F::Values => Self::More,
+            F::Weight | F::Inegi | F::Specs => Self::More,
+            F::Values | F::Value(_) => Self::Fields,
             _ => Self::Kind,
         }
     }
@@ -345,8 +350,6 @@ fn form(app: &mut NeoApp, ctx: &egui::Context) {
                     dlg.tab = t;
                 }
             }
-            ui.add_enabled(false, egui::Button::selectable(false, "Campos"))
-                .on_disabled_hover_text("Campos personalizados del recurso: llegan en M1.2.8.");
         });
         ui.separator();
         // Alto fijo: la ventana no salta al cambiar de pestaña.
@@ -364,6 +367,7 @@ fn form(app: &mut NeoApp, ctx: &egui::Context) {
                     FormTab::Formulas => formulas(ui, doc, &mut dlg.form, &notes),
                     FormTab::Kind => kind_data(ui, &mut dlg.form, &notes, &mut multiline_focus),
                     FormTab::More => more(ui, &mut dlg.form, &notes, &mut multiline_focus),
+                    FormTab::Fields => fields(ui, session, &mut dlg.form, &notes, &mut multiline_focus),
                     FormTab::Documents => {}
                 });
             });
@@ -1115,6 +1119,60 @@ fn more(ui: &mut egui::Ui, f: &mut ResourceForm, n: &Notes<'_>, multiline: &mut 
             n.show(ui, F::Specs);
         });
         ui.end_row();
+    });
+}
+
+/// Los campos personalizados que valen para este recurso. Uno calculado solo se ve.
+fn fields(ui: &mut egui::Ui, session: &Session, f: &mut ResourceForm, n: &Notes<'_>, multiline: &mut bool) {
+    use crate::views::catalog_fields::{FieldCell, field_cell, value_edit};
+    let doc = session.doc();
+    let own = doc.catalog.fields_for(f.kind());
+    if own.is_empty() {
+        let text = "No hay campos personalizados para esta naturaleza. Se agregan en Herramientas › Campos.";
+        let r = ui.label(RichText::new(text).color(n.pal.text_muted));
+        mark(ui.ctx(), "ficha.campos.ninguno", r.rect);
+        return;
+    }
+    n.show(ui, FormField::Values);
+    grid(ui, "ficha_campos", |ui| {
+        for x in own {
+            let help = [&x.description, &x.comment].into_iter().filter(|t| !t.is_empty()).cloned();
+            let help = help.collect::<Vec<_>>().join("\n");
+            let r = ui.label(x.title());
+            if !help.is_empty() {
+                r.on_hover_text(help);
+            }
+            let key = format!("ficha.campo.{}", x.name);
+            ui.vertical(|ui| {
+                if x.kind == ResourceFieldKind::Formula {
+                    let (text, why) = match field_cell(doc, session.costs(), f.base(), x.id) {
+                        _ if f.is_new() => ("Se calcula al aceptar".into(), None),
+                        FieldCell::Shown(t, why) => (t, why),
+                        FieldCell::Empty(why) => ("—".into(), why),
+                        FieldCell::Error(e) => ("Error".into(), Some(e)),
+                    };
+                    let r = ui.label(RichText::new(text).monospace());
+                    mark(ui.ctx(), &key, r.rect);
+                    let note = why.map(|w| capitalized(&w)).unwrap_or_else(|| format!("= {}", x.expression));
+                    ui.label(RichText::new(note).small().color(n.pal.text_muted));
+                    return;
+                }
+                let field = FormField::Value(x.id);
+                let bad = n.problems.iter().any(|p| p.field == field).then_some(n.pal.error);
+                let mut text = f.value_text(x);
+                let id = n.id(ui, &format!("campo.{}", x.id));
+                if let Some(r) = value_edit(ui, x, &key, id, &mut text, bad) {
+                    *multiline |= x.kind == ResourceFieldKind::Text && r.has_focus();
+                }
+                f.set_value(x, text);
+                n.show(ui, field);
+                // Un valor antiguo que no cabe se conserva mientras no se cambie.
+                if let FieldCell::Shown(_, Some(why)) = field_cell(doc, session.costs(), f.base(), x.id) {
+                    ui.label(RichText::new(capitalized(&why)).small().color(n.pal.warn));
+                }
+            });
+            ui.end_row();
+        }
     });
 }
 

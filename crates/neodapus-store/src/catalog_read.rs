@@ -30,10 +30,13 @@ type Res<T> = Result<T, StoreFailure>;
 fn rows<T>(conn: &Connection, what: &str, sql: &str, mut f: impl FnMut(&Fields<'_, '_>) -> Res<T>) -> Res<Vec<T>> {
     let context = format!("lectura de {what}");
     let mut stmt = conn.prepare(sql).map_err(fail(&context))?;
+    // SQLite busca una columna por su nombre preguntando el de todas, en cada dato: con miles
+    // de renglones es casi todo el tiempo. Se preguntan una vez.
+    let columns: Vec<String> = stmt.column_names().map(String::from).collect();
     let mut rows = stmt.query([]).map_err(fail(&context))?;
     let mut out = Vec::new();
     while let Some(row) = rows.next().map_err(fail(&context))? {
-        out.push(f(&Fields { row, what })?);
+        out.push(f(&Fields { row, what, columns: &columns })?);
     }
     Ok(out)
 }
@@ -42,11 +45,14 @@ fn rows<T>(conn: &Connection, what: &str, sql: &str, mut f: impl FnMut(&Fields<'
 struct Fields<'a, 's> {
     row: &'a Row<'s>,
     what: &'a str,
+    columns: &'a [String],
 }
 
 impl Fields<'_, '_> {
     fn get<T: rusqlite::types::FromSql>(&self, col: &str) -> Res<T> {
-        self.row.get(col).map_err(|e| fail(&format!("lectura de {} ({col})", self.what))(e))
+        let found = self.columns.iter().position(|c| c == col);
+        let read = found.map_or_else(|| self.row.get(col), |i| self.row.get(i));
+        read.map_err(|e| fail(&format!("lectura de {} ({col})", self.what))(e))
     }
     fn text(&self, col: &str) -> Res<String> {
         self.get(col)
@@ -59,30 +65,39 @@ impl Fields<'_, '_> {
             _ => format!("{} ({col})", self.what),
         }
     }
+    /// Convierte un dato. El nombre del campo solo se arma si algo está mal: en una obra
+    /// grande son millones de datos.
+    fn named<T>(&self, col: &str, read: impl Fn(&str) -> Res<T>) -> Res<T> {
+        read("").or_else(|_| read(&self.field(col)))
+    }
     fn id(&self, col: &str) -> Res<u64> {
-        id_from_sql(self.get(col)?, &self.field(col))
+        let v = self.get(col)?;
+        self.named(col, |name| id_from_sql(v, name))
     }
     fn opt_id(&self, col: &str) -> Res<Option<u64>> {
-        self.get::<Option<i64>>(col)?.map(|v| id_from_sql(v, &self.field(col))).transpose()
+        self.get::<Option<i64>>(col)?.map(|v| self.named(col, |name| id_from_sql(v, name))).transpose()
     }
     fn u32(&self, col: &str) -> Res<u32> {
         let v: i64 = self.get(col)?;
         u32::try_from(v).map_err(|_| StoreFailure(format!("valor inválido en {} ({v})", self.field(col))))
     }
     fn flag(&self, col: &str) -> Res<bool> {
-        crate::settings::flag(self.get(col)?, &self.field(col))
+        let v = self.get(col)?;
+        self.named(col, |name| crate::settings::flag(v, name))
     }
     fn dec(&self, col: &str) -> Res<Decimal> {
-        dec_from_sql(&self.text(col)?, &self.field(col))
+        let s = self.text(col)?;
+        self.named(col, |name| dec_from_sql(&s, name))
     }
     fn opt_dec(&self, col: &str) -> Res<Option<Decimal>> {
-        self.get::<Option<String>>(col)?.map(|s| dec_from_sql(&s, &self.field(col))).transpose()
+        self.get::<Option<String>>(col)?.map(|s| self.named(col, |name| dec_from_sql(&s, name))).transpose()
     }
     fn money(&self, col: &str) -> Res<Option<Money>> {
         Ok(self.opt_dec(col)?.map(Money))
     }
     fn opt_date(&self, col: &str) -> Res<Option<NaiveDate>> {
-        date_from_sql(self.get(col)?, &self.field(col))
+        let s: Option<String> = self.get(col)?;
+        self.named(col, |name| date_from_sql(s.as_deref(), name))
     }
     fn date(&self, col: &str) -> Res<NaiveDate> {
         self.opt_date(col)?.ok_or_else(|| StoreFailure(format!("falta la fecha en {}", self.field(col))))
@@ -206,12 +221,17 @@ fn read_satellites(conn: &Connection, kind: FileKind, fields: &Table<ResourceFie
         let def = fields.get(field).ok_or_else(|| {
             StoreFailure(format!("el recurso #{resource} tiene un valor del campo {field}, que no existe"))
         })?;
-        let label = format!("campo «{}» del recurso #{resource}", def.name);
-        let bad = || StoreFailure(format!("valor inválido en el {label} («{text}»)"));
+        let label = || format!("campo «{}» del recurso #{resource}", def.name);
+        let bad = || StoreFailure(format!("valor inválido en el {} («{text}»)", label()));
         let v = match def.kind {
             ResourceFieldKind::Text => ResourceValue::Text(text),
-            ResourceFieldKind::Number => ResourceValue::Number(dec_from_sql(&text, &label)?),
-            ResourceFieldKind::Date => ResourceValue::Date(date_from_sql(Some(text.clone()), &label)?.ok_or_else(bad)?),
+            ResourceFieldKind::Number => {
+                ResourceValue::Number(dec_from_sql(&text, "").or_else(|_| dec_from_sql(&text, &label()))?)
+            }
+            ResourceFieldKind::Date => {
+                let date = date_from_sql(Some(&text), "").or_else(|_| date_from_sql(Some(&text), &label()))?;
+                ResourceValue::Date(date.ok_or_else(bad)?)
+            }
             ResourceFieldKind::Flag => match text.as_str() {
                 "0" => ResourceValue::Flag(false),
                 "1" => ResourceValue::Flag(true),

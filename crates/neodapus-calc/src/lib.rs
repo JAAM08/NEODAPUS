@@ -49,6 +49,6 @@ pub use resource_cost::{
     CostSteps, CostTable, DerivedCost, cost_steps, cost_words, costing, is_tied_to_the_currency, parse_cost_formula,
 };
 pub use resource_fields::{
-    FieldOutcome, FieldTable, FieldUse, check_field_formula, currency_warning, field_problems, field_use,
+    FieldOutcome, FieldTable, FieldUse, FieldVar, check_field_formula, currency_warning, field_problems, field_use,
     parse_field_formula, rename_reference,
 };

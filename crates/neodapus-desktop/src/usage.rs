@@ -28,6 +28,7 @@ macro_rules! drawn_midway {
 mod alerts;
 mod compare;
 mod documents;
+mod fields;
 mod library;
 mod lists;
 mod merges;
@@ -297,6 +298,7 @@ pub fn steps() -> (Vec<Step>, Vec<Option<Setup>>) {
     list.extend(purge::STEPS);
     list.extend(alerts::STEPS);
     list.extend(documents::STEPS);
+    list.extend(fields::STEPS);
     // Para trabajar en un paso sin esperar los demás: el primero prepara las rutas. La CI no lo usa.
     if let Ok(from) = std::env::var("NEODAPUS_PASOS_DESDE") {
         let from = list.iter().position(|(n, ..)| n.starts_with(&from)).expect("paso de la prueba");

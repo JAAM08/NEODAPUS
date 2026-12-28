@@ -696,8 +696,9 @@ fn copy_out_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
     let text = copied(ctx).unwrap_or_default();
     let lines: Vec<&str> = text.lines().collect();
     let head: Vec<&str> = lines.first().map(|l| l.split('\t').collect()).unwrap_or_default();
-    let set = app.session.as_ref().map(|s| s.doc().catalog.currencies.clone()).unwrap_or_default();
-    let names: Vec<String> = visible(app).iter().map(|c| neodapus_app::resource_paste::heading(*c, &set)).collect();
+    let catalog = app.session.as_ref().map(|s| s.doc().catalog.clone()).unwrap_or_default();
+    let title = |c: &neodapus_domain::ResourceColumn| neodapus_app::resource_paste::heading(*c, &catalog);
+    let names: Vec<String> = visible(app).iter().map(title).collect();
     check(
         c,
         "Copiar con encabezados: van las columnas de la vista en su orden, con su moneda, y los nueve renglones",
@@ -1334,7 +1335,7 @@ fn sort_alike_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
 }
 
 fn between(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
-    let mut f = crate::dialogs::lists::new_filter(Col::NationalCost);
+    let mut f = crate::dialogs::lists::new_filter(&Default::default(), Col::NationalCost);
     f.op = neodapus_app::filters::FilterOp::Between;
     app.dialogs.lists.filter = Some(crate::dialogs::lists::FilterDraft {
         of: crate::dialogs::lists::FilterOf::List(MATERIALS),
@@ -1407,7 +1408,7 @@ fn hidden_ones(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
     shift_click(app, "celda.MAT-005.Code");
     app.injected.push_back(Injected::Call(|app, _| {
         let of = |code: &str| {
-            let mut f = crate::dialogs::lists::new_filter(Col::Code);
+            let mut f = crate::dialogs::lists::new_filter(&Default::default(), Col::Code);
             (f.op, f.value) = (neodapus_app::filters::FilterOp::Equals, code.into());
             f
         };

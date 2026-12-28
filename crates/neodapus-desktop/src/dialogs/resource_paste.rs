@@ -3,6 +3,7 @@
 
 use egui::{Align, Layout, RichText};
 use egui_extras::{Column, TableBuilder};
+use neodapus_app::field_values::Ambiguity;
 use neodapus_app::paste_columns::{Doubt, Start, Target};
 use neodapus_app::resource_paste::{Outcome, Plan, PlanRow, Setup, date_in_words, plan};
 use neodapus_app::resources::CellField;
@@ -39,11 +40,13 @@ pub fn show(app: &mut NeoApp, ctx: &egui::Context) {
     let Some(s) = app.session.as_ref() else { return };
     let pal = app.palette;
     let catalog = &s.doc().catalog;
+    d.setup.forget_answers();
     if d.done.as_ref() != Some(&d.setup) {
         d.plan = plan(catalog, &d.setup, chrono::Utc::now(), today());
         d.done = Some(d.setup.clone());
     }
     let error = d.setup.check().err();
+    let pending = d.plan.pending();
     let mut answer = None;
     let width = (ctx.content_rect().width() - 120.0).clamp(640.0, 1160.0);
     let title = format!("Pegar en {}", d.place.list().label());
@@ -63,7 +66,7 @@ pub fn show(app: &mut NeoApp, ctx: &egui::Context) {
                 (p.created(), "nuevo", "nuevos"),
                 (p.updated(), "con cambios", "con cambios"),
                 (p.same(), "sin cambio", "sin cambio"),
-                (p.rejected(), "rechazado", "rechazados"),
+                (p.rejected() - pending_rows(p), "rechazado", "rechazados"),
             ];
             let mut text: Vec<String> =
                 parts.iter().map(|(n, one, many)| format!("{n} {}", if *n == 1 { one } else { many })).collect();
@@ -79,14 +82,27 @@ pub fn show(app: &mut NeoApp, ctx: &egui::Context) {
             }
             let r = ui.label(RichText::new(text.join(" · ")).strong());
             mark(ui.ctx(), "pegar.cuenta", r.rect);
+            if pending > 0 {
+                let what = if pending == 1 {
+                    "falta 1 valor por elegir"
+                } else {
+                    &format!("faltan {pending} valores por elegir")
+                };
+                let r = ui.colored_label(pal.warn, format!("· {what}, arriba"));
+                mark(ui.ctx(), "pegar.faltan", r.rect);
+            }
             if p.rejected() > 0 {
                 let r = ui.checkbox(&mut d.only_rejected, "Ver solo los rechazados");
                 mark(ui.ctx(), "pegar.solo_rechazados", r.rect);
             }
         });
         let n = d.plan.created() + d.plan.updated();
-        let label = if n == 1 { "Pegar 1 recurso".to_string() } else { format!("Pegar {n} recursos") };
-        answer = buttons(ui, "pegar", &label, error.is_none() && n > 0);
+        let label = match d.plan.rejected() {
+            0 if n == 1 => "Pegar 1 recurso".to_string(),
+            0 => format!("Pegar {n} recursos"),
+            out => format!("Pegar {n} de {}", n + out),
+        };
+        answer = buttons(ui, "pegar", &label, error.is_none() && pending == 0 && n > 0);
     });
     match answer {
         Some(true) => apply(app, d),
@@ -94,6 +110,13 @@ pub fn show(app: &mut NeoApp, ctx: &egui::Context) {
         None if esc => {}
         None => app.dialogs.paste = Some(d),
     }
+}
+
+/// Los renglones que solo esperan a que se elija cómo se lee un valor.
+fn pending_rows(p: &Plan) -> usize {
+    let waits = |line: usize| p.choices.iter().any(|c| c.line == line && c.answer.is_none());
+    let rejected = |r: &&PlanRow| matches!(r.outcome, Outcome::Reject(_));
+    if p.pending() == 0 { 0 } else { p.rows.iter().filter(rejected).filter(|r| waits(r.line)).count() }
 }
 
 /// Una pregunta de dos respuestas. Mientras hay duda ninguna está marcada, y no se puede
@@ -167,8 +190,8 @@ fn options(ui: &mut egui::Ui, pal: &crate::theme::Palette, d: &mut PasteDraft) {
     // Una hoja ancha sin encabezado trae muchas: se recorren, sin que crezca la ventana.
     egui::ScrollArea::vertical().id_salt("pegar_costos").max_height(118.0).auto_shrink([false, true]).show(ui, |ui| {
         for (column, why, chosen) in d.setup.unnamed().into_iter().filter(|_| doubt.is_none()) {
-            let set = d.setup.currencies().clone();
-            let name = |f| Target::Cell(f).label_in(&set);
+            let words = d.setup.words().clone();
+            let name = |f| words.label(Target::Cell(f));
             ui.horizontal(|ui| {
                 let missing = d.setup.columns[column] == Target::Unset;
                 let question = RichText::new(format!("{why}. Es"));
@@ -177,13 +200,21 @@ fn options(ui: &mut egui::Ui, pal: &crate::theme::Palette, d: &mut PasteDraft) {
                     (CostPart::National, CellField::National, "nacional"),
                     (CostPart::Foreign, CellField::Foreign, "extranjero"),
                 ] {
-                    if part == CostPart::Foreign && set.foreign.is_none() {
+                    if part == CostPart::Foreign && words.foreign.is_none() {
                         continue;
                     }
                     let r = ui.radio(chosen == Some(part), name(field));
                     mark(ui.ctx(), format!("pegar.moneda.{column}.{key}"), r.rect);
                     if r.clicked() {
                         d.setup.set_currency(column, part);
+                    }
+                }
+                if let Some(t) = d.setup.offer(column) {
+                    let text = format!("el campo «{}»", words.label(t));
+                    let r = ui.radio(d.setup.columns[column] == t, text);
+                    mark(ui.ctx(), format!("pegar.moneda.{column}.campo"), r.rect);
+                    if r.clicked() {
+                        d.setup.columns[column] = t;
                     }
                 }
                 let r = ui.radio(d.setup.columns[column] == Target::Ignore, "no se usa");
@@ -195,7 +226,11 @@ fn options(ui: &mut egui::Ui, pal: &crate::theme::Palette, d: &mut PasteDraft) {
         }
     });
     odd_rows(ui, pal, d);
-    let notes = d.setup.notes();
+    if doubt.is_none() {
+        fields(ui, pal, d);
+    }
+    let mut notes = d.setup.notes().to_vec();
+    notes.extend(d.setup.date_notes());
     if !notes.is_empty() {
         let text = notes.iter().take(3).map(|n| format!("{n}.")).collect::<Vec<_>>().join(" ");
         let more = if notes.len() > 3 { format!(" Y {} avisos más.", notes.len() - 3) } else { String::new() };
@@ -296,6 +331,97 @@ fn odd_rows(ui: &mut egui::Ui, pal: &crate::theme::Palette, d: &mut PasteDraft) 
     });
 }
 
+/// Lo que se pregunta de los campos personalizados: el orden sin encabezados, el «$» que no
+/// dice qué moneda es y los valores que se pueden leer de dos maneras.
+fn fields(ui: &mut egui::Ui, pal: &crate::theme::Palette, d: &mut PasteDraft) {
+    let color = |done: bool| if done { pal.text } else { pal.warn };
+    if let Some(mut done) = d.setup.order_review() {
+        let text = "Sin encabezados. Revisé a dónde va cada columna en los títulos de la tabla";
+        let tint = color(done);
+        let r = ui.checkbox(&mut done, RichText::new(text).color(tint));
+        mark(ui.ctx(), "pegar.orden", r.rect);
+        if r.changed() {
+            d.setup.review_order(done);
+        }
+    }
+    let signs = d.setup.bare_signs().into_iter().map(|(i, f, yes)| (i, f.name.clone(), f.currency.clone(), yes));
+    for (column, name, currency, mut yes) in signs.collect::<Vec<_>>() {
+        let text = format!("El «$» de «{name}» es {currency}, la moneda del campo");
+        let tint = color(yes);
+        let r = ui.checkbox(&mut yes, RichText::new(text).color(tint));
+        mark(ui.ctx(), format!("pegar.signo.{column}"), r.rect);
+        if r.changed() {
+            d.setup.accept_sign(column, yes);
+        }
+    }
+    let choices = &d.plan.choices;
+    if choices.is_empty() {
+        return;
+    }
+    let mut chosen: Vec<(usize, usize, usize)> = Vec::new();
+    // Todos los que faltan de una columna, de una vez.
+    let mut columns: Vec<(usize, Ambiguity)> = choices.iter().map(|c| (c.column, c.about)).collect();
+    columns.sort_by_key(|c| c.0);
+    columns.dedup_by_key(|c| c.0);
+    for (column, about) in columns {
+        let missing = || choices.iter().filter(move |c| c.column == column && c.answer.is_none());
+        let n = missing().count();
+        let name = d.setup.words().label(d.setup.columns[column]);
+        let (what, all) = readings(about);
+        ui.horizontal(|ui| {
+            let text = match n {
+                0 => format!("«{name}»: {what} ya están elegidos"),
+                1 => format!("«{name}»: falta elegir 1. {}", why(about)),
+                n => format!("«{name}»: faltan elegir {n}. {} Los que faltan", why(about)),
+            };
+            ui.label(RichText::new(text).color(color(n == 0)));
+            for (reading, label) in all.into_iter().enumerate().filter(|_| n > 1) {
+                let r = ui.button(label);
+                mark(ui.ctx(), format!("pegar.todos.{column}.{reading}"), r.rect);
+                if r.clicked() {
+                    chosen.extend(missing().map(|c| (c.column, c.line, reading)));
+                }
+            }
+        });
+    }
+    let height = ui.spacing().interact_size.y;
+    let area = egui::ScrollArea::vertical().id_salt("pegar_lecturas").max_height(96.0).auto_shrink([false, true]);
+    area.show_rows(ui, height, choices.len(), |ui, seen| {
+        for c in &choices[seen] {
+            let name = d.setup.words().label(d.setup.columns[c.column]);
+            ui.horizontal(|ui| {
+                let text = format!("Renglón {}, «{name}», «{}» es", c.line, c.text);
+                ui.label(RichText::new(text).color(color(c.answer.is_some())));
+                for (reading, option) in c.options.iter().enumerate() {
+                    let r = ui.radio(c.answer == Some(reading), option);
+                    mark(ui.ctx(), format!("pegar.lectura.{}.{}.{reading}", c.column, c.line), r.rect);
+                    if r.clicked() {
+                        chosen.push((c.column, c.line, reading));
+                    }
+                }
+            });
+        }
+    });
+    for (column, line, reading) in chosen {
+        d.setup.set_choice(column, line, reading);
+    }
+}
+
+/// Qué se elige, y cómo se llaman las dos lecturas al elegirlas todas.
+fn readings(about: Ambiguity) -> (&'static str, [&'static str; 2]) {
+    match about {
+        Ambiguity::Date => ("sus fechas", ["son día/mes", "son mes/día"]),
+        Ambiguity::Percent => ("sus porcentajes", ["ya son porcentajes", "son fracciones: multiplicar por 100"]),
+    }
+}
+
+fn why(about: Ambiguity) -> &'static str {
+    match about {
+        Ambiguity::Date => "El día y el mes se pueden confundir.",
+        Ambiguity::Percent => "Sin el signo %, 0.16 puede ser 0.16% o 16%.",
+    }
+}
+
 fn outcome_ui(ui: &mut egui::Ui, pal: &crate::theme::Palette, r: &PlanRow) {
     let changes = || {
         let lower = |t: &String| {
@@ -331,8 +457,8 @@ fn cell_text(t: Target, text: &str) -> String {
 }
 
 fn table(ui: &mut egui::Ui, pal: &crate::theme::Palette, d: &mut PasteDraft) {
-    let options = Target::options(d.setup.list);
-    let currencies = d.setup.currencies().clone();
+    let words = d.setup.words().clone();
+    let options = words.options(d.setup.list);
     let skip = d.setup.skipped();
     // El encabezado y lo que tiene arriba también se enseñan: así se ve qué no se pega.
     let mut shown: Vec<usize> = (0..skip).filter(|i| d.setup.rows[*i].1.iter().any(|c| !c.is_empty())).collect();
@@ -369,14 +495,18 @@ fn table(ui: &mut egui::Ui, pal: &crate::theme::Palette, d: &mut PasteDraft) {
                         _ => pal.text,
                     };
                     let r = egui::ComboBox::from_id_salt(("destino", i))
-                        .selected_text(RichText::new(c.label_in(&currencies)).color(color))
+                        .selected_text(RichText::new(words.label(*c)).color(color))
                         .width(ui.available_width())
                         .height(560.0)
                         .show_ui(ui, |ui| {
                             mark(ui.ctx(), format!("pegar.columna.{i}.lista"), ui.clip_rect());
                             for o in &options {
-                                let r = ui.selectable_value(c, *o, o.label_in(&currencies));
-                                mark(ui.ctx(), format!("pegar.columna.{i}.{}", o.label()), r.rect);
+                                let r = ui.selectable_value(c, *o, words.label(*o));
+                                let key = match words.field_of(*o) {
+                                    Some(f) => f.name.clone(),
+                                    None => o.label().to_string(),
+                                };
+                                mark(ui.ctx(), format!("pegar.columna.{i}.{key}"), r.rect);
                             }
                         });
                     mark(ui.ctx(), format!("pegar.columna.{i}"), r.response.rect);

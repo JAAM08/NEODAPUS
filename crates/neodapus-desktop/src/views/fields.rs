@@ -1,4 +1,5 @@
-//! Campos personalizados y calculados de la hoja (Herramientas › Campos).
+//! La vista Campos (Herramientas › Campos): los de la hoja de presupuesto y, aparte, los de
+//! los catálogos ([`super::catalog_fields`]). Una biblioteca solo tiene los segundos.
 
 use egui::RichText;
 use neodapus_app::{Command, ProjectStore};
@@ -8,6 +9,24 @@ use crate::app::NeoApp;
 use crate::state::FieldDraft;
 
 pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
+    if app.in_library() {
+        return super::catalog_fields::list(app, ui);
+    }
+    ui.horizontal(|ui| {
+        for (part, label, key) in [(false, "De la hoja", "hoja"), (true, "De los catálogos", "catalogos")] {
+            let r = ui.selectable_value(&mut app.views.fields.of_catalogs, part, label);
+            crate::script::mark(ui.ctx(), format!("campos.parte.{key}"), r.rect);
+        }
+    });
+    ui.separator();
+    if app.views.fields.of_catalogs {
+        super::catalog_fields::list(app, ui);
+    } else {
+        sheet_fields(app, ui);
+    }
+}
+
+fn sheet_fields(app: &mut NeoApp, ui: &mut egui::Ui) {
     let pal = app.palette;
     let Some(s) = app.session.as_ref() else { return };
     let sheet = s.doc().sheet.clone();
@@ -22,7 +41,7 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
     let mut edit: Option<FieldId> = None;
     let mut remove: Option<FieldId> = None;
     if sheet.fields.is_empty() {
-        ui.label(RichText::new("La obra no tiene campos personalizados.").color(pal.text_muted));
+        ui.label(RichText::new("La hoja no tiene campos personalizados.").color(pal.text_muted));
     } else {
         egui::Grid::new("fields_list").num_columns(4).striped(true).spacing([12.0, 4.0]).show(ui, |ui| {
             ui.strong("Nombre");

@@ -1,7 +1,8 @@
 //! Documentos: todo lo que se guarda en un archivo de obra o de biblioteca.
 
 use neodapus_domain::{
-    Budget, Catalog, CurrencySet, LibraryInfo, ProjectInfo, ResourceColumns, SheetSettings, VersionList,
+    Budget, Catalog, CurrencySet, LibraryInfo, ProjectInfo, ResourceColumnSpec, ResourceColumns, ResourceList,
+    SheetSettings, VersionList,
 };
 use serde::{Deserialize, Serialize};
 
@@ -36,6 +37,16 @@ impl ProjectDocument {
             versions: VersionList::new(),
             resource_columns: ResourceColumns::default(),
         }
+    }
+
+    /// Las columnas de una lista, con las de sus campos personalizados.
+    pub fn columns_of(&self, list: ResourceList) -> Vec<ResourceColumnSpec> {
+        self.resource_columns.with_fields(list, &self.catalog.fields_in_order())
+    }
+
+    /// Las iniciales, con las de los campos al final.
+    pub fn initial_columns(&self, list: ResourceList) -> Vec<ResourceColumnSpec> {
+        ResourceColumns::default().with_fields(list, &self.catalog.fields_in_order())
     }
 }
 

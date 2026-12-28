@@ -116,6 +116,10 @@ pub enum Action {
     ShowResources(Vec<neodapus_domain::ResourceId>),
     /// Cambiar la familia de la selección (Ctrl+Mayús+F).
     ChangeFamily,
+    /// El mismo valor de un campo personalizado en los recursos elegidos.
+    ChangeFieldOfSelection,
+    /// Importar definiciones de campos de otra obra o biblioteca.
+    ImportFieldDefinitions,
     /// Condiciones por columna de la lista abierta; con una columna, agrega una sobre ella.
     FilterResources(Option<neodapus_domain::ResourceColumn>),
     /// Agrupar la lista abierta también por eso.

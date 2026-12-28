@@ -4,6 +4,7 @@ pub mod analysis;
 pub mod breakdown;
 pub mod budget;
 pub mod catalog;
+pub mod catalog_fields;
 pub mod cost_formulas;
 pub mod documents;
 pub mod duplicates;

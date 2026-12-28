@@ -677,7 +677,7 @@ fn project_5_data(tx: &Transaction<'_>, up: &mut Upgrade<'_>) -> Result<(), Stor
             Some(id)
         };
         let cost = dec_from_sql(&r.cost, "costo de recurso")?.to_string();
-        let date = match date_from_sql(r.date.clone(), "fecha de costo de recurso")? {
+        let date = match date_from_sql(r.date.as_deref(), "fecha de costo de recurso")? {
             Some(d) => d,
             None => {
                 // Un precio necesita fecha; por omisión, la de hoy (RN‑17).

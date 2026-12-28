@@ -5,9 +5,7 @@ use egui::RichText;
 use neodapus_app::filters::{FilterOp, ListFilter};
 use neodapus_app::resource_list::operators;
 use neodapus_app::{Command, families};
-use neodapus_domain::{
-    MAX_COLUMN_WIDTH, MIN_RESOURCE_COLUMN, ResourceColumn, ResourceColumnSpec, ResourceColumns, ResourceId,
-};
+use neodapus_domain::{Catalog, MAX_COLUMN_WIDTH, MIN_RESOURCE_COLUMN, ResourceColumn, ResourceColumnSpec, ResourceId};
 
 use super::resource::{buttons, capitalized, modal};
 use crate::app::NeoApp;
@@ -74,8 +72,8 @@ pub fn show(app: &mut NeoApp, ctx: &egui::Context) {
 }
 
 /// Una condición, como se lee.
-pub fn filter_text(f: &ListFilter) -> String {
-    let what = format!("{} {}", f.column.label(), f.op.label());
+pub fn filter_text(catalog: &Catalog, f: &ListFilter) -> String {
+    let what = format!("{} {}", f.column.name_in(catalog.fields.all()), f.op.label());
     match f.op {
         FilterOp::Between => format!("{what} {} y {}", f.value.trim(), f.second.trim()),
         op if op.needs_value() => format!("{what} «{}»", f.value.trim()),
@@ -83,8 +81,8 @@ pub fn filter_text(f: &ListFilter) -> String {
     }
 }
 
-pub fn new_filter(column: ResourceColumn) -> ListFilter {
-    ListFilter { column, op: operators(column)[0], value: String::new(), second: String::new() }
+pub fn new_filter(catalog: &Catalog, column: ResourceColumn) -> ListFilter {
+    ListFilter { column, op: operators(catalog, column)[0], value: String::new(), second: String::new() }
 }
 
 fn filter(app: &mut NeoApp, ctx: &egui::Context) {
@@ -94,6 +92,13 @@ fn filter(app: &mut NeoApp, ctx: &egui::Context) {
         FilterOf::List(place) => place.list(),
         FilterOf::Search => neodapus_domain::ResourceList::All,
     };
+    let empty = Catalog::default();
+    // Los resultados del buscador vienen de varios archivos: sin campos personalizados.
+    let catalog = match (d.of, app.session.as_ref()) {
+        (FilterOf::List(_), Some(s)) => &s.doc().catalog,
+        _ => &empty,
+    };
+    let fields = catalog.fields.all();
     let (mut answer, mut clear) = (None, false);
     let esc = modal(ctx, "filtro_columnas", "Filtrar por columna", 680.0, |ui| {
         let mut remove = None;
@@ -102,15 +107,16 @@ fn filter(app: &mut NeoApp, ctx: &egui::Context) {
                 for (i, f) in d.rows.iter_mut().enumerate() {
                     let before = f.column;
                     let r = egui::ComboBox::from_id_salt(("columna", i))
-                        .selected_text(f.column.label())
+                        .selected_text(f.column.name_in(fields))
                         .width(140.0)
                         .show_ui(ui, |ui| {
-                            for c in ResourceColumn::ALL.into_iter().filter(|c| c.applies_to(list)) {
-                                ui.selectable_value(&mut f.column, c, c.label());
+                            for (n, c) in ResourceColumn::in_list(list, fields).into_iter().enumerate() {
+                                let r = ui.selectable_value(&mut f.column, c, c.name_in(fields));
+                                mark(ui.ctx(), format!("filtro.{i}.columna.{n}"), r.rect);
                             }
                         });
                     mark(ui.ctx(), format!("filtro.{i}.columna"), r.response.rect);
-                    let ops = operators(f.column);
+                    let ops = operators(catalog, f.column);
                     if f.column != before && !ops.contains(&f.op) {
                         f.op = ops[0];
                     }
@@ -152,7 +158,7 @@ fn filter(app: &mut NeoApp, ctx: &egui::Context) {
             let r = ui.small_button("Agregar condición");
             mark(ui.ctx(), "filtro.agregar", r.rect);
             if r.clicked() {
-                d.rows.push(new_filter(ResourceColumn::Description));
+                d.rows.push(new_filter(catalog, ResourceColumn::Description));
             }
             let r = ui.small_button("Quitar todas");
             mark(ui.ctx(), "filtro.quitar", r.rect);
@@ -188,7 +194,8 @@ fn filter(app: &mut NeoApp, ctx: &egui::Context) {
         }
     }
     if answer == Some(true) {
-        let bad = d.rows.iter().find_map(|f| f.check().err().map(|e| format!("{}: {e}", f.column.label())));
+        let bad =
+            d.rows.iter().find_map(|f| f.check(fields).err().map(|e| format!("{}: {e}", f.column.name_in(fields))));
         if bad.is_none() {
             match (d.of, &mut app.dialogs.search) {
                 (FilterOf::List(place), _) => {
@@ -212,6 +219,8 @@ fn columns(app: &mut NeoApp, ctx: &egui::Context) {
     let Some(mut d) = app.dialogs.lists.columns.take() else { return };
     let pal = app.palette;
     let list = d.place.list();
+    let fields = app.session.as_ref().map(|s| s.doc().catalog.fields.clone()).unwrap_or_default();
+    let names = fields.all();
     let library = app.in_library();
     let (mut answer, mut fit) = (None, false);
     let title = format!("Columnas de {}", list.label());
@@ -236,7 +245,7 @@ fn columns(app: &mut NeoApp, ctx: &egui::Context) {
                     let key = c.column.key();
                     let r = ui.add_enabled(c.column.can_hide(), egui::Checkbox::without_text(&mut c.visible));
                     mark(ui.ctx(), format!("columnas.{key}.visible"), r.rect);
-                    ui.label(c.column.label());
+                    ui.label(c.column.name_in(names));
                     if c.column == ResourceColumn::Description {
                         ui.label(RichText::new("ocupa el resto").small().color(pal.text_muted));
                     } else {
@@ -272,7 +281,7 @@ fn columns(app: &mut NeoApp, ctx: &egui::Context) {
             let r = ui.small_button("Restablecer");
             mark(ui.ctx(), "columnas.restablecer", r.rect);
             if r.on_hover_text("Las columnas, el orden y los anchos iniciales").clicked() {
-                d.columns = ResourceColumns::initial(list);
+                d.columns = app.session.as_ref().map_or_else(Vec::new, |s| s.doc().initial_columns(list));
             }
         });
         if let Some(e) = &d.error {
@@ -289,7 +298,7 @@ fn columns(app: &mut NeoApp, ctx: &egui::Context) {
         }
     }
     if answer == Some(true) {
-        let same = app.session.as_ref().is_some_and(|s| s.doc().resource_columns.of(list) == d.columns);
+        let same = app.session.as_ref().is_some_and(|s| s.doc().columns_of(list) == d.columns);
         let cmd = Command::SetResourceColumns { list, columns: d.columns.clone() };
         match if same { Ok(None) } else { app.try_execute(cmd).map(Some) } {
             Ok(done) => {

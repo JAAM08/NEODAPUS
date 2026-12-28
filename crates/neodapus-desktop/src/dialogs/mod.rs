@@ -93,6 +93,8 @@ pub struct Dialogs {
     pub library: library::LibraryDialogs,
     /// Documentos adjuntos: su ventana y lo que se pregunta.
     pub documents: crate::views::documents::DocumentDialogs,
+    /// Campos personalizados de los catálogos.
+    pub fields: crate::views::catalog_fields::FieldDialogs,
 }
 
 impl Dialogs {
@@ -105,6 +107,7 @@ impl Dialogs {
         self.library.is_open()
             || self.resource.is_open()
             || self.documents.is_open()
+            || self.fields.is_open()
             || self.lists.is_open()
             || self.search.is_some()
             || self.copy.is_some()
@@ -186,6 +189,7 @@ pub fn show(app: &mut NeoApp, ctx: &egui::Context) {
     purge::show(app, ctx);
     library::show(app, ctx);
     resource_paste::show(app, ctx);
+    crate::views::catalog_fields::dialogs(app, ctx);
     crate::views::families::dialogs(app, ctx);
     crate::views::purchasing::dialogs(app, ctx);
     drafts(app, ctx);

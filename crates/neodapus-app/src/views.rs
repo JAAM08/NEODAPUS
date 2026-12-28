@@ -626,6 +626,7 @@ impl ViewId {
             || matches!(
                 self,
                 ViewId::Catalog(_)
+                    | ViewId::CustomFields
                     | ViewId::AllResources
                     | ViewId::Families
                     | ViewId::Duplicates
@@ -709,7 +710,9 @@ mod tests {
     #[test]
     fn a_library_only_has_its_catalogs() {
         for v in ViewId::all().into_iter().filter(|v| v.needs_project() && v.works_in_library()) {
-            assert_eq!(v.info().group, Some(ExplorerGroup::Resources), "{v:?}");
+            // Y sus campos personalizados, que viajan con ella.
+            let own = v == ViewId::CustomFields || v.info().group == Some(ExplorerGroup::Resources);
+            assert!(own, "{v:?}");
             assert!(v.has_working_content(), "{v:?}");
         }
         assert!(!ViewId::BudgetSheet.works_in_library() && !ViewId::BudgetVersions.works_in_library());
