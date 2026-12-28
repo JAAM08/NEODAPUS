@@ -2,6 +2,19 @@
 
 > **27/12/2026. Solo investigación.** No cambié el plan, el código ni `main`. Este documento es lo único que se agregó a la rama `revision/m1.2.8`, para que Antonio lo revise con ChatGPT. Revisé `PLAN_M1.2.8.md` en el commit `c7fc004` y el programa en `153e09b`. Nada de lo que propongo aquí está aprobado.
 
+> **Nota del 28/12/2026.** Este documento es el registro de la respuesta del día 27 y su texto se conserva. Después hubo dos auditorías. **Donde no coincida con `PLAN_M1.2.8.md`, vale el plan.** Estos puntos ya no valen como están escritos aquí:
+>
+> | Aquí dice | Ahora | Dónde |
+> |---|---|---|
+> | Sección 2: la longitud «cuenta letras» | Cuenta puntos de código Unicode | Plan, sección 4.2 |
+> | Sección 2: no dice cómo sale un Porcentaje hacia Excel | Sale con su signo: `12.5%` | Plan, sección 4.3 |
+> | Sección 3: «se reconocen por el nombre exacto del campo» y, sin encabezado, van en el orden de la vista | El encabezado y el orden solo sugieren. Los acentos cuentan. Una fecha ambigua la eliges tú | Plan, sección 4.7 |
+> | Sección 3: seis condiciones para pegar campos | Once reglas | Plan, sección 4.7 |
+> | Sección 5: importar definiciones y copiar valores, sin decir qué pasa si falta el campo | Dos operaciones. Copiar valores nunca crea ni cambia un campo | Plan, sección 4.6 |
+> | Secciones 4 y 6: fórmulas sin reglas de nombres ni de renombrado | Nombres reservados, referencias y renombrado por referencia | Plan, secciones 4.5.1 y 4.5.2 |
+>
+> **Sobre Excel:** la sección 3 sigue bien. El vínculo vivo está fuera (D‑137, punto 4), importar y exportar por archivo sigue en M1.9, y pegar es una captura puntual que no sustituye a ninguno de los dos. Ninguna de estas correcciones aprueba nada.
+
 Dos de mis recomendaciones cambian: la **decisión 1** y el **detalle 21**. El alcance del **detalle 26** se queda, pero su texto tiene que decir mejor qué es de OPUS y qué es límite nuestro. La cita del **folleto** es correcta para obras y para definiciones, no para bibliotecas ni valores.
 
 **Fuentes.** Leí las páginas en imagen, con sus figuras.

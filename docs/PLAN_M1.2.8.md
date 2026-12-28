@@ -1,6 +1,6 @@
 # M1.2.8: documentos adjuntos y campos personalizados del catálogo
 
-> **Estado: en revisión, sin aprobar. Segunda versión, 27/12/2026.** Incorpora el dictamen de ChatGPT sobre `be817db` y las condiciones que dio Antonio ese día. Cuando el dictamen dice «aprobar», es su opinión: **ninguna de las 30 decisiones está aprobada por Antonio.** No se ha programado nada y nadie ha autorizado construir. Está en la rama `revision/m1.2.8`; el código es el de `main` en `153e09b`, con M1.2.7 cerrada. Las reglas RN, DP y § están en `DISEÑO_M1.2.md` y las D en `BITACORA.md`. Qué cambió y por qué está en `TRAZABILIDAD_M1.2.8.md`.
+> **Estado: en revisión, sin aprobar. Tercera versión, 28/12/2026.** Incorpora las correcciones finales que Antonio trajo ese día de la auditoría de ChatGPT sobre `795587e`. Cuando un dictamen dice «aprobar», es su opinión: **ninguna de las 30 decisiones está aprobada por Antonio.** No se ha programado nada y nadie ha autorizado construir. Está en la rama `revision/m1.2.8`; el código es el de `main` en `153e09b`, con M1.2.7 cerrada. Las reglas RN, DP y § están en `DISEÑO_M1.2.md` y las D en `BITACORA.md`; «sección» sin más es de este plan. Qué cambió y por qué está en `TRAZABILIDAD_M1.2.8.md`.
 
 Al terminar esta entrega vas a poder guardar dentro de la obra la ficha técnica de un cable, la foto de un equipo o la cotización de un proveedor, y agregar a tus catálogos los datos que te falten, como calibre, norma o costo por kilo.
 
@@ -11,13 +11,13 @@ La referencia funcional es el manual original de OPUS, Módulo 1. Las páginas s
 Cada punto lleva una marca:
 
 - **[D]** Documentado en OPUS, con su página.
-- **[R]** Se deduce de algo que el manual documenta, y se dice de qué (diseño, §0.4).
+- **[R]** Se deduce de algo que el manual documenta, y se dice de qué (diseño, §0.4). Es una deducción, no una prueba.
 - **[P] aprobado** Regla propia de NEODAPUS que ya aprobaste en el diseño o en la bitácora.
 - **[P] por aprobar** Propuesta de este plan. Todas están en la sección 1, con su número. Ninguna se construye sin tu aprobación.
 
 ## 1. Todas tus decisiones
 
-Son 30, en una sola lista. Las primeras nueve cambian lo que vas a ver o cómo quedan tus archivos, y necesitan tu respuesta. De la 10 a la 30 son detalles que el manual y el diseño no resuelven: puedes aprobarlos juntos y decirme cuáles no. Todas son **[P] por aprobar**.
+Son 30, en una sola lista, y dos preguntas que abrió la última auditoría (18B y 21F). Las primeras nueve cambian lo que vas a ver o cómo quedan tus archivos, y necesitan tu respuesta. De la 10 a la 30 son detalles que el manual y el diseño no resuelven: puedes aprobarlos juntos y decirme cuáles no. Todas son **[P] por aprobar**.
 
 ### Nueve por contestar
 
@@ -27,7 +27,7 @@ Son 30, en una sola lista. Las primeras nueve cambian lo que vas a ver o cómo q
 | 2 | Mismo nombre en «Todos» y en un catálogo | No permitirlo |
 | 3 | Un campo calculado al que le falta un dato | No dar resultado y decir qué falta |
 | 4 | Documentos al copiar un recurso a otro archivo | No llevarlos, salvo que marques la casilla |
-| 5 | Tipos de archivo | Agregar la foto HEIC del iPhone y los textos que guarda Excel en español |
+| 5 | Tipos de archivo | Agregar la foto HEIC del iPhone y los textos en Windows‑1252, como los que guarda Excel en español |
 | 6 | Respaldo .zip de bibliotecas | Incluirlo en esta entrega |
 | 7 | «Guardar una copia…» de un documento | Agregarlo |
 | 8 | Cómo se abre un documento en Windows | Usar la biblioteca de código «open» y, además, marcar la copia como archivo de internet |
@@ -66,7 +66,9 @@ Con la b, vale en los dos sentidos entre obra y biblioteca, y desde otra obra. S
 - **5a) HEIC,** como guarda sus fotos el iPhone si no se cambió su ajuste.
 - **5b) Textos que no son UTF‑8.** «CSV (delimitado por comas)» de Excel en Windows usa otra codificación, y los DXF antiguos de AutoCAD también. Con la regla actual se rechazan si traen acentos.
 
-Recomiendo agregar los dos. El documento se guarda con sus bytes originales: no se convierte la foto ni la codificación del texto. Siguen fuera XLS y DOC, porque pueden llevar macros, y ZIP, XML, video y programas. Para un XLS, se guarda como XLSX o PDF. Si guardas el XML de tus facturas, dímelo y lo agrego a la lista.
+Recomiendo agregar los dos. Un CSV y un DXF son texto y **no traen una firma que diga su codificación**, como sí la traen un PDF o un HEIC. Por eso la 5b tiene un contrato propio, en la sección 3.4: se admiten **solo UTF‑8 y Windows‑1252**, NEODAPUS dice qué pudo comprobar y qué no, y el documento se guarda con sus bytes originales. No se convierte la foto ni el texto.
+
+No se agrega ningún otro tipo de archivo. Siguen fuera XLS y DOC, porque pueden llevar macros, y ZIP, XML, video y programas. Para un XLS, se guarda como XLSX o PDF.
 
 **6. Respaldo .zip de bibliotecas.** El diseño lo prevé (§9.5) pero no dice en qué entrega. Hoy el .zip solo acepta obras. Recomiendo hacerlo aquí, porque desde esta entrega tus fichas técnicas van a vivir en la biblioteca. La otra opción es M1.2.9; mientras, se respalda copiando el archivo.
 
@@ -79,7 +81,14 @@ Al restaurar, una biblioteca se reconoce por su identidad interna, no por su nom
 - **8a) La biblioteca de código «open»** usa la función propia de Windows para eso. Es gratuita y trae otras tres piezas chicas. La comparé con «opener», que hace lo mismo y trae más de veinte. Se suma a `sha2`, que ya aprobaste (DP‑17).
 - **8b) Marcar además la copia como «archivo de internet».** Con esa marca, Word y Excel suelen abrirla en vista protegida. Cuesta un clic más si quieres imprimir o editar.
 
-**La marca es un complemento, no una garantía.** Solo existe en discos con formato NTFS, y no en una memoria FAT32. Cada programa decide si le hace caso: un visor de PDF, de fotos o de planos puede ignorarla. Las ubicaciones de confianza de Office también. No revisa si el archivo trae un virus y no sustituye a un antivirus. Las protecciones propias siguen siendo la lista cerrada de tipos, la revisión por dentro, la copia de solo lectura y que NEODAPUS nunca ejecuta el documento (RN‑59 y RN‑60). Si la marca no se puede poner, el documento se abre igual y no se dice que está protegido.
+**La marca es un complemento, no una garantía:**
+
+- **Que se conserve depende del disco y de la carpeta.** Windows la guarda en un dato aparte del archivo, un «flujo alternativo». Según Microsoft, NTFS y UDF admiten esos flujos, y exFAT y FAT32 no.
+- **Se puede perder al copiar** a un disco, una carpeta de red o un servicio en la nube que no los conserve.
+- **Cada programa decide si le hace caso.** Un visor de PDF, de fotos o de planos puede ignorarla. Office tampoco la aplica en sus ubicaciones de confianza. Ninguna marca garantiza que un programa use la vista protegida.
+- **No revisa virus** y no sustituye a un antivirus.
+
+Las protecciones propias siguen siendo la lista cerrada de tipos, la revisión por dentro, la copia de solo lectura y que NEODAPUS nunca ejecuta el documento (RN‑59 y RN‑60). Tampoco ellas prometen que un documento sea seguro. Si la marca no se puede poner, el documento se abre igual y no se dice que está protegido.
 
 Recomiendo las dos. Se pueden aprobar por separado.
 
@@ -89,27 +98,43 @@ Recomiendo las dos. Se pueden aprobar por separado.
 
 | # | Asunto | Propuesta |
 |---|---|---|
-| 10 | Nombres dentro de las fórmulas | `costo_mn`, `costo_me`, `costo_base`, `costo_final`, `peso`, `indice1` a `indice6` y `[tu campo]`. En las fórmulas de costo, `costo_nacional` ya significa otra cosa (el costo convertido), por eso no se repite |
-| 11 | Cambiar o eliminar un campo | Como en la hoja: renombrarlo corrige las fórmulas que lo usan; no se elimina si una fórmula lo usa; no cambia de tipo si ya tiene valores |
-| 12 | Homologados e inactivos | En un homologado, documentos y campos solo se consultan. En un inactivo sí se editan, como su ficha |
+| 10 | Nombres dentro de las fórmulas | `costo_mn`, `costo_me`, `costo_base`, `costo_final`, `peso`, `indice1` a `indice6` y `[tu campo]`. Lo que va sin corchetes siempre es del sistema y lo que va entre corchetes siempre es un campo tuyo. Reservados, caracteres, colisiones, y referencias inexistentes o ambiguas: sección 4.5.1 |
+| 11 | Cambiar o eliminar un campo | Renombrarlo corrige las fórmulas que lo usan, referencia por referencia y no con buscar y reemplazar. No se elimina si una fórmula lo usa. No cambia de tipo si ya tiene valores. Cómo se garantiza: sección 4.5.2 |
+| 12 | Homologados e inactivos | En un homologado, que es el recurso **sustituido**, documentos y campos solo se consultan. El que se queda y los inactivos sí se editan, como su ficha. Al revertir, el sustituido se vuelve a editar (sección 4.9) |
 | 13 | Archivo vacío y nombres | Uno de 0 bytes no se agrega. Del nombre se toma solo la última parte, nunca la ruta. Se rechazan los caracteres de control, los que Windows prohíbe, los invisibles y los que invierten el texto para esconder la extensión, y los nombres reservados aunque lleven extensión: «CON.pdf», COM¹, LPT² y parecidos. Mide hasta 180 caracteres, contados como en la sección 4.2, y conserva sus acentos. Cuenta la última extensión, y tiene que coincidir con el contenido: «plano.pdf.exe» se rechaza |
-| 14 | El mismo documento dos veces | Si la huella SHA‑256 coincide con otro documento del mismo dueño, se comparan los dos **byte por byte**. Solo si son idénticos se dice cuál ya está y no se agrega otra vez. Con el mismo nombre y otro contenido entran los dos: ninguno reemplaza al otro ni cambia de nombre, se avisa y la lista los distingue por descripción, tamaño y fecha. En dueños distintos el mismo documento sí se puede repetir |
+| 14 | El mismo documento dos veces | Función nueva, aparte de la integridad. La huella SHA‑256 sigue sirviendo para saber si un documento cambió (RN‑57). Aquí además **avisa de un posible repetido** dentro del mismo dueño, y entonces se comparan los dos **byte por byte**. Solo si son idénticos se dice cuál ya está y no se agrega otra vez. Con el mismo nombre y otro contenido entran los dos: ninguno reemplaza al otro ni cambia de nombre, se avisa y la lista los distingue por descripción, tamaño y fecha. En dueños distintos el mismo documento sí se puede repetir |
 | 15 | Cambios hechos al abrir | Se abre una copia de solo lectura. NEODAPUS no vigila esa copia ni recoge lo que le cambies. Para conservar un cambio, guárdalo con otro nombre desde su programa y agrégalo como otro documento. El original no se toca. La ventana lo dice |
 | 16 | Documento quitado | Deja de verse y Ctrl+Z lo regresa mientras no cierres la obra. Al guardar sale de la obra, pero **su contenido puede seguir dentro del archivo** hasta que uses «Guardar como». No se promete un borrado seguro. Los cuatro niveles están en la sección 3.1 |
-| 17 | Quitar el documento de una cotización con precios aplicados | Se puede, porque quizá te equivocaste de archivo. La confirmación dice qué precios respalda |
-| 18 | Un documento alterado o dañado | Se distinguen tres casos, y cada uno tiene su mensaje: **alterado, ilegible y ausente** (sección 3.2) |
-| 19 | «Guardar como» cuando ya no está el archivo original | No se guarda a medias. Se dice qué documentos no se pudieron leer |
-| 20 | Qué columnas se ven | En Todos, solo los campos para todos. En cada catálogo, también los suyos. «Documentos adjuntos» se puede filtrar por con y sin documentos |
-| 21 | Pegar desde Excel | Los campos se copian hacia Excel y también se capturan pegando, siempre con vista previa y con el destino de cada columna a la vista y editable. Reglas en la sección 4.7 |
-| 22 | Campos entre archivos | RN‑68 habla de copiar de la biblioteca. Vale igual desde otra obra y al enviar a la biblioteca. El valor pasa solo con correspondencia inequívoca de nombre, tipo, formato y moneda, y si cabe. No se recorta nada ni se cambia el campo del destino, y se dice uno por uno cuáles no pasan (sección 4.6) |
+| 17 | Quitar el documento de una cotización con precios aplicados | Se puede, porque quizá te equivocaste de archivo. Solo se quita el documento: precios, importes, proveedor, renglones e historial quedan idénticos. La confirmación enseña qué precios se aplicaron desde esa cotización (sección 3.5) |
+| 18 | Un documento alterado o dañado | Se distinguen cuatro casos, cada uno con su mensaje: **sin contenido, de otro tamaño, alterado e ilegible** (sección 3.2). El de otro tamaño queda pendiente: es la pregunta 18B |
+| 19 | «Guardar como» cuando no se puede leer un documento de la obra | El original es el **archivo de la obra o de la biblioteca**, que lleva los documentos adentro, no el PDF que tenías en tu carpeta. Si un contenido que hace falta no se puede leer, se cancela todo, se dice cuál es y el destino queda como estaba (sección 3.6) |
+| 20 | Qué columnas se ven | En Todos, solo los campos para todos. En cada catálogo, también los suyos, y nunca los de otra naturaleza. «Documentos adjuntos» se puede filtrar por con y sin documentos |
+| 21 | Pegar desde Excel | Los campos se copian hacia Excel y también se capturan pegando, siempre con vista previa y con el destino de cada columna a la vista y editable. Una fecha que se puede leer de dos formas, como 01/02/2026, **la eliges tú** antes de poder pegar. Reglas en la sección 4.7 |
+| 22 | Campos entre archivos | RN‑68 habla de copiar de la biblioteca. Vale igual desde otra obra y al enviar a la biblioteca. **Copiar valores nunca crea ni cambia un campo;** para eso está importar la definición, que es otra operación y pide su propia confirmación. El valor pasa solo si el nombre coincide sin duda («Año» y «Ano» no coinciden) o si tú eliges el destino, y si además coinciden tipo, formato y moneda, y cabe. No se recorta nada y se dice uno por uno cuáles no pasan (sección 4.6) |
 | 23 | Comparar con la biblioteca | Se enseñan las diferencias de los campos, sin marcar. No sirven para proponer ni para decidir que dos recursos son el mismo: los criterios de duplicados no cambian. De los documentos se dice cuántos tiene cada lado, y la ventana aclara que tener la misma cantidad no quiere decir que sean los mismos |
 | 24 | Homologar | La vista previa enseña qué queda fuera: los documentos y los valores del sustituido, por su nombre. No pasan al que se queda y no se borran: siguen en el sustituido y se consultan ahí. Al revertir, el sustituido vuelve con los mismos, byte por byte |
-| 25 | Dónde se definen los campos | En la vista Campos que ya existe, con una parte para la hoja y otra para los catálogos. En una biblioteca solo sale la de catálogos |
-| 26 | Fórmulas de los campos calculados | El resultado siempre es un número, redondeado como en la hoja. Es un límite de NEODAPUS, no una regla de OPUS: el manual documenta 7 tipos de resultado, 20 operadores y 23 funciones [D, págs. 35 a 38]. Lo que falta está en la sección 4.5 |
+| 25 | Dónde se definen los campos | En la vista Campos que ya existe, con una parte para la hoja y otra para los catálogos. En una biblioteca solo sale la de catálogos. Cada campo de catálogo dice su alcance: «Todos los recursos» o el nombre de una naturaleza (sección 4.8) |
+| 26 | Fórmulas de los campos calculados | El resultado siempre es un número, redondeado como en la hoja. Es un límite de NEODAPUS, no una regla de OPUS: el manual documenta 7 tipos de resultado, 20 operadores y 23 funciones [D, págs. 35 a 38]. Lo que falta está en la sección 4.5.3 |
 | 27 | Qué se captura en un campo | Un texto admite 256 caracteres si no lo cambias, y el máximo que se puede poner es 2 000. Nunca se recorta (sección 4.2). Sin capturar es distinto de No, de 0 y de $0.00 |
-| 28 | Descripción de cada documento | Opcional. Su lugar ya existe en el archivo. La lista enseña nombre, descripción, tamaño y fecha |
+| 28 | Descripción de cada documento | Opcional. Su lugar ya existe en el archivo, y el diseño no le pone límite: propongo **256 caracteres** en un solo renglón, contados como en la sección 4.2, sin recortar. Editarla no cambia el documento, su huella, su nombre ni su fecha, y se deshace con Ctrl+Z. La lista enseña nombre, descripción, tamaño y fecha |
 | 29 | Tareas largas | Respaldar, restaurar, copiar y guardar con documentos corren sin congelar la ventana, con avance y con Cancelar. Cada una tiene **un solo momento en que el cambio se hace de verdad** (sección 3.3). Antes de él, cancelar no deja nada; después, se termina |
 | 30 | Un campo mal formado que viene de otro programa | La obra abre, se avisa en Validación y el campo sale como «Error». El dato original se conserva tal como vino, también al guardar, y se puede ver para saber qué trae. No se corrige solo |
+
+### Dos preguntas que abrió esta revisión
+
+Salen de los detalles 18 y 21. Las dos cambiarían algo que ya funciona en `main`, así que no las doy por resueltas.
+
+**18B. Un documento cuyo contenido mide otra cosa.** La lista dice que pesa 2 MB y en el archivo hay 1.9. Solo pasa si otro programa tocó la obra o si se dañó. El diseño no menciona el tamaño (§8.4.7 pide que cada adjunto «tenga sus bytes»), pero el programa sí lo revisa desde M1.2.1.
+
+- **a) Seguir como hoy: la obra completa no abre** y se usa un respaldo. No cambia nada. A favor: es lo que decidiste para las homologaciones alteradas (D‑170). En contra: un solo documento te deja sin presupuesto.
+- **b) Tratarlo como documento alterado. Es lo que recomiendo.** La obra abre, avisa cuál es y ese documento no se abre. RN‑57 ya dice que, si la huella no coincide, se avisa y no se abre; con otro tamaño, el contenido es otro y se trata igual. Y la aceptación de M1.2.8 (diseño, §10) pide detectar una alteración «al abrir el adjunto», no al abrir la obra. Un documento no entra en ningún importe; una homologación sí. Cambia una revisión aprobada en M1.2.1 y su prueba.
+
+**Mientras no contestes vale la a,** que es lo que hace el programa.
+
+**21F. Las fechas propias del recurso.** Al pegar «Fecha» y «Fecha del precio», hoy 01/02/2026 se lee 1 de febrero, sin preguntar. Está anotado como riesgo conocido 5 en `CIERRE_M1.2.4.md`. La regla nueva de fechas ambiguas es solo para tus campos personalizados, porque las del pegado de recursos ya están aprobadas y no se tocan aquí.
+
+- **a) Dejarlas como están.** Es lo que hace este plan.
+- **b) Que también pregunten.** Sería lo mismo en toda la ventana y cuida las fechas de los precios. Cambia un comportamiento aprobado en M1.2.4 y necesita que lo autorices.
 
 ### Lo que vas a decidir después
 
@@ -122,7 +147,7 @@ Recomiendo las dos. Se pueden aprobar por separado.
 |---|---|---|
 | Lugar en el archivo | Las tablas de documentos, campos y valores existen en obras y bibliotecas desde M1.2.1, con sus candados | Descripción, Comentario, Longitud, Formato y moneda del campo, si apruebas la decisión 1b |
 | Guardar y abrir | Se guardan, se leen y se comparan entre dos sesiones. Un documento no cambia de dueño ni de contenido | Leerlos solo cuando se piden. D‑055 lo dejó para esta entrega |
-| Protección | Un recurso o proveedor con documentos se desactiva, no se elimina (M1.2.3 y M1.2.5). Eliminar una cotización sin aplicar se deshace con sus documentos | Nada |
+| Protección | Un recurso o proveedor con documentos se desactiva, no se elimina (M1.2.3 y M1.2.5). Eliminar una cotización sin aplicar se deshace con sus documentos | La comprobación de la huella (RN‑57) y los cuatro casos de la sección 3.2 |
 | Agregar, ver, abrir y quitar documentos | Nada. La pestaña de la ficha sale apagada | Todo |
 | Crear, capturar, calcular e importar campos | Solo en la hoja, desde M1.1. En catálogos, la pestaña sale apagada | Todo lo de catálogos |
 | Convertir un recurso a otra naturaleza | Ya avisa qué campos se pierden | Nada |
@@ -141,8 +166,8 @@ Recomiendo las dos. Se pueden aprobar por separado.
 | **Campos** de texto, número, fecha, sí/no y calculados, para todos o para una naturaleza | [D] págs. 35 a 38, y pág. 10 para equipo. Que sean esos cinco tipos y que se definan por naturaleza: [P] aprobado, RN‑64 y RN‑65. No es paridad con OPUS: entero, entero largo, decimal y doble son aquí un solo tipo, y una fecha no guarda la hora |
 | **Capturarlos** en la ficha, en la celda y a varios recursos a la vez | [P] aprobado, §6.2 |
 | **Usarlos como columna,** para ordenar, filtrar y agrupar | [D] pág. 38: referirlo como una nueva columna. Ordenar, filtrar y agrupar con él: [R], porque el manual lo describe para las columnas de los catálogos (págs. 66 a 70) y no menciona los personalizados |
-| **Importar definiciones de campos** de los catálogos, de otra obra o de la biblioteca. No trae valores | [P] aprobado, §10. El folleto (pág. 13) documenta que OPUS importa definiciones entre obras, pero su ejemplo es de vistas del presupuesto y del proyecto: no demuestra que lo haga con los catálogos de recursos ni con bibliotecas |
-| **Copiar los valores** junto con el recurso. Es otra operación | [P] aprobado, RN‑68 |
+| **Importar la definición de un campo** de los catálogos, de otra obra o de la biblioteca. No trae valores | [P] aprobado, §10. El folleto (pág. 13) documenta que OPUS importa definiciones entre obras, pero su ejemplo es de vistas del presupuesto y del proyecto: no demuestra que lo haga con los catálogos de recursos ni con bibliotecas |
+| **Copiar los valores** junto con el recurso. Es otra operación y no crea ni cambia campos | [P] aprobado, RN‑68. Las condiciones y las otras fuentes: [P] por aprobar, detalle 22 |
 | **Copiar los campos hacia Excel** | [R]: se copia la información de las columnas de la vista (págs. 60, 251 y 252) y un campo es una columna (pág. 38) |
 | **Pegar valores de campos desde Excel** | Pegar en la vista: [D] pág. 60. Que alcance a los campos personalizados: [R], el manual no lo muestra ni lo prohíbe. Las reglas: [P] por aprobar, detalle 21 |
 
@@ -156,10 +181,11 @@ Recomiendo las dos. Se pueden aprobar por separado.
 | Campo de lista de opciones. Lo menciona `UI_UX_M1.md`, que es anterior | RN‑65 no lo incluye |
 | Buscar por campos o documentos en F5 | §6.4 no lo pide |
 | Fórmulas con texto, fechas o condiciones | Detalle 26. Es un límite de NEODAPUS frente a las págs. 35 a 38 |
-| Vínculo vivo con Excel, que se actualiza en los dos sentidos | Fuera de alcance: D‑137, punto 4 (págs. 122, 124, 125 y 133) |
-| Importar o exportar un archivo de Excel | M1.9 (diseño, §2.2). Copiar y pegar es otra cosa y no lo sustituye |
+| Liga Office con vínculo vivo, que se actualiza en los dos sentidos | Fuera de alcance: D‑137, punto 4 (págs. 122, 124, 125 y 133) |
+| Importar o exportar un archivo de Excel | **Sigue en el roadmap, en M1.9** (diseño, §2.2). El pegado de M1.2.8 es una captura puntual: no lo sustituye, ni sustituye a Liga Office |
 | Descripción, Comentario, Longitud y Formato en los campos de la hoja | No se tocan en M1.2.8. Queda propuesto en el roadmap, sin etapa |
 | Quitar todos los documentos para mandar la obra a un cliente | Es una idea mía. No se propone ahora; ver el riesgo en la sección 11 |
+| Preguntar por las fechas ambiguas de «Fecha» y «Fecha del precio» | Pregunta 21F. Sin tu autorización siguen como en M1.2.4 |
 
 ## 3. Cómo funcionan los documentos
 
@@ -190,15 +216,26 @@ Lo comprobé en M1.2.7: después de quitar 300 MB y guardar, el archivo pesaba l
 
 **Qué no se promete.** Un borrado físico seguro. Aunque uses «Guardar como», puede haber copias en el archivo anterior, en respaldos, en las versiones de OneDrive y en el disco. SQLite tiene un ajuste que escribe ceros sobre lo borrado (`secure_delete`), pero no alcanza a ninguna de esas copias. No lo propongo en esta entrega.
 
-### 3.2 Documento alterado, ilegible o ausente
+### 3.2 Documento sin contenido, de otro tamaño, alterado o ilegible
 
-| Caso | Cómo se nota | Qué pasa |
-|---|---|---|
-| **Alterado** | Sus bytes se leen y miden lo mismo, pero la huella no coincide | La obra abre y se trabaja normal. Ese documento no se abre, no se copia y no se saca. El respaldo se hace, lo lleva tal como está y dice cuál es |
-| **Ilegible** | La obra ya está abierta y no se puede leer del archivo, por ejemplo, porque se desconectó la memoria USB | No se abre y se dice que no se pudo leer, sin llamarlo alterado. Se puede volver a intentar. Un respaldo o un «Guardar como» que lo necesite no se termina a medias |
-| **Ausente** | Está en la lista, pero en el archivo no hay contenido, o mide otra cosa | **El archivo completo se rechaza como dañado y no se toca.** Es la regla vigente (diseño, §8.4.7, y D‑036), y ya funciona así. Se usa un respaldo |
+Son cuatro casos distintos. Ninguno se repara en silencio.
 
-La versión anterior de este plan decía que la obra siempre abría. Para el tercer caso eso chocaba con la regla aprobada, así que lo corregí y la regla se queda. Un archivo de SQLite con la estructura rota tampoco abre, como hoy.
+| Condición que se detecta | Al abrir la obra | Al abrir el documento | Mensaje | ¿Se puede respaldar? | En qué se apoya |
+|---|---|---|---|---|---|
+| **A. Sin contenido.** El documento está en la lista y en el archivo no hay contenido | **No abre.** El archivo no se toca | No se llega | «El archivo está dañado: hay un documento sin su contenido. Abra un respaldo» | No desde NEODAPUS, porque la obra no abre. El archivo sigue ahí y se puede copiar a mano | [P] aprobado: diseño, §8.4.7, puntos 3 y 4. El programa ya lo hace |
+| **B. Otro tamaño.** Hay contenido, pero mide otra cosa que lo anotado | **Pendiente, pregunta 18B.** Hoy no abre. Con la recomendación abriría y avisaría | Con la recomendación: no se abre | Con la recomendación, el de C, con las dos medidas | Hoy no. Con la recomendación, como en C | El diseño no lo resuelve. Hoy lo decide el programa (`verify_data`, M1.2.1). RN‑57 y §10 apoyan la recomendación |
+| **C. Alterado.** Mide lo mismo, pero la huella no coincide | Abre y se trabaja normal | No se abre, no se copia a otra obra y no se saca | «ficha.pdf cambió fuera de NEODAPUS y no se abre. Lo demás de la obra sigue funcionando» | Sí. El respaldo y «Guardar como» lo llevan tal como está y dicen cuál es. Al restaurar se vuelve a decir | Avisar y no abrir: [P] aprobado, RN‑57. Que el respaldo siga: [P] por aprobar, detalle 18 |
+| **D. Ilegible.** No se pudo leer del disco; por ejemplo, se desconectó la memoria USB | Si pasa al abrir la obra, no abre y dice que no se pudo leer, no que esté dañada | No se abre. Se puede volver a intentar | «No se pudo leer ficha.pdf del archivo de la obra. Revise que el disco siga conectado» | No se termina a medias. Se repite cuando el disco se pueda leer | Que nada quede a medias: [P] aprobado, RN‑72 y D‑037. Distinguirlo de A y de C: [P] por aprobar, detalle 18 |
+
+**Por qué el caso A sí impide abrir.** Es una inconsistencia de la estructura, no de un documento. NEODAPUS escribe la ficha del documento y su contenido en la misma transacción (RN‑61), y el archivo tiene un candado que impide borrar el contenido mientras exista la ficha (§8.4.5). Si falta, alguien cambió el archivo por fuera o se dañó, y no se sabe qué más cambió. El diseño manda rechazarlo sin repararlo.
+
+**Por qué el caso B no es lo mismo.** El contenido existe; está cambiado. Se parece más a C que a A. Pero el programa de hoy lo rechaza junto con A, así que cambiarlo es decisión tuya.
+
+**Por qué el caso C no impide abrir.** RN‑57 solo cierra ese documento, y ningún importe depende de él.
+
+**Cuándo se nota cada uno.** A y B, al abrir la obra, sin leer los documentos completos. C, cuando el documento se lee: al abrirlo, copiarlo, respaldarlo o restaurarlo. Abrir la obra no comprueba las huellas, porque obligaría a leer los 300 MB.
+
+Las versiones anteriores de este plan citaban D‑036 como apoyo del caso A. **Era un error:** D‑036 trata de cómo se leen los números guardados, no de los documentos. El apoyo es §8.4.7. Un archivo de SQLite con la estructura rota tampoco abre, como hoy (D‑037).
 
 ### 3.3 Cancelar sin dejar nada a medias
 
@@ -211,12 +248,63 @@ La versión anterior de este plan decía que la obra siempre abría. Para el ter
 
 Desde ese momento el botón Cancelar se apaga, porque ya no se puede detener a la mitad. Los temporales se borran al cancelar y, si hubo un corte, al iniciar la próxima vez.
 
-## 4. Cómo funcionan los campos
+### 3.4 Textos: TXT, CSV y DXF
 
+Un PDF o un HEIC empiezan con una firma. Un texto no: la extensión y el contenido permiten decir «es texto y se puede leer así», pero **no garantizan con qué codificación se escribió**. Todo esto es [P] por aprobar, decisión 5b.
+
+**Qué se admite, y nada más:**
+
+| Codificación | Cómo se identifica | Qué se puede afirmar |
+|---|---|---|
+| **UTF‑8,** con o sin su marca inicial | Todos los bytes del archivo forman UTF‑8 válido | Que es UTF‑8 válido. Un texto sin acentos también lo es |
+| **Windows‑1252,** la de un byte de Windows en español. Falta comprobar que es la que usan tu Excel y tu AutoCAD | No es UTF‑8 válido, y ningún byte es de los cinco que Windows‑1252 no usa (81, 8D, 8F, 90 y 9D) ni un carácter de control | Solo que es **compatible** con Windows‑1252. Un archivo en otra codificación de un byte puede pasar la misma revisión. Por eso se dice «no confirmada» |
+
+**Paso a paso:**
+
+1. Se leen los bytes y se calcula su huella. La revisión trabaja sobre una copia de solo lectura en memoria.
+2. Un byte nulo o un carácter de control, salvo tabulador, salto de línea y salto de página, lo rechaza: no es un texto. Se admite el fin de archivo antiguo (1A) solo al final.
+3. Se prueba UTF‑8 en todo el archivo. Una sola secuencia inválida quiere decir que no es UTF‑8; no se reemplaza ni se salta.
+4. Si no es UTF‑8, se prueba Windows‑1252. Un byte que no usa lo rechaza.
+5. **En un DXF** se revisa además que tenga su estructura de texto: que abra con una sección (después de sus comentarios, si trae) y que termine con su marca de fin. El DXF puede declarar su página de códigos (`$DWGCODEPAGE`). Es un dato que ayuda, no una prueba: Autodesk advierte que AutoCAD no la mantiene al día. Si declara otra que no sea Windows‑1252 y el texto no es UTF‑8, se rechaza y se dice cuál declara. El DXF binario sigue fuera (RN‑59 pide DXF de texto).
+6. **En un CSV o un TXT** no hay más que revisar. No se afirma que las columnas estén bien.
+
+**Por qué una detección equivocada no daña nada.** NEODAPUS no enseña el texto, no lo convierte y no guarda en qué codificación cree que está. La codificación solo decide si el archivo entra o no. Lo que se guarda son los bytes originales, y se comprueba con la huella del paso 1. Abrir y «Guardar una copia» entregan esos mismos bytes, y el programa que los abre decide cómo leerlos.
+
+**No hay selección manual,** porque elegir una codificación no cambiaría nada de lo que se guarda.
+
+**Qué se te dice:**
+
+- Entra sin confirmar: «lista.csv se agregó tal como está. Su codificación parece Windows‑1252, pero un CSV no lo dice con certeza».
+- No se admite: «plano.dxf no se agregó. Su texto no está en UTF‑8 ni en Windows‑1252. Guárdelo de nuevo en UTF‑8 o como PDF». En un CSV, el mensaje nombra la opción de Excel: «CSV UTF‑8 (delimitado por comas)».
+- UTF‑16 y otras se rechazan con ese mensaje. No se intenta adivinar cuál es.
+
+### 3.5 Quitar el documento de una cotización con precios aplicados
+
+Detalle 17, [P] por aprobar. El documento es de la **cotización**, no de un precio: en el archivo, cada precio aplicado apunta a su renglón de cotización, y ninguno apunta al documento. Al quitarlo solo se borran la ficha del documento y su contenido.
+
+**No cambia:** ningún precio aplicado, ningún importe, el proveedor, los renglones, la fecha, el folio ni el estado de la cotización, y ningún registro del historial. Desde el historial se sigue llegando a la cotización de donde salió cada precio.
+
+**La confirmación enseña los precios que se aplicaron desde esa cotización:** clave del recurso, precio con su moneda y fecha en que se aplicó. Dice: «La cotización y estos 3 precios se quedan como están. Solo deja de estar el documento que los respalda.» Ctrl+Z lo regresa como cualquier otro (RN‑62).
+
+No se agrega ninguna función de cotizaciones. Los candados de un renglón aplicado siguen iguales (D‑137, punto 2).
+
+### 3.6 Cuando un documento no se puede leer al copiar o guardar
+
+El **original** es el archivo `.neodapus` o `.neodapuslib` que lleva los documentos adentro. El PDF que elegiste al adjuntar ya no hace falta: puedes borrarlo o moverlo. Lo que sigue es [P] por aprobar, detalle 19; que nada quede a medias ya es [P] aprobado (RN‑72 y RN‑73).
+
+| Operación | ¿Necesita el contenido de los documentos? | Si uno no se puede leer |
+|---|---|---|
+| «Guardar como», respaldo .zip | Sí, de todos | **Se cancela completa** |
+| Copiar un recurso con «Traer sus documentos» marcada | Sí, de los de ese recurso | **Se cancela completa.** Puedes desmarcar la casilla y copiar sin ellos |
+| Copiar un recurso con la casilla sin marcar; copiar hacia Excel | No | Continúa. El documento no forma parte de lo que se copia |
+| Guardar en el mismo archivo | Solo los que se agregaron | Un documento que no cambió no se vuelve a escribir |
+
+Cuando se cancela: se dice qué documento fue y de qué recurso, proveedor o cotización; si ya había un archivo con el nombre de destino, no se sustituye; no quedan datos, referencias ni temporales sueltos; y el original queda intacto. La sesión sigue abierta con tus cambios. No se ofrece «guardar sin ese documento».
+
+## 4. Cómo funcionan los campos
 ### 4.1 Reglas generales
 
-
-- **Nombre.** De 1 a 80 caracteres, distinto de los datos fijos como Clave o Unidad (RN‑66) y de otro campo que valga en el mismo recurso (decisión 2).
+- **Nombre.** De 1 a 80 caracteres, distinto de los datos fijos como Clave o Unidad (RN‑66), de los nombres reservados (sección 4.5.1) y de otro campo que valga en el mismo recurso (decisión 2).
 - **Descripción y Comentario.** Opcionales, de hasta 256 y 2 000 caracteres. Se ven al definir el campo y al pasar el ratón por su encabezado [P] por aprobar.
 - **Eliminar.** Dice cuántos recursos tienen valor, pide confirmar y se deshace completo (RN‑67).
 - **Eliminar un recurso.** Los valores no lo impiden (RN‑44); los documentos sí.
@@ -286,62 +374,158 @@ Todo es [P] por aprobar. El manual ofrece el formato Moneda, pero no dice de qu�
 
 **En un campo calculado,** el formato Moneda exige elegir la moneda del resultado. El programa revisa las monedas que usa la fórmula: `costo_mn` está en la nacional, `costo_me` en la extranjera, `costo_base` y `costo_final` en la de la obra, y cada campo de dinero en la suya. **Si hay dos distintas, o la del resultado es otra, lo advierte** al definirlo y en Validación. No lo impide, porque puedes traer tu propio factor en la fórmula, y no convierte nada por su cuenta. Un campo numérico sin moneda no cuenta para esa revisión, y la ayuda lo dice.
 
-### 4.5 Fórmulas: qué hay y qué falta
+### 4.5 Fórmulas de los campos calculados
 
-**M1.2.8 usa** los datos del detalle 10, tus campos numéricos, números, + − * / , paréntesis, `redondear`, `abs`, `min` y `max`.
+**M1.2.8 usa** los datos del detalle 10, tus campos numéricos, números, + − * / , paréntesis, `redondear`, `abs`, `min` y `max`. Es el motor que ya tienen la hoja y las fórmulas de costo: no se hace otro ni se le agregan funciones.
 
 **Reglas propias, que el manual no dice:** un calculado no usa otro calculado, para que no haya vueltas [P] por aprobar en catálogos (en la hoja es D‑031); no entra a las fórmulas de costo ([P] aprobado, RN‑65); si falta un dato no da resultado (decisión 3); y su resultado siempre es un número (detalle 26). Un error enseña «Error» con el motivo y no detiene nada.
 
-**Lo que OPUS documenta y aquí no estará** [D, págs. 12 y 35 a 38]:
+#### 4.5.1 Nombres y referencias
+
+El manual enseña fórmulas con nombres de campos (págs. 35 a 38), pero no dice cómo se escriben los nombres con espacios, cuáles están reservados ni qué pasa con uno repetido. Esto es [P] por aprobar, detalle 10.
+
+**La regla que evita las confusiones:** una palabra **sin corchetes** solo puede ser un dato o una función del sistema. Lo que va **entre corchetes** solo puede ser un campo tuyo. Nunca se busca en los dos lados.
+
+| Tema | Regla |
+|---|---|
+| **Datos del sistema** | `costo_mn`, `costo_me`, `costo_base`, `costo_final`, `peso` e `indice1` a `indice6` |
+| **Funciones** | `redondear`, `abs`, `min` y `max`. Solo son funciones si les sigue un paréntesis |
+| **Nombres reservados** | Los dos renglones de arriba, más `costo` y `costo_nacional`, que en las fórmulas de costo quieren decir otra cosa. Un campo no puede llamarse así, ni como un dato fijo (RN‑66). Para comparar no cuentan mayúsculas, acentos, espacios ni guiones bajos: «Costo Final» e «Índice 1» también están reservados |
+| **Mayúsculas y acentos** | En los datos y funciones del sistema no cuentan: `Costo_Base` e `índice1` valen. En `[tu campo]` no cuentan las mayúsculas y **sí los acentos y la ñ**: `[limite]` no es «Límite». Es la misma comparación de la sección 4.6 |
+| **Caracteres de un nombre de campo** | Letras de cualquier idioma, números, espacios y signos como `. , - _ / % ( ) # °`. Lleva al menos una letra o un número. **No se admiten** los corchetes, el tabulador, el salto de línea, los caracteres de control ni los invisibles |
+| **Espacios** | Se quitan los de los extremos y varios seguidos se vuelven uno. Se ve así antes de aceptar. Dentro de los corchetes, los de los extremos no cuentan: `[ Flete ]` es `[Flete]` |
+| **Cómo se escribe** | `[Flete a obra] * 2`. Lo que hay entre corchetes se toma completo como un nombre: `[Merma %]` y `[A/B]` no son operaciones. Un campo sin corchetes se rechaza y se dice «escriba [Calibre]». Un dato del sistema entre corchetes también, y se dice que va sin ellos |
+| **Referencia inexistente** | No se acepta la fórmula. Se dice el nombre, su posición y, si hay un campo parecido, se sugiere sin ponerlo. Un calculado para «Todos» solo puede usar campos para «Todos»; uno de Materiales, los de «Todos» y los de Materiales |
+| **Referencia ambigua** | Es la que puede ser dos campos. Con la decisión 2 no se puede crear. Puede venir en un archivo anterior, con «Calibre» en Todos y en Materiales: la fórmula no se acepta o enseña «Error: hay dos campos “Calibre”». **Nunca se elige uno solo.** Se arregla renombrando |
+
+**Cómo las reconoce el programa.** El analizador que ya existe separa la fórmula en sus partes y devuelve cada referencia con su posición. Al aceptarla, cada `[campo]` se liga con el número interno de un solo campo, y se guarda con el nombre exacto de ese campo. Al abrir un archivo se repite la liga; si no da un campo y solo uno, sale «Error». Comparar textos no basta para nada de esto.
+
+#### 4.5.2 Renombrar, eliminar y cambiar el tipo
+
+[P] por aprobar, detalle 11. Son reglas internas de NEODAPUS; el manual no las documenta.
+
+**Renombrar.** Es un solo cambio, completo o nada:
+
+1. Se revisa el nombre nuevo con las reglas de arriba.
+2. Se analizan todas las fórmulas de los calculados y se juntan las referencias ligadas **a ese campo**, por su número interno. «Flete extra» y «Fletes» no son «Flete» y no se tocan.
+3. En cada fórmula se cambia solo ese pedazo, por su posición. No se busca ni se reemplaza texto.
+4. Se vuelven a analizar. Tienen que dar la misma operación, con las mismas ligas. Si una queda más larga que el máximo de una fórmula, que es de 500 caracteres, **no se renombra nada** y se dice cuál fue.
+5. Se aplican juntos el nombre y las fórmulas. Los valores capturados no cambian.
+
+Antes de aceptar se ve qué calculados se van a actualizar. Ctrl+Z regresa el nombre y cada fórmula exactamente como estaba escrita. Una fórmula que ya venía mal formada (detalle 30) no se puede analizar: no se toca y se nombra.
+
+**Eliminar.** Si un calculado lo usa, no se elimina y se dice cuáles son y en qué catálogo. Primero se cambia o se elimina ese calculado, y entonces sí se puede. No hay botón para borrar todo junto. Si no lo usa nadie, vale RN‑67: dice cuántos recursos tienen valor, confirma y se deshace completo.
+
+**Cambiar el tipo.** Con algún valor capturado no se cambia, **aunque el valor parezca convertible**, como un texto «12» a número. Nada se convierte ni se recorta. Se dice cuántos recursos lo impiden, con su clave y su naturaleza. Tampoco se cambia si una fórmula lo usa y el tipo nuevo no es número. Sin valores ni fórmulas, se cambia y se deshace. La alternativa es crear otro campo.
+
+#### 4.5.3 Lo que OPUS documenta y aquí no estará
+
+[D, págs. 12 y 35 a 38]:
 
 - Resultados de texto, sí/no y fecha.
 - El residuo (%), las comparaciones y los operadores lógicos.
 - Las funciones de condición (IIF), de texto y de fecha, y IVA, RedondearMas, RedondearMenos y Truncar.
 - Constantes de texto, variables del usuario, porcentajes de sobrecosto y fórmulas estándar dentro de la fórmula.
-- El generador de expresiones con sus siete partes. En su lugar propongo una lista para insertar datos y funciones, con su descripción [P] por aprobar.
+- El generador de expresiones con sus siete partes. En su lugar propongo una lista para insertar datos y funciones, con su descripción [P] por aprobar. Insertar desde ahí escribe la referencia completa, con sus corchetes.
 
 Estas ausencias son límites de NEODAPUS. No son restricciones de OPUS.
 
-### 4.6 Importar definiciones y copiar valores
+### 4.6 Importar una definición y copiar valores
 
-Son dos operaciones distintas y así se llaman en pantalla.
+Son dos operaciones distintas y así se llaman en pantalla y en el diseño (§5.12).
 
-| | Importar campos | Copiar un recurso |
+| | A. Importar la definición de un campo | B. Copiar valores |
 |---|---|---|
-| **Qué trae** | La definición: nombre, descripción, comentario, tipo, longitud, formato, moneda, decimales y fórmula | El recurso y los valores de sus campos |
-| **Trae valores** | No | Sí |
+| **Qué hace** | **Crea en el destino un campo que no existe:** nombre, descripción, comentario, tipo, longitud, formato, moneda, decimales y fórmula | Lleva los valores de un recurso a campos que **ya existen** en el destino |
+| **Cuándo ocurre** | Solo si la pides y la confirmas | Al copiar un recurso |
+| **Trae valores** | Nunca | Sí |
+| **Crea o cambia campos** | Crea. Nunca cambia uno que ya existe | **Nunca** |
 | **En OPUS** | [D] folleto pág. 13: importa definiciones entre obras y enumera nombre, tipo, longitud y fórmula; descripción y comentario salen en su figura. No demuestra que lo haga con campos de catálogos de recursos | No documentado |
 | **De otra obra** | [P] aprobado, §10. Que incluya formato y moneda, [P] por aprobar | [P] por aprobar, detalle 22 |
 | **De la biblioteca** | [P] aprobado, §10 | [P] aprobado, RN‑68 |
-| **Si el campo ya existe** | No se toca, y se dice | No se toca. El valor pasa solo si cumple las cinco condiciones de abajo |
+
+**Si al copiar un recurso falta un campo en el destino,** RN‑68 pide ofrecer importarlo. Se cumple así: la vista previa dice «El campo “Norma” no existe aquí; su valor no pasa» y ofrece **Importar definiciones…**. Ese botón abre la operación A, con la lista de los campos que faltan sin marcar y su propia confirmación. Si la confirmas, el campo se crea y la vista previa se vuelve a calcular; entonces B ya tiene a dónde copiar. Si no, el recurso se copia sin ese valor. Copiar por sí solo no crea nada. Cada operación es su propio paso de Ctrl+Z. En una biblioteca, lo que ya se envió se corrige en la biblioteca, como hoy.
+
+**Para importar una definición:** el nombre cumple las reglas de la sección 4.5.1 y no choca con otro (RN‑66 y decisión 2), y una fórmula solo entra si existen los campos que usa, cada uno sin ambigüedad. Si ya hay uno con ese nombre, no se toca y se dice.
 
 **Cuándo pasa un valor.** Se cumplen las cinco, o no pasa:
 
-1. **Mismo nombre,** sin distinguir mayúsculas ni acentos, y que el campo valga para esa naturaleza. Nunca por parecido ni por el número interno.
+1. **El campo de destino es seguro.** O el nombre coincide sin duda y el campo vale para esa naturaleza, o lo elegiste tú.
 2. **Mismo tipo.** Un texto «12» no entra en un campo de número.
 3. **Mismo formato.** Un 12.5 numérico no entra en un porcentaje.
 4. **Misma moneda,** si es de dinero. No se convierte.
 5. **Cabe en la longitud** del destino. No se recorta.
 
+**Cuándo un nombre coincide sin duda:**
+
+| Origen y destino | ¿Coincide solo? |
+|---|---|
+| «Calibre» y «CALIBRE» | Sí. Las mayúsculas no cuentan |
+| «Año» y «Ano» | **No.** La ñ es otra letra |
+| «Límite» y «Limite» | **No.** Los acentos cuentan |
+| «Costo flete» con dos espacios y con uno, o un acento escrito de otra manera | **No.** Se ven casi iguales, y por eso se pregunta |
+| «Calibre», y en el destino hay dos campos «Calibre» que valen para ese recurso | **No.** No se elige uno |
+
+**Cuando no coincide sin duda,** no pasa nada solo. El renglón dice «Elija a qué campo va», sin nada marcado, con los campos del destino de esa naturaleza que no son calculados. Si uno se parece, se dice, pero no se marca. Lo que elijas se revisa con las condiciones 2 a 5: elegir a mano no salta ninguna. Dos campos de origen no pueden ir al mismo destino. La elección vale solo para esa copia y no renombra nada.
+
+**Es distinto de no repetir nombres.** Dentro de un mismo archivo, «Límite» y «Limite» siguen siendo el mismo nombre y no caben los dos (RN‑66), aunque «Año» y «Ano» sí, como con las claves (§8.4.2). Para no repetir, un acento no basta para distinguir; para copiar, un acento sí basta para dudar. Las dos reglas se van al lado seguro.
+
 Los decimales del destino solo cambian cómo se ve; el número pasa completo. Los calculados no llevan valor: se calculan en el destino con sus datos.
 
-**La vista previa dice uno por uno qué campos no pasan** y por cuál de las cinco razones, con cuántos recursos afecta. El recurso se puede copiar sin ellos o se cancela. Si el campo no existe en el destino, se ofrece crearlo con la definición del origen (RN‑68). Una fórmula solo se importa si existen los campos que usa.
+**La vista previa dice uno por uno qué campos no pasan** y por cuál de las cinco razones, con cuántos recursos afecta. El recurso se puede copiar sin ellos o se cancela.
 
 ### 4.7 Pegar valores desde Excel
 
-Es la misma ventana del pegado de recursos, con sus reglas ya aprobadas (RN‑07 a RN‑07e). **No es la Liga Office ni un vínculo con Excel:** se pega una vez y los dos quedan separados. Para los campos, todo esto es [P] por aprobar, menos lo que cita al manual:
+Es la misma ventana del pegado de recursos, con sus reglas ya aprobadas (RN‑07 a RN‑07e), que no cambian. **No es la Liga Office ni un vínculo con Excel:** se pega una vez y los dos quedan separados. Para los campos, todo esto es [P] por aprobar, menos lo que cita al manual:
 
-1. **La vista previa sale siempre.** Enseña cada columna con su destino, y el destino se puede cambiar. Nada se aplica hasta que presionas Pegar.
-2. **El encabezado solo sugiere.** Si es el nombre exacto de un campo, con o sin su moneda, lo propone. No evita la revisión.
+1. **La vista previa sale siempre.** Enseña cada columna con su destino, y el destino se puede cambiar. Enseña también el valor final que se va a guardar. Nada se aplica hasta que presionas Pegar.
+2. **El encabezado solo sugiere.** Si coincide sin duda con el nombre de un campo (sección 4.6), con o sin su moneda, lo propone. No evita la revisión. «Limite» no propone «Límite»: queda en «Elija qué es».
 3. **Sin encabezado, el orden de la vista solo sugiere** a qué columna va cada una [D, pág. 60, el orden]. Si alguna iría a un campo personalizado, Pegar queda apagado hasta que confirmes los destinos.
 4. **«Precio» no se adivina.** Si tienes un campo que se llama igual que un encabezado de costo, como «Precio» o «Importe», la columna queda en «Elija qué es» con las dos opciones a la vista: el costo del recurso con su moneda, o tu campo. Un campo nunca llena un costo por su cuenta, ni al revés.
 5. **Cada valor se revisa como en la ficha:** tipo, longitud, fecha, sí/no, porcentaje y moneda. «1,250 USD» no entra en un campo en MXN. Un «$» solo no dice la moneda: si el encabezado tampoco la dice, se confirma antes.
-6. **Configuración regional.** Los números se leen como en México: 1,234.50. Si en una columna aparece algo que solo puede ser de otra región, como 1.234,50 o 12,5, **se detiene la columna completa** y se dice, porque los demás números también podrían leerse mal. Las fechas se leen día/mes/año o año-mes-día. Una como 01/25/2026 detiene la columna igual. Las que pueden ser cualquiera de las dos, como 01/02/2026, se enseñan con el mes en letra.
-7. **Una celda vacía no borra** (D‑121). Para borrar un valor se hace en la ficha o en la celda.
-8. **No se pega en un calculado y no se crean campos.** Una columna así se enseña como «(no usar)» y se dice por qué.
-9. **Nada queda a medias sin decirlo.** Un renglón con un dato malo se rechaza completo, también su costo. Antes de aplicar se ve cuántos entran y cuáles no; el botón dice «Pegar 48 de 50» y al terminar queda la lista. Se puede cancelar y corregir en Excel.
-10. **Un solo Ctrl+Z** regresa todo lo pegado.
+6. **Números y configuración regional.** Se leen como en México: 1,234.50. Si en una columna aparece algo que solo puede ser de otra región, como 1.234,50 o 12,5, **se detiene la columna completa** y se dice, porque los demás números también podrían leerse mal.
+7. **Una fecha ambigua la eliges tú.** Las reglas están abajo. Mientras quede una sin resolver, **Pegar está apagado para todo el bloque.**
+8. **Una celda vacía no borra** (D‑121). Para borrar un valor se hace en la ficha o en la celda.
+9. **No se pega en un calculado y no se crean campos.** Una columna así se enseña como «(no usar)» y se dice por qué.
+10. **Nada queda a medias sin decirlo.** Un renglón con un dato malo se rechaza completo, también su costo. Antes de aplicar se ve cuántos entran y cuáles no; el botón dice «Pegar 48 de 50» y al terminar queda la lista. Se puede cancelar y corregir en Excel.
+11. **Un solo Ctrl+Z** regresa todo lo pegado, con las fechas que elegiste.
 
+**Fechas en un campo personalizado:**
+
+| Llega | Cuántas lecturas tiene | Qué pasa |
+|---|---|---|
+| `2026-02-01` | Una: 1 de febrero | Se valida normal |
+| `25/01/2026` | Una: 25 de enero | Se valida normal |
+| `01/25/2026` | Una: 25 de enero | Se valida normal, y la vista previa la enseña con el mes en letra |
+| `05/05/2026` | Las dos dan 5 de mayo | Se valida normal |
+| **`01/02/2026`** | **Dos: 1 de febrero o 2 de enero** | **Ambigua. No se aplica nada hasta que elijas** |
+| `31/04/2026`, `01/02/26`, `46054` | Ninguna segura: no existe, el año no está completo o no dice que es fecha | Se rechaza en su renglón, con su motivo |
+
+- **Cómo se elige.** Cada fecha ambigua enseña sus dos lecturas con el mes en letra, sin nada marcado. Eliges una por una, o con un botón para todas las ambiguas de esa columna: «Son día/mes» o «Son mes/día». Después puedes cambiar cualquiera.
+- **No se deduce por lo demás.** Que otra fecha de la columna sea 25/01/2026, que Windows esté en español o que el encabezado diga «Fecha» no resuelve 01/02/2026. Si la columna mezcla los dos órdenes, además se avisa.
+- **Si no quieres resolverlas,** puedes poner la columna en «(no usar)» o cancelar. Cancelar no cambia nada.
+- **Al cambiar el destino** de la columna, lo elegido se borra y se vuelve a revisar. No se recuerda para la siguiente vez.
+- **«Fecha» y «Fecha del precio» del recurso no entran en esta regla:** siguen como se aprobaron en M1.2.4. Ver la pregunta 21F.
+
+### 4.8 Dónde se definen los campos y qué columnas se ven
+
+- **Tres lugares, sin mezclarse:** en una obra, la vista Campos tiene la parte de la hoja y la de los catálogos; en una biblioteca, solo la de catálogos. Un campo de la hoja nunca sale en un catálogo, ni al revés.
+- **El alcance está a la vista.** La lista de campos de catálogo tiene la columna **Alcance**, que dice «Todos los recursos» o el nombre de la naturaleza. Al crear uno se elige, sin nada marcado. Sale también al pasar el ratón por el encabezado de su columna. Son los dos alcances de RN‑64; no se agrega ninguno.
+- **Qué columnas se ven:** en «Todos», las de los campos para todos los recursos. En cada catálogo, esas y las suyas. Un campo de Materiales no sale en ningún otro catálogo, tampoco en la lista para elegir columnas, en los filtros ni en la ficha de otra naturaleza.
+- **«Documentos adjuntos»** se filtra por con y sin documentos.
+
+### 4.9 Qué se puede editar según el estado del recurso
+
+Usa los tres estados que ya existen (diseño, §4.5): activo, inactivo y homologado. No se agrega ninguno. Que los documentos y campos sigan esa regla es [P] por aprobar, detalle 12.
+
+| Recurso | Estado en el archivo | Sus campos y documentos |
+|---|---|---|
+| **El sustituido** en una homologación | `homologado`, y apunta al que lo sustituye | Solo se consultan: se ven los valores, y un documento se abre o se guarda como copia. No se agrega, quita ni cambia nada |
+| **El que se queda** (destino) | El que tenía. La homologación no se lo cambia | Se editan. No recibe los del sustituido (detalle 24) |
+| **El sustituido, después de revertir** | Vuelve al que tenía antes: `activo` o `inactivo` (RN‑54) | **Se editan otra vez,** y son los mismos que tenía, byte por byte. La consulta sola termina al revertir |
+| **Inactivo** | `inactivo` | Se editan, como su ficha |
+
+En pantalla, un homologado dice por qué no se edita y quién lo sustituye. Si deshaces una reversión, vuelve a ser homologado y a solo consultarse. Editar en lote varios recursos se salta los homologados y lo dice.
 
 ## 5. Huecos entre el diseño y el programa
 
@@ -356,7 +540,8 @@ Los encontré en el código y con pruebas en una copia aparte.
 | **La huella no se comprueba.** Cambié el contenido de un documento con otro programa y la obra abrió sin aviso | Se comprueba al abrirlo, copiarlo y restaurarlo (RN‑57 y RN‑63) |
 | **Un campo acepta una fórmula sin sentido** y el nombre de un dato fijo | Se rechaza al crearlo (RN‑65 y RN‑66). Si ya viene así en un archivo, detalle 30 |
 | **Las columnas de las listas son fijas** | Se agregan las de campos. Se guardan con la obra, en la tabla que ya existe (D‑118) |
-| **Una columna de números tuya podría confundirse con un precio** al pegar en otra lista lo que copiaste | Nunca se adivina (sección 4.7, reglas 1 a 5). El pegado fue donde más fallas hubo en M1.2.4 |
+| **El nombre de un campo de catálogo acepta corchetes, saltos de línea y palabras reservadas** | Se rechaza al crearlo (sección 4.5.1). Si ya viene así en un archivo, se conserva, se avisa y se puede renombrar (detalle 30) |
+| **Una columna de números tuya podría confundirse con un precio** al pegar en otra lista lo que copiaste | Nunca se adivina (sección 4.7, reglas 1 a 7). El pegado fue donde más fallas hubo en M1.2.4 |
 | **La copia de un recurso con otra clave** (arrastrándolo) no lleva documentos (D‑122) | Se queda igual. Sus campos sí se copian, como hoy |
 | **Dos ventanas de NEODAPUS abiertas** usarían carpetas temporales parecidas | Cada una tiene la suya. Al iniciar no se borra la de otra que siga abierta |
 
@@ -370,11 +555,21 @@ Estas reglas de compatibilidad son de NEODAPUS. No describen a OPUS.
 |---|---|
 | M1.2.8 abre una obra 1 a 8 o una biblioteca 1 a 3 | Abre, con el mismo costo al centavo. **Abrir no cambia el archivo** (§8.5) |
 | La guardas con M1.2.8 | Pasa al formato 9 o 4 y conserva su identidad. Desde ahí las versiones anteriores ya no la abren. Conviene respaldar antes, y la entrega lo va a decir |
-| El guardado se corta | Queda como estaba, en su formato anterior |
+| El guardado se corta o falla | Queda como estaba, en su formato anterior (abajo) |
 | M1.2.7 o anterior abre un archivo ya guardado con M1.2.8 | Lo rechaza, dice que es de una versión más nueva y no lo toca |
 | M1.2.7 busca con F5 en una biblioteca ya guardada con M1.2.8 | Tampoco la abre. Si usas dos computadoras, actualiza las dos antes de guardar la biblioteca |
 | Un campo de texto que ya venía en el archivo | Toma la longitud máxima, 2 000, para que ningún valor quede fuera |
 | Un campo de número que ya venía | Queda como Numérico, sin moneda. No se adivina si guarda dinero |
+
+**Cómo se hace el cambio.** Son las reglas que ya tuvieron las migraciones 5 a 6 y 7 a 8 (§8.5):
+
+1. **Al abrir** se trabaja en memoria. El archivo no se escribe: sus bytes son los mismos.
+2. **Al guardar** la primera vez, todo va en una sola transacción de SQLite: comprobar que el archivo sea exactamente del formato anterior, agregar las columnas, llenar los valores iniciales, comprobar el resultado y anotar el número nuevo.
+3. **Si algo falla en cualquier punto,** la transacción se revierte completa. El archivo queda en el formato que tenía, con todos sus datos, y lo sigue abriendo M1.2.7. No hay un estado intermedio.
+4. **Si se corta la luz,** SQLite regresa la última versión completa al volver a abrir (D‑037).
+5. **«Guardar como»** arma y comprueba un archivo aparte antes de ponerle su nombre. Si falla, no queda un archivo de destino a medias y el original no se toca.
+
+Los casos CM‑01 a CM‑06 de la sección 8 lo prueban. En esta revisión **no se ejecutó ninguna migración**.
 
 **No hay ruta de regreso.** NEODAPUS no guarda en un formato anterior, y este plan no lo propone. La única forma de volver a M1.2.7 es un respaldo hecho antes de guardar con M1.2.8, sin lo que se haya capturado después.
 
@@ -411,51 +606,120 @@ Te presento todos los tiempos con una propuesta para cada límite, y me detengo 
 
 ## 8. Casos que intentan romperlo
 
-Se escriben antes que el programa. Un segundo cálculo independiente lee el archivo guardado por su cuenta y compara documentos byte por byte, valores, precios y total. Cada caso revisa tres cosas: el resultado, que los datos sigan íntegros y que nada haya quedado a medias. Se pondrán errores a propósito: si uno pasa sin que falle una prueba, falta una prueba.
+Se escriben antes que el programa. Un segundo cálculo independiente lee el archivo guardado por su cuenta y compara documentos byte por byte, valores, precios y total. Se pondrán errores a propósito: si uno pasa sin que falle una prueba, falta una prueba. **Ninguno se ha ejecutado,** porque nada está construido.
+
+Los **casos críticos** llevan clave y dicen con qué se prepara, qué se hace, qué debe salir, qué queda al cerrar y abrir, y si se deshace. Un caso cuenta como cubierto solo cuando su prueba comprueba el resultado escrito aquí, no cuando toca el tema. «Igual» en la quinta columna quiere decir que al guardar, cerrar y abrir el resultado es el mismo.
+
+### 8.1 Campos y fórmulas
+
+| Caso | Preparación | Acción | Resultado esperado | Tras cerrar y abrir | Deshacer |
+|---|---|---|---|---|---|
+| **CF‑01** Reservados | Obra sin campos | Crear «costo_base», «Costo Final», «Índice 1», «Redondear» y «Clave» | Se rechazan los cinco, cada uno con su motivo. No se crea ninguno | Sigue sin campos | No hay nada que deshacer |
+| **CF‑02** Choque entre dato y campo | Archivo hecho con otro programa: un material con peso 2 y un campo llamado «peso» con 5 | Abrir. Crear un calculado con `peso` y otro con `[peso]` | Abre y avisa el nombre reservado. `peso` da 2. `[peso]` no se acepta y pide renombrar el campo. Nunca da 5 | El campo y su 5 siguen ahí | El calculado creado se quita con Ctrl+Z |
+| **CF‑03** Acentos y parecidos | Campos «Límite» = 10, «Año» = 20 y «Ano» = 5 | `[Límite] + [Año] - [Ano]`; luego `[Limite]`; luego crear un campo «Limite» | Da 25. `[Limite]` no se acepta y sugiere «Límite». «Limite» se rechaza por repetido | Da 25 | Cada paso aceptado, con un Ctrl+Z |
+| **CF‑04** Referencias que no existen | Campo «Calibre» en Materiales | `[Calibr] * 2`; `Calibre * 2`; `costo_total`; y `[Calibre]` en un calculado para «Todos» | Las cuatro se rechazan con el nombre y su posición. La segunda dice «escriba [Calibre]» y la cuarta, que solo existe en Materiales | No se guardó ninguna | No hay nada que deshacer |
+| **CF‑05** Referencia ambigua | Archivo de M1.2.7 con «Calibre» en Todos y «calibre» en Materiales, valores 1 y 2 | Abrir y crear `[Calibre] * 10` en Materiales. Renombrar uno y repetir | Primero no se acepta y dice que hay dos. Nunca da 10 ni 20. Después de renombrar usa el que conservó el nombre | Igual. Los valores 1 y 2 no cambiaron | El renombrado y el calculado, cada uno con un Ctrl+Z |
+| **CF‑06** Renombrar con varias fórmulas | «Flete» = 10, «Flete extra» = 3 y «Fletes» = 50. Tres calculados: `[Flete]*2`, `[ flete ] + [Flete extra]` y `[Fletes] - [Flete]` | Renombrar «Flete» a «Acarreo» | Las tres citan `[Acarreo]`. «Flete extra» y «Fletes» no se tocan. Dan 20, 13 y 40, igual que antes | Igual, y cada referencia da un solo campo | Ver CF‑07 |
+| **CF‑07** Deshacer el renombrado | CF‑06 terminado | Ctrl+Z, Ctrl+Y, guardar, Ctrl+Z | El nombre y las tres fórmulas regresan como se escribieron, también `[ flete ]`. Dan 20, 13 y 40 en cada paso | Lo que estaba al guardar, sin referencias rotas | Un solo paso para nombre y fórmulas |
+| **CF‑08** Renombrar que no cabe | Dos calculados que usan «A»; uno mide 499 caracteres | Renombrar «A» a un nombre de 40 | Se rechaza todo y dice cuál fórmula no cabe. No cambian el nombre ni ninguna de las dos | Como al principio | No hay nada que deshacer |
+| **CF‑09** Eliminar un campo usado | «Calibre» con 5 000 valores y dos calculados que lo usan | Eliminar «Calibre». Después eliminar los dos calculados, y otra vez «Calibre» | Primero se bloquea y nombra los dos. Después dice que hay 5 000 valores, confirma y se elimina | No están el campo ni sus valores | Cada Ctrl+Z regresa un paso, con los 5 000 valores y las fórmulas |
+| **CF‑10** Cambiar tipo con valores | Campo de texto «Calibre» con «12» en tres recursos | Cambiarlo a número. Vaciar los tres y repetir | Primero se bloquea y nombra los tres, aunque «12» parezca número. Vacío, sí cambia | Tipo número, sin valores | El cambio de tipo, con un Ctrl+Z |
+| **CF‑11** Cambiar tipo de un campo usado | Campo de número sin valores, usado por un calculado | Cambiarlo a texto | Se bloquea y nombra el calculado | Sin cambio | No hay nada que deshacer |
+| **CF‑12** Visibilidad en las ocho naturalezas | Un campo para «Todos» y uno propio en cada una: Materiales, Mano de obra, Herramientas, Equipo, Auxiliares, Matrices, Fletes y Trabajos | Abrir «Todos» y los ocho catálogos. Ver columnas, lista para elegir columnas, filtros y ficha | «Todos» enseña solo el global. Cada catálogo, el global y el suyo. En ninguno sale el de otra naturaleza: 56 combinaciones revisadas | Igual | No aplica |
+
+### 8.2 Pegar desde Excel
+
+| Caso | Preparación | Acción | Resultado esperado | Tras cerrar y abrir | Deshacer |
+|---|---|---|---|---|---|
+| **CE‑01** Fecha ambigua | Un campo de fecha y uno de texto. Tres renglones con clave, y sus fechas: 01/02/2026, 25/01/2026 y 2026‑03‑04 | Pegar, y ver la vista previa | Solo la primera está sin resolver y enseña «1 de febrero de 2026» y «2 de enero de 2026», sin marcar. Pegar está apagado. La segunda no la resuelve | No se ha guardado nada | Ctrl+Z no gana pasos |
+| **CE‑02** Elegir la lectura | CE‑01 en pantalla | Elegir «2 de enero de 2026» y presionar Pegar | La vista previa enseña ese valor antes de aplicar. Entran 2 de enero, 25 de enero y 4 de marzo | Se lee 2026‑01‑02 en el archivo | Un solo Ctrl+Z quita las tres |
+| **CE‑03** No resolver | CE‑01 en pantalla | Cancelar. Repetir y poner la columna en «(no usar)» | Al cancelar no cambia nada. En la segunda, entran las demás columnas y ninguna fecha | Igual | Al cancelar, ningún paso nuevo |
+| **CE‑04** Muchas fechas | 40 ambiguas, 05/05/2026, 01/25/2026, 31/04/2026 y 01/02/26 | «Son mes/día» para la columna; cambiar una a mano; pegar | 05/05 y 01/25 no preguntan. Las 40 siguen lo elegido, menos la cambiada. Las dos últimas se rechazan con su motivo | Las 42 fechas, comparadas una por una | Un solo Ctrl+Z |
+| **CE‑05** Pegado completo | 50 renglones con clave, costo en MXN y tres campos: texto, porcentaje y fecha | Pegar y deshacer | Entran 50 costos y 150 valores. Al deshacer no queda ninguno y vuelven los anteriores | Igual en los dos casos | Un solo Ctrl+Z regresa costos y campos |
+| **CE‑06** Encabezados engañosos | Campos «Precio» (USD), «Límite» (número) y «Calibre» (número). Hoja con «Precio», «Limite» y un «Calibre» que trae importes con «$». Repetir sin encabezados | Pegar | «Precio» y «Limite» quedan en «Elija qué es». «Calibre» se propone y sus valores se rechazan por tipo. Sin encabezados, Pegar está apagado hasta confirmar destinos. Ningún costo cambia sin elegirlo | Solo lo elegido | Un solo Ctrl+Z |
+| **CE‑07** Lo de los costos no cambia | La misma hoja de recursos sin columnas de campos, en M1.2.7 y en M1.2.8 | Pegar en las dos, con «Fecha del precio» en 01/02/2026 | La misma vista previa, las mismas preguntas y los mismos datos (mientras 21F siga en la a) | Los mismos precios, monedas y fechas | Un solo Ctrl+Z en las dos |
+
+### 8.3 Importar definiciones y copiar valores
+
+| Caso | Preparación | Acción | Resultado esperado | Tras cerrar y abrir | Deshacer |
+|---|---|---|---|---|---|
+| **CT‑01** «Año» y «Ano» | Origen: «Año» = 2026 en tres recursos. Destino: «Ano», número, vacío | Copiar los tres sin tocar nada. Repetir y elegir «Ano» como destino | Primero no pasa ningún valor y dice por qué. Al elegirlo, pasan los tres | Igual. El campo se sigue llamando «Ano» | Un solo Ctrl+Z por copia |
+| **CT‑02** Coincide sin duda o no | Origen: «CALIBRE» y «Límite». Destino: «Calibre» y «Limite» | Copiar | «CALIBRE» pasa solo. «Límite» no pasa y pide elegir | Igual | Un solo Ctrl+Z |
+| **CT‑03** Tipo incompatible | Origen: «Calibre» texto «12». Destino: «Calibre» número | Copiar; luego elegirlo a mano | No pasa en ninguna de las dos y dice que es otro tipo | El destino, vacío | No hay valor que deshacer |
+| **CT‑04** No cabe | Texto de 60 caracteres y otro de 50. Destino con longitud 50 | Copiar los dos | Pasa el de 50. El de 60 se nombra con las dos medidas y no se recorta | Un valor completo, ninguno cortado | Un solo Ctrl+Z |
+| **CT‑05** Monedas distintas | «Flete» en USD y en el destino en MXN | Copiar | No pasa ni se convierte. Se dicen las dos monedas | El destino, vacío y en MXN | No hay valor que deshacer |
+| **CT‑06** Crear la definición que falta | «Norma» en el origen, que no existe en el destino | Copiar sin importar. Repetir con «Importar definiciones…», marcar «Norma» y confirmar | Primero el recurso llega sin ese valor y el destino no gana campos. Después se crea «Norma» igual que en el origen y entonces pasa el valor | Igual | Dos pasos: uno quita lo copiado y otro la definición |
+| **CT‑07** Copiar no cambia campos | Diez campos en cada lado, con diferencias de nombre, tipo, formato, moneda y longitud | Copiar en los tres sentidos: de otra obra, de la biblioteca y hacia ella | Pasan solo los que cumplen. Las definiciones del destino son idénticas antes y después | Definiciones idénticas | Un Ctrl+Z en la obra. Lo enviado a la biblioteca se corrige allá |
+
+### 8.4 Documentos
+
+| Caso | Preparación | Acción | Resultado esperado | Tras cerrar y abrir | Deshacer |
+|---|---|---|---|---|---|
+| **CA‑01** Repetido idéntico | Un recurso con «ficha.pdf» | Agregar los mismos bytes con otro nombre | Se comparan byte por byte, se dice cuál ya está y no se agrega | Un documento | Ningún paso nuevo |
+| **CA‑02** Mismo nombre, otro contenido | «ficha.pdf» | Agregar otra «ficha.pdf» distinta | Entran las dos, con aviso. Ninguna reemplaza a la otra | Dos, cada una con sus bytes | Ctrl+Z quita solo la segunda |
+| **CA‑03** Huella que no coincide | Cambiar bytes sin cambiar el tamaño, con otro programa | Abrir la obra, abrir el documento, respaldar y restaurar | La obra abre. El documento no, y se nombra. El respaldo se hace y también lo nombra | Los demás documentos, precios y total, idénticos | No aplica |
+| **CA‑04** Sin contenido | Borrar solo el contenido, con otro programa | Abrir la obra | No abre, con el mensaje del caso A. El archivo no cambia ni un byte | Sigue sin abrir. Un respaldo anterior sí abre | No aplica |
+| **CA‑05** Otro tamaño | Dejar un contenido más corto, con otro programa | Abrir la obra y el documento | **Depende de 18B.** Con a, no abre la obra. Con b, abre, avisa y ese documento no se abre. En las dos se dice que mide otra cosa, no que falta | Lo mismo cada vez. El archivo no se toca al abrir | No aplica |
+| **CA‑06** Error de lectura | Obra abierta desde una memoria USB | Desconectarla y abrir un documento. Conectarla y repetir | Dice que no se pudo leer; no dice alterado ni dañado. Al reconectar, abre | Los datos, idénticos | No aplica |
+| **CA‑07** Documento de una cotización aplicada | Cotización con tres renglones, su PDF, y los tres precios aplicados. Anotar precios, importes, proveedor, renglones e historial | Quitar el PDF y confirmar | La confirmación nombra los tres recursos con su precio y su fecha. Solo falta el PDF. Todo lo anotado queda idéntico, y el historial sigue llevando a la cotización | Todo lo anotado, idéntico, leído por el segundo cálculo | Ctrl+Z regresa el PDF, byte por byte, y nada más |
+| **CA‑08** «Guardar como» sin poder leer | Obra con dos documentos en una USB, y un archivo viejo con el nombre de destino | Desconectarla y usar «Guardar como» sobre ese nombre | Se cancela y dice cuál no se pudo leer. El archivo viejo queda idéntico. No hay temporales | El original y el viejo abren como antes | La sesión conserva sus cambios |
+| **CA‑09** Copiar sin necesitar el documento | Recurso con un documento que no se puede leer, con el error simulado | Copiarlo con la casilla sin marcar; luego marcada | Sin marcar, se copia. Marcada, se cancela completa y dice cuál es | Primero el recurso sin documentos. Después, nada más | Un Ctrl+Z para la primera |
+| **CA‑10** Codificación de los textos | CSV en UTF‑8, en Windows‑1252 y en UTF‑16; uno con el byte 81; uno en la página 850 que cabe en 1252; DXF que declara `ANSI_1252` y otro `ANSI_932`; DXF binario; un CSV con un byte nulo | Agregar cada uno y sacar una copia de los que entren | Entran los dos primeros, el de la página 850 y el DXF `ANSI_1252`; los tres últimos de esos, como «no confirmada». Los demás se rechazan con su motivo. Cada copia es idéntica al archivo elegido | Los mismos bytes y la misma huella | Ctrl+Z quita cada uno |
+| **CA‑11** Homologado, inactivo y revertido | Dos materiales, cada uno con un documento y un valor. Uno estaba inactivo | Homologar el inactivo en el otro; intentar editar los dos; revertir; volver a intentar | El sustituido solo se consulta: su documento abre y nada se agrega, quita ni cambia. El que se queda se edita. Al revertir, el primero vuelve a inactivo y se edita | Igual en cada etapa. Documentos byte por byte | Deshacer la reversión lo regresa a solo consulta |
+| **CA‑12** Descripción | Un documento | Ponerle 256 caracteres, 257 y un salto de línea; editarla; borrarla | Entra la de 256. Las otras dos no, y no se recortan. Bytes, huella, nombre y fecha no cambian | La última aceptada | Un Ctrl+Z por cambio |
+
+### 8.5 Cambio de formato
+
+| Caso | Preparación | Acción | Resultado esperado | Tras cerrar y abrir | Deshacer |
+|---|---|---|---|---|---|
+| **CM‑01** Obra 8 a 9 | Obra de M1.2.7 con precios, historial, campos y documentos | Abrir, guardar un cambio, cerrar y abrir | Al abrir, el archivo no cambia. Al guardar pasa a 9. Solo cambian ese dato y las columnas nuevas. El costo directo es el mismo al centavo | Formato 9, misma identidad. M1.2.7 lo rechaza sin tocarlo | El cambio sí. El formato no regresa |
+| **CM‑02** Biblioteca 3 a 4 | Biblioteca de M1.2.7 con lo mismo | Lo mismo, y además enviarle un recurso desde una obra | Pasa a 4 en la misma transacción que el recurso, o ninguna de las dos cosas | Formato 4, misma identidad | El formato no regresa |
+| **CM‑03** Falla a la mitad | CM‑01 y CM‑02 | Provocar un error en cada paso de la sección 6, uno a la vez, y con el disco lleno | Cada vez se revierte completa. El archivo sigue en 8 o en 3, con todos sus datos | Lo abre M1.2.7 y calcula igual | La sesión conserva el cambio sin guardar |
+| **CM‑04** Corte de luz | CM‑01 y CM‑02 | Terminar el programa mientras escribe | SQLite regresa la versión completa anterior. Nunca un formato 9 con columnas o valores a medias | Formato 8 o 9, completo | No aplica |
+| **CM‑05** El original no se toca | Copia de bytes de una obra 8 y una biblioteca 3 | Abrir, recorrer, buscar con F5 y cerrar sin guardar | Los archivos son idénticos byte por byte | Siguen en 8 y 3 | No aplica |
+| **CM‑06** Sin destinos a medias | Obra 8 con documentos | «Guardar como» con error a la mitad, con disco lleno y cancelando; con el nombre libre y con uno ocupado | No aparece ningún archivo nuevo o el ocupado queda idéntico. No hay temporales. El original sigue en 8 | El original abre igual | La sesión conserva sus cambios |
+
+### 8.6 Los demás casos
 
 | Se intenta | Debe pasar |
 |---|---|
 | Un PDF de 25 MB exactos y uno con 1 byte más; llegar a 300 MB exactos y pasarse por 1 byte | Los exactos entran. Los otros se rechazan y se dice por cuánto se pasan |
 | Un archivo que crece mientras se lee, uno de 0 bytes, uno bloqueado y uno de OneDrive sin descargar | Se rechaza con su motivo. No queda nada a medias |
 | Un programa renombrado a .pdf; un DOCX con macros renombrado; un ZIP renombrado a .xlsx; un XLSX hecho para inflarse al abrirlo | Se rechazan. La revisión no descomprime sin límite |
-| HEIC, CSV de Excel con acentos, DXF antiguo y DWG de varias versiones | Entran y se abren (decisión 5) |
+| HEIC y DWG de varias versiones | Entran y se abren con su programa (decisión 5) |
 | Nombres con carpeta, reservados, con punto al final, de 180 y 181 letras, y con acentos | Solo pasan los válidos, y conservan sus acentos |
 | Agregar, cerrar sin guardar y abrir | El documento no está y no queda copia temporal |
 | Agregar, guardar, quitar, guardar, Ctrl+Z, rehacer, cerrar y abrir, en cualquier orden | Regresa el mismo documento, byte por byte |
 | Quitar un documento, guardar y usar «Guardar como»; buscar su contenido en los dos archivos y en un .zip | En el archivo nuevo no aparece ningún pedazo. En el anterior y en el .zip puede aparecer, y ningún mensaje dice lo contrario |
-| Cambiar los bytes, la huella o el nombre con otro programa | No se abre y se dice cuál. Lo demás funciona |
-| «Guardar como» con la memoria USB del original desconectada, o con el original cambiado por otra sesión | No se guarda a medias, se dice qué faltó y la sesión sigue abierta |
+| Cambiar con otro programa el nombre de un documento a uno peligroso | No se abre y se dice cuál. Lo demás funciona |
+| «Guardar como» con el original cambiado por otra sesión | No se guarda a medias, se dice qué cambió y la sesión sigue abierta (D‑058) |
 | Dos sesiones: una quita un documento y la otra lo abre o guarda | Se dice que otra sesión cambió el archivo. No se escribe nada (D‑058) |
 | Corte de luz y disco lleno al guardar un documento grande, al respaldar y al copiar a la biblioteca | Quedan los datos del último guardado completo. No queda un .zip a medias |
-| Respaldar y restaurar una obra y una biblioteca con documentos, uno de ellos alterado | Todos iguales byte por byte. El alterado se nombra (detalle 18) |
+| Respaldar y restaurar una obra y una biblioteca con documentos | Todos iguales byte por byte |
 | Cerrar NEODAPUS con el PDF abierto; dos ventanas a la vez; reiniciar después de un corte | Se borra al iniciar. No se toca la carpeta de la otra ventana |
 | Eliminar un recurso, proveedor o cotización con documentos, con la ventana y con otro programa | El recurso y el proveedor se desactivan. La cotización sin aplicar se elimina completa y se deshace completa (RN‑42) |
 | Quitar el único documento de un recurso y eliminarlo | Se puede, si no tiene otra información relacionada (RN‑44) |
 | Copiar un recurso con documentos cuando el destino ya va en 290 MB | La casilla empieza sin marcar. Al marcarla se avisa que no caben, antes de confirmar |
 | Copiar un recurso con documentos sin tocar la casilla; marcarla, copiar y volver a abrir la ventana | No viaja ninguno y se ve cuántos son y cuánto pesan. La segunda vez empieza otra vez sin marcar |
-| Abrir un documento desde un disco sin NTFS o cuando la marca de internet no se puede poner | Se abre. No se dice que está protegido |
+| Abrir un documento desde un disco o una carpeta que no conserva la marca de internet | Se abre. No se dice que está protegido |
 | Copiar entre archivos donde el mismo número interno es otro campo u otro documento | Llega lo suyo, comparado uno por uno |
-| Campo con el mismo nombre y otro tipo, con mayúsculas o acentos distintos, y con el nombre de un dato fijo | No se mezclan y se dice por qué |
 | Costo por kilo sin peso, con peso 0, sin precio, con error en el costo final, y en una herramienta porcentual | «Falta…» o «Error» con su motivo. Nunca un número inventado |
-| Una fórmula que usa otro calculado, un campo borrado o a sí misma; usar un campo en una fórmula de costo | Se rechaza |
-| Eliminar un campo con 5 000 valores y deshacer; convertir un recurso de naturaleza | Regresan todos. Al convertir, se avisa lo que se pierde |
+| Una fórmula que usa otro calculado o a sí misma; usar un campo en una fórmula de costo | Se rechaza |
+| Convertir un recurso de naturaleza cuando tiene valores en campos propios | Se avisa lo que se pierde, y al deshacer regresan todos |
 | Texto de 256 y de 257 caracteres; los ejemplos de la sección 4.2 por captura, pegado, importación y copia | Miden lo mismo en las cuatro y en el archivo. El de 257 no entra y no se recorta |
 | Reducir la longitud a 50 con tres textos más largos | Se rechaza y dice cuáles tres recursos. No cambia ninguno |
 | Porcentaje: 12.5, 12.5%, 0.125 con y sin signo, 1250%; copiar a Excel y regresar; usarlo en una fórmula | Lo que dice la sección 4.3. Nunca se multiplica por 100 sin que lo elijas |
 | Campo en USD junto a un costo en MXN; cambiar la moneda de la obra; cambiar la del campo con valores; una fórmula con dos monedas | Ningún importe, precio ni total cambia. La del campo no se cambia. La fórmula advierte |
-| Un campo llamado «Precio» y una hoja con ese encabezado; la misma hoja sin encabezados | Se pregunta. Pegar queda apagado hasta contestar |
-| Columna con 1.234,50 o con 01/25/2026 entre datos buenos | Se detiene la columna completa y se dice |
+| Columna con 1.234,50 entre números buenos | Se detiene la columna completa y se dice |
 | Pegar 50 renglones con dos malos, celdas vacías y una columna de un calculado | Dice «48 de 50» y cuáles dos no. Las vacías no borran. Un Ctrl+Z regresa los 48 |
-| Importar campos con el mismo nombre y otro formato o moneda | El que ya existe no se toca y se dice. No llega ningún valor |
+| Importar una definición con el mismo nombre y otro formato o moneda | El campo que ya existe no se toca y se dice. No llega ningún valor |
 | Homologar con documentos y campos en los dos; guardar, cerrar, abrir y revertir | La vista previa nombra lo que queda fuera. Al revertir, cada quien tiene lo suyo, byte por byte |
 | Dos recursos con campos iguales y la misma cantidad de documentos | No salen como duplicados por eso. Se aclara que la cantidad no demuestra que sean los mismos |
 | Dos documentos con la misma huella y contenido distinto, simulados en la prueba | Se comparan byte por byte y entran los dos |
-| El mismo contenido con otro nombre; el mismo nombre con otro contenido; el mismo documento en dos recursos | El primero se avisa y no se repite. En los otros dos entran, y nada se reemplaza |
-| Un documento alterado, uno que no se puede leer y uno sin contenido | Cada uno con su mensaje y su resultado (sección 3.2) |
-| Copiar un recurso con diez campos: uno de otro tipo, uno de otro formato, uno en otra moneda, uno más largo y uno que solo se parece en el nombre | Pasan cinco. Los otros cinco se nombran uno por uno, con su razón. Ningún campo del destino cambia |
+| El mismo documento en dos recursos | Entra en los dos |
 | Un campo con una fórmula mal formada; abrir, guardar y volver a abrir | Sale «Error» y el dato original sigue igual |
 | Cancelar o cortar justo antes y justo después del momento de la sección 3.3, en las cuatro tareas | Antes: nada cambió y no quedan temporales. Después: está completo |
-| Obras de los formatos 1 a 8 y bibliotecas 1 a 3; una del formato siguiente | Abren y calculan igual. La del futuro se rechaza |
+| Obras de los formatos 1 a 7 y bibliotecas 1 y 2; una del formato siguiente | Abren y calculan igual. La del futuro se rechaza |
 | «THWN / 2», «THWN/ 2», «THWN /2», las tres con XHHW, contra THWN y THWN‑2; «THWN / 2/0»; «THHN / THWN‑2» | Las seis primeras se resaltan y no descartan. Las otras dos quedan como hoy |
 | Cancelar en cualquier ventana antes de aplicar | No cambia nada y Ctrl+Z no gana pasos |
 
@@ -465,13 +729,13 @@ No se pasa a un paso si el anterior tiene fallas graves abiertas. Al terminar ca
 
 | Paso | Qué se construye | Se da por bueno cuando |
 |---|---|---|
-| Antes de empezar | Tus decisiones en la bitácora, en el diseño (sección 12) y en el roadmap | Los documentos dicen lo mismo |
-| 1. Casos y reglas | Sin pantallas: límites, nombres, tipos por firma, huella, longitud, porcentaje, moneda, reglas de campos y fórmulas, «THWN / 2» y el segundo cálculo | Se detectan todos los errores puestos a propósito. «THWN / 2» da lo que dice la sección 8 y los demás aislamientos no cambian |
+| Antes de empezar | Tus decisiones, con 18B y 21F, en la bitácora, en el diseño (sección 12) y en el roadmap | Los documentos dicen lo mismo |
+| 1. Casos y reglas | Sin pantallas: límites, nombres, tipos por firma, textos y su codificación, huella, longitud, porcentaje, moneda, fechas ambiguas, comparación de nombres, referencias y renombrado, «THWN / 2» y el segundo cálculo | Se detectan todos los errores puestos a propósito. «THWN / 2» da lo que dice la sección 8 y los demás aislamientos no cambian |
 | 2. Documentos en el archivo | El cambio de formato, leer solo lo que se pide, guardar, «Guardar como», dos sesiones, los cuatro niveles de la sección 3.1, respaldo .zip de obras y bibliotecas en segundo plano | Un PDF de 25 MB se guarda, se respalda, se restaura y conserva su huella. Pasan los cortes y las obras anteriores |
 | **3. Medición** | Los casos de documentos de la sección 7, en Linux y Windows | Tienes los tiempos y la memoria. **Se detiene hasta que decidas los límites** |
 | 4. Documentos en pantalla | Adjuntar, columna, ventana, ficha, panel, proveedores, cotizaciones, abrir y guardar una copia | Pasan los casos de documentos, también con el .exe de Windows |
 | **5. Primera revisión independiente** | Otra sesión intenta romper los pasos 1 a 4 | Sin fallas graves. Se corrige junto |
-| 6. Campos | Definirlos, capturarlos, calcularlos, columnas, filtros, importar definiciones y pegar valores desde Excel. Se mide con 50 000 recursos | Pasan los casos de campos. Decides su límite de tiempo |
+| 6. Campos | Definirlos, capturarlos, calcularlos, columnas, filtros, renombrar, importar definiciones y pegar valores desde Excel. Se mide con 50 000 recursos | Pasan los casos de campos. Decides su límite de tiempo |
 | 7. Entre archivos | Copiar, enviar y comparar campos y documentos; avisos al homologar | Cada dato coincide con el segundo cálculo |
 | 8. Cierre técnico | Pantallas de 1366 × 768 y 960 × 600, medición final, documentos y prueba de uso con teclado | Linux y Windows pasan sobre el mismo commit |
 | **9. Revisión final independiente** | Otra sesión revisa todo sobre ese commit | Sin fallas abiertas |
@@ -486,12 +750,15 @@ Se tocarían sobre todo `app/resource_paste.rs`, `app/paste_columns.rs`, `domain
 |---|---|
 | Un PDF de 25 MB exactos se guarda, se respalda en .zip, se restaura y se abre con la misma huella. Uno con 1 byte más se rechaza | Diseño, §10 |
 | Se rechazan un ejecutable renombrado a .pdf, un documento con macros renombrado a .docx y los nombres prohibidos o reservados | Diseño, §10 |
-| Un documento alterado dentro del archivo se detecta al abrirlo. Alterado, ilegible y ausente se distinguen | Diseño, §10, y detalle 18 |
+| Un documento alterado dentro del archivo se detecta al abrirlo. Los cuatro casos de la sección 3.2 se distinguen | Diseño, §10, y detalle 18. El de otro tamaño, según 18B |
 | La copia temporal se borra al cerrar. Un documento no guardado desaparece al cerrar sin guardar | Diseño, §10 |
 | Quitar un documento se deshace. Un campo calculado se evalúa y eliminarlo se deshace con sus valores | Diseño, §10 |
-| Se importan definiciones de campos de otra obra y de la biblioteca, sin valores | Diseño, §10 |
+| Se importan definiciones de campos de otra obra y de la biblioteca, sin valores y solo al confirmarlo | Diseño, §10, y detalle 22 |
 | La longitud mide lo mismo en captura, pegado, importación, copia y archivo | Decisión 1 |
-| Ningún pegado aplica una columna de campo sin que su destino se haya visto, y se deshace con un Ctrl+Z | Detalle 21 |
+| Ningún pegado aplica una columna de campo sin que su destino se haya visto, ni con una fecha ambigua sin elegir, y se deshace con un Ctrl+Z | Detalle 21 |
+| Ninguna copia de valores crea ni cambia un campo, y «Año» nunca pasa solo a «Ano» | Detalle 22 |
+| Renombrar un campo no cambia ningún resultado ni toca otro campo | Detalles 10 y 11 |
+| Quitar el documento de una cotización no cambia ningún precio ni registro | Detalle 17 |
 | Abrir una obra no carga el contenido de sus documentos, tampoco al buscar en ella con F5 | D‑055 |
 | Ningún precio, costo, fecha, moneda, unidad ni total cambia por usar documentos o campos, comprobado con el segundo cálculo | Agregado. Se apoya en RN‑65 |
 | Ningún documento se pierde ni cambia un byte al guardar, copiar, respaldar o cortar la luz | RN‑57, RN‑63 y D‑037 |
@@ -510,7 +777,7 @@ Con el .exe de la rama y una copia de una obra tuya:
 5. Quita la foto, deshaz con Ctrl+Z, guarda, cierra y abre.
 6. Adjunta la cotización de un proveedor en su cotización.
 7. Crea «Calibre» y «Costo por kilo» en Materiales. Captura varios y revisa uno sin peso.
-8. Crea «Merma» con formato Porcentaje y «Flete» con formato Moneda en USD. Copia la lista a Excel, revisa que diga 12.5% y no 1250%, cambia dos valores y pégala de regreso.
+8. Crea «Merma» con formato Porcentaje y «Flete» con formato Moneda en USD. Copia la lista a Excel, revisa que diga 12.5% y no 1250%, cambia dos valores y pégala de regreso. Prueba también una columna de fechas con 01/02/2026: debe preguntarte.
 9. Envía ese material a tu biblioteca marcando «Traer sus documentos», y tráelo a otra obra sin marcarla.
 10. Respalda en .zip la obra y la biblioteca, y restáuralas en otra carpeta.
 
@@ -520,6 +787,8 @@ Con el .exe de la rama y una copia de una obra tuya:
 |---|---|
 | **Mandar la obra a un cliente con cotizaciones de proveedores adentro.** El archivo lleva todos sus documentos | Revisar y quitar los que no deban ir, usar «Guardar como» y mandar ese archivo nuevo, no el anterior ni un .zip de él (sección 3.1). Una entrega automática «sin documentos» no está en el plan |
 | **Creer que un documento quitado ya no existe** | El mensaje al quitarlo lo dice. No se promete borrado seguro |
+| **Una fecha leída al revés** | En tus campos se pregunta (sección 4.7). En «Fecha» y «Fecha del precio» sigue el riesgo conocido de M1.2.4, hasta que contestes 21F |
+| **Que un texto en otra codificación pase como Windows‑1252** | No se puede descartar y se dice. No daña nada, porque se guardan los bytes originales (sección 3.4) |
 | **Confundir un campo de dinero con un precio** | Moneda elegida y siempre a la vista, sin conversión y fuera de todo costo (sección 4.4) |
 | Obras pesadas, lentas en OneDrive, USB o correo | El límite de 300 MB, el aviso a los 240 y la medición |
 | Un documento malicioso que sí es un PDF o un Word válido | Lista cerrada, sin macros y solo lectura. La marca de archivo de internet ayuda en algunos programas y no garantiza nada (decisión 8). NEODAPUS no es un antivirus |
@@ -534,15 +803,18 @@ Las reglas aprobadas del diseño siguen igual. En `DISEÑO_M1.2.md`, §5.12, ano
 
 | Línea | Qué le falta o qué choca | Con qué se resuelve |
 |---|---|---|
-| RN‑65 y §3.12 | §3.12 reconoce que OPUS pide descripción, comentario, longitud y formato [D], y RN‑65 los omite sin decirlo | Decisión 1, detalle 26 y secciones 4.2 a 4.5 |
+| RN‑65 y §3.12 | §3.12 reconoce que OPUS pide descripción, comentario, longitud y formato [D], y RN‑65 los omite sin decirlo | Decisión 1, detalle 26 y secciones 4.2 a 4.4 |
+| RN‑65, fórmulas | No dice qué nombres están reservados, cómo se escribe una referencia, ni qué pasa al renombrar, eliminar o cambiar el tipo | Detalles 10 y 11, y secciones 4.5.1 y 4.5.2 |
 | RN‑66 | «Único en su alcance» deja dos campos iguales en un mismo recurso | Decisión 2 |
 | RN‑65 y RN‑24 | No dice qué pasa con un dato vacío. RN‑24 y D‑031 dan respuestas opuestas para otros casos | Decisión 3 |
-| RN‑59 | Pide texto UTF‑8 y deja fuera el CSV normal de Excel | Decisión 5 |
+| RN‑59 | Pide texto UTF‑8 y deja fuera el CSV normal de Excel | Decisión 5 y sección 3.4 |
 | §9.5 | El .zip de bibliotecas no tiene entrega | Decisión 6 |
 | §11.2 | Lista el caso de 0 bytes sin decir el resultado | Detalle 13 |
-| RN‑68 | Solo habla de la biblioteca y de campos, y no dice qué pasa si el valor no cabe o su moneda es otra | Decisión 4, detalles 22 y 23 y sección 4.6 |
-| RN‑07 a RN‑07e | No hablan de campos personalizados | Detalle 21 y sección 4.7. Las reglas de los costos no cambian |
-| RN‑58, RN‑60 y RN‑62 | Se completan | Decisiones 7 y 8, detalles 13 a 19 y 28 |
+| §8.4.7 | Pide que cada adjunto «tenga sus bytes» y no habla del tamaño. El programa sí lo revisa y rechaza la obra | Pregunta 18B, **pendiente** |
+| RN‑68 | Solo habla de la biblioteca y de campos, no dice qué pasa si el valor no cabe o su moneda es otra, y «se ofrece importarlos» se podía leer como que copiar crea campos | Decisión 4, detalles 22 y 23 y sección 4.6 |
+| RN‑07 a RN‑07e | No hablan de campos personalizados ni de fechas ambiguas | Detalle 21 y sección 4.7. Las reglas de los costos no cambian. Las fechas del recurso, en 21F |
+| RN‑57 | Se completa con la función aparte de avisar repetidos | Detalle 14 |
+| RN‑58, RN‑60 y RN‑62 | Se completan | Decisiones 7 y 8, y detalles 13 a 19 y 28 |
 | §8.3 y §8.5 | Las columnas nuevas y el cambio de formato | Decisión 1 y sección 6 |
 | §6.7 | «THWN / 2» | Decisión 9. La tabla de escrituras vive en `PLAN_M1.2.7.md`; se anota en la bitácora y ese plan cerrado no se cambia |
 
@@ -567,6 +839,8 @@ Las reglas aprobadas del diseño siguen igual. En `DISEÑO_M1.2.md`, §5.12, ano
 | Folleto, pág. 13 | Importar definiciones de campos de otra obra: nombre, tipo, longitud y fórmula, con su vista. La ventana enseña también descripción y comentario | Que funcione con los campos de los catálogos de recursos (su ejemplo trae las vistas del presupuesto y del proyecto), que traiga valores o formato, que acepte bibliotecas, y qué hace con un nombre repetido |
 | Folleto, pág. 21 | Lo mismo en otro módulo: «la configuración llega armada» | Lo mismo |
 
-**Fuentes que no son de OPUS:** que `length()` cuenta puntos de código, y qué hace `secure_delete`, está en la documentación de SQLite (`lang_corefunc.html` y `pragma.html`). Lo de 10 y 1000% está en «Format numbers as percentages in Excel», y los límites de la marca de internet en «Macros from the internet are blocked by default in Office», las dos de Microsoft.
+**Fuentes que no son de OPUS:** que `length()` cuenta puntos de código, y qué hace `secure_delete`, está en la documentación de SQLite (`lang_corefunc.html` y `pragma.html`). Lo de 10 y 1000% está en «Format numbers as percentages in Excel», los límites de la marca de internet en «Macros from the internet are blocked by default in Office», y qué discos admiten flujos alternativos en «File System Functionality Comparison», las tres de Microsoft. Que AutoCAD no mantiene al día la página de códigos de un DXF lo dice la referencia de DXF de Autodesk (`$DWGCODEPAGE`). Los cinco bytes que Windows‑1252 no usa los comprobé con el decodificador de Python, y no con Excel ni con AutoCAD.
 
-**Falta probar en la práctica:** todo lo de Excel, con Excel abierto en Windows; y la marca de internet, en Windows. Lo que falta saber de OPUS está en `TRAZABILIDAD_M1.2.8.md`, sección 5.
+**Leer el manual y el folleto no es probar el programa.** Ninguna regla de este plan se comprobó en OPUS.
+
+**Falta probar en la práctica:** todo lo de Excel, con Excel abierto en Windows; los CSV y DXF guardados por Excel y AutoCAD; y la marca de internet, en Windows. Lo que falta saber de OPUS está en `TRAZABILIDAD_M1.2.8.md`, sección 5.

@@ -86,7 +86,7 @@ orden, cada una con la revisión de Antonio antes de la siguiente:
 | M1.2.5 Historial de precios, proveedores y cotizaciones | **APROBADA Y CERRADA** (25/12/2026), `1dc018e` (`ENTREGA_M1.2.5.md`, `AUDITORIA_M1.2.5.md`, `CIERRE_M1.2.5.md`). Quedan pendientes los diez pasos a mano en Windows |
 | M1.2.6 Biblioteca y F5 | **APROBADA Y CERRADA** (26/12/2026), `a129b06` (`PLAN_M1.2.6.md`, `ENTREGA_M1.2.6.md`, `CIERRE_M1.2.6.md`). Quedan pendientes los once pasos a mano en Windows |
 | M1.2.7 Duplicados y homologación | **APROBADA Y CERRADA** (27/12/2026), `2d63194` (`PLAN_M1.2.7.md`, `ENTREGA_M1.2.7.md`, `CIERRE_M1.2.7.md`). Quedan pendientes los diez pasos a mano en Windows |
-| M1.2.8 Adjuntos y campos personalizados | **Plan en revisión, sin aprobar.** No se ha construido ni autorizado (`PLAN_M1.2.8.md`, `TRAZABILIDAD_M1.2.8.md`, D-173) |
+| M1.2.8 Adjuntos y campos personalizados | **Plan en revisión, sin aprobar.** No se ha construido ni autorizado (`PLAN_M1.2.8.md`, `TRAZABILIDAD_M1.2.8.md`, D-173 y D-174). Hay dos preguntas abiertas para Antonio: 18B y 21F |
 | M1.2.9 | Sin iniciar |
 
 El catálogo de **proveedores** ya se captura en Insumos › Proveedores y desde la ficha del recurso.
@@ -148,7 +148,7 @@ Ninguno es de M1.2.4. Los de la segunda tabla solo tienen etapa propuesta.
 | S-02 | «Factor de demanda» y «Salario tabulado» en mano de obra (pág. 10) | M1.4 (D-137) |
 | S-03 | Editar en la lista de equipo las variables del costo horario (pág. 10) | M1.5 (D-137) |
 | S-06 | Vínculo vivo con una celda de Excel (págs. 122 a 125) | Fuera de alcance (D-137) |
-| Liga Office | Importar un archivo de Excel: renglón de inicio y de fin, una celda por columna y «confirmar actualización» (págs. 127 y 128). El pegado no la sustituye, y no es el vínculo vivo de S-06 | M1.9 (`DISEÑO_M1.2.md`, §2) |
+| Excel por archivo | Importar y exportar un archivo de Excel; al importar: renglón de inicio y de fin, una celda por columna y «confirmar actualización» (págs. 127 y 128). **Sigue en el roadmap.** El manual lo pone dentro de Liga Office, pero no es el vínculo vivo de S-06, que es lo único que excluye D-137. El pegado puntual (M1.2.4 para los datos del recurso y propuesto en M1.2.8 para los campos) no lo sustituye | M1.9 (`DISEÑO_M1.2.md`, §2) |
 
 | Id | Qué es | Etapa propuesta; decide Antonio |
 |---|---|---|
@@ -157,6 +157,7 @@ Ninguno es de M1.2.4. Los de la segunda tabla solo tienen etapa propuesta.
 | Sin id | Actualizar precios desde un archivo de Excel, por clave y unidad (págs. 243 y 244). No tenía renglón aquí | Sin etapa; cerca de lo que ya está en M1.9 |
 | Sin id | Fórmulas con comparaciones, condiciones, texto y fechas (págs. 35 a 38), a la vez en la hoja y en los catálogos | Sin etapa |
 | Sin id | Descripción, comentario, longitud y formato en los campos de la hoja (págs. 35 y 38) | Sin etapa; depende de que se apruebe la decisión 1b de M1.2.8 |
+| Sin id | Renombrar un campo de la **hoja** corrige sus fórmulas con reemplazo de texto (`app/fields.rs`). Leído en el código, sin probarlo: `[ Peso ]`, con espacios adentro, no se corregiría y la fórmula daría error; no daría un número equivocado | Sin etapa; mejora no bloqueante, fuera de M1.2.8 |
 | F-13 | La versión que se anota en los archivos | Construido en M1.2.5: `0.1.0-m1.2.5` (D‑137) |
 | Q-21 | Una nota del historial escrita a mano con la frase del programa y otra unidad hace que una cotización buena deje de contar | Sin etapa |
 | Sin id | Cancelar en Parámetros descarta lo capturado sin preguntar | Sin etapa |
