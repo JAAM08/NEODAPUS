@@ -940,6 +940,14 @@ Completan un caso con las precisiones del cierre documental. Llevan la clave de 
 | **CE‑05d** Cancelar | CE‑05c con dos celdas resueltas y una por resolver | Cancelar. Repetir y poner la columna en «(no usar)» | Al cancelar no cambia nada. En la segunda entran las demás columnas y ningún porcentaje | Los valores anteriores | Queda un valor o Ctrl+Z gana un paso al cancelar |
 | **CE‑05e** Deshacer y rehacer | CE‑05c pegado, sobre campos que ya tenían valor | Ctrl+Z; guardar, cerrar y abrir. Pegar otra vez, Ctrl+Z, Ctrl+Y; guardar, cerrar y abrir | Un Ctrl+Z regresa todos los valores anteriores y Ctrl+Y pone los elegidos, sin volver a preguntar. Los costos no cambian | Primero los anteriores; después los elegidos | Hacen falta dos Ctrl+Z, o un valor regresa distinto |
 
+**Agregados por la revisión final (D‑190)**
+
+| Subescenario | Preparación | Acción | Resultado esperado | Tras cerrar y abrir | Falla si |
+|---|---|---|---|---|---|
+| **CE‑05f** La moneda dicha fuera de la celda | «Flete» en MXN. Hojas con «Moneda» = USD en un renglón, «Precios en USD» arriba, una nota «precio en USD» y un encabezado «Flete (USD)» | Pegar; contestar que sí es ese campo; elegirlo a mano | En todas se detiene y pregunta. El renglón en USD no entra aunque se conteste que sí. «Flete (USD)» no se puede llevar a ese campo. Si la hoja dice MXN no pregunta nada | Solo los renglones en MXN | 1250 dólares entran como 1250 pesos |
+| **CE‑05g** Un negativo entre paréntesis | «Ajuste» en MXN: `(1,250.00 MXN)`, `-1,250.00 MXN` y `MXN (3)` | Pegar, y escribirlos en la ficha | Entra el segundo, como −1,250.00. Los otros dos se rechazan y dicen que se escriban con el signo menos | −1,250.00 | Uno entre paréntesis entra como positivo |
+| **CT‑02a** Dos iguales en el otro archivo | Origen: «Calibre» para todos y «calibre» en Materiales, los dos con valor. Destino: un solo «Calibre» | Copiar; repetir y elegir uno | No pasa ninguno y pide elegir por los dos. Al elegir, pasa ese | El valor elegido | Pasa el primero por su orden |
+
 **Longitud, copia y comparación**
 
 | Subescenario | Preparación | Acción | Resultado esperado | Tras cerrar y abrir | Falla si |

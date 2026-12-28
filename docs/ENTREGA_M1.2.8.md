@@ -2,7 +2,7 @@
 
 > **Estado: construida en `revision/m1.2.8`, sin aprobar.** `main` no ha cambiado. Falta la revisión final independiente, la
 > prueba de Antonio en Windows y su autorización para pasar a `main`.
-> Plan: `PLAN_M1.2.8.md`. Diseño: `DISEÑO_M1.2.md`, §5.12. Decisiones: D-177 a D-188.
+> Plan: `PLAN_M1.2.8.md`. Diseño: `DISEÑO_M1.2.md`, §5.12. Decisiones: D-177 a D-190.
 >
 > [D] lo dice el manual de OPUS, [R] se deduce de él y [P] es regla propia de NEODAPUS. Las 30 decisiones y su
 > clasificación están en la sección 1 del plan.
@@ -57,7 +57,7 @@ El CA‑06a, sin programa para abrir un documento, es el paso u305.
 
 ## 3. Detalles que decidí
 
-Todos son [P] y están en la bitácora, D-178 y D-180 a D-187. Los que más se notan:
+Todos son [P] y están en la bitácora, D-178, D-180 a D-187 y D-190. Los que más se notan:
 
 - **Los documentos no esperan a «Aceptar» de la ficha.** Entran al momento y Ctrl+Z los deshace.
 - **La columna «Documentos adjuntos» empieza oculta** y deja en blanco al que no tiene ninguno.
@@ -88,7 +88,7 @@ trabajos bien. Lo que se suba después de la revisión final se anota aquí.
 | Detener una tarea | 0.25 s | 0.34 s | 1 s |
 | La memoria más alta | 333 MB | 262 MB | 500 MB |
 | Abrir una obra de 50 000 materiales con diez campos | 1.6 s | 1.3 s | 3 s |
-| Guardarla, con los 50 000 cambiados | 0.8 s | 0.9 s | 2 s |
+| Guardarla la primera vez, con 50 000 precios que pasan al historial | 0.8 s | 0.9 s | 2 s |
 | Ordenar, filtrar, agrupar, deslizar o cambiar un valor | 0.09 s | 0.11 s | 0.5 s |
 
 Los límites de duplicados de M1.2.7 también se cumplen: 3.0 s la búsqueda, 0.11 s la pausa y 0.15 s detener, lo peor de los
@@ -109,7 +109,9 @@ podía perderse. Están corregidas desde `8d95fae`, y su segunda revisión lo co
 siempre quedó completa, y en 328 guardados no se perdió un cambio. La décima, menor, y los tres detalles de esa segunda
 revisión también están corregidos (D-183 a D-186).
 
-La revisión final, sobre el commit de esta entrega, está por hacerse.
+La revisión final, sobre `606a1dd`, no encontró fallas graves. Encontró dos medias al pegar dinero en un campo: no contaba la
+moneda que la hoja dice fuera de la celda, y «(1,250.00 MXN)», un negativo de Excel, entraba como positivo. También tres
+menores y un dato mal explicado, el tiempo de guardar con los 50 000 materiales cambiados. Todo está corregido (D-190).
 
 ## 5. Riesgos y límites que quedan
 

@@ -399,7 +399,7 @@ mod tests {
             assert_eq!(number(paste(&mxn, t)), n, "{t}");
         }
         let bad = ["1,250 USD", "US$ 45", "45 dólares", "€5", "5%", "5 kg", "$", "abc", "--5", "5-", "5 5"];
-        // CE‑05b: un negativo de Excel entre paréntesis no pierde su signo; ni pasa lo que no es
+        // CE‑05g: un negativo de Excel entre paréntesis no pierde su signo; ni pasa lo que no es
         // la moneda, aunque la moneda venga junto.
         let around = [
             "(1,250.00 MXN)",

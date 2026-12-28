@@ -98,7 +98,9 @@ Es lo que pide la misma sección 7 para el paso 6. **Antonio decidió los tres l
 | Deshacer ese cambio | 76 | 98 |
 | Guardar | 807 | 997 |
 
-**Por qué la primera vez guarda más lento.** La obra de la prueba trae 50 000 precios sin su registro en el historial. Al abrirla el programa los registra, como a cualquier obra así, y el primer guardado escribe los 50 000 registros. Después solo escribe lo que cambió: 0.15 s en Linux y 0.22 s en Windows. Es lo que tardaría guardar un cambio en todos los materiales a la vez, y mientras tanto la ventana no responde.
+**Por qué la primera vez guarda más lento.** La obra de la prueba trae 50 000 precios sin su registro en el historial. Al abrirla el programa los registra, como a cualquier obra así, y el primer guardado escribe los 50 000 registros. Después solo escribe lo que cambió: 0.15 s en Linux y 0.22 s en Windows.
+
+**Corrección del 28/12/2026 (D‑190).** Aquí decía que ese primer guardado es lo que tarda guardar un cambio en todos los materiales a la vez. No es el mismo caso, y tarda más: hay que actualizar los 50 000 y, si cambió su precio, agregar además su registro al historial. Lo señaló la revisión final. Desde entonces se mide aparte, abajo.
 
 **Ordenar por un texto se corrigió antes de proponer los límites.** Tardaba cerca de 0.4 s y ahora 0.05 s en Linux (D‑185). Una medición anterior, la corrida 52390410024, no sirve para la lista: medía cuadros en que la lista no estaba a la vista. Ahora la medición exige que se haya calculado y dibujado.
 

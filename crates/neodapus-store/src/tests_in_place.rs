@@ -184,7 +184,8 @@ fn each_datum_changed_alone_reaches_the_file() {
     let supplier = Some(c.suppliers.all()[0].id);
     let family = c.families.all().first().map(|x| x.id);
     assert!(family.is_some());
-    let changes: [fn(&mut Resource, Option<u64>, Option<u64>); 8] = [
+    type Change = fn(&mut Resource, Option<u64>, Option<u64>);
+    let changes: [Change; 8] = [
         |r, _, _| r.code = "l-mat".into(),
         |r, _, _| r.code = "L-MAT-2".into(),
         |r, family, _| r.family = if r.family == family { None } else { family },
