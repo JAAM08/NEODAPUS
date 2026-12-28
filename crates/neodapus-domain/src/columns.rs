@@ -42,13 +42,15 @@ pub enum ResourceColumn {
     Supplier,
     /// Índice 1 a 6 (A‑01).
     Index(u8),
+    /// «Documentos adjuntos»: cuántos tiene [manual, pág. 121].
+    Documents,
     /// Cuál sustituye a un homologado (M1.2.7). Sale sola con el filtro «Homologados»: no se
     /// configura ni se guarda en el archivo, así que no está en [`Self::ALL`].
     ReplacedBy,
 }
 
 impl ResourceColumn {
-    pub const ALL: [ResourceColumn; 22] = [
+    pub const ALL: [ResourceColumn; 23] = [
         Self::Status,
         Self::Compound,
         Self::Code,
@@ -71,6 +73,7 @@ impl ResourceColumn {
         Self::Index(4),
         Self::Index(5),
         Self::Index(6),
+        Self::Documents,
     ];
 
     /// Nombre completo.
@@ -98,6 +101,7 @@ impl ResourceColumn {
             Self::Index(4) => "Índice 4",
             Self::Index(5) => "Índice 5",
             Self::Index(_) => "Índice 6",
+            Self::Documents => "Documentos adjuntos",
             Self::ReplacedBy => "Lo sustituye",
         }
     }
@@ -136,6 +140,7 @@ impl ResourceColumn {
             Self::Index(4) => "indice4",
             Self::Index(5) => "indice5",
             Self::Index(_) => "indice6",
+            Self::Documents => "documentos",
             Self::ReplacedBy => "lo_sustituye",
         }
     }
@@ -166,6 +171,7 @@ impl ResourceColumn {
             Self::PriceDate => 108,
             Self::Date => 80,
             Self::Index(_) => 64,
+            Self::Documents => 140,
         }
     }
 
@@ -183,10 +189,11 @@ impl ResourceColumn {
         }
     }
 
-    /// El proveedor empieza oculto: a la vista correría de lugar las columnas de quien ya
+    /// Los documentos empiezan ocultos, como en el manual (pág. 121: «será necesario mostrar
+    /// la columna»). El proveedor empieza oculto: a la vista correría de lugar las columnas de quien ya
     /// pega renglones sin encabezado (bitácora D‑140).
     fn starts_visible(self) -> bool {
-        !matches!(self, Self::UserCode | Self::Supplier | Self::Index(_))
+        !matches!(self, Self::UserCode | Self::Supplier | Self::Index(_) | Self::Documents)
     }
 }
 
@@ -273,12 +280,13 @@ impl ResourceColumns {
     }
 }
 
-/// Las columnas guardadas antes de que existiera la del proveedor (M1.2.4), con ella al
-/// final y oculta. Lo demás que falte sigue siendo un daño y se avisa.
+/// Las columnas guardadas antes de que existieran la del proveedor (M1.2.4) y la de los
+/// documentos (M1.2.8), con ellas al final y ocultas. Lo demás que falte sigue siendo un daño y se avisa.
 pub fn with_new_columns(list: ResourceList, mut columns: Vec<ResourceColumnSpec>) -> Vec<ResourceColumnSpec> {
-    let column = ResourceColumn::Supplier;
-    if column.applies_to(list) && columns.iter().all(|c| c.column != column) {
-        columns.push(ResourceColumnSpec { column, visible: false, width: None });
+    for column in [ResourceColumn::Supplier, ResourceColumn::Documents] {
+        if column.applies_to(list) && columns.iter().all(|c| c.column != column) {
+            columns.push(ResourceColumnSpec { column, visible: false, width: None });
+        }
     }
     columns
 }
@@ -371,8 +379,28 @@ mod tests {
         let code = ResourceColumns::initial(list).iter().position(|c| c.column == ResourceColumn::Code).unwrap();
         assert!(with(&|c| c[code].visible = false).contains("no se puede ocultar"));
         assert!(with(&|c| c[1] = c[0]).contains("dos veces"));
-        assert!(with(&|c| c.truncate(c.len() - 1)).contains("falta la columna «Índice 6»"));
+        assert!(with(&|c| c.truncate(c.len() - 1)).contains("falta la columna «Documentos adjuntos»"));
         assert!(with(&|c| c[0].width = Some(9999)).contains("fuera de rango"));
         assert!(with(&|c| c[0].column = ResourceColumn::Compound).contains("no es una columna de"));
+    }
+
+    /// Un archivo de antes trae las suyas en su orden; las nuevas se agregan al final, ocultas.
+    #[test]
+    fn older_columns_get_the_new_ones_hidden_at_the_end() {
+        for list in ResourceList::all() {
+            let mut old = ResourceColumns::initial(list);
+            old.retain(|c| !matches!(c.column, ResourceColumn::Supplier | ResourceColumn::Documents));
+            old.reverse();
+            let full = with_new_columns(list, old.clone());
+            assert_eq!(full[..old.len()], old[..]);
+            let new = [ResourceColumn::Supplier, ResourceColumn::Documents].into_iter().filter(|c| c.applies_to(list));
+            let added: Vec<_> = full[old.len()..].iter().map(|c| (c.column, c.visible)).collect();
+            assert_eq!(added, new.map(|c| (c, false)).collect::<Vec<_>>());
+            check_columns(list, &full).unwrap();
+            assert_eq!(with_new_columns(list, full.clone()), full, "no se agregan dos veces");
+        }
+        let hidden =
+            |l| ResourceColumns::initial(l).iter().any(|c| c.column == ResourceColumn::Documents && !c.visible);
+        assert!(ResourceList::all().into_iter().all(hidden), "empieza oculta (pág. 121)");
     }
 }

@@ -271,6 +271,17 @@ fn small_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
     check(
         c,
         "A 960 × 600 se alcanzan los botones de la vista Biblioteca",
-        !app.in_library() && fits(ctx, &["bibliotecas.nueva", "bibliotecas.registrar", "bibliotecas.abrir.0"]),
+        !app.in_library()
+            && fits(
+                ctx,
+                &[
+                    "bibliotecas.nueva",
+                    "bibliotecas.registrar",
+                    "bibliotecas.restaurar",
+                    "bibliotecas.abrir.0",
+                    "bibliotecas.respaldar.0",
+                    "bibliotecas.quitar.0",
+                ],
+            ),
     );
 }

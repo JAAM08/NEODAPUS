@@ -9,6 +9,9 @@ use crate::actions::Action;
 use crate::app::NeoApp;
 use crate::script::mark;
 
+const RESTORE_TIP: &str = "Deja en la carpeta que elija lo que trae el .zip, sin escribir encima de nada. Si ya está registrada otra copia de la misma biblioteca, se pregunta cuál usar";
+const BACKUP_TIP: &str = "Guarda en un .zip el archivo completo, con sus documentos, y comprueba que abra. Puede llevar lo que quitó: para mandarla a alguien, use «Guardar como»";
+
 /// Lo que se leyó de cada archivo. Se vuelve a leer al entrar a la vista, después de
 /// cambiar algo o al pedirlo: no en cada cuadro.
 #[derive(Clone, Debug, Default)]
@@ -38,6 +41,7 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
         for (key, label, tip, action) in [
             ("nueva", "Crear biblioteca…", "Un archivo nuevo, vacío", Action::NewLibrary),
             ("registrar", "Registrar una que ya existe…", "Elegir su archivo", Action::RegisterLibrary),
+            ("restaurar", "Restaurar un respaldo .zip…", RESTORE_TIP, Action::RestoreZip),
         ] {
             let r = ui.button(label).on_hover_text(tip);
             mark(ui.ctx(), format!("bibliotecas.{key}"), r.rect);
@@ -77,7 +81,7 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
         .column(Column::initial(190.0).clip(true))
         .column(Column::initial(80.0))
         .column(Column::remainder().at_least(180.0).clip(true))
-        .column(Column::initial(290.0))
+        .column(Column::initial(350.0))
         .header(22.0, |mut h| {
             for t in ["Activa", "Biblioteca", "Recursos", "Archivo", ""] {
                 h.col(|ui| {
@@ -132,6 +136,11 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
                                 let tip = "Se abre en lugar de la obra, con los mismos catálogos";
                                 if r.on_hover_text(tip).on_disabled_hover_text("Es la que está abierta").clicked() {
                                     queue.push(Action::OpenPath(e.path.clone()));
+                                }
+                                let r = ui.button("Respaldar…").on_hover_text(BACKUP_TIP);
+                                mark(ui.ctx(), format!("bibliotecas.respaldar.{n}"), r.rect);
+                                if r.clicked() {
+                                    queue.push(Action::BackupLibrary(e.file_uid.clone()));
                                 }
                             } else {
                                 let r = ui.button("Buscar archivo…");

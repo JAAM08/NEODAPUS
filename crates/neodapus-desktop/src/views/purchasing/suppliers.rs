@@ -5,6 +5,7 @@ use egui::{Align, Layout, RichText, Sense};
 use egui_extras::{Column, TableBuilder};
 use neodapus_app::ViewId;
 use neodapus_app::suppliers::{SupplierForm, SupplierRemoval, list, removal as removal_of};
+use neodapus_domain::AttachmentOwner;
 
 use super::{Ask, Dialog, Footer, about, arrows, cell, count, footer, header, note, others};
 use crate::actions::Action;
@@ -12,6 +13,7 @@ use crate::app::NeoApp;
 use crate::dialogs::resource::{buttons, capitalized, modal};
 use crate::icons::Icon;
 use crate::script::mark;
+use crate::views::documents::button_text;
 use crate::widgets::small_ribbon_button;
 
 #[derive(Clone, Debug, Default)]
@@ -68,6 +70,9 @@ pub fn run(app: &mut NeoApp, ask: Ask) {
             app.views.purchasing.quotes.show_only(id);
             app.open_view(ViewId::Quotes);
         }
+        (Ask::SupplierDocuments, Some(id)) => {
+            app.dialogs.documents.window = Some(AttachmentOwner::Supplier(id));
+        }
         _ => {}
     }
 }
@@ -98,6 +103,9 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
         let tip = "Eliminarlo, o desactivarlo si ya se usó (Supr)";
         button(ui, Icon::Delete, "eliminar", "Eliminar…", one, tip, Ask::RemoveSupplier);
         button(ui, Icon::Table, "cotizaciones", "Sus cotizaciones", one, "Ver las suyas", Ask::QuotesOfSupplier);
+        let text = button_text(catalog, current.map(|s| AttachmentOwner::Supplier(s.id)));
+        let tip = "Los del proveedor: constancia fiscal, catálogo, lista de precios…";
+        button(ui, Icon::Paperclip, "documentos", &text, one, tip, Ask::SupplierDocuments);
         ui.separator();
         let r = ui.add(egui::TextEdit::singleline(&mut st.text).hint_text("Nombre, RFC, contacto o ciudad"));
         mark(ui.ctx(), "proveedores.texto", r.rect);

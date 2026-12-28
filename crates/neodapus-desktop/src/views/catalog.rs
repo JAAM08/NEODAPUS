@@ -345,6 +345,8 @@ pub fn context_menu(ui: &mut egui::Ui, pal: &crate::theme::Palette, queue: &mut 
     let state = if r.status == ResourceStatus::Active { "Desactivar" } else { "Reactivar" };
     pick(ui, I::Check, state, "Ctrl+Mayús+D", Action::ToggleResourceActive);
     pick(ui, I::Refresh, "Convertir a…", "", Action::ConvertResource);
+    let documents = Action::Documents(None, crate::views::documents::Ask::Show);
+    pick(ui, I::Paperclip, "Documentos adjuntos…", "", documents);
     pick(ui, I::Delete, "Eliminar", "Supr", Action::RemoveResources);
     ui.separator();
     if r.status == ResourceStatus::Merged {
@@ -354,24 +356,27 @@ pub fn context_menu(ui: &mut egui::Ui, pal: &crate::theme::Palette, queue: &mut 
     }
 }
 
-/// Una lista de recursos y, si se pide, dónde se usa el elegido.
+/// Una lista de recursos y, si se pide, dónde se usa el elegido o sus documentos.
 pub fn show(app: &mut NeoApp, ui: &mut egui::Ui, place: ListPlace) {
-    if !app.views.usage_panel {
+    let documents = app.views.documents_panel;
+    if !app.views.usage_panel && !documents {
         return crate::views::resource_list::show(app, ui, place);
     }
     // Lo que necesita cada parte para que se vean al menos dos renglones suyos.
     const LIST: f32 = 150.0;
-    const USES: f32 = 104.0;
+    let panel_h: f32 = if documents { 150.0 } else { 104.0 };
     let height = ui.available_height();
     let mut both = |ui: &mut egui::Ui, height: f32| {
         let (width, gap) = (ui.available_width(), ui.spacing().item_spacing.y);
-        let list_h = (height * 0.6).clamp(LIST, height - USES - gap);
+        let list_h = (height * 0.6).clamp(LIST, height - panel_h - gap);
         for (h, uses) in [(list_h, false), (height - list_h - gap, true)] {
             // Cada parte se queda en su lugar, aunque no le alcance.
             let rect = egui::Rect::from_min_size(ui.cursor().min, egui::vec2(width, h));
             ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
                 ui.shrink_clip_rect(rect);
-                if uses {
+                if uses && documents {
+                    crate::views::documents::panel(app, ui, place);
+                } else if uses {
                     crate::views::where_used::show(app, ui, place);
                 } else {
                     crate::views::resource_list::show(app, ui, place);
@@ -380,7 +385,7 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui, place: ListPlace) {
             ui.advance_cursor_after_rect(rect);
         }
     };
-    let least = LIST + USES + ui.spacing().item_spacing.y;
+    let least = LIST + panel_h + ui.spacing().item_spacing.y;
     if height >= least {
         both(ui, height);
     } else {

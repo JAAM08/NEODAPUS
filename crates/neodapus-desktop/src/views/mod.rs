@@ -5,6 +5,7 @@ pub mod breakdown;
 pub mod budget;
 pub mod catalog;
 pub mod cost_formulas;
+pub mod documents;
 pub mod duplicates;
 pub mod families;
 pub mod fields;

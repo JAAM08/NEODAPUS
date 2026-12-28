@@ -715,6 +715,14 @@ fn principal(c: &mut Ctx<'_>, ui: &mut egui::Ui, kind: ViewKind, wrap: bool, gro
                     true,
                     "Mostrar u ocultar las matrices que usan el recurso seleccionado",
                 );
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 1.0;
+                    let add = Action::Documents(None, crate::views::documents::Ask::Add);
+                    let tip = "Agregarle documentos al recurso seleccionado (Ctrl+Mayús+J)";
+                    c.small(ui, Icon::Paperclip, "Adjuntar…", Some(add), tip);
+                    let tip = "Mostrar u ocultar los documentos del recurso seleccionado";
+                    c.small(ui, Icon::Folder, "Documentos", Some(Action::ToggleDocumentsPanel), tip);
+                });
                 c.view(ui, Icon::Family, "Familias", ViewId::Families);
                 c.view(ui, Icon::Formula, "Fórmulas\nde costo", ViewId::CostFormulas);
                 c.view(ui, Icon::Equal, "Duplicados\nposibles", ViewId::Duplicates);

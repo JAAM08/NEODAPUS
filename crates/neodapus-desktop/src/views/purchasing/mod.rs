@@ -26,6 +26,9 @@ pub enum Ask {
     RemoveSupplier,
     /// Ver las cotizaciones del proveedor elegido.
     QuotesOfSupplier,
+    /// Documentos del proveedor elegido, o de la cotización elegida.
+    SupplierDocuments,
+    QuoteDocuments,
     AddQuote,
     EditQuote,
     /// Capturar o corregir los renglones de la cotización elegida.
@@ -167,7 +170,9 @@ pub fn supplier_label(catalog: &neodapus_domain::Catalog, id: u64) -> String {
 /// Hace lo que se pidió.
 pub fn run(app: &mut NeoApp, ask: Ask) {
     match ask {
-        Ask::AddSupplier | Ask::EditSupplier | Ask::RemoveSupplier | Ask::QuotesOfSupplier => suppliers::run(app, ask),
+        Ask::AddSupplier | Ask::EditSupplier | Ask::RemoveSupplier | Ask::QuotesOfSupplier | Ask::SupplierDocuments => {
+            suppliers::run(app, ask)
+        }
         Ask::Compare => comparison::open(app),
         Ask::ApplyChosen => comparison::apply_chosen(app),
         Ask::ApplyLine(line) => apply::open(app, vec![line]),

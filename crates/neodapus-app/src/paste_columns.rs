@@ -714,7 +714,7 @@ impl Order<'_> {
             C::Status => self.all_status(i),
             C::Compound => values(self.rows, i).all(|v| read_compound(v).is_some()),
             C::Kind => values(self.rows, i).all(|v| kind_from_text(v).is_some()),
-            C::BaseCost | C::FinalCost => is == Shape::Number,
+            C::BaseCost | C::FinalCost | C::Documents => is == Shape::Number,
             C::Description | C::UserCode if !chosen => is != Shape::Number,
             c => {
                 let takes = Target::of_column(self.list, c).takes();

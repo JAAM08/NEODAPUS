@@ -58,7 +58,7 @@ requiera, para no crear crates vacíos:
 
 ```
                  ┌──────────────────┐
-                 │ neodapus-desktop  │  egui, eframe, egui_extras, egui_dock, rfd
+                 │ neodapus-desktop  │  egui, eframe, egui_extras, egui_dock, rfd, open
                  └──┬──────┬─────┬──┘
                     │      │     │
           ┌─────────▼┐ ┌───▼─────▼──────┐
@@ -392,6 +392,9 @@ La migración 9 de la obra y la 4 de la biblioteca (`migrations::catalog_4`, D-1
   que el cambio se hace. En la ventana las corre `desktop::tasks`.
 - **Limpieza:** la carpeta privada y los temporales quedan anotados; al iniciar se borran los de
   una ventana que ya no está abierta.
+- **En la ventana** (D-180)**:** `views::documents` tiene la lista, que es la misma en la ficha, el
+  panel del catálogo y la ventana, y las preguntas; `desktop::documents` hace lo que lee o escribe
+  archivos. Abrir usa `open::that_detached`, que en Windows llama a `ShellExecuteEx`.
 
 Reglas de evolución: nunca se edita una migración publicada; cada etapa agrega
 la suya. M2 agregará tablas propias referidas a `budget_node.id` sin alterar las

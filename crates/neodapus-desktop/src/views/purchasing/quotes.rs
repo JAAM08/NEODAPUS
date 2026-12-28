@@ -10,7 +10,7 @@ use neodapus_app::quotes::{
     quote_status, state_in, still_priced_by, supplier_inactive, tax_label,
 };
 use neodapus_app::{Command, ProjectDocument, ViewId};
-use neodapus_domain::{CostPart, Quantity, Quote, QuoteLine, TaxMode, norm_v1, same_unit};
+use neodapus_domain::{AttachmentOwner, CostPart, Quantity, Quote, QuoteLine, TaxMode, norm_v1, same_unit};
 
 use super::comparison::change_text;
 use super::{Ask, Dialog, Footer, about, arrows, cell, count, footer, header, note, number, others};
@@ -19,6 +19,7 @@ use crate::app::NeoApp;
 use crate::dialogs::resource::{buttons, capitalized, modal, today};
 use crate::icons::Icon;
 use crate::script::mark;
+use crate::views::documents::button_text;
 use crate::widgets::small_ribbon_button;
 
 #[derive(Clone, Debug, Default)]
@@ -113,6 +114,7 @@ pub fn run(app: &mut NeoApp, ask: Ask) {
             let (form, from) = (QuoteForm::for_copy(catalog, q), catalog.quote_label(q));
             open(app, form, lines, Some((from, out)));
         }
+        Ask::QuoteDocuments => app.dialogs.documents.window = Some(AttachmentOwner::Quote(id)),
         Ask::EditLines if q.voided => app.log.warn("Una cotización anulada ya no cambia sus renglones."),
         Ask::EditLines => super::lines::open(app, id, false),
         Ask::VoidQuote if q.voided => app.log.info("Esa cotización ya está anulada."),
@@ -227,6 +229,9 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
         button(ui, Icon::Check, "aplicar", "Aplicar precios…", live, tip, Ask::ApplyQuote);
         let tip = "Comparar lo que cotizó cada proveedor para estos recursos";
         button(ui, Icon::Balance, "comparar", "Comparar", one, tip, Ask::Compare);
+        let text = button_text(c, current.map(|q| AttachmentOwner::Quote(q.id)));
+        let tip = "Los de la cotización, como el PDF que mandó el proveedor";
+        button(ui, Icon::Paperclip, "documentos", &text, one, tip, Ask::QuoteDocuments);
         button(ui, Icon::Lock, "anular", "Anular…", live, "Queda a la vista, pero ya no cuenta", Ask::VoidQuote);
         button(ui, Icon::Delete, "eliminar", "Eliminar…", one, "Si no se ha aplicado (Supr)", Ask::RemoveQuote);
     });

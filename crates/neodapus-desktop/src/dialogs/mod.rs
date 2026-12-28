@@ -91,6 +91,8 @@ pub struct Dialogs {
     /// Obra que se va a enviar a la papelera, en espera de confirmación.
     pub delete_project: Option<std::path::PathBuf>,
     pub library: library::LibraryDialogs,
+    /// Documentos adjuntos: su ventana y lo que se pregunta.
+    pub documents: crate::views::documents::DocumentDialogs,
 }
 
 impl Dialogs {
@@ -102,6 +104,7 @@ impl Dialogs {
     pub fn covers_lists(&self) -> bool {
         self.library.is_open()
             || self.resource.is_open()
+            || self.documents.is_open()
             || self.lists.is_open()
             || self.search.is_some()
             || self.copy.is_some()
@@ -132,6 +135,10 @@ impl Dialogs {
 }
 
 pub fn show(app: &mut NeoApp, ctx: &egui::Context) {
+    // Una pregunta de los documentos va sola: la ficha o la ventana que la abrió espera.
+    if crate::views::documents::question(app, ctx) {
+        return;
+    }
     new_project(app, ctx);
     if let Some(mut dlg) = app.dialogs.open.take() {
         match dlg.show(ctx, &app.palette, &app.prefs.recent, &app.prefs.recent_access, &app.store) {
@@ -170,6 +177,7 @@ pub fn show(app: &mut NeoApp, ctx: &egui::Context) {
     }
     sheet::show(app, ctx);
     resource::show(app, ctx);
+    crate::views::documents::window(app, ctx);
     lists::show(app, ctx);
     resource_search::show(app, ctx);
     resource_copy::show(app, ctx);
@@ -648,6 +656,7 @@ pub const SHORTCUTS: &[(&str, &str)] = &[
     ("En catálogos: Ctrl+Mayús+D", "Desactivar o reactivar"),
     ("En catálogos: Ctrl+C y Ctrl+V", "Copiar los seleccionados y pegar desde Excel, con vista previa"),
     ("En catálogos: Ctrl+Mayús+F", "Cambiar la familia de la selección"),
+    ("En catálogos: Ctrl+Mayús+J", "Adjuntar documentos al recurso seleccionado"),
     ("En catálogos: Mayús+clic en un título", "Ordenar también por esa columna"),
     ("En la ficha: Enter · Ctrl+Enter", "Aceptar / aceptar y nuevo"),
     ("F7 · F8", "Mostrar u ocultar explorador / panel inferior"),

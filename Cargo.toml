@@ -41,6 +41,7 @@ arboard = { version = "3.7", default-features = false }
 sha2 = "0.11"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 trash = "5"
+open = { version = "5.4", features = ["shellexecute-on-windows"] }
 uuid = { version = "1.29", features = ["v4"] }
 
 [workspace.lints.rust]

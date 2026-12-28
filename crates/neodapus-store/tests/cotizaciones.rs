@@ -1038,3 +1038,46 @@ fn a_price_linked_to_the_line_of_another_resource_is_refused() {
     c.set_price(other, price, meta).unwrap();
     assert!(c.check().unwrap_err().to_string().contains("es de otro"));
 }
+
+/// CA‑07: quitar el documento de una cotización con precios aplicados. Antes se enseñan los
+/// que respalda; después, nada más cambia, tampoco en el archivo.
+#[test]
+fn removing_the_document_of_an_applied_quote_changes_nothing_else() {
+    use neodapus_app::attachments::{AppliedFrom, applied_prices, plan_add, read_new, sha256_hex};
+    let mut w = Work::new();
+    let (a, b) = (w.resource("A", "m", None), w.resource("B", "m", None));
+    let other = w.resource("C", "m", None);
+    let s = w.supplier("Aceros");
+    let (q, r) = (w.quote(s, day(2026, 12, 1), NAT), w.quote(s, day(2026, 12, 2), EXT));
+    let one = w.line(q, line(a, dec!(1234.5678), "m", dec!(1), None));
+    let two = w.line(q, line(b, dec!(20), "m", dec!(1), None));
+    // Cotizado y sin aplicar: no se enseña. Y uno aplicado desde otra cotización tampoco.
+    w.line(q, line(other, dec!(7), "m", dec!(1), None));
+    let third = w.line(r, line(other, dec!(3.5), "m", dec!(1), None));
+    let file = w.dir.path().join("cotización.pdf");
+    std::fs::write(&file, b"%PDF-1.7 precios").unwrap();
+    let control = neodapus_app::task::Control::new();
+    let new = read_new(&file, &control).unwrap();
+    let owner = AttachmentOwner::Quote(q);
+    let x = plan_add(w.c(), owner, &new, now(), &control).unwrap();
+    w.run(Command::AddAttachments(vec![x.attachment])).unwrap();
+    assert_eq!(applied_prices(w.c(), q), [], "sin aplicar no respalda ningún precio");
+    w.apply(&[(one, None), (two, None)]).unwrap();
+    w.apply(&[(third, Some(OtherPart::Clear))]).unwrap();
+    let said = |code: &str, price: &str| AppliedFrom { code: code.into(), price: price.into(), at: now() };
+    assert_eq!(applied_prices(w.c(), q), [said("A", "$1,234.5678 MXN"), said("B", "$20.00 MXN")]);
+    assert_eq!(applied_prices(w.c(), r), [said("C", "$3.50 USD")]);
+    w.save();
+    let before = w.s.doc().catalog.clone();
+    let id = before.attachments.all()[0].id;
+    w.run(Command::RemoveAttachments { ids: vec![id] }).unwrap();
+    assert!(w.c().attachments.all().is_empty());
+    same(&before, w.c(), "al quitarlo");
+    w.save();
+    w.undo();
+    assert_eq!(w.c().attachments, before.attachments);
+    let back = w.c().attachments.all()[0].data.read_all().unwrap();
+    assert_eq!(sha256_hex(&back), before.attachments.all()[0].hash);
+    same(&before, w.c(), "al deshacer");
+    w.save();
+}

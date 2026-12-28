@@ -24,6 +24,44 @@ impl NeoApp {
             Some(Answer::Use { file_uid, path }) => self.relocate_library(&file_uid, &path),
             None => {}
         }
+        if self.dialogs.library.collision.is_none()
+            && self.task.is_none()
+            && let Some(path) = self.dialogs.library.restored.pop()
+        {
+            self.register_library(&path);
+        }
+    }
+
+    /// Respalda en un `.zip` una biblioteca registrada, como quedó guardada.
+    pub fn backup_library(&mut self, path: &Path, name: &str) {
+        let editing = self.session.as_ref().filter(|s| s.is_library()).and_then(|s| s.path());
+        if self.is_dirty() && editing.is_some_and(|p| neodapus_app::libraries::same_file(p, path)) {
+            self.log.warn("El respaldo copia la última versión guardada; hay cambios sin guardar que no se incluirán.");
+        }
+        let stamp = chrono::Local::now().format("%Y%m%d-%H%M");
+        let name = crate::dialogs::safe_file_name(name);
+        let dialog = rfd::FileDialog::new()
+            .set_title("Respaldar la biblioteca")
+            .add_filter("Respaldo comprimido", &["zip"])
+            .set_file_name(format!("{name}-respaldo-{stamp}.zip"));
+        let Some(mut zip) = crate::script::save_file(dialog) else { return };
+        if zip.extension().is_none_or(|e| !e.eq_ignore_ascii_case("zip")) {
+            zip.set_extension("zip");
+        }
+        let (store, sources) = (self.store, vec![path.to_path_buf()]);
+        self.run_task("Respaldando la biblioteca…", crate::tasks::weight([path]), move |control| {
+            let made = neodapus_app::library::backup_many_zip_watched(&store, &sources, &zip, control);
+            Box::new(move |app| {
+                for o in &made.outcomes {
+                    match (&o.result, &made.zip) {
+                        (Ok(_), Some(zip)) => app.log.success(format!("Respaldo creado: {}", zip.display())),
+                        (Err(e), _) => app.log.error(format!("No se pudo respaldar la biblioteca: {e}")),
+                        (Ok(_), None) => app.log.error("No se pudo respaldar la biblioteca."),
+                    }
+                    o.notices.iter().for_each(|n| app.log.warn(n.clone()));
+                }
+            })
+        });
     }
 
     /// Crea la biblioteca y la registra. La obra abierta sigue abierta.

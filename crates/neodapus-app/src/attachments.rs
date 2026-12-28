@@ -514,6 +514,38 @@ pub fn locked(c: &Catalog, owner: AttachmentOwner) -> Option<String> {
     }
 }
 
+/// Un precio que se aplicó desde una cotización.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AppliedFrom {
+    pub code: String,
+    /// Con todos sus decimales y su moneda.
+    pub price: String,
+    pub at: chrono::DateTime<chrono::Utc>,
+}
+
+/// Los precios del historial que salieron de una cotización, en el orden de sus renglones. Se
+/// enseñan antes de quitar el documento que los respalda (detalle 17).
+pub fn applied_prices(c: &Catalog, quote: u64) -> Vec<AppliedFrom> {
+    let mut out = Vec::new();
+    for line in c.lines_of(quote) {
+        for r in c.prices.all().filter(|r| r.quote_line == Some(line.id)) {
+            let Some(p) = r.captured() else { continue };
+            let part = |m: Option<neodapus_domain::Money>, code: &str| {
+                m.map(|m| {
+                    let rounding = neodapus_domain::RoundingStrategy::default();
+                    format!("{} {code}", crate::quotes::exact_money(m, rounding))
+                })
+            };
+            let foreign = r.snapshot.currency_foreign.as_deref().unwrap_or_default();
+            let parts = [part(p.national, &r.snapshot.currency_national), part(p.foreign, foreign)];
+            let price = parts.into_iter().flatten().collect::<Vec<_>>().join(" + ");
+            let code = c.resources.get(r.resource).map(|r| r.code.clone()).unwrap_or_default();
+            out.push(AppliedFrom { code, price, at: r.recorded_at });
+        }
+    }
+    out
+}
+
 /// Un documento listo para agregarse, con lo que conviene avisar.
 #[derive(Clone, Debug)]
 pub struct Addition {
@@ -700,6 +732,7 @@ pub fn copy_to_open(a: &Attachment, place: FileKind, control: &Control) -> Resul
         });
     match made {
         Ok(()) => {
+            mark_as_downloaded(&path);
             set_read_only(&path, true);
             Ok(path)
         }
@@ -708,6 +741,20 @@ pub fn copy_to_open(a: &Attachment, place: FileKind, control: &Control) -> Resul
             Err(fail(e))
         }
     }
+}
+
+/// Le pone a la copia la marca de «archivo de internet» de Windows, con la que Word y Excel
+/// suelen abrirla en vista protegida (decisión 8b). Es un complemento: en un disco que no la
+/// conserva, el documento se abre igual y no se dice que esté protegido.
+fn mark_as_downloaded(path: &Path) {
+    #[cfg(windows)]
+    {
+        let mut stream = path.as_os_str().to_os_string();
+        stream.push(":Zone.Identifier");
+        let _ = std::fs::write(stream, "[ZoneTransfer]\r\nZoneId=3\r\n");
+    }
+    #[cfg(not(windows))]
+    let _ = path;
 }
 
 /// El nombre para la copia temporal. Un sistema admite nombres de hasta 255 bytes: uno más
@@ -1061,6 +1108,9 @@ mod tests {
         let p = open(&a).unwrap();
         assert_eq!((p.file_name().unwrap().to_str(), std::fs::read(&p).unwrap()), (Some("ficha.pdf"), pdf("bien")));
         assert!(std::fs::metadata(&p).unwrap().permissions().readonly());
+        // CA‑06b: en NTFS la copia lleva la marca de internet, y sus bytes son los mismos.
+        #[cfg(windows)]
+        assert!(std::fs::read_to_string(format!("{}:Zone.Identifier", p.display())).unwrap().contains("ZoneId=3"));
         // Cambiar la copia no cambia la siguiente.
         set_read_only(&p, false);
         std::fs::write(&p, b"otra cosa").unwrap();

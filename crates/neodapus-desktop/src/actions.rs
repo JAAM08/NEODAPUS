@@ -57,6 +57,10 @@ pub enum Action {
     ExplosionOptions,
     /// Mostrar u ocultar «Matrices donde se usa» bajo el catálogo.
     ToggleUsagePanel,
+    /// Mostrar u ocultar los documentos adjuntos bajo el catálogo.
+    ToggleDocumentsPanel,
+    /// Documentos de un proveedor, una cotización o un recurso; `None`, el recurso elegido.
+    Documents(Option<neodapus_domain::AttachmentOwner>, crate::views::documents::Ask),
     ConfigureColumns,
     /// Mostrar el desglose del concepto activo en el panel inferior.
     ShowBreakdown,
@@ -128,6 +132,10 @@ pub enum Action {
     RegisterLibrary,
     /// Buscar el archivo de una biblioteca registrada que se movió.
     LocateLibrary(String),
+    /// Respaldar en un .zip una biblioteca registrada.
+    BackupLibrary(String),
+    /// Elegir un respaldo .zip y dónde dejar lo que trae.
+    RestoreZip,
     /// Comparar con su biblioteca los recursos seleccionados, o todos los que vinieron de una.
     CompareWithLibrary {
         selected: bool,

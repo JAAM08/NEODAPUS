@@ -163,24 +163,11 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
     if backup {
         backup_now(app);
     }
-    let mut restore = None;
-    ui.horizontal(|ui| {
-        let r = ui
-            .button("Restaurar un respaldo .zip…")
-            .on_hover_text("Extrae las obras de un .zip a la carpeta que elija y comprueba que abran.");
-        crate::script::mark(ui.ctx(), "obras.restaurar_zip", r.rect);
-        if r.clicked()
-            && let Some(zip) = crate::script::pick_file(
-                rfd::FileDialog::new().set_title("Respaldo .zip").add_filter("Respaldo comprimido", &["zip"]),
-            )
-            && let Some(dest) =
-                crate::script::pick_folder(rfd::FileDialog::new().set_title("Carpeta donde dejar las obras"))
-        {
-            restore = Some((zip, dest));
-        }
-    });
-    if let Some((zip, dest)) = restore {
-        restore_zip_now(app, &zip, &dest);
+    let tip = "Extrae las obras y bibliotecas de un .zip a la carpeta que elija y comprueba que abran.";
+    let r = ui.button("Restaurar un respaldo .zip…").on_hover_text(tip);
+    crate::script::mark(ui.ctx(), "obras.restaurar_zip", r.rect);
+    if r.clicked() {
+        ask_restore_zip(app);
     }
     if let Some(z) = &app.views.library.last_zip {
         ui.label(RichText::new(format!("Respaldo comprimido: {}", z.display())).small().color(pal.ok));
@@ -194,6 +181,15 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
     }
 }
 
+/// Pide el `.zip` y la carpeta, y lo restaura.
+pub fn ask_restore_zip(app: &mut NeoApp) {
+    let zip = rfd::FileDialog::new().set_title("Respaldo .zip").add_filter("Respaldo comprimido", &["zip"]);
+    let Some(zip) = crate::script::pick_file(zip) else { return };
+    let dest = rfd::FileDialog::new().set_title("Carpeta donde dejar lo que trae el respaldo");
+    let Some(dest) = crate::script::pick_folder(dest) else { return };
+    restore_zip_now(app, &zip, &dest);
+}
+
 /// Extrae un respaldo `.zip` en `dest` (también lo usa la prueba de uso).
 pub fn restore_zip_now(app: &mut NeoApp, zip: &std::path::Path, dest: &std::path::Path) {
     let (store, zip, dest) = (app.store, zip.to_path_buf(), dest.to_path_buf());
@@ -203,6 +199,13 @@ pub fn restore_zip_now(app: &mut NeoApp, zip: &std::path::Path, dest: &std::path
             Ok(out) => {
                 app.log.success(format!("{} archivo(s) restaurados en {}.", out.len(), dest.display()));
                 out.iter().flat_map(|o| &o.notices).for_each(|n| app.log.warn(n.clone()));
+                // Una biblioteca se reconoce por su identidad: si ya hay registrada otra copia de
+                // la misma, se pregunta cuál usar.
+                let libraries = out.iter().filter_map(|o| o.result.as_ref().ok());
+                let libraries = libraries.filter(|p| {
+                    p.extension().is_some_and(|e| e.eq_ignore_ascii_case(neodapus_app::LIBRARY_FILE_EXTENSION))
+                });
+                app.dialogs.library.restored = libraries.cloned().collect();
                 app.views.library.last_zip = None;
                 app.views.library.last_backup = out;
             }

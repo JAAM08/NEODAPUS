@@ -293,7 +293,7 @@ impl NeoApp {
     }
 
     /// Enseña esos recursos ya seleccionados: en su catálogo, o en «Todos» si son de varios.
-    fn show_resources(&mut self, ids: &[ResourceId]) {
+    pub(crate) fn show_resources(&mut self, ids: &[ResourceId]) {
         self.show_in(ids, false);
     }
 
@@ -430,6 +430,7 @@ impl NeoApp {
         self.views = ViewStates::default();
         self.dialogs.project = None;
         // Una búsqueda o una copia son del archivo que estaba abierto.
+        self.dialogs.documents = Default::default();
         self.dialogs.search = None;
         self.dialogs.copy = None;
         self.dialogs.compare = None;
@@ -624,7 +625,12 @@ impl NeoApp {
 
     fn backup(&mut self) {
         if self.in_library() {
-            self.log.info("El respaldo es de las obras. Para copiar esta biblioteca use «Guardar como».");
+            if let Some(s) = self.session.as_ref()
+                && let Some(path) = s.path().map(Path::to_path_buf)
+            {
+                let name = s.title().to_string();
+                self.backup_library(&path, &name);
+            }
             return;
         }
         if self.session.as_ref().and_then(|s| s.path()).is_none() {
@@ -777,6 +783,8 @@ impl NeoApp {
                 | Action::NewLibrary
                 | Action::RegisterLibrary
                 | Action::LocateLibrary(_)
+                | Action::BackupLibrary(_)
+                | Action::RestoreZip
                 | Action::BrowseProject
                 | Action::FocusSearch
                 | Action::ToggleExplorer
@@ -809,6 +817,12 @@ impl NeoApp {
                     self.register_library(&path);
                 }
             }
+            Action::BackupLibrary(uid) => {
+                if let Some(e) = self.prefs.libraries.get(&uid).cloned() {
+                    self.backup_library(&e.path, &e.name);
+                }
+            }
+            Action::RestoreZip => crate::views::library::ask_restore_zip(self),
             Action::LocateLibrary(uid) => {
                 if let Some(path) = pick_library("Buscar el archivo de la biblioteca") {
                     self.locate_library(&uid, &path);
@@ -1167,7 +1181,19 @@ impl NeoApp {
             }
             Action::ToggleWrapRows => self.prefs.wrap_rows = !self.prefs.wrap_rows,
             Action::ExplosionOptions => self.dialogs.explosion = true,
-            Action::ToggleUsagePanel => self.views.usage_panel = !self.views.usage_panel,
+            Action::ToggleUsagePanel => {
+                (self.views.usage_panel, self.views.documents_panel) = (!self.views.usage_panel, false);
+            }
+            Action::ToggleDocumentsPanel => {
+                (self.views.documents_panel, self.views.usage_panel) = (!self.views.documents_panel, false);
+            }
+            Action::Documents(owner, ask) => {
+                let own = || self.selected_resources().first().copied().map(neodapus_domain::AttachmentOwner::Resource);
+                match owner.or_else(own) {
+                    Some(owner) => crate::views::documents::run(self, owner, ask),
+                    None => self.log.info("Seleccione un recurso para ver o agregar sus documentos."),
+                }
+            }
             Action::ShowBreakdown => {
                 self.prefs.show_context = true;
                 self.prefs.context_tab = ContextTab::Breakdown;
@@ -1535,6 +1561,8 @@ impl NeoApp {
             fire(K::new(M::COMMAND, Key::Y), Action::Redo, &mut q);
             if self.list_place().is_some() {
                 fire(K::new(M::COMMAND | M::SHIFT, Key::D), Action::ToggleResourceActive, &mut q);
+                let add = Action::Documents(None, crate::views::documents::Ask::Add);
+                fire(K::new(M::COMMAND | M::SHIFT, Key::J), add, &mut q);
                 fire(K::new(M::SHIFT, Key::F2), Action::EditResource, &mut q);
                 fire(K::new(M::NONE, Key::F2), Action::EditResourceCell, &mut q);
                 fire(K::new(M::NONE, Key::Insert), Action::AddResource, &mut q);

@@ -32,6 +32,7 @@ arboard.workspace = true
 trash.workspace = true
 zip.workspace = true
 rust_decimal_macros.workspace = true
+open.workspace = true
 
 # Solo para la medición de documentos: en Linux la memoria se lee de /proc.
 [target.'cfg(not(target_os = "linux"))'.dependencies]

@@ -3,13 +3,14 @@
 //! «Familias y subfamilias».
 
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use chrono::NaiveDate;
 use neodapus_calc::CostTable;
 use neodapus_domain::text::{fold, natural_cmp, natural_reading};
 use neodapus_domain::{
-    Catalog, Resource, ResourceColumn, ResourceId, ResourceKind, ResourceList, ResourceStatus, compound_sign,
+    AttachmentOwner, Catalog, Resource, ResourceColumn, ResourceId, ResourceKind, ResourceList, ResourceStatus,
+    compound_sign,
 };
 
 use crate::filters::{CellValue, FilterOp, ListFilter};
@@ -315,8 +316,31 @@ pub fn cell_value(catalog: &Catalog, costs: &CostTable, r: &Resource, column: Re
         ResourceColumn::Supplier => text(supplier_name(catalog, r.supplier)),
         ResourceColumn::Date => date(r.date),
         ResourceColumn::ReplacedBy => text(&replaced_by(catalog, r)),
+        ResourceColumn::Documents => counted(document_count(catalog, r.id)),
         ResourceColumn::Index(n) => number(r.indices.get(usize::from(n).wrapping_sub(1)).copied().flatten()),
     }
+}
+
+/// Sin documentos no hay dato: «está vacío» son los que no tienen ninguno.
+fn counted(n: usize) -> CellValue {
+    if n == 0 { CellValue::None } else { CellValue::Number(n.into()) }
+}
+
+/// Cuántos documentos tiene un recurso.
+pub fn document_count(catalog: &Catalog, id: ResourceId) -> usize {
+    crate::attachments::of_owner(catalog, AttachmentOwner::Resource(id)).count()
+}
+
+/// Cuántos tiene cada recurso, contados de una vez: ordenar o filtrar miles pregunta muchas
+/// veces por cada uno.
+fn document_counts(catalog: &Catalog) -> HashMap<ResourceId, usize> {
+    let mut out = HashMap::new();
+    for a in catalog.attachments.all() {
+        if let AttachmentOwner::Resource(id) = a.owner {
+            *out.entry(id).or_default() += 1;
+        }
+    }
+    out
 }
 
 /// Clave y descripción del que sustituye a un homologado; vacío si no lo está.
@@ -405,9 +429,14 @@ pub(crate) fn tie(a: &Resource, b: &Resource) -> Ordering {
 /// Ordena por varias columnas; los empates, por clave.
 pub fn sort(catalog: &Catalog, costs: &CostTable, v: &mut [&Resource], by: &[(ResourceColumn, bool)]) {
     let place = |resource| Placed { catalog, costs, resource };
+    let documents = by.iter().any(|(c, _)| *c == ResourceColumn::Documents).then(|| document_counts(catalog));
+    let has = |r: &Resource| documents.as_ref().and_then(|d| d.get(&r.id)).copied().unwrap_or_default();
     v.sort_by(|a, b| {
         for (column, ascending) in by {
-            let o = compare(place(a), place(b), *column);
+            let o = match column {
+                ResourceColumn::Documents => has(a).cmp(&has(b)),
+                c => compare(place(a), place(b), *c),
+            };
             if o != Ordering::Equal {
                 return if *ascending { o } else { o.reverse() };
             }
@@ -459,8 +488,15 @@ pub fn build(
         .filter(|r| list == ResourceList::All || list == ResourceList::Kind(r.kind))
         .collect();
     let total = items.len();
+    let documents = q.filters.iter().any(|f| f.column == ResourceColumn::Documents).then(|| document_counts(catalog));
     let passes = |r: &Resource| {
-        let one = |f: &ListFilter| f.matches(&cell_value(catalog, costs, r, f.column), false);
+        let one = |f: &ListFilter| {
+            let value = match &documents {
+                Some(d) if f.column == ResourceColumn::Documents => counted(d.get(&r.id).copied().unwrap_or_default()),
+                _ => cell_value(catalog, costs, r, f.column),
+            };
+            f.matches(&value, false)
+        };
         q.status.accepts(r.status)
             && q.kind.is_none_or(|k| r.kind == k)
             && q.family.accepts(catalog, r.family)
@@ -531,7 +567,14 @@ pub fn operators(column: ResourceColumn) -> Vec<FilterOp> {
     use ResourceColumn as C;
     let numeric = matches!(
         column,
-        C::NationalCost | C::ForeignCost | C::BaseCost | C::FinalCost | C::PriceDate | C::Date | C::Index(_)
+        C::NationalCost
+            | C::ForeignCost
+            | C::BaseCost
+            | C::FinalCost
+            | C::PriceDate
+            | C::Date
+            | C::Index(_)
+            | C::Documents
     );
     FilterOp::LISTS.into_iter().filter(|op| if numeric { !op.is_text_only() } else { !op.is_numeric_only() }).collect()
 }
@@ -871,5 +914,71 @@ mod tests {
         assert!(f(C::FinalCost, O::Between, "1", "").is_err() && f(C::FinalCost, O::Between, "9", "1").is_ok());
         assert!(f(C::Date, O::Less, "01/02/2026", "").is_ok() && f(C::Date, O::Less, "2026", "").is_err());
         assert!(!operators(C::Date).contains(&O::Contains) && !operators(C::Code).contains(&O::Between));
+    }
+
+    /// La columna «Documentos adjuntos» cuenta los propios, ordena como número, y «está
+    /// vacío» son los que no tienen ninguno (pág. 121).
+    #[test]
+    fn the_documents_column_counts_sorts_and_filters() {
+        let mut doc = many(30);
+        let ids: Vec<ResourceId> = doc.catalog.resources.all().iter().map(|r| r.id).collect();
+        let document = |owner, n: usize| {
+            let bytes = format!("%PDF-{n}").into_bytes();
+            let hash = crate::attachments::sha256_hex(&bytes);
+            neodapus_domain::Attachment {
+                id: 0,
+                owner,
+                file_name: format!("{n}.pdf"),
+                media_type: "application/pdf".into(),
+                hash_algorithm: "sha256".into(),
+                hash,
+                added: chrono::DateTime::from_timestamp(0, 0).unwrap(),
+                description: String::new(),
+                data: neodapus_domain::AttachmentBlob::new(bytes),
+            }
+        };
+        let with = [(ids[3], 11), (ids[7], 2), (ids[9], 1)];
+        for (id, count) in with {
+            for n in 0..count {
+                doc.catalog.attachments.add(document(AttachmentOwner::Resource(id), n)).unwrap();
+            }
+        }
+        // El de un proveedor con el mismo número no se cuenta.
+        doc.catalog.attachments.add(document(AttachmentOwner::Supplier(ids[7].0), 99)).unwrap();
+        let costs = costs(&doc);
+        let shown = |op: Option<(FilterOp, &str)>, sort: Option<bool>| {
+            let mut q = ListQuery::initial(ResourceList::All);
+            (q.status, q.group) = (StatusFilter::All, vec![]);
+            let filter = |(op, value): (FilterOp, &str)| ListFilter {
+                column: ResourceColumn::Documents,
+                op,
+                value: value.into(),
+                second: String::new(),
+            };
+            q.filters = op.map(filter).into_iter().collect();
+            if let Some(ascending) = sort {
+                q.sort = vec![(ResourceColumn::Documents, ascending)];
+            }
+            build(&doc.catalog, &costs, ResourceList::All, &q, None).ids
+        };
+        let live = |id: &ResourceId| doc.catalog.resources.get(*id).unwrap().status != ResourceStatus::Merged;
+        let of = |ids: &[ResourceId]| ids.iter().copied().filter(live).collect::<Vec<_>>();
+        assert_eq!(document_count(&doc.catalog, ids[3]), 11);
+        // Once va después de dos: es un número, no un texto.
+        let few_first = of(&[ids[9], ids[7], ids[3]]);
+        assert_eq!(few_first.len(), 3, "los tres siguen vigentes");
+        let order = |ascending| {
+            let all = shown(None, Some(ascending));
+            all.into_iter().filter(|id| few_first.contains(id)).collect::<Vec<_>>()
+        };
+        assert_eq!(order(true), few_first);
+        assert_eq!(order(false), few_first.iter().rev().copied().collect::<Vec<_>>());
+        let set = |v: Vec<ResourceId>| v.into_iter().collect::<BTreeSet<_>>();
+        assert_eq!(set(shown(Some((FilterOp::NotEmpty, "")), None)), set(few_first.clone()));
+        assert_eq!(shown(Some((FilterOp::Greater, "2")), None), [ids[3]]);
+        assert_eq!(shown(Some((FilterOp::Equals, "2")), None), [ids[7]]);
+        let empty = set(shown(Some((FilterOp::Empty, "")), None));
+        assert_eq!(empty.len(), of(&ids).len() - 3);
+        assert!(few_first.iter().all(|id| !empty.contains(id)));
     }
 }

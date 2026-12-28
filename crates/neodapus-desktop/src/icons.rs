@@ -91,6 +91,7 @@ pub enum Icon {
     Levels,
     Folder,
     Grip,
+    Paperclip,
 }
 
 /// Mapea coordenadas normalizadas (0..1) al rectángulo del ícono.
@@ -524,6 +525,22 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
             pen.line(&[(0.08, 0.88), (0.92, 0.88)]);
         }
         // Lomos de libros en un estante.
+        Icon::Paperclip => {
+            pen.line(&[
+                (0.72, 0.3),
+                (0.4, 0.66),
+                (0.3, 0.62),
+                (0.3, 0.52),
+                (0.62, 0.17),
+                (0.8, 0.18),
+                (0.86, 0.36),
+                (0.46, 0.82),
+                (0.26, 0.86),
+                (0.13, 0.7),
+                (0.16, 0.5),
+                (0.48, 0.14),
+            ]);
+        }
         Icon::Library => {
             pen.rect(0.12, 0.16, 0.32, 0.86);
             pen.rect(0.32, 0.28, 0.5, 0.86);

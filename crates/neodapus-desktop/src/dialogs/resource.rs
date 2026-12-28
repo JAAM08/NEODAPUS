@@ -34,10 +34,11 @@ pub enum FormTab {
     Formulas,
     Kind,
     More,
+    Documents,
 }
 
 impl FormTab {
-    pub const ALL: [FormTab; 5] = [Self::General, Self::Price, Self::Formulas, Self::Kind, Self::More];
+    pub const ALL: [FormTab; 6] = [Self::General, Self::Price, Self::Formulas, Self::Kind, Self::More, Self::Documents];
     pub fn label(self) -> &'static str {
         match self {
             Self::General => "General",
@@ -45,6 +46,7 @@ impl FormTab {
             Self::Formulas => "Fórmulas e índices",
             Self::Kind => "Datos del tipo",
             Self::More => "Datos adicionales",
+            Self::Documents => "Documentos",
         }
     }
     /// Pestaña en que se captura un dato.
@@ -298,6 +300,7 @@ fn form(app: &mut NeoApp, ctx: &egui::Context) {
     let Some(mut dlg) = app.dialogs.resource.form.take() else { return };
     let pal = app.palette;
     let library = if dlg.form.is_new() { library(app, ctx, dlg.seen.is_empty()) } else { Library::None };
+    let mut document_state = std::mem::take(&mut app.views.documents);
     let session = app.session.as_ref().expect("verificado en show");
     let doc = session.doc();
     let (catalog, now) = (&doc.catalog, today());
@@ -311,6 +314,8 @@ fn form(app: &mut NeoApp, ctx: &egui::Context) {
     let mut answer = None;
     let mut multiline_focus = false;
     let mut ask = None;
+    let place = app.place();
+    let mut document_ask = None;
     let screen = ctx.content_rect();
     egui::Modal::new(egui::Id::unique("ficha_de_recurso")).show(ctx, |ui| {
         ui.set_width(660.0_f32.min(screen.width() - 40.0));
@@ -335,11 +340,8 @@ fn form(app: &mut NeoApp, ctx: &egui::Context) {
                     dlg.tab = t;
                 }
             }
-            for (label, what) in [("Campos", "Campos personalizados del recurso"), ("Adjuntos", "Documentos adjuntos")]
-            {
-                ui.add_enabled(false, egui::Button::selectable(false, label))
-                    .on_disabled_hover_text(format!("{what}: llegan en M1.2.8."));
-            }
+            ui.add_enabled(false, egui::Button::selectable(false, "Campos"))
+                .on_disabled_hover_text("Campos personalizados del recurso: llegan en M1.2.8.");
         });
         ui.separator();
         // Alto fijo: la ventana no salta al cambiar de pestaña.
@@ -347,12 +349,17 @@ fn form(app: &mut NeoApp, ctx: &egui::Context) {
         ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), height), Layout::top_down(Align::Min), |ui| {
             ui.set_min_height(height);
             egui::ScrollArea::vertical().id_salt("ficha_datos").auto_shrink([false, false]).show(ui, |ui| {
+                if dlg.tab == FormTab::Documents {
+                    // También en un homologado se ven y se abren.
+                    return document_ask = documents(ui, app.palette, place, catalog, current, &mut document_state);
+                }
                 ui.add_enabled_ui(!merged, |ui| match dlg.tab {
                     FormTab::General => general(ui, app, &library, &mut dlg, &notes, &mut multiline_focus),
                     FormTab::Price => ask = price(ui, session, &mut dlg.form, &notes),
                     FormTab::Formulas => formulas(ui, doc, &mut dlg.form, &notes),
                     FormTab::Kind => kind_data(ui, &mut dlg.form, &notes, &mut multiline_focus),
                     FormTab::More => more(ui, &mut dlg.form, &notes, &mut multiline_focus),
+                    FormTab::Documents => {}
                 });
             });
         });
@@ -423,6 +430,7 @@ fn form(app: &mut NeoApp, ctx: &egui::Context) {
     });
     drop(notes);
     dlg.seen = seen.into_inner();
+    app.views.documents = document_state;
     if let Some(id) = dlg.go_to {
         app.queue.push(crate::actions::Action::SelectResource(id));
         return;
@@ -452,6 +460,9 @@ fn form(app: &mut NeoApp, ctx: &egui::Context) {
                 Some(PriceAsk::Record(id, i)) => history::open(app, id, i),
                 None => {}
             }
+            if let Some((owner, a)) = document_ask {
+                crate::views::documents::run(app, owner, a);
+            }
         }
         Some(Answer::Cancel) => {
             if dlg.form.is_touched(now) && !dlg.discarding && !merged {
@@ -461,6 +472,27 @@ fn form(app: &mut NeoApp, ctx: &egui::Context) {
         }
         Some(Answer::Accept { another }) => accept(app, dlg, another),
     }
+}
+
+/// Los documentos del recurso. No esperan a Aceptar: se agregan y se quitan al momento.
+fn documents(
+    ui: &mut egui::Ui,
+    pal: Palette,
+    place: neodapus_domain::FileKind,
+    catalog: &Catalog,
+    current: Option<&Resource>,
+    st: &mut crate::views::documents::DocumentsState,
+) -> Option<(neodapus_domain::AttachmentOwner, crate::views::documents::Ask)> {
+    let Some(r) = current else {
+        let l = ui.label("Acepte primero la ficha. Después de darlo de alta se le pueden agregar documentos.");
+        mark(ui.ctx(), "documentos.alta", l.rect);
+        return None;
+    };
+    let owner = neodapus_domain::AttachmentOwner::Resource(r.id);
+    let ask = crate::views::documents::list(ui, &pal, place, catalog, owner, st, 190.0);
+    let text = "Los cambios de esta pestaña se hacen al momento, sin esperar a «Aceptar». Ctrl+Z los deshace.";
+    ui.label(RichText::new(text).small().color(pal.text_muted));
+    ask.map(|a| (owner, a))
 }
 
 /// Las teclas modificadoras con que se pulsó Enter en este cuadro. Van en el evento: el

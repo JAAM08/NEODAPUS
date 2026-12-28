@@ -7,15 +7,15 @@ use std::rc::Rc;
 use egui::{Align, Layout, Rect, RichText, Sense, vec2};
 use egui_extras::{Column, TableBuilder};
 use neodapus_app::resource_list::{
-    FamilyFilter, GroupBy, ListQuery, ListRow, ListView, OldPrices, StatusFilter, SupplierFilter, family_names,
-    replaced_by, supplier_name,
+    FamilyFilter, GroupBy, ListQuery, ListRow, ListView, OldPrices, StatusFilter, SupplierFilter, document_count,
+    family_names, replaced_by, supplier_name,
 };
 use neodapus_app::resources::CellField;
 use neodapus_app::{Command, ProjectDocument};
 use neodapus_calc::CostTable;
 use neodapus_domain::{
-    MAX_COLUMN_WIDTH, MIN_RESOURCE_COLUMN, Resource, ResourceColumn as C, ResourceColumnSpec, ResourceId, ResourceKind,
-    ResourceList, ResourceStatus, compound_sign,
+    AttachmentOwner, MAX_COLUMN_WIDTH, MIN_RESOURCE_COLUMN, Resource, ResourceColumn as C, ResourceColumnSpec,
+    ResourceId, ResourceKind, ResourceList, ResourceStatus, compound_sign,
 };
 
 use crate::actions::Action;
@@ -88,12 +88,13 @@ fn column_help(list: ResourceList, c: C) -> &'static str {
         C::ReplacedBy => "El recurso que se usa en su lugar",
         C::Date => "De creación o actualización del recurso",
         C::Index(_) => "Se usa en las fórmulas de costo",
+        C::Documents => "Cuántos tiene. Doble clic para verlos",
         _ => "",
     }
 }
 
 fn right_aligned(c: C) -> bool {
-    matches!(c, C::NationalCost | C::ForeignCost | C::BaseCost | C::FinalCost | C::Index(_))
+    matches!(c, C::NationalCost | C::ForeignCost | C::BaseCost | C::FinalCost | C::Index(_) | C::Documents)
 }
 
 /// Texto junto al ratón mientras se arrastra.
@@ -428,7 +429,7 @@ fn groups_bar(ui: &mut egui::Ui, pal: &Palette, st: &mut ResourceListState, list
 #[derive(Default)]
 struct Done {
     clicked: Option<(ResourceId, egui::Modifiers, C)>,
-    double: Option<ResourceId>,
+    double: Option<(ResourceId, C)>,
     toggle: Option<String>,
     sort: Option<(C, bool)>,
     /// Columna que se suelta y sobre cuál.
@@ -595,8 +596,11 @@ fn table(app: &mut NeoApp, ui: &mut egui::Ui, place: ListPlace) {
                         {
                             mark(&resp.ctx, format!("celda.{}.{f:?}", r.code), rect);
                         }
+                        if c == C::Documents && rect.center().x < area.right() {
+                            mark(&resp.ctx, format!("celda.{}.Documentos", r.code), rect);
+                        }
                         if resp.double_clicked() {
-                            done.double = Some(id);
+                            done.double = Some((id, c));
                         } else if resp.clicked() {
                             done.clicked = Some((id, resp.ctx.input(|i| i.modifiers), c));
                         }
@@ -802,6 +806,12 @@ fn cell(
             let d = if c == C::Date { r.date } else { r.cost_date() };
             text(ui, &d.map(|d| d.format("%d/%m/%Y").to_string()).unwrap_or_default());
         }
+        C::Documents => {
+            let n = document_count(&doc.catalog, r.id);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.label(RichText::new(if n == 0 { String::new() } else { n.to_string() }).monospace().color(color));
+            });
+        }
         C::Index(n) => {
             let v = r.indices.get(usize::from(n) - 1).copied().flatten();
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -886,10 +896,13 @@ fn overlay(
             done.sort = Some((C::Code, ui.input(|i| i.modifiers.shift)));
         }
         // Un clic sobre la clave fija es sobre la clave, no sobre lo que tapa.
-        if let Some((_, _, c)) = &mut done.clicked
-            && ui.ctx().pointer_interact_pos().is_some_and(|p| p.x <= rect.right())
-        {
-            *c = C::Code;
+        if ui.ctx().pointer_interact_pos().is_some_and(|p| p.x <= rect.right()) {
+            if let Some((_, _, c)) = &mut done.clicked {
+                *c = C::Code;
+            }
+            if let Some((_, c)) = &mut done.double {
+                *c = C::Code;
+            }
         }
     }
 }
@@ -919,9 +932,13 @@ fn finish(
         st.click(id, m, &view.ids);
         st.column = Some(c);
     }
-    if let Some(id) = done.double {
+    if let Some((id, c)) = done.double {
         st.select_only(id);
-        app.queue.push(Action::EditResource);
+        app.queue.push(match c {
+            // Manual, pág. 121: doble clic en la columna abre la lista.
+            C::Documents => Action::Documents(Some(AttachmentOwner::Resource(id)), crate::views::documents::Ask::Show),
+            _ => Action::EditResource,
+        });
     }
     app.queue.extend(done.header);
     let list = place.list();
@@ -1026,6 +1043,10 @@ pub fn shown_text(doc: &ProjectDocument, costs: &CostTable, r: &Resource, c: C) 
         C::ReplacedBy => replaced_by(&doc.catalog, r),
         C::Date => date(r.date),
         C::PriceDate => date(r.cost_date()),
+        C::Documents => match document_count(&doc.catalog, r.id) {
+            0 => String::new(),
+            n => n.to_string(),
+        },
         C::Index(n) => r.indices.get(usize::from(n) - 1).copied().flatten().map(|v| v.to_string()).unwrap_or_default(),
         C::NationalCost | C::ForeignCost | C::BaseCost | C::FinalCost => {
             match cost_cell(r, costs, &doc.catalog.currencies, c, &doc.info.rounding) {

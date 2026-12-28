@@ -71,6 +71,32 @@ pub fn save_file(dialog: rfd::FileDialog) -> Option<PathBuf> {
     scripted().or_else(|| dialog.save_file())
 }
 
+/// Selector de uno o varios archivos: las rutas preparadas por la prueba, todas, o el
+/// diálogo nativo.
+pub fn pick_files(dialog: rfd::FileDialog) -> Option<Vec<PathBuf>> {
+    let ready: Vec<PathBuf> = std::iter::from_fn(scripted).collect();
+    if ready.is_empty() { dialog.pick_files() } else { Some(ready) }
+}
+
+/// Lo que hace la prueba en lugar de abrir un documento con su programa.
+pub type Opener = fn(&std::path::Path) -> std::io::Result<()>;
+
+static OPENER: Mutex<Option<Opener>> = Mutex::new(None);
+
+pub fn set_opener(f: Option<Opener>) {
+    if let Ok(mut o) = OPENER.lock() {
+        *o = f;
+    }
+}
+
+/// Abre un archivo con el programa que el sistema tiene para su tipo. En Windows es la
+/// función propia del sistema, sin línea de comandos (RN‑60): `open::that` no se usa, porque
+/// pasa por PowerShell.
+pub fn open_file(path: &std::path::Path) -> std::io::Result<()> {
+    let scripted = OPENER.lock().ok().and_then(|o| *o);
+    scripted.map_or_else(|| open::that_detached(path), |f| f(path))
+}
+
 /// Selector de carpeta: la ruta preparada por la prueba o el diálogo nativo.
 pub fn pick_folder(dialog: rfd::FileDialog) -> Option<PathBuf> {
     scripted().or_else(|| dialog.pick_folder())

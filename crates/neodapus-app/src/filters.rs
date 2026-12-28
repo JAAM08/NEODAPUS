@@ -122,7 +122,10 @@ impl ListFilter {
 
     fn is_number(&self) -> bool {
         use ResourceColumn as C;
-        matches!(self.column, C::NationalCost | C::ForeignCost | C::BaseCost | C::FinalCost | C::Index(_))
+        matches!(
+            self.column,
+            C::NationalCost | C::ForeignCost | C::BaseCost | C::FinalCost | C::Index(_) | C::Documents
+        )
     }
 
     /// Comprueba que los valores tengan sentido para la columna y la condición.

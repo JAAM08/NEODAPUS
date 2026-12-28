@@ -36,6 +36,8 @@ pub enum Answer {
 pub struct LibraryDialogs {
     pub new: Option<NewLibraryDraft>,
     pub collision: Option<Collision>,
+    /// Las que salieron de un respaldo y faltan de registrar: pueden preguntar, una por una.
+    pub restored: Vec<PathBuf>,
     answer: Option<Answer>,
 }
 
@@ -209,11 +211,12 @@ fn collision(app: &mut NeoApp, ctx: &egui::Context) {
             "Este archivo tiene la misma identidad que una biblioteca registrada que ya no se puede leer donde estaba. \
              Puede ser la misma, que se movió."
         } else {
-            "Uno es copia del otro, hecha fuera del programa. Solo puede quedar registrado uno: diga cuál va a usar."
+            "Uno es copia del otro: hecha en el Explorador o salida de un respaldo. Solo puede quedar registrado uno: diga \
+             cuál va a usar."
         });
         ui.add_space(4.0);
         facts_ui(ui, &pal, "La que está registrada", &c.known);
-        facts_ui(ui, &pal, "La que eligió", &c.other);
+        facts_ui(ui, &pal, "La otra", &c.other);
         ui.add_space(4.0);
         let note = "Ningún archivo se modifica, se junta ni se borra. Si las dos deben existir por separado, abra una y use «Guardar como».";
         ui.label(RichText::new(note).small().color(pal.text_muted));
@@ -225,7 +228,7 @@ fn collision(app: &mut NeoApp, ctx: &egui::Context) {
             if r.clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
                 answer = Some(false);
             }
-            let r = ui.button("Usar la que elegí");
+            let r = ui.button("Usar la otra");
             mark(ui.ctx(), "identidad.usar", r.rect);
             if r.clicked() {
                 answer = Some(true);
