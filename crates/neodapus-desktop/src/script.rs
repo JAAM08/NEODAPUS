@@ -89,6 +89,8 @@ pub enum Injected {
     CloseWindow,
     /// Preparar o anotar algo entre un clic y otro.
     Call(fn(&mut crate::app::NeoApp, &Context)),
+    /// Esperar a que algo termine, hasta tantos cuadros de 20 milésimas.
+    Until(fn(&crate::app::NeoApp) -> bool, u32),
     /// Arrastrar con el ratón el control marcado.
     Drag {
         key: String,
@@ -125,7 +127,7 @@ pub fn feed(queue: &mut VecDeque<Injected>, ctx: &Context, input: &mut egui::Raw
             input.time = Some(input.time.map_or(soon, |now| now.min(soon)));
             input.events.extend(e);
         }
-        Injected::Call(_) => unreachable!("la aplicación las atiende antes"),
+        Injected::Call(_) | Injected::Until(..) => unreachable!("la aplicación las atiende antes"),
         Injected::Drag { key, by } => {
             let Some(from) = rect(ctx, &key).map(|r| r.center()) else {
                 tracing::warn!("prueba: no apareció el control «{key}»");

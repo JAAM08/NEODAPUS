@@ -1578,9 +1578,30 @@ impl eframe::App for NeoApp {
     /// La prueba de uso entrega aquí sus teclas, como si las escribiera una
     /// persona: pasan por la misma entrada de egui que el teclado real.
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
-        while let Some(crate::script::Injected::Call(f)) = self.injected.front().cloned() {
-            self.injected.pop_front();
-            f(self, ctx);
+        use crate::script::Injected;
+        loop {
+            match self.injected.front() {
+                Some(&Injected::Call(f)) => {
+                    self.injected.pop_front();
+                    f(self, ctx);
+                }
+                Some(&Injected::Until(done, left)) => {
+                    self.injected.pop_front();
+                    if done(self) {
+                        continue;
+                    }
+                    if left == 0 {
+                        tracing::warn!("prueba: lo que se esperaba no terminó");
+                        continue;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                    self.injected.push_front(Injected::Until(done, left - 1));
+                    raw_input.focused = true;
+                    ctx.request_repaint();
+                    return;
+                }
+                _ => break,
+            }
         }
         if crate::script::feed(&mut self.injected, ctx, raw_input) {
             raw_input.focused = true;

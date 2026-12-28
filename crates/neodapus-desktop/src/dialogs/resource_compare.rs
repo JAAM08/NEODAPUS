@@ -83,6 +83,11 @@ enum Asked {
 }
 
 impl CompareDraft {
+    /// Está escribiendo en la biblioteca, en otro hilo.
+    pub fn is_writing(&self) -> bool {
+        self.writing.is_some()
+    }
+
     fn new(way: Way, library: Library, ids: Option<Vec<ResourceId>>) -> Self {
         Self {
             way,

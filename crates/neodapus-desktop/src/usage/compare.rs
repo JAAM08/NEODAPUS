@@ -57,6 +57,11 @@ fn price(national: Decimal, foreign: Option<Decimal>, d: u32) -> Option<Captured
     Some(CapturedPrice { national: Some(Money(national)), foreign: foreign.map(Money), date: day(2026, 7, d) })
 }
 
+/// Lo enviado ya se escribió en la biblioteca, o no se pudo.
+fn written(app: &NeoApp) -> bool {
+    app.dialogs.compare.as_ref().is_none_or(|d| !d.is_writing())
+}
+
 fn shelf(app: &NeoApp, code: &str) -> Option<Resource> {
     let s = Session::open_library(&app.libraries, &library()).ok()?;
     find_in(s.doc(), M, code)
@@ -402,6 +407,8 @@ fn send_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
     );
     click(app, "comparar.aceptar");
     settle(app);
+    app.injected.push_back(Injected::Until(written, 500));
+    idle(app, 5);
 }
 
 fn sent(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
@@ -448,11 +455,14 @@ fn send_missing(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
     click(app, "comparar.aceptar");
     settle(app);
     idle(app, 5);
-    app.injected.push_back(Injected::Call(|_, _| std::thread::sleep(std::time::Duration::from_millis(300))));
+    app.injected.push_back(Injected::Until(written, 500));
     idle(app, 5);
 }
 
 fn send_missing_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    if let Some(why) = draft(app).and_then(|d| d.note.as_ref()) {
+        tracing::warn!("prueba: no se envió: {why}");
+    }
     check(c, "Al enviar también pregunta por los dólares de la biblioteca antes de escribir", midway());
     check(
         c,
@@ -476,7 +486,7 @@ fn locked(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
     }));
     click(app, "comparar.aceptar");
     settle(app);
-    app.injected.push_back(Injected::Call(|_, _| std::thread::sleep(std::time::Duration::from_millis(500))));
+    app.injected.push_back(Injected::Until(written, 500));
     idle(app, 8);
 }
 
