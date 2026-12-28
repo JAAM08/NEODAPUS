@@ -9,7 +9,7 @@ cuando M1 se cierre.
 |-------|--------|--------|
 | M1.0 | Aplicación base | Aprobada (19/12/2026) |
 | M1.1 | Obra y hoja de presupuesto | **APROBADA Y CERRADA** (21/12/2026) |
-| M1.2 | Catálogos de recursos | En curso: M1.2.1 y M1.2.2 cerradas (23/12/2026); M1.2.3 cerrada (24/12/2026); M1.2.4 y M1.2.5 cerradas (25/12/2026); M1.2.6 cerrada (26/12/2026); M1.2.7 cerrada (27/12/2026) |
+| M1.2 | Catálogos de recursos | En curso: M1.2.1 y M1.2.2 cerradas (23/12/2026); M1.2.3 cerrada (24/12/2026); M1.2.4 y M1.2.5 cerradas (25/12/2026); M1.2.6 cerrada (26/12/2026); M1.2.7 cerrada (27/12/2026); M1.2.8 con su plan en revisión, sin aprobar |
 | M1.3 | Matrices y análisis de precios unitarios | — |
 | M1.4 | Mano de obra: salario real y cuadrillas | — |
 | M1.5 | Maquinaria: costo horario | — |
@@ -86,7 +86,8 @@ orden, cada una con la revisión de Antonio antes de la siguiente:
 | M1.2.5 Historial de precios, proveedores y cotizaciones | **APROBADA Y CERRADA** (25/12/2026), `1dc018e` (`ENTREGA_M1.2.5.md`, `AUDITORIA_M1.2.5.md`, `CIERRE_M1.2.5.md`). Quedan pendientes los diez pasos a mano en Windows |
 | M1.2.6 Biblioteca y F5 | **APROBADA Y CERRADA** (26/12/2026), `a129b06` (`PLAN_M1.2.6.md`, `ENTREGA_M1.2.6.md`, `CIERRE_M1.2.6.md`). Quedan pendientes los once pasos a mano en Windows |
 | M1.2.7 Duplicados y homologación | **APROBADA Y CERRADA** (27/12/2026), `2d63194` (`PLAN_M1.2.7.md`, `ENTREGA_M1.2.7.md`, `CIERRE_M1.2.7.md`). Quedan pendientes los diez pasos a mano en Windows |
-| M1.2.8 y M1.2.9 | Sin iniciar |
+| M1.2.8 Adjuntos y campos personalizados | **Plan en revisión, sin aprobar.** No se ha construido ni autorizado (`PLAN_M1.2.8.md`, `TRAZABILIDAD_M1.2.8.md`, D-173) |
+| M1.2.9 | Sin iniciar |
 
 El catálogo de **proveedores** ya se captura en Insumos › Proveedores y desde la ficha del recurso.
 
@@ -128,7 +129,7 @@ corrige. La lista y las limitaciones vigentes están en `CIERRE_M1.2.7.md`, §4 
 | Qué | Quién |
 |---|---|
 | Los diez pasos a mano en Windows, con una copia de una obra | Antonio |
-| «THWN / 2», con espacios, se lee como THWN y descarta a THWN-2: tratarla como ambigua | Siguiente etapa |
+| «THWN / 2», con espacios, se lee como THWN y descarta a THWN-2: tratarla como ambigua | Propuesto en el plan de M1.2.8, decisión 9, sin aprobar |
 
 ### Lo que se dejó para otra etapa
 
@@ -147,12 +148,15 @@ Ninguno es de M1.2.4. Los de la segunda tabla solo tienen etapa propuesta.
 | S-02 | «Factor de demanda» y «Salario tabulado» en mano de obra (pág. 10) | M1.4 (D-137) |
 | S-03 | Editar en la lista de equipo las variables del costo horario (pág. 10) | M1.5 (D-137) |
 | S-06 | Vínculo vivo con una celda de Excel (págs. 122 a 125) | Fuera de alcance (D-137) |
-| Liga Office | Importar un archivo de Excel: renglón de inicio y de fin, una celda por columna y «confirmar actualización» (págs. 127 y 128). El pegado no la sustituye | M1.9 (`DISEÑO_M1.2.md`, §2) |
+| Liga Office | Importar un archivo de Excel: renglón de inicio y de fin, una celda por columna y «confirmar actualización» (págs. 127 y 128). El pegado no la sustituye, y no es el vínculo vivo de S-06 | M1.9 (`DISEÑO_M1.2.md`, §2) |
 
 | Id | Qué es | Etapa propuesta; decide Antonio |
 |---|---|---|
 | S-04 y S-05 | El resto del formato de columnas y los grupos de condiciones (D‑114) | Revisión de la interfaz |
 | F-22 y O-1 | Orden de los botones; un doble clic lento al cerrar | Revisión de la interfaz |
+| Sin id | Actualizar precios desde un archivo de Excel, por clave y unidad (págs. 243 y 244). No tenía renglón aquí | Sin etapa; cerca de lo que ya está en M1.9 |
+| Sin id | Fórmulas con comparaciones, condiciones, texto y fechas (págs. 35 a 38), a la vez en la hoja y en los catálogos | Sin etapa |
+| Sin id | Descripción, comentario, longitud y formato en los campos de la hoja (págs. 35 y 38) | Sin etapa; depende de que se apruebe la decisión 1b de M1.2.8 |
 | F-13 | La versión que se anota en los archivos | Construido en M1.2.5: `0.1.0-m1.2.5` (D‑137) |
 | Q-21 | Una nota del historial escrita a mano con la frase del programa y otra unidad hace que una cotización buena deje de contar | Sin etapa |
 | Sin id | Cancelar en Parámetros descarta lo capturado sin preguntar | Sin etapa |

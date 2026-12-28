@@ -5,7 +5,7 @@
 > curso: M1.2.1 a M1.2.7 cerradas (`ROADMAP_M1.md`). Esquema vigente: obra 8 y
 > biblioteca 3 (§8.5).
 >
-> Revisión 2.24 (cuatro detalles del plan de M1.2.7, con su clasificación) · 26/12/2026. La 2.23 fue la de la selección vacía en Depurar y el aislamiento y la pared en los parecidos. La 2.22 fue la de las decisiones sobre M1.2.6 después de sus revisiones. La 2.20 fue la de las decisiones del plan de M1.2.6. La 2.19 fue la de los proveedores inactivos en el comparativo. La 2.18 fue la de la auditoría final de M1.2.5. La 2.17 fue la de lo que se precisó al terminar M1.2.5. La 2.16 fue la de la corrección de su revisión aparte. La 2.15 fue la de las decisiones de su plan. La 2.14 fue la de las correcciones de la auditoría de M1.2.4 y la 2.13, la de lo que se precisó al construirla. La 2.12 asignó dos detalles a su entrega. La 2.11 corrigió la cita de la clave única. La 2.10 fue de coherencia del documento. Ninguna
+> Revisión 2.25 (propuestas pendientes de M1.2.8, sin aprobar, en §5.12) · 27/12/2026. La 2.24 fue la de los cuatro detalles del plan de M1.2.7, con su clasificación, del 26/12/2026. La 2.23 fue la de la selección vacía en Depurar y el aislamiento y la pared en los parecidos. La 2.22 fue la de las decisiones sobre M1.2.6 después de sus revisiones. La 2.20 fue la de las decisiones del plan de M1.2.6. La 2.19 fue la de los proveedores inactivos en el comparativo. La 2.18 fue la de la auditoría final de M1.2.5. La 2.17 fue la de lo que se precisó al terminar M1.2.5. La 2.16 fue la de la corrección de su revisión aparte. La 2.15 fue la de las decisiones de su plan. La 2.14 fue la de las correcciones de la auditoría de M1.2.4 y la 2.13, la de lo que se precisó al construirla. La 2.12 asignó dos detalles a su entrega. La 2.11 corrigió la cita de la clave única. La 2.10 fue de coherencia del documento. Ninguna
 > de esas tres cambia una regla. La 2.9 es la
 > de la protección del historial con todos los decimales y los pendientes con su etapa. La 2.8 definió los costos en 0.00 heredados de M1.1, Año y Ubicación actual, y
 > la ficha de matriz hasta M1.3. La 2.7 precisó que el mismo importe con otra fecha es
@@ -45,6 +45,7 @@
 | 2.22 | 26/12/2026 | Decisiones de Antonio después de la primera revisión de M1.2.6, las dos [P]: el precio de otra unidad no pasa a un recurso que ya existe (D‑154) y el buscador aclara que los costos se filtran sin convertir (D‑156). Un precio vacío en el otro archivo no quita el que hay (D‑155). «Marcar todo» no cambia la unidad de un recurso cuyo precio no pasa (D‑158). Todo en §6.9 |
 | 2.23 | 26/12/2026 | Decisiones de Antonio sobre el plan de M1.2.7, todas [P]. Depurar empieza siempre sin nada marcado, también cuando existan matrices, y no recuerda selecciones (RN‑47). Dos aislamientos de cable distintos, o dos paredes de tubo distintas, descartan una descripción parecida; toda otra diferencia solo se resalta (§6.7). §6.7 explica cómo RN‑51 y §8.6 impiden las cadenas de homologación, sin cambiar ninguna de las dos. M1.2.7 no se ha construido: falta otra revisión y la autorización expresa de Antonio |
 | 2.24 | 26/12/2026 | Cuatro detalles del plan de M1.2.7, autorizados por Antonio y clasificados con el manual a la vista. (1) Las palabras de enlace no cuentan para el 80 % (§6.7) [P]. (2) Una coincidencia de clave o de origen con otra unidad sale aparte (§6.7) [P]; que no se pueda homologar ya era RN‑51. (3) Depurar también se abre desde Validación (RN‑47): el icono en la ventana Auditoría es [D p. 40] y su equivalencia con Validación es [R]; no se ofrece en una biblioteca [P]. (4) «Dónde se usa» lleva las columnas C y Tipo [D p. 120] (§6.8). RN‑37, RN‑51 y §8.6 no cambian |
+| 2.25 | 27/12/2026 | **Propuesta, sin aprobar.** Se agrega §5.12 con lo que cambiaría si Antonio aprueba el plan de M1.2.8 (`PLAN_M1.2.8.md`), con el dictamen de ChatGPT y las condiciones que dio Antonio ese día. Ninguna regla aprobada cambia: RN‑56 a RN‑68, §8.3 y §10 dicen lo mismo que en la 2.24. §3.11 y §3.12 precisan qué demuestra el manual y qué no. M1.2.8 no se ha construido ni autorizado |
 
 ## Índice
 
@@ -656,18 +657,28 @@ se compararon con las páginas del PDF original (§0.2).
 
 ### 3.11 Adjuntar archivo
 
-- [D p. 121] Documentos de cualquier formato (planos, fotos,
-  especificaciones); se eligen con el explorador; la columna «Documentos
-  adjuntos» los lista y Abrir los abre con su aplicación. [R] El manual no dice
-  si copia el archivo o guarda la ruta.
+- [D p. 121] Documentos «en diferentes formatos» (planos, fotografías,
+  especificaciones) y «cualquier documento» que se requiera anexar a un recurso; se
+  eligen con el explorador; la columna «Documentos adjuntos» enseña cuántos hay, el
+  doble clic abre la lista y Abrir los abre con su aplicación. Eliminar sale en la
+  figura.
+- No documentado: si copia el archivo o guarda la ruta, qué tamaño admite, y documentos
+  de proveedores o cotizaciones.
 
 ### 3.12 Campos personalizados y columnas calculadas
 
-- [D p. 35–38] Columnas calculadas con fórmula y campos personalizados con
-  nombre, descripción, comentario, tipo (texto, booleano, entero, entero
-  largo, decimal, doble, fecha y hora), longitud y formato.
+- [D p. 35–38] Columnas calculadas con fórmula (p. 35) y campos personalizados
+  (p. 38). Los dos llevan nombre, descripción, comentario, tipo (texto, booleano,
+  entero, entero largo, decimal, doble, fecha y hora), longitud y formato (el ejemplo es
+  un decimal como numérico, moneda o porcentaje). La fórmula solo está en la lista de
+  los calculados, con 20 operadores y 23 funciones (p. 37–38).
+- No documentado: cómo cuenta la longitud ni su máximo, de qué moneda es el formato
+  Moneda, si un porcentaje se captura 12.5 o 0.125, y si un calculado usa otro.
 - [D p. 10] El catálogo de equipo admite campos definidos por el usuario.
-- [D folleto p. 13] OPUS 27 importa campos personalizados desde otra obra.
+- [D folleto p. 13] OPUS 27 importa las **definiciones** de campos personalizados desde
+  otra obra: nombre, tipo, longitud y fórmula, con su vista. No menciona valores
+  capturados, formato ni bibliotecas, y su ejemplo es de vistas del presupuesto y del
+  proyecto: no demuestra que lo haga con los campos de los catálogos de recursos.
 
 ### 3.13 Precios, fechas, proveedores y cotizaciones
 
@@ -1443,6 +1454,32 @@ Todas [P] salvo marca distinta. Las que vienen de un dictamen llevan [A].
 - **RN‑73** Escribir en la biblioteca usa su propia transacción; si falla, la
   obra no cambia; no se promete atomicidad entre dos archivos y se informa con
   claridad.
+
+### 5.12 Propuestas pendientes de M1.2.8 (sin aprobar)
+
+> Nada de esta sección es una regla vigente ni autoriza construir. Dice qué cambiaría en
+> cada regla si Antonio aprueba `PLAN_M1.2.8.md`. Mientras tanto valen RN‑56 a RN‑68 como
+> están. Las decisiones y los detalles citados son los de ese plan. Todo es [P], salvo lo
+> que cita una página.
+
+| Regla | Qué se propone | En el plan |
+|---|---|---|
+| RN‑65, propiedades | Agregar descripción, comentario, longitud (texto) y formato (número y calculado: numérico, porcentaje o moneda). Las propiedades son [D p. 35 y 38]; sus reglas, [P] | Decisión 1b |
+| RN‑65, longitud | Se cuentan puntos de código Unicode del texto que se guarda: `chars().count()` en Rust y `length()` en SQLite. 256 por omisión [D p. 35 y 38], de 1 a 2 000. La misma función en captura, pegado, importación y copia. Nunca se recorta. No se reduce por debajo de lo guardado: se dice qué recursos lo impiden | §4.2 |
+| RN‑65, porcentaje | Se guarda 12.5, se ve 12.5%, en fórmulas vale 12.5 y se divide entre 100 al aplicarlo. Hacia Excel se escribe con el signo % | §4.3 |
+| RN‑65, moneda | Código ISO 4217 elegido por el usuario y siempre visible. No convierte, no cambia la moneda de la obra y no forma precios. Un calculado con ese formato exige moneda de salida y advierte si mezcla monedas | §4.4 |
+| RN‑65, fórmulas | Resultado solo numérico, un calculado no usa otro y sin dato no hay resultado. Son límites de NEODAPUS | Decisión 3, detalle 26 y §4.5 |
+| RN‑66 | No permitir el mismo nombre en «Todos» y en una naturaleza | Decisión 2 |
+| RN‑68 | Cinco condiciones para pasar un valor: nombre, tipo, formato, moneda y longitud. No se recorta, no se cambia el campo del destino y se dice uno por uno cuáles no pasan. Vale en los dos sentidos y desde otra obra. **Importar definiciones (RN‑65) y copiar valores (RN‑68) son dos operaciones:** la primera no trae valores y la segunda no cambia definiciones | Detalle 22 y §4.6 |
+| RN‑07 a RN‑07e | Pegar valores en campos: vista previa siempre, destinos editables y encabezados solo como sugerencia. Un encabezado que puede ser un costo o un campo se pregunta. **Las reglas de los costos no cambian** | Detalle 21 y §4.7 |
+| RN‑59 | Agregar HEIC y textos que no son UTF‑8 | Decisión 5 |
+| RN‑57 | Una huella igual no basta para no agregar un documento: se compara byte por byte. Alterado, ilegible y ausente se distinguen; un documento ausente se sigue rechazando como dice §8.4.7 | Detalles 14 y 18, y §3.2 |
+| RN‑58 | También se rechazan los caracteres invisibles o que invierten el texto y los nombres reservados con extensión | Detalle 13 |
+| RN‑52 y RN‑54 | La vista previa nombra los documentos y valores que no pasan al que se queda; al revertir siguen en el sustituido | Detalle 24 |
+| RN‑60 | Marcar además la copia como archivo de internet en Windows. Es complementario: no garantiza que sea seguro ni sustituye a un antivirus | Decisión 8 |
+| RN‑62 | Separar quitar, recuperar con Ctrl+Z, espacio libre de SQLite y compactar con «Guardar como». No se promete un borrado físico seguro | Detalle 16 y §3.1 |
+| RN‑56 y §6.9 | Al copiar un recurso, sus documentos no viajan salvo que se marque la casilla, que empieza sin marcar; antes se ven cantidad y tamaño | Decisión 4 |
+| §8.3 y §8.5 | `resource_field` ganaría `description`, `comment`, `max_length`, `format` y `currency`. Obra 8 → 9 y biblioteca 3 → 4, en una sola migración. Un campo de texto que ya exista en un archivo tomaría el máximo de 2 000, para no dejar fuera ningún valor. No hay ruta de regreso al formato anterior | Sección 6 |
 
 ---
 
