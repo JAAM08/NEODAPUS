@@ -219,13 +219,17 @@ pub fn copy_archive(
     if crate::libraries::same_file(source, dest) {
         return Err("es el mismo archivo".into());
     }
-    let dir = dest.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    // Si es un acceso directo, el archivo es el otro, y ahí se arma el nuevo.
+    let link = std::fs::symlink_metadata(dest).is_ok_and(|m| m.is_symlink());
+    let real = std::fs::canonicalize(dest).ok().filter(|_| link);
+    let target = real.unwrap_or_else(|| dest.to_path_buf());
+    let dir = target.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
     let staged = Staged::new(dir);
     let kind = kind_of(store, source)?;
     copy_whole(store, source, staged.path(), kind, control)?;
     let altered = store.check(staged.path(), kind, control).map_err(|e| e.0)?;
     control.commit().map_err(|_| CANCELED_TEXT.to_string())?;
-    place_file(staged.path(), dest, true).map_err(|e| format!("no se pudo escribir {}: {e}", dest.display()))?;
+    store.place(staged.path(), &target, true).map_err(|e| format!("no se pudo escribir {}: {e}", dest.display()))?;
     let name = source.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     Ok(altered_notice(&name, &altered).into_iter().collect())
 }
@@ -269,7 +273,7 @@ pub fn backup_many_watched(
             }
         };
         let target = backup_path(s, kind, dest, stamp);
-        let result = place_file(copy.path(), &target, false).map(|()| target).map_err(|e| e.to_string());
+        let result = store.place(copy.path(), &target, false).map(|()| target).map_err(|e| e.to_string());
         let name = s.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let notices = altered_notice(&name, &altered).into_iter().collect();
         out.push(BackupOutcome { notices, ..BackupOutcome::new(s, result) });
@@ -634,7 +638,7 @@ pub fn restore_zip_with(
         let mut result = Err(std::io::Error::other("sin intentar"));
         for n in 1..=1000 {
             let target = if n == 1 { dest.join(name) } else { dest.join(format!("{stem} ({n}).{ext}")) };
-            result = place_file(path, &target, false).map(|()| target);
+            result = store.place(path, &target, false).map(|()| target);
             match &result {
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
                 _ => break,

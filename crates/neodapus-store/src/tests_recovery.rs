@@ -221,3 +221,158 @@ fn half_written_file_is_never_taken_for_an_empty_project() {
     let err = SqliteStore.load(&path).unwrap_err();
     assert!(err.0.contains("no contiene datos de obra"), "{err}");
 }
+
+fn sides(path: &Path) -> Vec<PathBuf> {
+    let side = |s: &str| {
+        let mut p = path.as_os_str().to_owned();
+        p.push(s);
+        PathBuf::from(p)
+    };
+    ["-journal", "-wal", "-shm"].map(side).into_iter().filter(|p| p.exists()).collect()
+}
+
+/// Lo que hay en una carpeta, para comprobar que no quede nada de más.
+fn listing(dir: &Path) -> Vec<String> {
+    let mut v: Vec<String> =
+        std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    v.sort();
+    v
+}
+
+/// Las tres maneras de poner un archivo en un lugar donde quedó un guardado a medias.
+type Put = fn(&Path, &Path, &ProjectDocument) -> Result<(), String>;
+const PUTS: [(&str, Put); 3] = [
+    ("restaurar o respaldar", |backup, to, _| {
+        neodapus_app::library::copy_archive(&SqliteStore, backup, to, &Control::new()).map(drop)
+    }),
+    ("«Guardar como»", |_, to, doc| {
+        let mut s = neodapus_app::Session::from_document(doc.clone(), None);
+        s.save_as(&SqliteStore, to).map_err(|e| e.to_string())
+    }),
+    ("guardar en ese archivo", |_, to, doc| SqliteStore.save(to, doc).map(drop).map_err(|e| e.0)),
+];
+
+/// Revisión 1 de M1.2.8: el diario de un guardado que se cortó pertenece al archivo que se
+/// sustituye. Si se queda a su lado, SQLite lo aplica sobre el nuevo y lo destruye.
+#[test]
+fn a_file_put_over_an_interrupted_save_is_the_new_one() {
+    for (what, put) in PUTS {
+        for mode in ["completo", "incremental"] {
+            let dir = tempfile::tempdir().unwrap();
+            let (path, backup) = (dir.path().join("obra.neodapus"), dir.path().join("respaldo.neodapus"));
+            let doc = ProjectDocument {
+                info: neodapus_domain::ProjectInfo { name: "La del respaldo".into(), ..big_document().info },
+                ..big_document()
+            };
+            SqliteStore.save(&backup, &doc).unwrap();
+            SqliteStore.save(&path, &demo_document()).unwrap();
+            crash_while_saving(&path, mode);
+
+            put(&backup, &path, &doc).unwrap_or_else(|e| panic!("{what}, {mode}: {e}"));
+            let back = SqliteStore.load(&path).unwrap_or_else(|e| panic!("{what}, {mode}: {e}"));
+            assert_eq!(back, doc, "{what}, {mode}");
+            assert_eq!(listing(dir.path()), ["obra.neodapus", "respaldo.neodapus"], "{what}, {mode}");
+        }
+    }
+}
+
+/// Lo mismo si el archivo ya no está y solo quedó su diario.
+#[test]
+fn a_journal_left_alone_does_not_touch_the_new_file() {
+    for (what, put) in PUTS {
+        let dir = tempfile::tempdir().unwrap();
+        let (path, backup) = (dir.path().join("obra.neodapus"), dir.path().join("respaldo.neodapus"));
+        let doc = big_document();
+        SqliteStore.save(&backup, &doc).unwrap();
+        SqliteStore.save(&path, &demo_document()).unwrap();
+        crash_while_saving(&path, "completo");
+        std::fs::remove_file(&path).unwrap();
+
+        put(&backup, &path, &doc).unwrap_or_else(|e| panic!("{what}: {e}"));
+        assert_eq!(SqliteStore.load(&path).unwrap_or_else(|e| panic!("{what}: {e}")), doc, "{what}");
+        assert_eq!(listing(dir.path()), ["obra.neodapus", "respaldo.neodapus"], "{what}");
+    }
+    // Una biblioteca nueva y lo que sale de un .zip, igual.
+    let dir = tempfile::tempdir().unwrap();
+    let (path, zip) = (dir.path().join("obra.neodapus"), dir.path().join("r.zip"));
+    let doc = demo_document();
+    SqliteStore.save(&path, &doc).unwrap();
+    assert!(neodapus_app::library::backup_many_zip(&SqliteStore, std::slice::from_ref(&path), &zip).zip.is_some());
+    crash_while_saving(&path, "completo");
+    let shelf = dir.path().join("b.neodapuslib");
+    std::fs::rename(journal_of(&path), journal_of(&shelf)).unwrap();
+    std::fs::copy(journal_of(&shelf), journal_of(&path)).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    let restored = neodapus_app::library::restore_zip(&SqliteStore, &zip, dir.path()).unwrap();
+    assert_eq!(restored[0].result.as_deref(), Ok(path.as_path()));
+    assert_eq!(SqliteStore.load(&path).unwrap(), doc, "restaurar de un .zip");
+    let empty = neodapus_app::LibraryDocument::default();
+    neodapus_app::LibraryStore::create(&crate::SqliteLibraryStore, &shelf, &empty).unwrap();
+    assert_eq!(neodapus_app::LibraryStore::open(&crate::SqliteLibraryStore, &shelf).unwrap().doc, empty);
+    assert_eq!(listing(dir.path()), ["b.neodapuslib", "obra.neodapus", "r.zip"]);
+}
+
+/// Una obra dañada, que ya no se puede recuperar ni con su diario, sí se sustituye por su
+/// respaldo.
+#[test]
+fn a_damaged_file_with_its_journal_is_replaced_by_its_backup() {
+    let dir = tempfile::tempdir().unwrap();
+    let (path, backup) = (dir.path().join("obra.neodapus"), dir.path().join("respaldo.neodapus"));
+    let doc = big_document();
+    SqliteStore.save(&backup, &doc).unwrap();
+    for broken in ["encabezado", "diario"] {
+        SqliteStore.save(&path, &demo_document()).unwrap();
+        crash_while_saving(&path, "completo");
+        let hurt = if broken == "diario" { journal_of(&path) } else { path.clone() };
+        let mut bytes = std::fs::read(&hurt).unwrap();
+        bytes.iter_mut().take(3_000).for_each(|b| *b = 0xA5);
+        std::fs::write(&hurt, bytes).unwrap();
+        neodapus_app::library::copy_archive(&SqliteStore, &backup, &path, &Control::new()).unwrap();
+        assert_eq!(SqliteStore.load(&path).unwrap(), doc, "{broken}");
+        assert!(sides(&path).is_empty(), "{broken}");
+    }
+}
+
+/// Mientras otro programa guarda en ese archivo no se sustituye, y su guardado termina bien.
+#[test]
+fn a_file_that_is_being_saved_is_not_replaced() {
+    let dir = tempfile::tempdir().unwrap();
+    let (path, backup) = (dir.path().join("obra.neodapus"), dir.path().join("respaldo.neodapus"));
+    SqliteStore.save(&backup, &big_document()).unwrap();
+    SqliteStore.save(&path, &demo_document()).unwrap();
+    let mut other = crate::testkit::conn(&path);
+    let tx = other.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).unwrap();
+    tx.execute("UPDATE project SET name = 'La otra ventana'", []).unwrap();
+    let e = neodapus_app::library::copy_archive(&SqliteStore, &backup, &path, &Control::new()).unwrap_err();
+    assert!(e.contains("otro programa está guardando"), "{e}");
+    tx.commit().unwrap();
+    drop(other);
+    assert_eq!(SqliteStore.load(&path).unwrap().info.name, "La otra ventana");
+    assert_eq!(listing(dir.path()), ["obra.neodapus", "respaldo.neodapus"]);
+}
+
+/// Un archivo que otro programa dejó en modo WAL lleva cambios aparte: tampoco se mezclan.
+#[test]
+fn a_wal_file_is_replaced_with_its_side_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let (path, backup) = (dir.path().join("obra.neodapus"), dir.path().join("respaldo.neodapus"));
+    let doc = big_document();
+    SqliteStore.save(&backup, &doc).unwrap();
+    SqliteStore.save(&path, &demo_document()).unwrap();
+    // Los tres archivos como quedan si ese programa se corta con cambios sin pasar.
+    let from = dir.path().join("wal");
+    std::fs::create_dir(&from).unwrap();
+    std::fs::copy(&path, from.join("obra.neodapus")).unwrap();
+    let other = crate::testkit::conn(&from.join("obra.neodapus"));
+    other.pragma_update(None, "journal_mode", "WAL").unwrap();
+    other.execute("UPDATE project SET name = 'Con WAL'", []).unwrap();
+    for f in listing(&from) {
+        std::fs::copy(from.join(&f), dir.path().join(&f)).unwrap();
+    }
+    drop(other);
+    std::fs::remove_dir_all(&from).unwrap();
+    assert_eq!(sides(&path).len(), 2);
+    neodapus_app::library::copy_archive(&SqliteStore, &backup, &path, &Control::new()).unwrap();
+    assert_eq!(SqliteStore.load(&path).unwrap(), doc);
+    assert_eq!(listing(dir.path()), ["obra.neodapus", "respaldo.neodapus"]);
+}

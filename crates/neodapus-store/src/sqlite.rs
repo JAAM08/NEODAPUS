@@ -875,4 +875,8 @@ impl ArchiveStore for SqliteStore {
         };
         check_all(&catalog, kind, control).map_err(StoreFailure)
     }
+
+    fn place(&self, from: &Path, to: &Path, replace: bool) -> std::io::Result<()> {
+        crate::place::place(from, to, replace)
+    }
 }

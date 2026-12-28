@@ -25,6 +25,7 @@ mod library;
 pub mod migrations;
 mod new_file;
 mod nodes;
+mod place;
 mod settings;
 mod source;
 mod sqlite;

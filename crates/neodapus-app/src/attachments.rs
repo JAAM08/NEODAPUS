@@ -846,13 +846,15 @@ impl Staged {
     }
 }
 
-/// Borra un temporal y el diario de SQLite que pudo quedar a su lado.
+/// Borra un temporal y lo que SQLite pudo dejar a su lado.
 fn remove_staged(path: &Path) {
     let _ = std::fs::remove_dir_all(path);
     let _ = std::fs::remove_file(path);
-    let mut journal = path.as_os_str().to_os_string();
-    journal.push("-journal");
-    let _ = std::fs::remove_file(PathBuf::from(journal));
+    for suffix in ["-journal", "-wal", "-shm"] {
+        let mut side = path.as_os_str().to_os_string();
+        side.push(suffix);
+        let _ = std::fs::remove_file(PathBuf::from(side));
+    }
 }
 
 impl Drop for Staged {
@@ -877,7 +879,8 @@ fn remove_pending(folder: &Path) {
 }
 
 /// Pone un archivo ya terminado en su lugar, en un solo paso. Sin `replace` no sustituye a
-/// ninguno, ni si aparece en este momento.
+/// ninguno, ni si aparece en este momento. Una obra o una biblioteca van por
+/// [`crate::ArchiveStore::place`], que además cuida lo que SQLite dejó junto a la anterior.
 pub fn place_file(from: &Path, to: &Path, replace: bool) -> io::Result<()> {
     if replace {
         return std::fs::rename(from, to);

@@ -8,7 +8,7 @@
 use std::path::{Path, PathBuf};
 
 use neodapus_app::StoreFailure;
-use neodapus_app::attachments::{Hasher, Staged, place_file};
+use neodapus_app::attachments::{Hasher, Staged};
 use neodapus_app::task::{CANCELED_TEXT, Control, CopyError, copy_watched};
 use neodapus_domain::{Catalog, FileKind, StoredContent};
 use rusqlite::{Transaction, TransactionBehavior};
@@ -18,6 +18,7 @@ use crate::catalog_write::compare_marks;
 use crate::connection::{open_for_reading, open_rw};
 use crate::fault;
 use crate::migrations::{Unstated, Upgrade, migrate};
+use crate::place::{place, real};
 use crate::sqlite::{check_identity, check_integrity, fail, new_token, write_token};
 use crate::stored::{InFile, Writing, now_in};
 
@@ -79,8 +80,9 @@ impl NewFile<'_> {
         self.verify(staged.path(), catalog, &w)?;
         fault::check(31).map_err(fail(self.context))?;
         self.control.commit().map_err(|_| StoreFailure(CANCELED_TEXT.into()))?;
-        place_file(staged.path(), &target, self.replace).map_err(|e| match e.kind() {
+        place(staged.path(), &target, self.replace).map_err(|e| match e.kind() {
             std::io::ErrorKind::AlreadyExists => self.no(format!("ya hay un archivo en {}", self.path.display())),
+            std::io::ErrorKind::ResourceBusy => self.no(e),
             _ => self.no(format!("no se pudo poner el archivo en {}: {e}", self.path.display())),
         })?;
         now_in(self.path, catalog.attachments.all().iter());
@@ -90,12 +92,13 @@ impl NewFile<'_> {
     /// Dónde va a quedar. Si ya hay un archivo, comprueba que se pueda sustituir: que sea del
     /// mismo tipo y que nadie esté a la mitad de guardarlo.
     fn target(&self) -> Result<PathBuf, StoreFailure> {
-        let Ok(m) = std::fs::symlink_metadata(self.path) else { return Ok(self.path.to_path_buf()) };
+        if std::fs::symlink_metadata(self.path).is_err() {
+            return Ok(self.path.to_path_buf());
+        }
         if !self.replace {
             return Err(self.no(format!("ya hay un archivo en {}", self.path.display())));
         }
-        let target = if m.is_symlink() { std::fs::canonicalize(self.path) } else { Ok(self.path.to_path_buf()) };
-        let target = target.map_err(|e| self.no(e))?;
+        let target = real(self.path).map_err(|e| self.no(e))?;
         let meta = std::fs::metadata(&target).map_err(|e| self.no(e))?;
         if meta.is_dir() {
             return Err(self.no(format!("{} es una carpeta", target.display())));
@@ -107,7 +110,7 @@ impl NewFile<'_> {
             // Al abrirlo, SQLite termina de deshacer un guardado que se hubiera cortado.
             check_identity(&open_for_reading(&target)?, self.kind)?;
         }
-        // Un diario que quedara a su lado se aplicaría sobre el archivo nuevo.
+        // Si aún hay uno a su lado, alguien está guardando: se dice antes de escribir nada.
         for suffix in ["-journal", "-wal"] {
             let mut side = target.as_os_str().to_os_string();
             side.push(suffix);

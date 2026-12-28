@@ -72,6 +72,12 @@ pub(crate) fn open_for_reading(path: &Path) -> Result<Connection, StoreFailure> 
     }
 }
 
+/// Abre un archivo que ya existe sin pedirle nada, ni que sea de NEODAPUS: solo para que
+/// SQLite termine de deshacer lo que se cortó antes de sustituirlo ([`crate::place`]).
+pub(crate) fn open_as_is(path: &Path) -> rusqlite::Result<Connection> {
+    Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)
+}
+
 /// Páginas que se copian entre un aviso de avance y el siguiente.
 const STEP_PAGES: i32 = 512;
 

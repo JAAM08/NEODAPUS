@@ -261,4 +261,7 @@ pub trait ArchiveStore {
     /// Lo abre completo, con el contenido de sus documentos. Devuelve los que están
     /// alterados, que no impiden respaldar (RN‑57); es un error si uno no se puede leer.
     fn check(&self, path: &Path, kind: FileKind, control: &Control) -> Result<Vec<String>, StoreFailure>;
+    /// Pone un archivo terminado en su lugar, en un solo paso. Si ahí quedó un guardado a
+    /// medias, no deja nada suyo que dañe al que llega. Sin `replace` no sustituye a ninguno.
+    fn place(&self, from: &Path, to: &Path, replace: bool) -> std::io::Result<()>;
 }
