@@ -356,12 +356,40 @@ pub fn context_menu(ui: &mut egui::Ui, pal: &crate::theme::Palette, queue: &mut 
 
 /// Una lista de recursos y, si se pide, dónde se usa el elegido.
 pub fn show(app: &mut NeoApp, ui: &mut egui::Ui, place: ListPlace) {
+    if !app.views.usage_panel {
+        return crate::views::resource_list::show(app, ui, place);
+    }
+    // Lo que necesita cada parte para que se vean al menos dos renglones suyos.
+    const LIST: f32 = 150.0;
+    const USES: f32 = 104.0;
     let height = ui.available_height();
-    let usage = app.views.usage_panel;
-    let list_h = if usage { (height * 0.6).max(160.0).min(height) } else { height };
-    ui.allocate_ui(egui::vec2(ui.available_width(), list_h), |ui| crate::views::resource_list::show(app, ui, place));
-    if usage {
-        crate::views::where_used::show(app, ui, place);
+    let mut both = |ui: &mut egui::Ui, height: f32| {
+        let (width, gap) = (ui.available_width(), ui.spacing().item_spacing.y);
+        let list_h = (height * 0.6).clamp(LIST, height - USES - gap);
+        for (h, uses) in [(list_h, false), (height - list_h - gap, true)] {
+            // Cada parte se queda en su lugar, aunque no le alcance.
+            let rect = egui::Rect::from_min_size(ui.cursor().min, egui::vec2(width, h));
+            ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+                ui.shrink_clip_rect(rect);
+                if uses {
+                    crate::views::where_used::show(app, ui, place);
+                } else {
+                    crate::views::resource_list::show(app, ui, place);
+                }
+            });
+            ui.advance_cursor_after_rect(rect);
+        }
+    };
+    let least = LIST + USES + ui.spacing().item_spacing.y;
+    if height >= least {
+        both(ui, height);
+    } else {
+        // No caben las dos: se recorre todo junto.
+        egui::ScrollArea::vertical()
+            .id_salt("lista_y_usos")
+            .auto_shrink([false, false])
+            .min_scrolled_height(0.0)
+            .show(ui, |ui| both(ui, least));
     }
 }
 

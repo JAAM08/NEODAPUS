@@ -12,10 +12,12 @@ use super::search::{M, press, put};
 use super::*;
 use crate::dialogs::purge::Tab;
 
-pub(super) const STEPS: [(&str, Setup, Setup); 7] = [
+pub(super) const STEPS: [(&str, Setup, Setup); 9] = [
     ("u286_donde_se_usa_sin_usos", unused, unused_check),
     ("u287_donde_se_usa_con_usos", used, used_check),
     ("u288_donde_se_usa_subir_y_bajar", up, up_check),
+    ("u297_donde_se_usa_a_1366x768", low, low_check),
+    ("u298_donde_se_usa_a_960x600", lower, lower_check),
     ("u289_depurar_empieza_vacio", empty, empty_check),
     ("u290_depurar_confirmar", confirm, confirm_check),
     ("u291_depurar_y_deshacer", purge, purge_check),
@@ -115,6 +117,66 @@ fn up_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
     check(c, "Donde se usa (simulado): con doble clic se llega a la matriz en su catálogo", {
         app.active_view() == Some(ViewId::Catalog(ResourceKind::Matrix))
     });
+}
+
+/// Con el panel de abajo abierto, en una pantalla chica.
+fn low(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    low_at(app, ctx, 1366.0, 768.0);
+}
+
+/// En la ventana más chica no caben las dos: se recorren juntas con la rueda del ratón.
+fn lower(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    low_at(app, ctx, 960.0, 600.0);
+    app.injected.push_back(Injected::Call(|_, ctx| {
+        MIDWAY.lock().expect("estado de la prueba").push(unseen(ctx, &["celda.CAB-D.Code"]).is_empty());
+    }));
+    app.injected.push_back(Injected::Call(|app, ctx| {
+        let at = crate::script::last_rect(ctx, "lista.cuenta").expect("la cuenta de la lista").center();
+        app.injected.push_front(Injected::Event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -400.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
+            modifiers: egui::Modifiers::NONE,
+        }));
+        app.injected.push_front(Injected::Event(egui::Event::PointerMoved(at)));
+    }));
+    idle(app, 40);
+}
+
+fn low_at(app: &mut NeoApp, ctx: &egui::Context, x: f32, y: f32) {
+    ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(x, y)));
+    app.prefs.show_context = true;
+    app.dispatch(ctx, Action::OpenView(ViewId::Catalog(M)));
+    idle(app, 20);
+    click(app, "celda.CAB-D.Code");
+    idle(app, 20);
+}
+
+/// Lo que no se ve completo arriba del panel de abajo.
+fn unseen<'a>(ctx: &egui::Context, keys: &[&'a str]) -> Vec<&'a str> {
+    let rect = |k: &str| crate::script::last_rect(ctx, k);
+    let bottom = rect("panel.borde").map_or(0.0, |r| r.top());
+    // Debajo de las pestañas.
+    let top = 175.0;
+    let seen = |k: &&str| rect(k).is_some_and(|r| r.top() >= top && r.bottom() <= bottom);
+    keys.iter().copied().filter(|k| !seen(k)).collect()
+}
+
+const USES: [&str; 5] = ["usos.titulo", "usos.subir", "usos.bajar", "usos.cerrar", "usos.renglon.0"];
+
+fn low_check(_app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    let missing = unseen(ctx, &[&["celda.CAB-D.Code", "usos.renglon.1"], &USES[..]].concat());
+    check(
+        c,
+        "Donde se usa: a 1366 × 768, con el panel de abajo abierto, se ven la lista y sus usos",
+        missing.is_empty(),
+    );
+}
+
+fn lower_check(_app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    let ok = midway() && unseen(ctx, &USES).is_empty();
+    check(c, "Donde se usa: a 960 × 600, con el panel de abajo abierto, se llega a sus usos con la rueda", ok);
 }
 
 /// TUB-1 cotizado no: con dos precios. CAB12 inactivo. CAB-D y MZ-1 se usan.

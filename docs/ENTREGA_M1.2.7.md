@@ -101,7 +101,7 @@ Estas dos ya funcionan así, pero las decidí yo y faltan de su visto bueno.
 |---|---|
 | Formato y Clippy con `-D warnings` | Sin avisos |
 | Suite automática | **849 pasan, 0 fallan** y las que solo corren si se piden |
-| Prueba de uso (`--prueba-de-uso`) | **594 de 594**; el recorrido de la interfaz, 87 de 87 |
+| Prueba de uso (`--prueba-de-uso`) | **596 de 596**; el recorrido de la interfaz, 87 de 87 |
 | Mini Súper | Cuadra al centavo |
 | Errores puestos a propósito | Más de 130 en la construcción. Los que pasaban sin notarse ya tienen prueba. Quedan dos que no cambian nada de lo que se ve: volver a enseñar el recurso conservado, que la lista ya deja elegido, y qué recursos lleva la ventana de reemplazar, que cuida otra prueba |
 

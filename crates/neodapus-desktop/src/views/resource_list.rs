@@ -520,6 +520,8 @@ fn table(app: &mut NeoApp, ui: &mut egui::Ui, place: ListPlace) {
             .striped(true)
             .resizable(true)
             .sense(Sense::click_and_drag())
+            // Con poco lugar se recorre; si no, los últimos quedarían escondidos.
+            .min_scrolled_height(24.0)
             .auto_shrink([false, false]);
         if let Some(y) = scroll {
             table = table.vertical_scroll_offset(y);

@@ -1216,6 +1216,11 @@ Sin usos lo dice, y lista el historial, las cotizaciones, los documentos y la li
 
 ![Sin usos](capturas/prueba-de-uso/u286_donde_se_usa_sin_usos.png)
 
+La lista y los usos se reparten el espacio y se recorren por separado. En una pantalla de 1366 × 768, con el panel de abajo
+abierto, se ven los dos; en la ventana más chica, de 960 × 600, no caben juntos y se recorren con la rueda o la barra:
+
+![A 1366 × 768](capturas/prueba-de-uso/u297_donde_se_usa_a_1366x768.png)
+
 ### 22.4 Depurar catálogo
 
 Se abre desde Herramientas y desde Validación. Tiene dos listas: los que se pueden eliminar y los que solo se pueden
