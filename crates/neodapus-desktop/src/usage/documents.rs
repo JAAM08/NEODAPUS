@@ -137,6 +137,11 @@ fn column(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
         app.views.list(ListPlace::Catalog(M)).query.clear_filters();
     }));
     idle(app, 5);
+    // Las pruebas anteriores pueden dejar la lista recorrida a la derecha.
+    app.injected.push_back(Injected::Call(|app, ctx| {
+        super::purge::wheel(app, ctx, "celda.CAB-D.Description", egui::vec2(5_000.0, 0.0));
+    }));
+    idle(app, 40);
     double_click(app, "celda.CAB-D.Documentos");
     idle(app, 5);
 }

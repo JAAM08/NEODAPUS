@@ -141,7 +141,7 @@ fn lower(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
 }
 
 /// Mueve la rueda con el ratón sobre un control.
-fn wheel(app: &mut NeoApp, ctx: &egui::Context, key: &str, delta: egui::Vec2) {
+pub fn wheel(app: &mut NeoApp, ctx: &egui::Context, key: &str, delta: egui::Vec2) {
     let at = crate::script::last_rect(ctx, key).expect("el control").center();
     app.injected.push_front(Injected::Event(egui::Event::MouseWheel {
         unit: egui::MouseWheelUnit::Point,

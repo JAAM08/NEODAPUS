@@ -596,7 +596,10 @@ fn table(app: &mut NeoApp, ui: &mut egui::Ui, place: ListPlace) {
                         {
                             mark(&resp.ctx, format!("celda.{}.{f:?}", r.code), rect);
                         }
-                        if c == C::Documents && rect.center().x < area.right() {
+                        // Recorrida a la derecha, la clave fija la puede tapar.
+                        let code = drawn.last().map(|d| d.rect).filter(|d| d.left() < area.left() - 1.0);
+                        let from = code.map_or(area.left(), |d| area.left() + d.width() + 10.0);
+                        if c == C::Documents && rect.center().x > from && rect.center().x < area.right() {
                             mark(&resp.ctx, format!("celda.{}.Documentos", r.code), rect);
                         }
                         if resp.double_clicked() {

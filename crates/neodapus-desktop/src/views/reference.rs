@@ -74,14 +74,19 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
     let open = app.session.as_ref().and_then(|s| s.library_uid()).map(str::to_string);
     let mut forget = None;
     let queue = &mut app.queue;
+    // Con poco ancho se encogen el nombre y la ruta, que se leen al pasar el ratón: los tres
+    // botones de cada biblioteca siempre quedan a la vista.
+    let narrow = ui.available_width() < 880.0;
+    let [active_w, name_w, count_w, path_w] =
+        if narrow { [44.0, 110.0, 62.0, 60.0] } else { [50.0, 190.0, 80.0, 180.0] };
     TableBuilder::new(ui)
-        .id_salt("bibliotecas")
+        .id_salt(("bibliotecas", narrow))
         .striped(true)
-        .column(Column::initial(50.0))
-        .column(Column::initial(190.0).clip(true))
-        .column(Column::initial(80.0))
-        .column(Column::remainder().at_least(180.0).clip(true))
-        .column(Column::initial(350.0))
+        .column(Column::initial(active_w))
+        .column(Column::initial(name_w).clip(true))
+        .column(Column::initial(count_w))
+        .column(Column::remainder().at_least(path_w).clip(true))
+        .column(Column::initial(if narrow { 330.0 } else { 350.0 }))
         .header(22.0, |mut h| {
             for t in ["Activa", "Biblioteca", "Recursos", "Archivo", ""] {
                 h.col(|ui| {
@@ -106,7 +111,7 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
                             Some(State::Ready(id)) => &id.info.name,
                             _ => &e.name,
                         };
-                        ui.label(name);
+                        ui.add(egui::Label::new(name).truncate());
                     });
                     row.col(|ui| {
                         if let Some(State::Ready(id)) = state {

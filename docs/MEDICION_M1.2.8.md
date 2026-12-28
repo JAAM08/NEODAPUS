@@ -27,6 +27,23 @@ La CI de Linux y Windows los exige a lo peor de todas las cargas, con el ejecuta
 
 Siguen vigentes los límites de duplicados (D‑164) y las 200 milésimas de F5.
 
+## Cómo queda al terminar el paso 4
+
+El programa completo de los pasos 1 a 4, sin las dos esperas que se explican abajo, en la corrida [52361663238](https://github.com/JAAM08/NEODAPUS/actions/runs/52361663238), commit `db36fc6`. Lo peor de cinco veces con hasta 300 MB. Cumple los ocho límites en los dos sistemas.
+
+| # | Qué se limita | Lo peor en Linux | Lo peor en Windows | Límite |
+|---|---|---|---|---|
+| 1 | Abrir la obra | 0.11 s | 0.25 s | 2 s |
+| 2 | Agregar, abrir o guardar un documento de 25 MB | 0.33 s | 1.22 s | 10 s |
+| 3 | Guardar un cambio de texto | 0.07 s | 0.03 s | 0.5 s |
+| 4 | «Guardar como», copiar a una biblioteca o restaurar | 3.5 s | 3.5 s | 15 s |
+| 5 | Respaldar en .zip | 8.3 s | 7.0 s | 30 s |
+| 6 | La pausa más larga de la ventana | 0.07 s | 0.18 s | 0.5 s |
+| 7 | Detener una tarea | 0.46 s | 0.35 s | 1 s |
+| 8 | La memoria más alta | 347 MB | 261 MB | 500 MB |
+
+Procesadores: AMD EPYC 9V74 en Linux y AMD EPYC 9V45 en Windows, con 4 núcleos y 16 GB.
+
 ## Dos esperas de más que se quitaron
 
 Las tablas de abajo son de la primera corrida, con la que se decidieron los límites. Después se midió dos veces más en Windows. **La segunda corrida, con el mismo programa, habría rebasado dos de los ocho límites:** abrir un documento de 25 MB tardó una vez 12.2 s (límite: 10) y detener un guardado, una vez 1.13 s (límite: 1). No era solo la computadora de GitHub.

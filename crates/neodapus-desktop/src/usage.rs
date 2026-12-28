@@ -118,7 +118,12 @@ fn click(app: &mut NeoApp, key: &str) {
 }
 
 /// Doble clic real: los dos clics caen en el mismo punto, aunque la pantalla cambie.
+///
+/// Antes deja pasar un momento: para egui, dos clics rápidos en cualquier lugar ya son uno
+/// doble, y el clic que cerró la ventana anterior se juntaba con el primero de estos.
 fn double_click(app: &mut NeoApp, key: &str) {
+    app.injected.push_back(Injected::Call(|_, _| std::thread::sleep(std::time::Duration::from_millis(650))));
+    idle(app, 2);
     app.injected.push_back(Injected::Click {
         key: key.to_string(),
         tries: 120,
