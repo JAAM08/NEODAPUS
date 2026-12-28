@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use chrono::{Datelike, NaiveDate};
 use neodapus_calc::{CostTable, FieldOutcome};
-use neodapus_domain::text::{fold, natural_cmp, natural_reading};
+use neodapus_domain::text::{fold, natural_cmp, natural_key, natural_reading};
 use neodapus_domain::{
     AttachmentOwner, Catalog, Resource, ResourceColumn, ResourceField, ResourceFieldKind, ResourceId, ResourceKind,
     ResourceList, ResourceStatus, ResourceValue, compound_sign,
@@ -471,40 +471,62 @@ pub(crate) fn tie(a: &Resource, b: &Resource) -> Ordering {
     natural_cmp(&a.code, &b.code).then(a.kind.cmp(&b.kind)).then(a.id.0.cmp(&b.id.0))
 }
 
+/// Lo que compara una columna, leído una vez por recurso y no en cada comparación. Ordena
+/// igual que [`compare`]: sin dato, antes.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum SortKey {
+    None,
+    Kind(ResourceKind),
+    Word(&'static str),
+    Rank(u8, Option<rust_decimal::Decimal>),
+    Count(usize),
+    Number(rust_decimal::Decimal),
+    Date(chrono::NaiveDate),
+    Text(String),
+}
+
 /// Ordena por varias columnas; los empates, por clave.
 pub fn sort(catalog: &Catalog, costs: &CostTable, v: &mut [&Resource], by: &[(ResourceColumn, bool)]) {
-    let place = |resource| Placed { catalog, costs, resource };
-    let documents = by.iter().any(|(c, _)| *c == ResourceColumn::Documents).then(|| document_counts(catalog));
-    let has = |r: &Resource| documents.as_ref().and_then(|d| d.get(&r.id)).copied().unwrap_or_default();
-    // Los calculados se evalúan una vez por recurso, no en cada comparación.
-    let mut outcomes: HashMap<u64, HashMap<ResourceId, (u8, Option<rust_decimal::Decimal>)>> = HashMap::new();
-    for (c, _) in by {
-        if let ResourceColumn::Field(id) = c
-            && catalog.fields.get(*id).is_some_and(|f| f.kind == ResourceFieldKind::Formula)
-        {
-            let key = |r: &Resource| match costs.field(catalog, r, *id) {
-                Some(FieldOutcome::Error(_)) => (0, None),
-                Some(FieldOutcome::Value(n)) => (2, Some(n)),
-                Some(FieldOutcome::Missing(_)) | None => (1, None),
-            };
-            outcomes.insert(*id, v.iter().map(|r| (r.id, key(r))).collect());
-        }
-    }
-    v.sort_by(|a, b| {
-        for (column, ascending) in by {
-            let o = match column {
-                ResourceColumn::Documents => has(a).cmp(&has(b)),
-                ResourceColumn::Field(id) if outcomes.contains_key(id) => {
-                    outcomes[id].get(&a.id).cmp(&outcomes[id].get(&b.id))
-                }
-                c => compare(place(a), place(b), *c),
-            };
+    use ResourceColumn as C;
+    let documents = by.iter().any(|(c, _)| *c == C::Documents).then(|| document_counts(catalog));
+    let calculated = |id| catalog.fields.get(id).is_some_and(|f| f.kind == ResourceFieldKind::Formula);
+    let key = |r: &Resource, column: ResourceColumn| match column {
+        C::Kind => SortKey::Kind(r.kind),
+        C::Status => SortKey::Word(r.status.key()),
+        C::Documents => SortKey::Count(documents.as_ref().and_then(|d| d.get(&r.id)).copied().unwrap_or_default()),
+        C::BaseCost | C::FinalCost => costs.get(r.id).map_or(SortKey::Rank(1, None), |c| {
+            let v = if column == C::FinalCost { &c.final_cost } else { &c.base };
+            v.as_ref().map_or(SortKey::Rank(0, None), |m| SortKey::Rank(2, Some(m.0)))
+        }),
+        C::Field(id) if calculated(id) => match costs.field(catalog, r, id) {
+            Some(FieldOutcome::Error(_)) => SortKey::Rank(0, None),
+            Some(FieldOutcome::Value(n)) => SortKey::Rank(2, Some(n)),
+            Some(FieldOutcome::Missing(_)) | None => SortKey::Rank(1, None),
+        },
+        _ => match cell_value(catalog, costs, r, column) {
+            CellValue::None => SortKey::None,
+            CellValue::Number(n) => SortKey::Number(n),
+            CellValue::Date(d) => SortKey::Date(d),
+            // Dos escrituras de lo mismo empatan: deciden los demás criterios.
+            CellValue::Text(t) => SortKey::Text(natural_key(&t)),
+        },
+    };
+    let mut keyed: Vec<(Vec<SortKey>, String, &Resource)> =
+        v.iter().map(|r| (by.iter().map(|(c, _)| key(r, *c)).collect(), natural_key(&r.code), *r)).collect();
+    keyed.sort_by(|(a, code_a, x), (b, code_b, y)| {
+        for (i, (_, ascending)) in by.iter().enumerate() {
+            let o = a[i].cmp(&b[i]);
             if o != Ordering::Equal {
                 return if *ascending { o } else { o.reverse() };
             }
         }
-        tie(a, b)
+        // Lo mismo que [`tie`].
+        let last = |r: &Resource| (r.kind, r.id.0);
+        code_a.cmp(code_b).then_with(|| x.code.cmp(&y.code)).then_with(|| last(x).cmp(&last(y)))
     });
+    for (place, (.., r)) in v.iter_mut().zip(keyed) {
+        *place = r;
+    }
 }
 
 /// Dónde va un grupo entre los demás: los que no tienen el dato, al final; un número o una
@@ -954,6 +976,51 @@ mod tests {
         q.sort_click(ResourceColumn::Code, false);
         q.sort_click(ResourceColumn::Code, false);
         assert_eq!(q.sort, [(ResourceColumn::Code, false)]);
+    }
+
+    /// Leer cada dato una vez ordena igual que compararlos de dos en dos, en cada columna.
+    #[test]
+    fn sorting_with_keys_is_the_same_as_comparing() {
+        let mut doc = many(400);
+        let c = &mut doc.catalog;
+        let kinds = [ResourceFieldKind::Text, ResourceFieldKind::Number, ResourceFieldKind::Date];
+        let fields = kinds.map(|k| c.fields.add(ResourceField::new(None, format!("{k:?}"), k)).unwrap());
+        let mut rng = Rng(11);
+        let mut items: Vec<Resource> = c.resources.all().to_vec();
+        for r in &mut items {
+            let text = rng.of(&["Tubo 2", "tubo 10", "TUBO 02", "Ñu", "nu", "núm. 7", " norte", "7b", "07B", ""]);
+            for (id, v) in fields.into_iter().zip([
+                ResourceValue::Text(text.into()),
+                ResourceValue::Number(Decimal::new(rng.pick(40) as i64 - 20, rng.pick(3) as u32)),
+                ResourceValue::Date(NaiveDate::from_ymd_opt(2026, 1 + rng.pick(12) as u32, 3).unwrap()),
+            ]) {
+                if rng.pick(4) > 0 {
+                    r.values.insert(id, v);
+                }
+            }
+        }
+        c.resources = neodapus_domain::ResourceCatalog::from_stored(items, Default::default()).unwrap();
+        let c = &doc.catalog;
+        let costs = CostTable::compute(c, Default::default());
+        let place = |resource| Placed { catalog: c, costs: &costs, resource };
+        let mut columns: Vec<ResourceColumn> = ResourceColumn::ALL.to_vec();
+        columns.retain(|c| *c != ResourceColumn::Documents);
+        columns.extend(fields.map(ResourceColumn::Field));
+        for (i, first) in columns.iter().enumerate() {
+            let by = [(*first, i % 2 == 0), (rng.of(&columns), i % 3 == 0)];
+            let mut wanted: Vec<&Resource> = c.resources.all().iter().collect();
+            let mut got = wanted.clone();
+            wanted.sort_by(|a, b| {
+                let one = |(column, up): &(ResourceColumn, bool)| {
+                    let o = compare(place(a), place(b), *column);
+                    if *up { o } else { o.reverse() }
+                };
+                one(&by[0]).then_with(|| one(&by[1])).then_with(|| tie(a, b))
+            });
+            sort(c, &costs, &mut got, &by);
+            let ids = |v: &[&Resource]| v.iter().map(|r| r.id).collect::<Vec<_>>();
+            assert_eq!(ids(&got), ids(&wanted), "{by:?}");
+        }
     }
 
     /// El filtro de los homologados trae su columna: ordena, y al salir se olvida.

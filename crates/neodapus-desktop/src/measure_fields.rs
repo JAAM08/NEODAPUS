@@ -99,8 +99,8 @@ struct Now {
     frame: u64,
     begun: Instant,
     pause: Duration,
-    /// Desde qué cuadro ya no hay nada pendiente.
-    quiet: u64,
+    /// Cuántas veces se había calculado la lista al empezar.
+    builds: usize,
 }
 
 pub struct Measure {
@@ -234,7 +234,7 @@ impl Measure {
         }
         let Some(mut now) = self.now.take() else {
             let Some(op) = self.steps.pop_front() else { return self.finish() };
-            self.now = Some(Now { op, frame: 0, begun: at, pause: Duration::ZERO, quiet: 0 });
+            self.now = Some(Now { op, frame: 0, begun: at, pause: Duration::ZERO, builds: 0 });
             return;
         };
         now.frame += 1;
@@ -245,6 +245,7 @@ impl Measure {
                 if now.op == Op::Open {
                     app.session = None;
                     app.dispatch(ctx, Action::CloseProject);
+                    app.views.lists.remove(&LIST);
                 }
                 if now.op != Op::Slide {
                     let q = &mut app.views.list(LIST).query;
@@ -257,6 +258,7 @@ impl Measure {
             9 => {
                 now.begun = Instant::now();
                 self.last = now.begun;
+                now.builds = app.views.list(LIST).builds;
                 self.start(app, ctx, now.op);
             }
             _ => {
@@ -271,15 +273,24 @@ impl Measure {
                     self.steps.clear();
                     return;
                 } else if app.task.is_none() && app.session.is_some() {
-                    now.quiet += 1;
-                    // El cuadro que lo enseña ya terminó.
-                    if now.quiet >= 1 {
+                    // Abrir termina cuando se ve la lista, no la hoja del presupuesto.
+                    if now.op == Op::Open && app.views.list(LIST).builds == 0 {
+                        app.open_view(ViewId::Catalog(M));
+                    } else if self.is_shown(app, &now) {
                         return self.done(app, now);
                     }
                 }
             }
         }
         self.now = Some(now);
+    }
+
+    /// El cuadro que acaba de dibujarse ya enseña el resultado: la lista se calculó otra vez.
+    /// Si no, se estaría midiendo un cuadro que no hizo el trabajo.
+    fn is_shown(&self, app: &mut NeoApp, now: &Now) -> bool {
+        let same = matches!(now.op, Op::Slide | Op::Save);
+        let list = app.views.list(LIST);
+        list.layout.is_some() && (same || list.builds > now.builds)
     }
 
     fn start(&mut self, app: &mut NeoApp, ctx: &egui::Context, op: Op) {
@@ -291,10 +302,7 @@ impl Measure {
         };
         let q = &mut app.views.list(LIST).query;
         match op {
-            Op::Open => {
-                app.dispatch(ctx, Action::OpenPath(self.dir.join("obra.neodapus")));
-                app.dispatch(ctx, Action::OpenView(ViewId::Catalog(M)));
-            }
+            Op::Open => app.dispatch(ctx, Action::OpenPath(self.dir.join("obra.neodapus"))),
             Op::SortText => q.sort = vec![(Col::Field(1), true)],
             Op::SortNumber => q.sort = vec![(Col::Field(4), false)],
             Op::SortCalculated => q.sort = vec![(Col::Field(9), false)],
