@@ -1,6 +1,7 @@
 # Entrega M1.2.7 · Duplicados y homologación
 
-> **Estado: en revisión, en `revision/m1.2.7`.** No está en `main` ni se considera cerrada: eso lo decide Antonio.
+> **Estado: terminada y probada en Linux y Windows, en espera de la aprobación de Antonio.** Está en `revision/m1.2.7`, no en
+> `main`, y no se considera cerrada: eso lo decide él. Los diez pasos a mano en Windows (sección 7) no se han hecho.
 > Plan: `PLAN_M1.2.7.md`. Diseño: `DISEÑO_M1.2.md`, revisión 2.24, §6.7 y §6.8. Decisiones: D-160 a D-171.
 >
 > Las páginas son las impresas del manual de OPUS, Módulo 1. [D] lo dice el manual, [R] se deduce de él y [P] es
@@ -99,16 +100,30 @@ El 27/12/2026 contestó «Sí a los dos» (D‑170):
 
 ## 5. Verificación
 
-| Grupo | Resultado en el equipo de desarrollo, Linux |
+El código final es `ae2490fcf87ec5fa5d27ea2132cf4b4fca87212a`. Su corrida en GitHub es la
+[52209621698](https://github.com/JAAM08/NEODAPUS/actions/runs/52209621698), con sus 7 trabajos bien. El commit que le sigue
+solo anota estos resultados en los documentos.
+
+| Prueba | Linux | Windows |
+|---|---|---|
+| Suite automática | **854 pasan, 0 fallan** | **854 pasan, 0 fallan** |
+| Prueba de uso, con ratón y teclado | **597 de 597** | **597 de 597** |
+| Recorrido de la interfaz | 87 de 87 | 87 de 87 |
+| Búsqueda completa, límite de 10 000 ms | 2 862 ms | 3 577 ms |
+| Pausa más larga mientras busca, límite de 300 ms | 108 ms | 197 ms |
+| Detener con Esc, límite de 500 ms | 185 ms | 196 ms |
+
+La corrida de `9e251df`, antes de las últimas correcciones, tuvo 852 pruebas y 597 de 597 en los dos sistemas. Las dos que se
+suman son de esas correcciones.
+
+| Además | Resultado |
 |---|---|
 | Formato y Clippy con `-D warnings` | Sin avisos |
-| Suite automática | **854 pasan, 0 fallan** y las que solo corren si se piden |
-| Prueba de uso (`--prueba-de-uso`) | **597 de 597**; el recorrido de la interfaz, 87 de 87 |
-| Mini Súper | Cuadra al centavo |
+| Mini Súper, en el equipo de desarrollo | Cuadra al centavo |
 | Errores puestos a propósito | Más de 130 en la construcción. Los que pasaban sin notarse ya tienen prueba. Quedan dos que no cambian nada de lo que se ve: volver a enseñar el recurso conservado, que la lista ya deja elegido, y qué recursos lleva la ventana de reemplazar, que cuida otra prueba |
 
 No se quitó ninguna prueba anterior. Dos se cambiaron, porque dejaban distintos el registro y los recursos, que
-ahora es un archivo que no se abre (D‑167). Las corridas de GitHub en Linux y Windows se anotan en el cierre.
+ahora es un archivo que no se abre (D‑167).
 
 ### Tiempos con 50 000 recursos
 
@@ -158,7 +173,7 @@ Se agregaron dos pruebas a las 852 de `9e251df`: `a_changed_project_and_a_change
 - **«THWN-2/0», con guion,** se resalta y no se reconoce: no se sabe si el 2 es del aislamiento o del calibre.
 - **«THWN/2/0» y «THWN / 2», con espacios,** se siguen leyendo como THWN. El plan no dice qué hacer con ellas: en la
   primera el calibre 2/0 se reconoce completo, y en la segunda la diagonal separa dos datos.
-- **Miles a la vez:** con 20 000 seleccionados, cada casilla que marques en Homologar tarda cerca de un segundo.
+- **Miles a la vez:** con 20 000 seleccionados, cada casilla que marques en Homologar tarda entre 1 y 1.5 segundos.
 - **Con la computadora muy ocupada, detener la búsqueda puede tardar más.** En la revisión, con otras pruebas corriendo al
   mismo tiempo, llegó a 1.07 segundos; con el equipo libre, 0.17. El límite de 0.5 se exige en la CI.
 - **La clave de un sustituido no se puede reutilizar.** Es a propósito, para poder revertir.

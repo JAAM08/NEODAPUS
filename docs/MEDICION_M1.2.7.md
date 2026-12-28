@@ -119,3 +119,50 @@ Los decidió Antonio el 27/12/2026 a las 14:09, hora de México (D-164), y solo 
 | Cancelar con Esc | 201 ms | 500 ms |
 
 La pausa casi no la causa la búsqueda: la misma lista, sin buscar nada, ya hace pausas parecidas al escribir en su buscador con 50 000 recursos.
+
+## Medición final
+
+Es la del código final, commit `ae2490fcf87ec5fa5d27ea2132cf4b4fca87212a`, corrida [52209621698](https://github.com/JAAM08/NEODAPUS/actions/runs/52209621698), con los límites exigidos. Entre la primera medición y esta se cambió la forma de comparar, que da los mismos grupos y tarda la tercera parte (D-168).
+
+| Qué se mide, lo peor de todos los casos | Límite | Linux | Windows |
+|---|---|---|---|
+| Búsqueda completa | 10 000 ms | 2 862 ms | 3 577 ms |
+| Pausa más larga mientras busca | 300 ms | 108 ms | 197 ms |
+| Cancelar con Esc | 500 ms | 185 ms | 196 ms |
+
+GitHub no siempre da el mismo equipo. En esta corrida los dos fueron AMD EPYC 7763. En la de `9e251df` (52205548099) tocaron otros más rápidos: Intel Xeon 6973P-C en Linux y AMD EPYC 9V45 en Windows, con 2 120 y 1 748 ms. La diferencia es del equipo. En uno mismo, con nueve búsquedas al 70 % en el catálogo difícil, repetidas dos veces, la de en medio tardó 1 492 y 1 518 ms con `9e251df`, y 1 515 y 1 541 ms con `ae2490f`.
+
+Lo peor de cada caso, en milisegundos. Los de Homologar no tienen límite:
+
+| Catálogo | Caso | Linux, tiempo | Linux, pausa | Windows, tiempo | Windows, pausa |
+|---|---|---|---|---|---|
+| Común | Usar la lista sin buscar | — | 53 | — | 84 |
+| Común | Abrir «Homologar recursos» y filtrar | — | 101 | — | 145 |
+| Común | Abrir «Homologar recursos» con miles seleccionados | — | 308 | — | 360 |
+| Común | Búsqueda completa, 70 % | 990 | 58 | 1 168 | 100 |
+| Común | Cancelar al principio, 70 % | 46 | 26 | 79 | 42 |
+| Común | Cancelar a la mitad, 70 % | 99 | 27 | 125 | 42 |
+| Común | Cancelar casi al final, 70 % | 88 | 27 | 98 | 42 |
+| Común | Búsqueda completa, 80 % | 1 027 | 60 | 1 098 | 95 |
+| Común | Cancelar al principio, 80 % | 41 | 31 | 80 | 43 |
+| Común | Cancelar a la mitad, 80 % | 119 | 28 | 125 | 41 |
+| Común | Cancelar casi al final, 80 % | 91 | 30 | 98 | 41 |
+| Común | Búsqueda completa, 100 % | 975 | 66 | 1 113 | 87 |
+| Común | Cancelar al principio, 100 % | 50 | 27 | 90 | 41 |
+| Común | Cancelar a la mitad, 100 % | 122 | 29 | 101 | 47 |
+| Común | Cancelar casi al final, 100 % | 85 | 27 | 103 | 42 |
+| Difícil | Usar la lista sin buscar | — | 82 | — | 116 |
+| Difícil | Abrir «Homologar recursos» y filtrar | — | 100 | — | 126 |
+| Difícil | Abrir «Homologar recursos» con miles seleccionados | — | 1 273 | — | 1 429 |
+| Difícil | Búsqueda completa, 70 % | 2 862 | 108 | 3 577 | 197 |
+| Difícil | Cancelar al principio, 70 % | 38 | 40 | 83 | 44 |
+| Difícil | Cancelar a la mitad, 70 % | 166 | 39 | 166 | 50 |
+| Difícil | Cancelar casi al final, 70 % | 127 | 37 | 196 | 57 |
+| Difícil | Búsqueda completa, 80 % | 2 146 | 100 | 2 453 | 127 |
+| Difícil | Cancelar al principio, 80 % | 33 | 31 | 68 | 49 |
+| Difícil | Cancelar a la mitad, 80 % | 185 | 38 | 153 | 43 |
+| Difícil | Cancelar casi al final, 80 % | 137 | 33 | 152 | 41 |
+| Difícil | Búsqueda completa, 100 % | 1 505 | 104 | 1 570 | 137 |
+| Difícil | Cancelar al principio, 100 % | 41 | 36 | 76 | 47 |
+| Difícil | Cancelar a la mitad, 100 % | 165 | 36 | 147 | 41 |
+| Difícil | Cancelar casi al final, 100 % | 117 | 41 | 119 | 42 |
