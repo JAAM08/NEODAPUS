@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use neodapus_calc::{BudgetTotals, CostTable, CustomValues, costing};
-use neodapus_domain::{LibraryInfo, ProjectInfo, ResourceId};
+use neodapus_domain::{Catalog, LibraryInfo, ProjectInfo, ResourceId};
 
 use crate::command::{Command, Effect};
 use crate::document::{LibraryDocument, ProjectDocument};
@@ -18,6 +18,7 @@ use crate::error::AppError;
 use crate::history::History;
 use crate::messages::MessageLog;
 use crate::ports::{LibraryStore, OpenedLibrary, Opening, ProjectStore, SaveReport, SavedBase};
+use crate::task::Control;
 use crate::usage::{NoUsage, UsageSource};
 use crate::validation::{Issue, validate};
 
@@ -33,8 +34,9 @@ pub struct Session {
     costs: CostTable,
     issues: Vec<Issue>,
     /// Estado del archivo en el último guardado o lectura (para guardar solo cambios).
-    base: Option<SavedBase>,
+    base: Option<Arc<SavedBase>>,
     last_save: Option<SaveReport>,
+    save_notices: Vec<String>,
     /// Avisos de la apertura (actualización de una obra anterior, correcciones
     /// del historial). Se muestran con las validaciones durante la sesión.
     notices: Vec<String>,
@@ -47,7 +49,7 @@ pub struct Session {
     /// Dónde se usa cada recurso. En M1.2 no hay usos reales (§9.4).
     usage: Arc<dyn UsageSource>,
     /// Lo que se leyó o guardó por última vez, si lo abierto es una biblioteca.
-    library: Option<Box<OpenedLibrary>>,
+    library: Option<Arc<OpenedLibrary>>,
 }
 
 impl Session {
@@ -67,6 +69,7 @@ impl Session {
             issues: Vec::new(),
             base: None,
             last_save: None,
+            save_notices: Vec::new(),
             notices: Vec::new(),
             corrected: false,
             revision: 0,
@@ -98,7 +101,7 @@ impl Session {
         // La base es lo que hay en el archivo, sin las correcciones de abajo. Se
         // conserva aunque el archivo no tenga marca: con ella se sabe si otra
         // sesión lo cambió.
-        let base = Some(SavedBase { doc: doc.clone(), token: token.unwrap_or_default() });
+        let base = Some(Arc::new(SavedBase { doc: doc.clone(), token: token.unwrap_or_default() }));
         let fixed = reconcile(&mut doc, &mut notices);
         let mut s = Self::from_document(doc, Some(path.to_path_buf()));
         s.base = base;
@@ -126,7 +129,7 @@ impl Session {
         let mut notices = opened.notices.clone();
         let fixed = reconcile(&mut doc, &mut notices);
         let mut s = Self::from_document(doc, Some(path.to_path_buf()));
-        s.library = Some(Box::new(opened));
+        s.library = Some(Arc::new(opened));
         s.corrected = fixed;
         s.notices = notices;
         s.refresh();
@@ -137,21 +140,57 @@ impl Session {
     /// último guardado (si el almacén lo permite).
     pub fn save(&mut self, store: &dyn ProjectStore) -> Result<PathBuf, AppError> {
         self.project_only()?;
-        let path = self.path.clone().ok_or(AppError::NoFilePath)?;
-        let report = store.save_changes(&path, self.base.as_ref(), &self.doc)?;
-        self.after_save(report);
-        Ok(path)
+        let done = self.save_job(None)?.run_project(store, &Control::new())?;
+        Ok(self.finish_save(done))
     }
 
     /// Guarda en un archivo nuevo (completo) y lo adopta como archivo de la obra.
     pub fn save_as(&mut self, store: &dyn ProjectStore, path: &Path) -> Result<(), AppError> {
         self.project_only()?;
-        let same = self.path.as_deref().is_some_and(|own| crate::libraries::same_file(own, path));
-        let base = if same { self.base.as_ref() } else { None };
-        let report = store.save_changes(path, base, &self.doc)?;
-        self.path = Some(path.to_path_buf());
-        self.after_save(report);
+        let done = self.save_job(Some(path))?.run_project(store, &Control::new())?;
+        self.finish_save(done);
         Ok(())
+    }
+
+    /// Prepara un guardado que puede ir en otro hilo, con avance y cancelación: en su archivo,
+    /// o en `path` si se da. Mientras corre, lo abierto no debe cambiar.
+    pub fn save_job(&self, path: Option<&Path>) -> Result<SaveJob, AppError> {
+        let own = self.path.as_deref();
+        let target = path.or(own).ok_or(AppError::NoFilePath)?.to_path_buf();
+        let same = path.is_none_or(|p| own.is_some_and(|own| crate::libraries::same_file(own, p)));
+        if self.library.is_some() && path.is_some() && target.exists() {
+            return Err(already_there(&target));
+        }
+        Ok(SaveJob {
+            path: target,
+            same,
+            base: self.base.clone(),
+            library: self.library.clone().map(|l| (l, self.library_document())),
+            doc: self.doc.clone(),
+        })
+    }
+
+    /// Adopta el resultado de un guardado que terminó. Devuelve dónde quedó.
+    pub fn finish_save(&mut self, done: SaveDone) -> PathBuf {
+        self.path = Some(done.path.clone());
+        self.save_notices = done.notices;
+        match done.kind {
+            DoneKind::Project(report, doc) => {
+                self.base =
+                    (!report.token.is_empty()).then(|| Arc::new(SavedBase { doc: *doc, token: report.token.clone() }));
+                self.last_save = Some(report);
+            }
+            DoneKind::Library(saved) => self.library = Some(saved),
+        }
+        self.corrected = false;
+        self.doc.catalog.mark_saved();
+        self.history.mark_saved();
+        done.path
+    }
+
+    /// Lo que conviene decir del último guardado.
+    pub fn save_notices(&self) -> &[String] {
+        &self.save_notices
     }
 
     /// Una biblioteca nunca se escribe como obra.
@@ -164,10 +203,9 @@ impl Session {
 
     /// Guarda la biblioteca en su archivo. Si otra sesión la cambió, no escribe nada.
     pub fn save_library(&mut self, store: &dyn LibraryStore) -> Result<PathBuf, AppError> {
-        let (base, path) = self.library.as_deref().zip(self.path.clone()).ok_or(AppError::NoFilePath)?;
-        let saved = store.save(&path, base, &self.library_document())?;
-        self.library_saved(saved);
-        Ok(path)
+        self.library.as_ref().ok_or(AppError::NoFilePath)?;
+        let done = self.save_job(None)?.run_library(store, &Control::new())?;
+        Ok(self.finish_save(done))
     }
 
     /// Guarda la biblioteca en un archivo nuevo, que es otra biblioteca con su propia
@@ -176,17 +214,9 @@ impl Session {
         if self.library.is_none() {
             return Err(AppError::Invalid("lo abierto es una obra, no una biblioteca".into()));
         }
-        let saved = create_file(store, path, &self.library_document())?;
-        self.path = Some(path.to_path_buf());
-        self.library_saved(saved);
+        let done = self.save_job(Some(path))?.run_library(store, &Control::new())?;
+        self.finish_save(done);
         Ok(())
-    }
-
-    fn library_saved(&mut self, saved: OpenedLibrary) {
-        self.library = Some(Box::new(saved));
-        self.corrected = false;
-        self.doc.catalog.mark_saved();
-        self.history.mark_saved();
     }
 
     fn library_document(&self) -> LibraryDocument {
@@ -202,15 +232,6 @@ impl Session {
     /// Identidad del archivo de la biblioteca abierta.
     pub fn library_uid(&self) -> Option<&str> {
         self.library.as_deref().map(|l| l.file_uid.as_str())
-    }
-
-    fn after_save(&mut self, report: SaveReport) {
-        self.base =
-            (!report.token.is_empty()).then(|| SavedBase { doc: self.doc.clone(), token: report.token.clone() });
-        self.last_save = Some(report);
-        self.corrected = false;
-        self.doc.catalog.mark_saved();
-        self.history.mark_saved();
     }
 
     /// Cómo se hizo el último guardado.
@@ -285,6 +306,7 @@ impl Session {
         self.costs = CostTable::compute(&self.doc.catalog, self.doc.info.rounding.strategy);
         self.issues = if self.is_library() { library_issues(&self.doc) } else { validate(&self.doc) };
         self.issues.extend(crate::resources::resource_issues(&self.doc.catalog));
+        self.issues.extend(crate::validation::field_issues(&self.doc.catalog));
         self.issues.extend(crate::quotes::quote_issues(&self.doc.catalog));
         self.issues.extend(crate::cost_ops::cost_issues(&self.doc, &self.costs));
         self.issues.extend(self.notices.iter().map(|n| crate::validation::Issue {
@@ -343,6 +365,93 @@ impl Session {
     }
 }
 
+/// Un guardado listo para correr, también en otro hilo.
+#[derive(Debug)]
+pub struct SaveJob {
+    path: PathBuf,
+    /// Va en el archivo que se abrió.
+    same: bool,
+    base: Option<Arc<SavedBase>>,
+    library: Option<(Arc<OpenedLibrary>, LibraryDocument)>,
+    doc: ProjectDocument,
+}
+
+/// Un guardado que terminó, para [`Session::finish_save`].
+#[derive(Debug)]
+pub struct SaveDone {
+    path: PathBuf,
+    notices: Vec<String>,
+    kind: DoneKind,
+}
+
+#[derive(Debug)]
+enum DoneKind {
+    Project(SaveReport, Box<ProjectDocument>),
+    Library(Arc<OpenedLibrary>),
+}
+
+impl SaveJob {
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub fn is_library(&self) -> bool {
+        self.library.is_some()
+    }
+
+    fn known(&self) -> Option<&Catalog> {
+        match &self.library {
+            Some((l, _)) => Some(&l.doc.catalog),
+            None => self.base.as_ref().map(|b| &b.doc.catalog),
+        }
+    }
+
+    /// Bytes de documentos que hay que leer y escribir. Con cero, guardar es inmediato.
+    pub fn document_bytes(&self) -> u64 {
+        let (now, known) = (&self.doc.catalog.attachments, self.known().map(|c| &c.attachments));
+        let new = now.all().iter().filter(|a| !self.same || known.is_none_or(|k| k.get(a.id).is_none()));
+        let removed = known.into_iter().flat_map(|k| k.all()).filter(|a| now.get(a.id).is_none());
+        new.chain(removed).map(|a| a.data.len()).sum()
+    }
+
+    /// Antes de guardar, lo que se quitó pasa a la carpeta privada para que Ctrl+Z lo pueda
+    /// regresar (RN‑62). Que no se pueda no detiene el guardado.
+    fn keep_removed(&self, control: &Control) -> Vec<String> {
+        let lost = self.known().map(|k| crate::attachments::keep_removed(k, &self.doc.catalog, control));
+        let lost = lost.unwrap_or_default().into_iter();
+        lost.map(|n| format!("No se pudo conservar «{n}» para deshacer: Ctrl+Z ya no lo podrá regresar.")).collect()
+    }
+
+    pub fn run_project(self, store: &dyn ProjectStore, control: &Control) -> Result<SaveDone, AppError> {
+        control.expect(self.document_bytes());
+        let mut notices = self.keep_removed(control);
+        let base = self.base.as_deref().filter(|_| self.same);
+        let report = store.save_watched(&self.path, base, &self.doc, control)?;
+        notices.extend(report.notices.iter().cloned());
+        Ok(SaveDone { path: self.path, notices, kind: DoneKind::Project(report, Box::new(self.doc)) })
+    }
+
+    pub fn run_library(self, store: &dyn LibraryStore, control: &Control) -> Result<SaveDone, AppError> {
+        control.expect(self.document_bytes());
+        let mut notices = self.keep_removed(control);
+        let (base, doc) = self.library.as_ref().ok_or(AppError::NoFilePath)?;
+        let mut saved = if self.same {
+            store.save_watched(&self.path, base, doc, control)?
+        } else {
+            store.create_watched(&self.path, doc, control)?
+        };
+        notices.append(&mut saved.notices);
+        Ok(SaveDone { path: self.path, notices, kind: DoneKind::Library(Arc::new(saved)) })
+    }
+}
+
+fn already_there(path: &Path) -> AppError {
+    AppError::Invalid(format!(
+        "ya hay un archivo en {}. Una biblioteca nueva no sustituye a otro archivo: elija otro nombre",
+        path.display()
+    ))
+}
+
 const NAMELESS: &str = "La biblioteca no tiene nombre.";
 
 /// Registra en el historial los precios de la ficha que no coinciden con él (RN‑19) y lo
@@ -368,10 +477,7 @@ fn reconcile(doc: &mut ProjectDocument, notices: &mut Vec<String>) -> bool {
 
 fn create_file(store: &dyn LibraryStore, path: &Path, doc: &LibraryDocument) -> Result<OpenedLibrary, AppError> {
     if path.exists() {
-        return Err(AppError::Invalid(format!(
-            "ya hay un archivo en {}. Una biblioteca nueva no sustituye a otro archivo: elija otro nombre",
-            path.display()
-        )));
+        return Err(already_there(path));
     }
     Ok(store.create(path, doc)?)
 }
@@ -478,6 +584,15 @@ fn check_library_command(cmd: &Command, doc: &ProjectDocument) -> Result<(), App
         | Command::ImportResources(_)
         | Command::UpdateResources(_)
         | Command::MergeResources(_)
+        | Command::AddCatalogField(_)
+        | Command::SetCatalogField { .. }
+        | Command::RemoveCatalogField { .. }
+        | Command::SetCatalogValues { .. }
+        | Command::ReturnCatalogFields(_)
+        | Command::AddAttachments(_)
+        | Command::RemoveAttachments { .. }
+        | Command::DescribeAttachment { .. }
+        | Command::ReturnAttachments(_)
         | Command::RevertMerge { .. }
         | Command::ReturnMerge(_) => Ok(()),
     }

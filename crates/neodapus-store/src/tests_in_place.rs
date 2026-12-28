@@ -85,7 +85,7 @@ pub(crate) fn check_file(path: &Path, doc: &ProjectDocument) {
     assert_eq!(SqliteStore.load(path).unwrap(), *doc);
     let dir = tempfile::tempdir().unwrap();
     let fresh = dir.path().join("completa.neodapus");
-    SqliteStore.save(&fresh, doc).unwrap();
+    SqliteStore.save(&fresh, &apart(doc)).unwrap();
     let (a, b) = (content(path), content(&fresh));
     for (table, rows) in &b {
         assert_eq!(&a[table], rows, "tabla {table}");

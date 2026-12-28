@@ -4,7 +4,11 @@ use std::path::Path;
 use std::str::FromStr;
 
 use chrono::NaiveDate;
-use neodapus_app::{Opened, Opening, Peek, ProjectDocument, ProjectStore, SaveReport, SavedBase, StoreFailure};
+use neodapus_app::attachments::{check_all, opening_notices};
+use neodapus_app::task::{CANCELED_TEXT, Control};
+use neodapus_app::{
+    ArchiveStore, Opened, Opening, Peek, ProjectDocument, ProjectStore, SaveReport, SavedBase, StoreFailure,
+};
 use neodapus_domain::{
     ContractInfo, CustomFieldKind, FileKind, FinancialSettings, MAX_ID, Party, Percent, ProjectInfo, ResourceColumns,
     Responsible, RoundingPolicy, RoundingStrategy, TenderInfo, TenderKind, WorkType,
@@ -16,13 +20,16 @@ use crate::catalog_read::read_catalog;
 use crate::catalog_schema::{create_triggers, damaged, drop_triggers, tables_of, verify_data, verify_schema};
 use crate::catalog_write::{SaveError, compare_marks, write_all};
 use crate::conflict;
-use crate::connection::{copy, open_for_reading, open_in_memory, open_rw};
+use crate::connection::{copy, open_for_reading, open_rw, open_scratch};
+use crate::fault;
 use crate::migrations::{Unstated, Upgrade, catalog_since, current_version, latest_version, migrate};
+use crate::new_file::{NewFile, last_moment};
 use crate::nodes::{Tree, TreeWriter, read_tree};
 use crate::settings::{
     read_info_extra, read_resource_columns, read_sheet, read_versions, write_info_extra, write_resource_columns,
     write_sheet, write_version,
 };
+use crate::stored::{Writing, now_in};
 
 /// Tablas propias de la obra (sin las del catálogo ni `app_meta`), en el orden en
 /// que se vacían respetando llaves foráneas.
@@ -144,10 +151,15 @@ pub(crate) fn dec_from_sql(s: &str, field: &str) -> Result<Decimal, StoreFailure
 impl SqliteStore {
     /// Escribe la obra completa en lugar de lo que hubiera en el archivo.
     /// Devuelve los renglones escritos.
-    pub(crate) fn write(tx: &Transaction<'_>, doc: &ProjectDocument, token: &str) -> Result<usize, SaveError> {
+    pub(crate) fn write(
+        tx: &Transaction<'_>,
+        doc: &ProjectDocument,
+        token: &str,
+        w: &mut Writing<'_>,
+    ) -> Result<usize, SaveError> {
         clear_file(tx, FileKind::Project)?;
         write_identity(tx, FileKind::Project, token)?;
-        let mut rows = write_all(tx, &doc.catalog)?;
+        let mut rows = write_all(tx, &doc.catalog, w)?;
         rows += Self::write_project_tables(tx, doc)?;
         create_triggers(tx, FileKind::Project)?;
         Ok(rows)
@@ -302,15 +314,20 @@ impl SqliteStore {
         })
     }
 
-    pub(crate) fn read(conn: &Connection) -> Result<ProjectDocument, StoreFailure> {
-        Self::read_with(conn, read_resource_columns(conn)?)
+    /// `source` es el archivo de la obra: `conn` puede ser una copia actualizada de ella.
+    pub(crate) fn read(conn: &Connection, source: &Path) -> Result<ProjectDocument, StoreFailure> {
+        Self::read_with(conn, read_resource_columns(conn)?, source)
     }
 
     /// Lee la obra para trabajar con ella. Si lo único dañado es el acomodo de las columnas
     /// de los catálogos, que solo es apariencia, abre con el inicial y lo avisa: no hay
     /// razón para dejar fuera los precios. El archivo no se toca; todo lo demás se
     /// comprueba igual.
-    fn read_to_work(conn: &Connection, notices: &mut Vec<String>) -> Result<ProjectDocument, StoreFailure> {
+    fn read_to_work(
+        conn: &Connection,
+        source: &Path,
+        notices: &mut Vec<String>,
+    ) -> Result<ProjectDocument, StoreFailure> {
         let columns = read_resource_columns(conn).unwrap_or_else(|e| {
             notices.push(format!(
                 "El acomodo de las columnas de los catálogos está dañado en el archivo ({}); se muestran las \
@@ -319,10 +336,16 @@ impl SqliteStore {
             ));
             ResourceColumns::default()
         });
-        Self::read_with(conn, columns)
+        let doc = Self::read_with(conn, columns, source)?;
+        notices.extend(opening_notices(&doc.catalog, FileKind::Project));
+        Ok(doc)
     }
 
-    fn read_with(conn: &Connection, resource_columns: ResourceColumns) -> Result<ProjectDocument, StoreFailure> {
+    fn read_with(
+        conn: &Connection,
+        resource_columns: ResourceColumns,
+        source: &Path,
+    ) -> Result<ProjectDocument, StoreFailure> {
         // Columnas leídas como texto y validadas después, para dar errores claros.
         struct Raw {
             texts: Vec<Option<String>>,
@@ -463,7 +486,7 @@ impl SqliteStore {
             }
         }
 
-        let catalog = read_catalog(conn, FileKind::Project)?;
+        let catalog = read_catalog(conn, FileKind::Project, source)?;
         let mut versions = read_versions(conn)?;
         if let Some(n) = read_counter(conn, "next_node_id")? {
             if n < budget.next_id() {
@@ -609,7 +632,7 @@ pub(crate) fn extension_notice(path: &Path, kind: FileKind) -> Option<String> {
 }
 
 /// Abre un archivo para leerlo: comprueba identidad y estructura y, si es de un
-/// esquema anterior, lo actualiza **en memoria** (el archivo no cambia hasta
+/// esquema anterior, lo actualiza **en una copia temporal** (el archivo no cambia hasta
 /// guardar). Devuelve una conexión con el esquema actual ya verificado.
 pub(crate) fn open_checked(path: &Path, kind: FileKind, up: &mut Upgrade<'_>) -> Result<Connection, StoreFailure> {
     if !path.exists() {
@@ -624,12 +647,12 @@ pub(crate) fn open_checked(path: &Path, kind: FileKind, up: &mut Upgrade<'_>) ->
     check_identity(&conn, kind)?;
     check_integrity(&conn)?;
     if current_version(&conn).map_err(fail("lectura"))? < latest_version(kind) {
-        let mut mem = open_in_memory()?;
-        copy(&conn, &mut mem).map_err(fail("no se pudo leer el archivo"))?;
-        let tx = mem.transaction().map_err(fail("migración"))?;
+        let mut copied = open_scratch()?;
+        copy(&conn, &mut copied, &Control::new()).map_err(fail("no se pudo leer el archivo"))?;
+        let tx = copied.transaction().map_err(fail("migración"))?;
         migrate(&tx, kind, up)?;
         tx.commit().map_err(fail("migración"))?;
-        conn = mem;
+        conn = copied;
     }
     verify_schema(&conn, kind)?;
     verify_data(&conn)?;
@@ -643,8 +666,8 @@ pub(crate) enum WriteMode {
     /// El archivo tiene el contenido que se leyó: solo los cambios. Si otra
     /// sesión lo cambió, [`crate::conflict`] ya rechazó el guardado.
     Changes,
-    /// Archivo nuevo, otro archivo o uno anterior al catálogo de M1.2: contenido
-    /// completo.
+    /// Otro archivo con el mismo nombre, uno que se vació o uno anterior al catálogo de
+    /// M1.2: contenido completo.
     Replace,
 }
 
@@ -671,25 +694,33 @@ pub(crate) fn write_token(tx: &Transaction<'_>, token: &str, context: &str) -> R
 
 /// Decide el modo: si es el mismo archivo que se leyó, se escribe en sitio. Que
 /// su contenido siga siendo el de la base ya lo comprobó [`crate::conflict`].
-pub(crate) fn write_mode(on_disk: Option<&str>, base: Option<&str>, migrated: bool) -> WriteMode {
-    let (Some(disk), Some(base), false) = (on_disk, base, migrated) else { return WriteMode::Replace };
+pub(crate) fn write_mode(on_disk: Option<&str>, base: &str, migrated: bool) -> WriteMode {
+    let (Some(disk), false) = (on_disk, migrated) else { return WriteMode::Replace };
     let file = |t: &str| t.split_once('/').map(|(f, _)| f.to_string()).filter(|f| !f.is_empty());
     if file(disk).is_some() && file(disk) == file(base) { WriteMode::Changes } else { WriteMode::Replace }
 }
 
 impl SqliteStore {
-    /// Guarda solo los cambios si `base` corresponde al archivo; si no, ver
-    /// [`WriteMode`]. Todo en una transacción: si algo falla, el archivo queda
-    /// como estaba.
+    /// Sin `base`, o si ya no está el archivo, escribe uno completo con [`NewFile`]. Con ella
+    /// guarda en su lugar: solo los cambios si corresponde al archivo; si no, ver
+    /// [`WriteMode`]. Todo en una transacción: si algo falla, el archivo queda como estaba.
     fn save_impl(
         &self,
         path: &Path,
         base: Option<&SavedBase>,
         doc: &ProjectDocument,
+        control: &Control,
     ) -> Result<SaveReport, StoreFailure> {
         const CONTEXT: &str = "no se pudo guardar la obra";
         let kind = FileKind::Project;
         doc.catalog.check().map_err(|e| StoreFailure(format!("{CONTEXT}: {e}")))?;
+        let Some(base) = base.filter(|_| path.exists()) else {
+            let new = NewFile { path, kind, replace: true, context: CONTEXT, control };
+            let w = new.write(&doc.catalog, |tx, token, w| {
+                Self::write(tx, doc, token, w).map_err(|e| e.into_failure(CONTEXT))
+            })?;
+            return Ok(SaveReport { incremental: false, rows_written: w.rows, token: w.token, notices: w.notices });
+        };
         let mut conn = open_rw(path)?;
         check_identity(&conn, kind)?;
         let tx = conn
@@ -707,39 +738,40 @@ impl SqliteStore {
         let disk =
             conflict::OnDisk { token: full_token(&tx)?, blank, migrated: applied.contains(&catalog_since(kind)) };
         // Antes de escribir nada: lo que otra sesión haya cambiado no se borra ni
-        // se sobrescribe. Sin base es un archivo elegido por el usuario para
-        // sustituirlo («Guardar como», obra nueva).
-        if let Some(b) = base {
-            let known = conflict::Known::Project(&b.doc);
-            conflict::check(&tx, &disk, &b.token, known, CONTEXT)?;
-        }
-        let mode = write_mode(disk.token.as_deref(), base.map(|b| b.token.as_str()), disk.migrated);
+        // se sobrescribe.
+        conflict::check(&tx, path, &disk, &base.token, conflict::Known::Project(&base.doc), CONTEXT)?;
+        let mode = write_mode(disk.token.as_deref(), &base.token, disk.migrated);
         let token = new_token();
-        if mode != WriteMode::Replace {
-            // Si alguien quitó protecciones después de abrir, no se escribe.
-            verify_schema(&tx, kind)?;
-        }
-        let rows = match (mode, base) {
-            (WriteMode::Changes, Some(b)) => {
-                crate::incremental::write_changes(&tx, &b.doc, doc).map_err(|e| e.into_failure(CONTEXT))?
+        let mut w = Writing::new(control, &doc.catalog);
+        let rows = match mode {
+            WriteMode::Changes => {
+                // Si alguien quitó protecciones después de abrir, no se escribe.
+                verify_schema(&tx, kind)?;
+                crate::incremental::write_changes(&tx, &base.doc, doc, &mut w).map_err(|e| e.into_failure(CONTEXT))?
             }
-            _ => {
-                let rows = Self::write(&tx, doc, &token).map_err(|e| e.into_failure(CONTEXT))?;
+            WriteMode::Replace => {
+                let rows = Self::write(&tx, doc, &token, &mut w).map_err(|e| e.into_failure(CONTEXT))?;
                 verify_schema(&tx, kind)?;
                 verify_data(&tx)?;
                 rows
             }
         };
         let token = write_token(&tx, &token, CONTEXT)?;
+        fault::check(30).map_err(fail(CONTEXT))?;
+        last_moment(control)?;
         tx.commit().map_err(fail("no se pudo confirmar el guardado"))?;
+        // Ya está guardado: desde aquí nada es un error del guardado.
+        fault::check(32).map_err(fail(CONTEXT))?;
         compare_marks(&conn, &doc.catalog);
-        Ok(SaveReport { incremental: mode == WriteMode::Changes, rows_written: rows, token })
+        now_in(path, doc.catalog.attachments.all().iter().filter(|a| w.has(a.id)));
+        let incremental = mode == WriteMode::Changes;
+        Ok(SaveReport { incremental, rows_written: rows, token, notices: w.notices() })
     }
 }
 
 impl ProjectStore for SqliteStore {
     fn save(&self, path: &Path, doc: &ProjectDocument) -> Result<(), StoreFailure> {
-        self.save_impl(path, None, doc).map(|_| ())
+        self.save_impl(path, None, doc, &Control::new()).map(|_| ())
     }
 
     fn save_changes(
@@ -748,7 +780,17 @@ impl ProjectStore for SqliteStore {
         base: Option<&SavedBase>,
         doc: &ProjectDocument,
     ) -> Result<SaveReport, StoreFailure> {
-        self.save_impl(path, base, doc)
+        self.save_impl(path, base, doc, &Control::new())
+    }
+
+    fn save_watched(
+        &self,
+        path: &Path,
+        base: Option<&SavedBase>,
+        doc: &ProjectDocument,
+        control: &Control,
+    ) -> Result<SaveReport, StoreFailure> {
+        self.save_impl(path, base, doc, control)
     }
 
     fn save_token(&self, path: &Path) -> Option<String> {
@@ -756,13 +798,13 @@ impl ProjectStore for SqliteStore {
     }
 
     fn load(&self, path: &Path) -> Result<ProjectDocument, StoreFailure> {
-        Self::read(&open_checked(path, FileKind::Project, &mut Upgrade::default())?)
+        Self::read(&open_checked(path, FileKind::Project, &mut Upgrade::default())?, path)
     }
 
     fn peek(&self, path: &Path) -> Result<Peek, StoreFailure> {
         let mut up = Upgrade::new(Unstated::Leave);
         let conn = open_checked(path, FileKind::Project, &mut up)?;
-        let doc = Self::read_to_work(&conn, &mut up.notices)?;
+        let doc = Self::read_to_work(&conn, path, &mut up.notices)?;
         let undated =
             up.undated.iter().filter_map(|id| u64::try_from(*id).ok()).map(neodapus_domain::ResourceId).collect();
         Ok(Peek::new(doc, up.missing.is_none()).with_undated(undated))
@@ -781,7 +823,7 @@ impl ProjectStore for SqliteStore {
             // Entre la pregunta y la respuesta alguien le puso moneda: la suya manda.
             return Err(StoreFailure("otra sesión ya definió la moneda de esta obra; ábrala de nuevo".into()));
         }
-        let doc = Self::read_to_work(&conn, &mut up.notices)?;
+        let doc = Self::read_to_work(&conn, path, &mut up.notices)?;
         // De la misma lectura que el contenido: si otra sesión guarda justo
         // ahora, la marca sigue siendo la de lo que se leyó.
         let token = full_token(&conn)?;
@@ -789,250 +831,48 @@ impl ProjectStore for SqliteStore {
     }
 
     fn backup(&self, source: &Path, destination: &Path) -> Result<(), StoreFailure> {
+        self.backup_watched(source, destination, &Control::new())
+    }
+
+    fn backup_watched(&self, source: &Path, destination: &Path, control: &Control) -> Result<(), StoreFailure> {
         if source == destination {
             return Err(StoreFailure("el respaldo no puede sobrescribir la obra original".into()));
         }
-        let src = open_for_reading(source)?;
-        check_identity(&src, FileKind::Project)?;
-        let mut dst = open_rw(destination)?;
-        copy(&src, &mut dst).map_err(fail("no se pudo crear el respaldo"))
+        backup_file(source, destination, FileKind::Project, control)
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::APPLICATION_ID;
-    use crate::testkit::tamper;
-    use neodapus_app::demo::demo_document;
-    use neodapus_domain::NodeField;
+/// Copia un archivo página por página en uno nuevo. Es el mismo archivo: conserva su
+/// identidad, su formato y también su espacio libre.
+pub(crate) fn backup_file(
+    source: &Path,
+    destination: &Path,
+    kind: FileKind,
+    control: &Control,
+) -> Result<(), StoreFailure> {
+    let context = "no se pudo crear el respaldo";
+    let src = open_for_reading(source)?;
+    // Una sola lectura: si otra sesión guarda mientras tanto, la copia no la mezcla.
+    src.execute_batch("BEGIN").map_err(fail(context))?;
+    check_identity(&src, kind)?;
+    let mut dst = open_rw(destination)?;
+    if copy(&src, &mut dst, control).map_err(fail(context))? { Ok(()) } else { Err(StoreFailure(CANCELED_TEXT.into())) }
+}
 
-    #[test]
-    fn save_and_load_roundtrip_is_lossless() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("demo.neodapus");
-        let mut doc = demo_document();
-        doc.info.tender.number = "LO-011000999-E1-2027".into();
-        doc.info.contract.signing_date = NaiveDate::from_ymd_opt(2027, 1, 5);
-        let first = doc.budget.concepts()[0].id;
-        doc.budget.set_field(first, NodeField::Notes, neodapus_domain::NodeValue::Text("nota".into())).unwrap();
-        SqliteStore.save(&path, &doc).unwrap();
-        let loaded = SqliteStore.load(&path).unwrap();
-        assert_eq!(loaded, doc);
-        // Guardar otra vez sobre el mismo archivo reemplaza, no duplica.
-        SqliteStore.save(&path, &loaded).unwrap();
-        assert_eq!(SqliteStore.load(&path).unwrap(), doc);
+impl ArchiveStore for SqliteStore {
+    fn kind(&self, path: &Path) -> Result<Option<FileKind>, StoreFailure> {
+        crate::file_kind(path)
     }
 
-    #[test]
-    fn amounts_are_stored_as_decimal_text() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("t.neodapus");
-        SqliteStore.save(&path, &demo_document()).unwrap();
-        let conn = Connection::open(&path).unwrap();
-        let ty: String =
-            conn.query_row("SELECT DISTINCT typeof(unit_price) FROM budget_node", [], |r| r.get(0)).unwrap();
-        assert_eq!(ty, "text");
-        let app_id: i32 = conn.query_row("PRAGMA application_id", [], |r| r.get(0)).unwrap();
-        assert_eq!(app_id, APPLICATION_ID);
+    fn copy(&self, source: &Path, to: &Path, kind: FileKind, control: &Control) -> Result<(), StoreFailure> {
+        backup_file(source, to, kind, control)
     }
 
-    #[test]
-    fn rejects_foreign_and_future_files() {
-        let dir = tempfile::tempdir().unwrap();
-        let foreign = dir.path().join("otro.db");
-        Connection::open(&foreign).unwrap().execute_batch("CREATE TABLE x (a);").unwrap();
-        assert!(SqliteStore.load(&foreign).unwrap_err().0.contains("no es una obra"));
-        assert!(SqliteStore.save(&foreign, &demo_document()).is_err());
-
-        let future = dir.path().join("futuro.neodapus");
-        SqliteStore.save(&future, &demo_document()).unwrap();
-        Connection::open(&future).unwrap().pragma_update(None, "user_version", 99).unwrap();
-        assert!(SqliteStore.load(&future).unwrap_err().0.contains("más reciente"));
-
-        assert!(SqliteStore.load(&dir.path().join("no-existe.neodapus")).is_err());
-    }
-
-    #[test]
-    fn backup_produces_an_openable_copy() {
-        let dir = tempfile::tempdir().unwrap();
-        let src = dir.path().join("obra.neodapus");
-        let dst = dir.path().join("obra-respaldo.neodapus");
-        SqliteStore.save(&src, &demo_document()).unwrap();
-        SqliteStore.backup(&src, &dst).unwrap();
-        assert_eq!(SqliteStore.load(&dst).unwrap(), SqliteStore.load(&src).unwrap());
-        assert!(SqliteStore.backup(&src, &src).is_err());
-    }
-
-    #[test]
-    fn corrupted_decimal_gives_clear_error() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("mal.neodapus");
-        SqliteStore.save(&path, &demo_document()).unwrap();
-        Connection::open(&path)
-            .unwrap()
-            .execute("UPDATE budget_node SET quantity = 'abc' WHERE kind = 'concepto'", [])
-            .unwrap();
-        let err = SqliteStore.load(&path).unwrap_err();
-        assert!(err.0.contains("cantidad"), "{err}");
-    }
-
-    #[test]
-    fn corrupted_date_gives_clear_error() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("fecha.neodapus");
-        SqliteStore.save(&path, &demo_document()).unwrap();
-        Connection::open(&path).unwrap().execute("UPDATE project SET cost_date = '2026-02-31'", []).unwrap();
-        let err = SqliteStore.load(&path).unwrap_err();
-        assert!(err.0.contains("fecha de costos") && err.0.contains("2026-02-31"), "{err}");
-        // Una fecha de recurso dañada también se informa.
-        SqliteStore.save(&path, &demo_document()).unwrap();
-        tamper(&path, "UPDATE resource SET cost_date = 'ayer'");
-        assert!(SqliteStore.load(&path).unwrap_err().0.contains("fecha de costo de recurso"));
-    }
-
-    #[test]
-    fn unknown_rounding_strategy_is_an_error() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("redondeo.neodapus");
-        SqliteStore.save(&path, &demo_document()).unwrap();
-        Connection::open(&path).unwrap().execute("UPDATE project SET rounding_strategy = 'magia'", []).unwrap();
-        assert!(SqliteStore.load(&path).unwrap_err().0.contains("redondeo"));
-    }
-
-    #[test]
-    fn unknown_price_origin_is_an_error() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("origen.neodapus");
-        SqliteStore.save(&path, &demo_document()).unwrap();
-        Connection::open(&path)
-            .unwrap()
-            .execute("UPDATE budget_node SET price_origin = 'adivinado' WHERE kind = 'concepto'", [])
-            .unwrap();
-        let err = SqliteStore.load(&path).unwrap_err();
-        assert!(err.0.contains("origen del precio unitario") && err.0.contains("adivinado"), "{err}");
-    }
-
-    #[test]
-    fn invalid_ids_are_an_error() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("ids.neodapus");
-        let cases = [
-            ("UPDATE budget_node SET id = -7 WHERE parent_id IS NULL AND sibling_index = 0", "(-7)"),
-            ("UPDATE budget_node SET id = 0 WHERE parent_id IS NULL AND sibling_index = 0", "(0)"),
-            ("UPDATE budget_node SET parent_id = -1 WHERE parent_id IS NOT NULL", "padre del elemento"),
-            (
-                "UPDATE budget_node SET id = 9223372036854775807 WHERE parent_id IS NULL AND sibling_index = 0",
-                "(9223372036854775807)",
-            ),
-            ("UPDATE resource SET id = -3 WHERE id = (SELECT MIN(id) FROM resource)", "el recurso"),
-        ];
-        for (sql, expected) in cases {
-            SqliteStore.save(&path, &demo_document()).unwrap();
-            // Sin llaves foráneas ni triggers, para poder simular un archivo dañado.
-            tamper(&path, sql);
-            let err = SqliteStore.load(&path).unwrap_err();
-            assert!(err.0.contains("identificador inválido") && err.0.contains(expected), "{sql}: {err}");
-        }
-    }
-
-    #[test]
-    fn opening_does_not_modify_the_file_and_works_read_only() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("solo-lectura.neodapus");
-        SqliteStore.save(&path, &demo_document()).unwrap();
-        let before = std::fs::read(&path).unwrap();
-        let mut perms = std::fs::metadata(&path).unwrap().permissions();
-        perms.set_readonly(true);
-        std::fs::set_permissions(&path, perms.clone()).unwrap();
-        let doc = SqliteStore.load(&path).unwrap();
-        assert_eq!(doc, demo_document());
-        assert_eq!(std::fs::read(&path).unwrap(), before, "abrir no debe cambiar el archivo");
-        #[allow(clippy::permissions_set_readonly_false)]
-        perms.set_readonly(false);
-        std::fs::set_permissions(&path, perms).unwrap();
-    }
-
-    #[test]
-    fn out_of_range_values_are_an_error() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("rango.neodapus");
-        let cases = [
-            ("UPDATE budget_node SET quantity = '-3' WHERE kind = 'concepto'", "negativa"),
-            ("UPDATE budget_node SET unit_price = '5000000000000' WHERE kind = 'concepto'", "fuera de rango"),
-            ("UPDATE budget_node SET sibling_index = sibling_index + 10 WHERE parent_id IS NULL", "salteadas"),
-            ("UPDATE resource SET cost_national = '-1' WHERE cost_national IS NOT NULL", "negativo"),
-        ];
-        for (sql, expected) in cases {
-            SqliteStore.save(&path, &demo_document()).unwrap();
-            tamper(&path, sql);
-            let err = SqliteStore.load(&path).unwrap_err();
-            assert!(err.0.contains(expected), "{sql}: {err}");
-        }
-    }
-
-    #[test]
-    fn missing_party_is_an_error() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("partes.neodapus");
-        for role in ["cliente", "concursante"] {
-            SqliteStore.save(&path, &demo_document()).unwrap();
-            Connection::open(&path).unwrap().execute("DELETE FROM party WHERE role = ?1", [role]).unwrap();
-            let err = SqliteStore.load(&path).unwrap_err();
-            assert!(err.0.contains(&format!("falta el registro del {role}")), "{role}: {err}");
-        }
-    }
-
-    #[test]
-    fn stored_values_with_more_than_12_decimals_are_an_error() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("doce.neodapus");
-        // 13 decimales en cada columna decimal que se guarda: siempre es error al abrir.
-        for (sql, field) in [
-            ("UPDATE budget_node SET quantity = '1.0000000000001' WHERE kind = 'concepto'", "cantidad"),
-            ("UPDATE budget_node SET unit_price = '2.1234567890123' WHERE kind = 'concepto'", "precio"),
-            ("UPDATE resource SET cost_national = '3.0000000000000'", "costo"),
-            ("UPDATE project SET tax_rate = '16.0000000000001'", "impuesto"),
-            ("UPDATE project SET exchange_rate = '1.0000000000001'", "cambio"),
-        ] {
-            SqliteStore.save(&path, &demo_document()).unwrap();
-            tamper(&path, sql);
-            let err = SqliteStore.load(&path).unwrap_err();
-            assert!(err.0.contains("más de 12 decimales"), "{field}: {err}");
-        }
-        // Formas que `Decimal` aceptaría pero el programa nunca escribe.
-        for bad in ["1_000", " 5", "5 ", "+5", "1e3", ".5", "5.", "--5", ""] {
-            SqliteStore.save(&path, &demo_document()).unwrap();
-            Connection::open(&path)
-                .unwrap()
-                .execute("UPDATE budget_node SET quantity = ?1 WHERE kind = 'concepto'", [bad])
-                .unwrap();
-            let err = SqliteStore.load(&path).unwrap_err();
-            assert!(err.0.contains("no tiene la forma"), "«{bad}»: {err}");
-        }
-        // Exactamente 12 decimales sí se abre, y se conserva tal cual.
-        SqliteStore.save(&path, &demo_document()).unwrap();
-        Connection::open(&path)
-            .unwrap()
-            .execute("UPDATE budget_node SET quantity = '1.123456789012' WHERE id = (SELECT MIN(id) FROM budget_node WHERE kind = 'concepto')", [])
-            .unwrap();
-        let doc = SqliteStore.load(&path).unwrap();
-        assert!(doc.budget.concepts().iter().any(|n| n.quantity.0.to_string() == "1.123456789012"));
-    }
-
-    #[test]
-    fn decimals_above_maximum_are_an_error() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("decimales.neodapus");
-        for (column, value) in [("quantity_decimals", 9), ("unit_price_decimals", 40), ("amount_decimals", -1)] {
-            SqliteStore.save(&path, &demo_document()).unwrap();
-            Connection::open(&path).unwrap().execute(&format!("UPDATE project SET {column} = {value}"), []).unwrap();
-            let err = SqliteStore.load(&path).unwrap_err();
-            assert!(err.0.contains("entre 0 y 8"), "{column}: {err}");
-        }
-        // El máximo permitido sí se abre.
-        SqliteStore.save(&path, &demo_document()).unwrap();
-        Connection::open(&path).unwrap().execute("UPDATE project SET quantity_decimals = 8", []).unwrap();
-        assert_eq!(SqliteStore.load(&path).unwrap().info.rounding.quantity_decimals, 8);
+    fn check(&self, path: &Path, kind: FileKind, control: &Control) -> Result<Vec<String>, StoreFailure> {
+        let catalog = match kind {
+            FileKind::Project => self.peek(path)?.into_doc().catalog,
+            FileKind::Library => crate::SqliteLibraryStore.open(path)?.doc.catalog,
+        };
+        check_all(&catalog, kind, control).map_err(StoreFailure)
     }
 }

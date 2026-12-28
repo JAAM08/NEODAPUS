@@ -5,11 +5,13 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use neodapus_domain::{
-    Budget, Catalog, CostFormulaSet, CurrencySet, LibraryInfo, ProjectInfo, ResourceId, SheetSettings, VersionList,
+    Budget, Catalog, CostFormulaSet, CurrencySet, FileKind, LibraryInfo, ProjectInfo, ResourceId, SheetSettings,
+    VersionList,
 };
 use rust_decimal::Decimal;
 
 use crate::document::{LibraryDocument, ProjectDocument};
+use crate::task::{CANCELED_TEXT, Control};
 
 /// Falla de un adaptador de almacenamiento, con mensaje legible.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -36,6 +38,8 @@ pub struct SaveReport {
     /// Renglones insertados, modificados o eliminados.
     pub rows_written: usize,
     pub token: String,
+    /// Lo que conviene decir además de que se guardó.
+    pub notices: Vec<String>,
 }
 
 /// Obra leída, con los avisos que dio al abrirla (por ejemplo, lo que cambió
@@ -163,7 +167,26 @@ pub trait ProjectStore {
     ) -> Result<SaveReport, StoreFailure> {
         let _ = base;
         self.save(path, doc)?;
-        Ok(SaveReport { incremental: false, rows_written: 0, token: String::new() })
+        Ok(SaveReport { incremental: false, rows_written: 0, token: String::new(), notices: Vec::new() })
+    }
+
+    /// Como [`Self::save_changes`], con avance y cancelación. Desde que devuelve el control
+    /// marcado como hecho ya no se cancela; antes, cancelar no cambia ningún archivo.
+    fn save_watched(
+        &self,
+        path: &Path,
+        base: Option<&SavedBase>,
+        doc: &ProjectDocument,
+        control: &Control,
+    ) -> Result<SaveReport, StoreFailure> {
+        control.commit().map_err(|_| StoreFailure(CANCELED_TEXT.into()))?;
+        self.save_changes(path, base, doc)
+    }
+
+    /// Como [`Self::backup`], con avance y cancelación.
+    fn backup_watched(&self, source: &Path, destination: &Path, control: &Control) -> Result<(), StoreFailure> {
+        control.check().map_err(|_| StoreFailure(CANCELED_TEXT.into()))?;
+        self.backup(source, destination)
     }
 
     /// Marca de guardado del archivo (si el almacén la maneja).
@@ -201,8 +224,41 @@ pub trait LibraryStore {
     /// su contenido.
     fn identity(&self, path: &Path) -> Result<LibraryIdentity, StoreFailure>;
     /// Crea una vacía. Falla si ya hay un archivo con ese nombre.
-    fn create(&self, path: &Path, doc: &LibraryDocument) -> Result<OpenedLibrary, StoreFailure>;
+    fn create(&self, path: &Path, doc: &LibraryDocument) -> Result<OpenedLibrary, StoreFailure> {
+        self.create_watched(path, doc, &Control::new())
+    }
     /// Guarda lo que cambió respecto a `base`, todo o nada (RN‑72). Falla si otra sesión la
     /// cambió después de leer `base` o si el archivo ya no está.
-    fn save(&self, path: &Path, base: &OpenedLibrary, doc: &LibraryDocument) -> Result<OpenedLibrary, StoreFailure>;
+    fn save(&self, path: &Path, base: &OpenedLibrary, doc: &LibraryDocument) -> Result<OpenedLibrary, StoreFailure> {
+        self.save_watched(path, base, doc, &Control::new())
+    }
+    /// Como [`Self::save`], con avance y cancelación. Los avisos quedan en lo que devuelve.
+    fn save_watched(
+        &self,
+        path: &Path,
+        base: &OpenedLibrary,
+        doc: &LibraryDocument,
+        control: &Control,
+    ) -> Result<OpenedLibrary, StoreFailure>;
+    /// Como [`Self::create`], con avance y cancelación.
+    fn create_watched(
+        &self,
+        path: &Path,
+        doc: &LibraryDocument,
+        control: &Control,
+    ) -> Result<OpenedLibrary, StoreFailure>;
+    /// Copia consistente del archivo de una biblioteca (respaldo). Es la misma biblioteca.
+    fn backup(&self, source: &Path, destination: &Path, control: &Control) -> Result<(), StoreFailure>;
+}
+
+/// Archivos completos, para respaldarlos y restaurarlos. Lo que un archivo es lo dice su
+/// contenido, no su extensión (RN‑69).
+pub trait ArchiveStore {
+    /// `None` si no es de NEODAPUS o está vacío.
+    fn kind(&self, path: &Path) -> Result<Option<FileKind>, StoreFailure>;
+    /// Copia consistente, página por página. Conserva la identidad del archivo.
+    fn copy(&self, source: &Path, to: &Path, kind: FileKind, control: &Control) -> Result<(), StoreFailure>;
+    /// Lo abre completo, con el contenido de sus documentos. Devuelve los que están
+    /// alterados, que no impiden respaldar (RN‑57); es un error si uno no se puede leer.
+    fn check(&self, path: &Path, kind: FileKind, control: &Control) -> Result<Vec<String>, StoreFailure>;
 }

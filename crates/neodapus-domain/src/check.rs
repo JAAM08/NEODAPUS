@@ -54,6 +54,16 @@ pub fn check_paragraph(field: &'static str, s: &str, min: usize, max: usize) -> 
     }
 }
 
+/// `true` si el carácter no se ve o invierte el texto: puede esconder la extensión de un
+/// archivo o hacer que dos nombres distintos se vean iguales. Incluye el uso privado, que no
+/// tiene un dibujo definido.
+pub fn is_invisible(c: char) -> bool {
+    matches!(c,
+        '\u{00AD}' | '\u{034F}' | '\u{061C}' | '\u{115F}' | '\u{1160}' | '\u{17B4}' | '\u{17B5}' | '\u{180B}'..='\u{180F}'
+        | '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{206F}' | '\u{3164}' | '\u{E000}'..='\u{F8FF}'
+        | '\u{FEFF}' | '\u{FFA0}' | '\u{FFF9}'..='\u{FFFB}' | '\u{E0000}'..='\u{E007F}' | '\u{F0000}'..='\u{10FFFF}')
+}
+
 /// `true` si el carácter no se admite en una clave (RN‑02): control, formato
 /// invisible o uso privado.
 fn forbidden_in_code(c: char) -> bool {

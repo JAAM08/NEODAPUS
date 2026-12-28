@@ -3,7 +3,8 @@
 
 use std::collections::HashMap;
 
-use neodapus_domain::{NodeId, NodeKind, Resource, ResourceStatus};
+use neodapus_calc::field_problems;
+use neodapus_domain::{Catalog, NodeId, NodeKind, Resource, ResourceStatus};
 
 use crate::document::ProjectDocument;
 
@@ -130,6 +131,38 @@ pub fn validate(doc: &ProjectDocument) -> Vec<Issue> {
                 descriptions.collect::<Vec<_>>().join(", ")
             ),
         });
+    }
+    out
+}
+
+/// Campos mal definidos y textos que no caben: solo llegan en un archivo que cambió otro
+/// programa. Se conservan como vienen y se avisa.
+pub(crate) fn field_issues(c: &Catalog) -> Vec<Issue> {
+    let mut out = Vec::new();
+    let mut add = |severity, message| out.push(Issue { severity, node: None, message });
+    let title = |id| c.fields.get(id).map(|f| format!("«{}» ({})", f.name.trim(), f.scope_label())).unwrap_or_default();
+    for (id, why) in field_problems(c) {
+        add(Severity::Error, format!("Campo {}: {why}.", title(id)));
+    }
+    for (a, b) in c.clashing_fields() {
+        add(
+            Severity::Warning,
+            format!("Los campos {} y {} se llaman igual; las fórmulas no pueden citarlos.", title(a), title(b)),
+        );
+    }
+    for x in c.overlong_texts() {
+        let Some(r) = c.resources.get(x.resource) else { continue };
+        add(
+            Severity::Warning,
+            format!(
+                "«{}» ({}), campo {}: el texto mide {} y el campo admite {}. Se conserva completo.",
+                r.code,
+                r.kind.label(),
+                title(x.field),
+                x.length,
+                x.max
+            ),
+        );
     }
     out
 }

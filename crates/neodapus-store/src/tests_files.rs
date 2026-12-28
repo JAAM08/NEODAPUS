@@ -359,8 +359,6 @@ fn a_file_changed_outside_the_program_is_rejected() {
         (temp.as_str(), "clave temporal"),
         ("UPDATE resource SET legacy_dup = 1 WHERE code = 'L-MAT'", "sin su ancla"),
         ("UPDATE resource SET uid = 'corto' WHERE code = 'L-MAT'", "uid válido"),
-        ("DELETE FROM attachment_blob WHERE attachment_id = 1", "sin sus bytes"),
-        ("UPDATE attachment_blob SET data = x'00' WHERE attachment_id = 1", "con otro tamaño"),
     ] {
         rejected(&|p| tamper(p, sql), why);
     }

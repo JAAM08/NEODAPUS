@@ -1031,6 +1031,28 @@ impl ResourceCatalog {
         }
     }
 
+    pub(crate) fn set_updated(&mut self, id: ResourceId, updated: Option<DateTime<Utc>>) {
+        if let Some(i) = self.position(id) {
+            self.items[i].updated = updated;
+        }
+    }
+
+    /// Pone o quita el valor de un campo y devuelve el que tenía; las reglas las comprueba
+    /// `Catalog`.
+    pub(crate) fn swap_value(
+        &mut self,
+        id: ResourceId,
+        field: u64,
+        value: Option<ResourceValue>,
+    ) -> Option<ResourceValue> {
+        let i = self.position(id)?;
+        let r = &mut self.items[i];
+        match value {
+            Some(v) => r.values.insert(field, v),
+            None => r.values.remove(&field),
+        }
+    }
+
     /// Cambia el estado de homologación; las reglas las comprueba `Catalog`.
     pub(crate) fn set_standing(&mut self, x: &MergeStanding) {
         if let Some(i) = self.position(x.id) {

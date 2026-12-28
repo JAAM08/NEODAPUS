@@ -295,7 +295,7 @@ fn a_file_with_the_previous_protection_receives_the_exact_one_when_saved() {
     let s = Session::from_document(base.doc.clone(), None);
     assert_eq!(format!("costo_directo\t{}\n{}", s.totals().direct_cost.0, lines(&base.doc.catalog)), expected);
     let report = SqliteStore.save_changes(&project, Some(&base), &base.doc).unwrap();
-    assert_eq!((report.incremental, report.rows_written, user_version(&project)), (true, 0, 8));
+    assert_eq!((report.incremental, report.rows_written, user_version(&project)), (true, 0, 9));
     assert!(content(&project) == before, "ningún valor de ninguna tabla cambió");
     check_file(&project, &base.doc);
     check_samples(&project);
@@ -305,7 +305,7 @@ fn a_file_with_the_previous_protection_receives_the_exact_one_when_saved() {
     assert_eq!(std::fs::read(&library).unwrap(), original, "abrir no cambia el archivo");
     assert_eq!(format!("file_uid\t{}\n{}", base.file_uid, lines(&base.doc.catalog)), expected_library);
     let report = SqliteLibraryStore.save(&library, Some(&base), &base.doc).unwrap();
-    assert_eq!((report.incremental, user_version(&library)), (true, 3));
+    assert_eq!((report.incremental, user_version(&library)), (true, 4));
     assert!(content(&library) == before, "ningún valor de ninguna tabla cambió");
     let c = conn(&library);
     verify_schema(&c, FileKind::Library).unwrap();
@@ -318,6 +318,7 @@ fn a_file_with_the_previous_protection_receives_the_exact_one_when_saved() {
 /// Las tablas, sin la marca que cambia en cada guardado ni la que agrega el esquema 8.
 fn content(path: &Path) -> Dump {
     let mut d = dump_file(path);
+    without_v4(&mut d);
     d.get_mut("app_meta").unwrap().retain(|r| !r.contains("«save_token»"));
     assert!(d.remove("resource_column").is_none_or(|rows| rows.is_empty()));
     d

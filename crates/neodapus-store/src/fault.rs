@@ -7,8 +7,22 @@ pub(crate) fn check(_step: u8) -> rusqlite::Result<()> {
     Ok(())
 }
 
+/// Falla al leer el contenido de un documento, a partir de ese byte.
+#[cfg(not(test))]
+#[inline(always)]
+pub(crate) fn reading(_id: i64, _at: usize) -> std::io::Result<()> {
+    Ok(())
+}
+
+/// Ajustes de prueba de cada conexión: disco lleno y memoria mínima.
+#[cfg(not(test))]
+#[inline(always)]
+pub(crate) fn opened(_conn: &rusqlite::Connection) -> rusqlite::Result<()> {
+    Ok(())
+}
+
 #[cfg(test)]
-pub(crate) use testing::check;
+pub(crate) use testing::{check, opened, reading};
 
 #[cfg(test)]
 pub(crate) mod testing {
@@ -20,9 +34,42 @@ pub(crate) mod testing {
         Error(u8),
         /// Termina el proceso después de ese paso, sin cerrar nada.
         Abort(u8),
+        /// Se detiene después de ese paso, con la transacción abierta, y avisa creando el
+        /// archivo que dice [`READY`]. Espera a que terminen el proceso.
+        Wait(u8),
     }
 
+    /// Variable de entorno con el archivo que avisa que el proceso ya está detenido.
+    pub(crate) const READY: &str = "NEODAPUS_CRASH_READY";
+
     thread_local!(static NEXT: Cell<Option<Fault>> = const { Cell::new(None) });
+
+    thread_local!(static UNREADABLE: Cell<Option<(i64, usize)>> = const { Cell::new(None) });
+
+    thread_local!(static SETTINGS: Cell<&'static str> = const { Cell::new("") });
+
+    /// Desde ahora cada conexión empieza con esas instrucciones. `max_page_count` hace que
+    /// SQLite dé su error de disco lleno; `cache_size`, que escriba antes de confirmar.
+    pub(crate) fn settings(sql: &'static str) {
+        SETTINGS.set(sql);
+    }
+
+    pub(crate) fn opened(conn: &rusqlite::Connection) -> rusqlite::Result<()> {
+        conn.execute_batch(SETTINGS.get())
+    }
+
+    /// Desde ahora el documento `id` da un error de disco al llegar a ese byte, siempre en
+    /// el mismo punto, hasta quitar la falla con `None`.
+    pub(crate) fn unreadable(at: Option<(i64, usize)>) {
+        UNREADABLE.set(at);
+    }
+
+    pub(crate) fn reading(id: i64, at: usize) -> std::io::Result<()> {
+        match UNREADABLE.get() {
+            Some((x, from)) if x == id && at >= from => Err(std::io::Error::other("error de E/S provocado")),
+            _ => Ok(()),
+        }
+    }
 
     /// Prepara una sola falla en este hilo.
     pub(crate) fn arm(f: Fault) {
@@ -41,6 +88,12 @@ pub(crate) mod testing {
                 Err(rusqlite::Error::InvalidParameterName(format!("falla provocada en el paso {step}")))
             }
             Some(Fault::Abort(s)) if s == step => std::process::abort(),
+            Some(Fault::Wait(s)) if s == step => {
+                std::fs::write(std::env::var(READY).unwrap(), b"").unwrap();
+                loop {
+                    std::thread::sleep(std::time::Duration::from_secs(1));
+                }
+            }
             _ => Ok(()),
         }
     }

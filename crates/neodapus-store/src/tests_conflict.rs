@@ -114,7 +114,7 @@ fn assert_doc_conflict(case: &str, theirs: DocChange<'_>, mine: DocChange<'_>, w
     for f in b_doc.catalog.attachments.all() {
         let sql = "SELECT data FROM attachment_blob WHERE attachment_id = ?1";
         let data: Vec<u8> = c.query_row(sql, [f.id as i64], |r| r.get(0)).unwrap();
-        assert_eq!(data, f.data.bytes(), "{case}: bytes de «{}»", f.file_name);
+        assert_eq!(data, f.data.read_all().unwrap(), "{case}: bytes de «{}»", f.file_name);
     }
     drop(c);
 
@@ -122,6 +122,18 @@ fn assert_doc_conflict(case: &str, theirs: DocChange<'_>, mine: DocChange<'_>, w
     session.undo().unwrap();
     session.redo().unwrap();
     let copy = path.with_file_name("copia.neodapus");
+    // Un documento que B quitó ya no está en ningún lado: se dice cuál es y no se guarda a
+    // medias. Al quitarlo aquí también, sí.
+    let mut gone: Vec<u64> = unsaved.catalog.attachments.all().iter().map(|a| a.id).collect();
+    gone.retain(|id| b_doc.catalog.attachments.get(*id).is_none());
+    let mut unsaved = unsaved;
+    if !gone.is_empty() {
+        let e = session.save_as(&SqliteStore, &copy).unwrap_err().to_string();
+        assert!(e.contains("no se pudo leer el documento") && e.contains("otra sesión lo quitó"), "{e}");
+        assert!(!copy.exists() && session.path() == Some(path.as_path()));
+        session.execute(Command::RemoveAttachments { ids: gone }).unwrap();
+        unsaved = session.doc().clone();
+    }
     session.save_as(&SqliteStore, &copy).unwrap();
     check_file(&copy, &unsaved);
     assert_eq!(std::fs::read(&path).unwrap(), bytes, "{case}: guardar la copia no toca el original");
@@ -656,7 +668,8 @@ fn a_previous_version_of_the_program_saving_meanwhile_is_noticed() {
 #[test]
 fn a_file_replaced_by_another_project_is_not_overwritten() {
     let (_dir, path) = shared_file();
-    let a = open(&path);
+    let mut a = open(&path);
+    a.doc = apart(&a.doc);
     // Otra obra guardada con el mismo nombre mientras A la tenía abierta.
     let mut other = project(Catalog::default());
     add(&mut other.catalog, res(8201, K::Material, "OTRA-OBRA"));
@@ -670,7 +683,7 @@ fn a_file_replaced_by_another_project_is_not_overwritten() {
     // Aunque las dos obras tengan el mismo catálogo.
     let mut other = ProjectDocument { catalog: a.doc.catalog.clone(), ..project(Catalog::default()) };
     other.info.name = "Otra obra".into();
-    SqliteStore.save(&path, &other).unwrap();
+    SqliteStore.save(&path, &apart(&other)).unwrap();
     let e = SqliteStore.save_changes(&path, Some(&a), &doc).unwrap_err().0;
     assert!(e.contains(FOREIGN) && e.contains("datos generales"), "{e}");
     check_file(&path, &other);
@@ -735,6 +748,7 @@ fn two_sessions_on_a_library_do_not_lose_data_either() {
         assert_eq!(orphans(&conn(&path)), 0);
         // Vuelve a la original para el siguiente caso.
         std::fs::remove_file(&path).unwrap();
+        let doc = LibraryDocument { catalog: rich_catalog(FileKind::Library), ..doc.clone() };
         SqliteLibraryStore.save(&path, None, &doc).unwrap();
     }
 }

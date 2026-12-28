@@ -15,8 +15,8 @@ use std::collections::BTreeMap;
 use chrono::{DateTime, Utc};
 use neodapus_app::StoreFailure;
 use neodapus_domain::{
-    AttachmentOwner, Catalog, CurrencyRole, Entity, Family, KindData, MergeRecord, PriceRecord, Quote, QuoteLine,
-    Resource, ResourceField, ResourceId, ResourceValue, Supplier, TEMP_CODE_MARK, Table, norm_v1,
+    Attachment, AttachmentOwner, Catalog, CurrencyRole, Entity, Family, KindData, MergeRecord, PriceRecord, Quote,
+    QuoteLine, Resource, ResourceField, ResourceId, ResourceValue, Supplier, TEMP_CODE_MARK, Table, norm_v1,
 };
 use rusqlite::{Transaction, params};
 use rust_decimal::Decimal;
@@ -25,6 +25,7 @@ use crate::catalog_read::{ALL_KINDS, DATETIME, VOIDED, counters};
 use crate::catalog_schema::TEMP_CODES;
 use crate::fault;
 use crate::sqlite::{date_to_sql, fail, id_to_sql};
+use crate::stored::Writing;
 
 /// Falla al escribir: de SQLite o de una regla que se comprueba antes.
 #[derive(Debug)]
@@ -333,11 +334,11 @@ fn put_origin(tx: &Transaction<'_>, old: Option<&Resource>, r: &Resource) -> Sav
 
 fn put_field(tx: &Transaction<'_>, f: &ResourceField, new: bool) -> Saved {
     let sql = if new {
-        "INSERT INTO resource_field (id, sort_index, scope, name, kind, decimals, expression)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)"
+        "INSERT INTO resource_field (id, sort_index, scope, name, kind, decimals, expression, description, comment,
+            max_length, format, currency) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)"
     } else {
-        "UPDATE resource_field SET sort_index = ?2, scope = ?3, name = ?4, kind = ?5, decimals = ?6, expression = ?7
-         WHERE id = ?1"
+        "UPDATE resource_field SET sort_index = ?2, scope = ?3, name = ?4, kind = ?5, decimals = ?6, expression = ?7,
+            description = ?8, comment = ?9, max_length = ?10, format = ?11, currency = ?12 WHERE id = ?1"
     };
     Ok(tx.execute(
         sql,
@@ -348,7 +349,12 @@ fn put_field(tx: &Transaction<'_>, f: &ResourceField, new: bool) -> Saved {
             f.name,
             f.kind.key(),
             f.decimals,
-            f.expression
+            f.expression,
+            f.description,
+            f.comment,
+            f.max_length,
+            f.format.key(),
+            f.currency
         ],
     )?)
 }
@@ -475,7 +481,7 @@ fn insert_merge(tx: &Transaction<'_>, m: &MergeRecord) -> Saved {
     Ok(rows)
 }
 
-fn insert_attachment(tx: &Transaction<'_>, a: &neodapus_domain::Attachment) -> Saved {
+fn insert_attachment(tx: &Transaction<'_>, a: &Attachment, w: &mut Writing<'_>) -> Saved {
     let (resource, supplier, quote) = match a.owner {
         AttachmentOwner::Resource(r) => (Some(r.0), None, None),
         AttachmentOwner::Supplier(s) => (None, Some(s), None),
@@ -491,17 +497,15 @@ fn insert_attachment(tx: &Transaction<'_>, a: &neodapus_domain::Attachment) -> S
             opt_id(quote)?,
             a.file_name,
             a.media_type,
-            a.data.bytes().len() as i64,
+            // Lo anotado, que no se corrige aunque el contenido mida otra cosa.
+            i64::try_from(a.data.size()).map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?,
             a.hash_algorithm,
             a.hash,
             time(a.added),
             a.description
         ],
     )?;
-    rows += tx.execute(
-        "INSERT INTO attachment_blob (attachment_id, data) VALUES (?1, ?2)",
-        params![id_to_sql(a.id)?, a.data.bytes()],
-    )?;
+    rows += w.put(tx, a)?;
     Ok(rows)
 }
 
@@ -559,7 +563,7 @@ pub(crate) fn write_counters(tx: &Transaction<'_>, old: Option<&Catalog>, c: &Ca
 /// Escribe el catálogo entero en tablas vacías **sin triggers**: conserva las
 /// marcas de repetición heredada, que los triggers no dejarían entrar. Quien la
 /// llama crea después los triggers y verifica el archivo antes de confirmar.
-pub(crate) fn write_all(tx: &Transaction<'_>, c: &Catalog) -> Saved {
+pub(crate) fn write_all(tx: &Transaction<'_>, c: &Catalog, w: &mut Writing<'_>) -> Saved {
     let mut rows = write_currencies(tx, None, c)?;
     // Primero las familias y luego las subfamilias.
     for f in c.families.all().iter().filter(|f| f.parent.is_none()) {
@@ -578,7 +582,7 @@ pub(crate) fn write_all(tx: &Transaction<'_>, c: &Catalog) -> Saved {
         put_merged_into(tx, r)?;
     }
     let empty = Catalog { currencies: c.currencies.clone(), formulas: c.formulas.clone(), ..Catalog::default() };
-    rows += write_dependents(tx, &empty, c)?;
+    rows += write_dependents(tx, &empty, c, w)?;
     write_counters(tx, None, c)?;
     Ok(rows)
 }
@@ -617,7 +621,7 @@ fn diff_items<'a, T: Entity + PartialEq>(
 /// Renglones dependientes de los recursos (paso 5): campos, datos por
 /// naturaleza, valores, ligas, cotizaciones, historial, homologaciones y
 /// adjuntos. Los recursos ya están en su forma final.
-fn write_dependents(tx: &Transaction<'_>, base: &Catalog, doc: &Catalog) -> Saved {
+fn write_dependents(tx: &Transaction<'_>, base: &Catalog, doc: &Catalog, w: &mut Writing<'_>) -> Saved {
     let mut rows = 0;
     let fields = diff(&base.fields, &doc.fields);
     for f in &fields.new {
@@ -683,7 +687,7 @@ fn write_dependents(tx: &Transaction<'_>, base: &Catalog, doc: &Catalog) -> Save
     }
     let files = diff(&base.attachments, &doc.attachments);
     for a in &files.new {
-        rows += insert_attachment(tx, a)?;
+        rows += insert_attachment(tx, a, w)?;
     }
     for (_, a) in &files.changed {
         rows += tx.execute(
@@ -745,7 +749,7 @@ fn check_append_only(base: &Catalog, doc: &Catalog) -> Result<(), SaveError> {
 /// de quien la llama. `base` debe ser lo que hay en el archivo **y** lo que la
 /// sesión conocía: lo que falta en `doc` se elimina como decisión del usuario.
 /// Quien la llama lo asegura con [`crate::conflict::check`].
-pub(crate) fn write_changes(tx: &Transaction<'_>, base: &Catalog, doc: &Catalog) -> Saved {
+pub(crate) fn write_changes(tx: &Transaction<'_>, base: &Catalog, doc: &Catalog, w: &mut Writing<'_>) -> Saved {
     if base == doc {
         return Ok(0);
     }
@@ -837,7 +841,7 @@ pub(crate) fn write_changes(tx: &Transaction<'_>, base: &Catalog, doc: &Catalog)
     fault::check(4)?;
 
     // Paso 5: tablas dependientes, y lo que ya nadie usa.
-    rows += write_dependents(tx, base, doc)?;
+    rows += write_dependents(tx, base, doc, w)?;
     for level in [false, true] {
         for f in families.removed.iter().filter(|f| f.parent.is_none() == level) {
             rows += del("DELETE FROM family WHERE id = ?1", f.id)?;

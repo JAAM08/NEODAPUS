@@ -1,7 +1,8 @@
 //! Esquema de catálogo, el mismo en la obra (`.neodapus`) y en la biblioteca
 //! (`.neodapuslib`): tablas, índices y triggers (`docs/DISEÑO_M1.2.md` §8.3 y
 //! §8.4). El v1 llega a la obra en la migración 5 y a la biblioteca en su esquema
-//! 1; el v2 ([`v2`]), en la 6 y en el 2; el v3 ([`v3`]), en la 7 y en el 3.
+//! 1; el v2 ([`v2`]), en la 6 y en el 2; el v3 ([`v3`]), en la 7 y en el 3; el v4
+//! ([`v4`]), en la 9 y en el 4.
 //!
 //! Los triggers son la garantía de que ni un error del programa ni una sentencia
 //! SQL directa repiten una clave dentro de una naturaleza, cambian o borran el
@@ -421,6 +422,19 @@ END"
     }
 }
 
+/// Lo que cambia en el catálogo v4 (M1.2.8): cada campo personalizado lleva su descripción,
+/// su comentario, la longitud de un texto, y el formato y la moneda de un número. Las
+/// columnas no rechazan un valor inválido: lo dice el programa, para poder abrir el archivo.
+pub(crate) mod v4 {
+    pub(crate) const COLUMNS: [&str; 5] = [
+        "ALTER TABLE resource_field ADD COLUMN description TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE resource_field ADD COLUMN comment TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE resource_field ADD COLUMN max_length INTEGER",
+        "ALTER TABLE resource_field ADD COLUMN format TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE resource_field ADD COLUMN currency TEXT NOT NULL DEFAULT ''",
+    ];
+}
+
 /// Triggers escritos a mano del catálogo v1 (§8.4.4 y §8.4.5). No se modifican: un
 /// cambio va en la versión que siga.
 const TRIGGERS: &[&str] = &[
@@ -688,22 +702,24 @@ fn schema_objects(conn: &Connection, kind: FileKind) -> rusqlite::Result<Vec<Sch
 }
 
 /// Edición del catálogo: la que dejan las migraciones 5 (obra) y 1 (biblioteca), la
-/// de la 6 y la 2, y la vigente.
+/// de la 6 y la 2, la de la 7 y la 3, y la vigente.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Edition {
     V1,
     V2,
+    V3,
     Current,
 }
 
 /// El esquema exacto que debe tener un archivo: se obtiene aplicando las migraciones
 /// a una base de datos vacía.
 fn expected(kind: FileKind, edition: Edition) -> Result<&'static [SchemaObject], StoreFailure> {
-    static CELLS: [OnceLock<Vec<SchemaObject>>; 6] = [const { OnceLock::new() }; 6];
+    static CELLS: [OnceLock<Vec<SchemaObject>>; 8] = [const { OnceLock::new() }; 8];
     let cell = &CELLS[usize::from(kind == FileKind::Library) + 2 * edition as usize];
     let version = match edition {
         Edition::V1 => crate::migrations::catalog_since(kind),
         Edition::V2 => crate::migrations::catalog_since(kind) + 1,
+        Edition::V3 => crate::migrations::catalog_since(kind) + 2,
         Edition::Current => crate::migrations::latest_version(kind),
     };
     if let Some(v) = cell.get() {
@@ -754,6 +770,9 @@ fn spanish(ty: &str) -> &'static str {
     }
 }
 
+/// Un documento está en la lista y en el archivo no hay contenido.
+pub(crate) const NO_CONTENT: &str = "El archivo está dañado: hay un documento sin su contenido. Abra un respaldo";
+
 /// §8.4.7, punto 3: datos que solo pueden venir de una modificación externa.
 pub(crate) fn verify_data(conn: &Connection) -> Result<(), StoreFailure> {
     const CHECKS: &[(&str, &str)] = &[
@@ -774,11 +793,6 @@ pub(crate) fn verify_data(conn: &Connection) -> Result<(), StoreFailure> {
         ("hay un recurso sin uid válido", "SELECT count(*) FROM resource WHERE length(uid) IS NOT 36"),
         ("hay un uid repetido", "SELECT count(*) - count(DISTINCT uid) FROM resource"),
         (
-            "hay un adjunto sin sus bytes o con otro tamaño",
-            "SELECT count(*) FROM attachment a LEFT JOIN attachment_blob b ON b.attachment_id = a.id
-              WHERE length(b.data) IS NOT a.size_bytes",
-        ),
-        (
             "hay un adjunto sin un solo dueño",
             "SELECT count(*) FROM attachment
               WHERE (resource_id IS NOT NULL) + (supplier_id IS NOT NULL) + (quote_id IS NOT NULL) <> 1",
@@ -789,6 +803,13 @@ pub(crate) fn verify_data(conn: &Connection) -> Result<(), StoreFailure> {
         if n != 0 {
             return Err(damaged(what));
         }
+    }
+    // Un documento de otro tamaño no impide abrir: lo dice el programa (M1.2.8, 18B). Uno
+    // sin contenido sí, sin repararlo y sin decir quién lo quitó.
+    let empty = "SELECT count(*) FROM attachment a WHERE NOT EXISTS (
+                    SELECT 1 FROM attachment_blob b WHERE b.attachment_id = a.id)";
+    if conn.query_row(empty, [], |r| r.get::<_, i64>(0)).map_err(fail("revisión de los documentos"))? != 0 {
+        return Err(StoreFailure(NO_CONTENT.into()));
     }
     Ok(())
 }

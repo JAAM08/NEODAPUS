@@ -129,8 +129,10 @@ fn a_migration_that_fails_leaves_the_file_as_it_was() {
     let before = std::fs::read(&path).unwrap();
     let err = SqliteStore.load(&path).unwrap_err();
     assert!(err.0.contains("costo de recurso"), "{err}");
-    // Tampoco al guardar encima: la migración corre en la misma transacción.
-    let err = SqliteStore.save(&path, &project(rich_catalog(FileKind::Project))).unwrap_err();
+    // Tampoco al guardar en ese archivo: la migración corre en la misma transacción.
+    let doc = project(rich_catalog(FileKind::Project));
+    let base = neodapus_app::SavedBase { doc: doc.clone(), token: String::new() };
+    let err = SqliteStore.save_changes(&path, Some(&base), &doc).unwrap_err();
     assert!(err.0.contains("costo de recurso"), "{err}");
     assert_eq!(std::fs::read(&path).unwrap(), before);
 }

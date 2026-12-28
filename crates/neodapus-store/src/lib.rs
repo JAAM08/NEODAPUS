@@ -23,10 +23,12 @@ mod fault;
 mod incremental;
 mod library;
 pub mod migrations;
+mod new_file;
 mod nodes;
 mod settings;
 mod source;
 mod sqlite;
+mod stored;
 
 pub use library::{OpenedLibrary, SqliteLibraryStore};
 pub use source::SqliteSourceStore;
@@ -78,7 +80,11 @@ mod tests_costs;
 #[cfg(test)]
 mod tests_currency;
 #[cfg(test)]
+mod tests_documents;
+#[cfg(test)]
 mod tests_files;
+#[cfg(test)]
+mod tests_format9;
 #[cfg(test)]
 mod tests_history_delete;
 #[cfg(test)]

@@ -340,6 +340,14 @@ impl Catalog {
         for p in self.link_problems(r) {
             keep(p, &links);
         }
+        // Un valor que cambia cumple todo lo de su campo; el que ya estaba se respeta aunque
+        // no quepa (M1.2.8, detalle 27).
+        for (id, v) in r.values.iter().filter(|(id, v)| old.and_then(|o| o.values.get(*id)) != Some(*v)) {
+            let Some(f) = self.fields.get(*id).filter(|f| f.applies_to(r.kind) && f.kind.accepts(v)) else { continue };
+            if let Err(DomainError::InvalidValue { reason, .. }) = f.check_new_value(v) {
+                out.push(FormProblem { field: FormField::Values, reason });
+            }
+        }
         if let Some(why) = self.unit_block(r.id, &r.unit) {
             out.push(FormProblem { field: FormField::Unit, reason: why });
         }

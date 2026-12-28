@@ -2,21 +2,24 @@
 //! dónde está; nunca se corrige en silencio (D‑036).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+use std::sync::Arc;
 
 use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
 use neodapus_app::StoreFailure;
 use neodapus_domain::{
     Attachment, AttachmentBlob, AttachmentOwner, CapturedPrice, Catalog, CostOrigin, CostPart, Currency, CurrencyRole,
-    CurrencySet, EquipmentData, Family, FamilyTree, FileKind, FormulaSource, KindData, LaborData, MaterialData,
-    MergeRecord, MergeSource, Money, Ownership, PercentBase, PriceBook, PriceChange, PriceRecord, PriceSnapshot,
-    Provenance, Quote, QuoteLine, RecordedPrice, Resource, ResourceCatalog, ResourceField, ResourceFieldKind,
-    ResourceId, ResourceKind, ResourceOrigin, ResourceStatus, ResourceSubkind, ResourceValue, RoundingStrategy,
-    Supplier, Table, TaxMode, WorkData,
+    CurrencySet, EquipmentData, Family, FamilyTree, FieldFormat, FileKind, FormulaSource, KindData, LaborData,
+    MaterialData, MergeRecord, MergeSource, Money, Ownership, PercentBase, PriceBook, PriceChange, PriceRecord,
+    PriceSnapshot, Provenance, Quote, QuoteLine, RecordedPrice, Resource, ResourceCatalog, ResourceField,
+    ResourceFieldKind, ResourceId, ResourceKind, ResourceOrigin, ResourceStatus, ResourceSubkind, ResourceValue,
+    RoundingStrategy, Supplier, Table, TaxMode, WorkData,
 };
 use rusqlite::{Connection, Row};
 use rust_decimal::Decimal;
 
 use crate::sqlite::{date_from_sql, dec_from_sql, fail, id_from_sql, read_counter};
+use crate::stored::InFile;
 
 /// Formato de fecha y hora: ISO 8601 en UTC, sin fracciones de segundo.
 pub(crate) const DATETIME: &str = "%Y-%m-%dT%H:%M:%SZ";
@@ -373,8 +376,16 @@ fn read_merges(conn: &Connection, kind: FileKind) -> Res<Table<MergeRecord>> {
     Table::from_stored(merges).map_err(|e| inconsistent_merges(kind, e))
 }
 
-fn read_attachments(conn: &Connection) -> Res<Table<Attachment>> {
-    let sql = "SELECT a.*, b.data FROM attachment a JOIN attachment_blob b ON b.attachment_id = a.id ORDER BY a.id";
+/// Las fichas de los documentos. Su contenido no se lee: solo se sabe cuánto mide y que está
+/// en `source`.
+fn read_attachments(conn: &Connection, source: &Path) -> Res<Table<Attachment>> {
+    let sql = "SELECT a.*, octet_length(b.data) AS real_size
+                 FROM attachment a JOIN attachment_blob b ON b.attachment_id = a.id ORDER BY a.id";
+    let source = std::path::absolute(source).unwrap_or_else(|_| source.to_path_buf());
+    let size = |f: &Fields<'_, '_>, col: &str| -> Res<u64> {
+        let n: i64 = f.get(col)?;
+        u64::try_from(n).map_err(|_| StoreFailure(format!("valor inválido en {} ({n})", f.field(col))))
+    };
     let items = rows(conn, "documentos adjuntos", sql, |f| {
         let owner = match (f.opt_id("resource_id")?, f.opt_id("supplier_id")?, f.opt_id("quote_id")?) {
             (Some(r), None, None) => AttachmentOwner::Resource(ResourceId(r)),
@@ -382,16 +393,21 @@ fn read_attachments(conn: &Connection) -> Res<Table<Attachment>> {
             (None, None, Some(q)) => AttachmentOwner::Quote(q),
             _ => return Err(StoreFailure("un documento adjunto no tiene un solo dueño".into())),
         };
+        let hash = f.text("hash")?;
         Ok(Attachment {
             id: f.id("id")?,
             owner,
             file_name: f.text("file_name")?,
             media_type: f.text("media_type")?,
             hash_algorithm: f.text("hash_algorithm")?,
-            hash: f.text("hash")?,
+            hash: hash.clone(),
             added: f.time("added")?,
             description: f.text("description")?,
-            data: AttachmentBlob::new(f.get("data")?),
+            data: AttachmentBlob::stored(
+                size(f, "size_bytes")?,
+                size(f, "real_size")?,
+                Arc::new(InFile::new(&source, f.get("id")?, &hash)),
+            ),
         })
     })?;
     Table::from_stored(items).map_err(inconsistent)
@@ -412,8 +428,10 @@ pub(crate) fn counters(c: &Catalog) -> [(&'static str, u64); 9] {
     ]
 }
 
-/// Lee el catálogo completo de una obra o biblioteca y comprueba su coherencia.
-pub(crate) fn read_catalog(conn: &Connection, kind: FileKind) -> Res<Catalog> {
+/// Lee el catálogo completo de una obra o biblioteca y comprueba su coherencia. `source` es
+/// el archivo de donde se leerán después sus documentos: `conn` puede ser una copia que se
+/// actualizó a este formato.
+pub(crate) fn read_catalog(conn: &Connection, kind: FileKind, source: &Path) -> Res<Catalog> {
     let mut formulas = neodapus_domain::CostFormulaSet::default();
     for (k, p, e) in rows(conn, "fórmulas de costo", "SELECT * FROM cost_formula", |f| {
         Ok((f.key("kind", ResourceKind::from_key)?, f.key("part", CostPart::from_key)?, f.text("expression")?))
@@ -456,6 +474,11 @@ pub(crate) fn read_catalog(conn: &Connection, kind: FileKind) -> Res<Catalog> {
             kind: f.key("kind", ResourceFieldKind::from_key)?,
             decimals: f.u32("decimals")?,
             expression: f.text("expression")?,
+            description: f.text("description")?,
+            comment: f.text("comment")?,
+            max_length: f.get("max_length")?,
+            format: FieldFormat::from_key(&f.text("format")?),
+            currency: f.text("currency")?,
         })
     })?;
     let quotes = rows(conn, "cotizaciones", "SELECT * FROM quote", |f| {
@@ -501,7 +524,7 @@ pub(crate) fn read_catalog(conn: &Connection, kind: FileKind) -> Res<Catalog> {
         quote_lines: Table::from_stored(lines).map_err(inconsistent)?,
         merges: read_merges(conn, kind)?.into(),
         fields,
-        attachments: read_attachments(conn)?,
+        attachments: read_attachments(conn, source)?,
     };
     type SetCounter<'a> = &'a mut dyn FnMut(u64) -> Result<(), neodapus_domain::DomainError>;
     let set = |key: &str, f: SetCounter<'_>| -> Res<()> {

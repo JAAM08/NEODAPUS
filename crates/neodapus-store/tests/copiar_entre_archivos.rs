@@ -423,15 +423,7 @@ fn what_stays_behind_is_said() {
     let mut a = obra(&d, "A");
     let id = add(&mut a, Resource { is_compound: true, ..res(K::Auxiliary, "BASICO", "m3") });
     let mut o = as_project(&mut a, &d.path().join("a2.neodapus"));
-    let field = ResourceField {
-        id: 0,
-        sort_index: 0,
-        scope: None,
-        name: "Color".into(),
-        kind: ResourceFieldKind::Text,
-        decimals: 0,
-        expression: String::new(),
-    };
+    let field = ResourceField::new(None, "Color", ResourceFieldKind::Text);
     let f = o.catalog.fields.add(field).unwrap();
     let mut r = o.catalog.resources.get(id).unwrap().clone();
     r.values.insert(f, ResourceValue::Text("rojo".into()));

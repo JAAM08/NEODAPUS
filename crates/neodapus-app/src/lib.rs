@@ -12,7 +12,9 @@
 //! - [`views`]: registro de vistas de M1 y su etapa de implementación.
 //! - [`validation`], [`clipboard`], [`search`], [`messages`], [`demo`].
 
+pub mod attachments;
 pub mod budget_ops;
+pub mod catalog_fields;
 pub mod clipboard;
 pub mod command;
 pub mod compare;
@@ -20,10 +22,12 @@ pub mod cost_ops;
 pub mod currency_change;
 pub mod demo;
 pub mod document;
+pub mod document_type;
 pub mod duplicates;
 pub mod edit_ops;
 pub mod error;
 pub mod families;
+pub mod field_values;
 pub mod fields;
 pub mod filters;
 pub mod history;
@@ -46,6 +50,7 @@ pub mod send;
 pub mod session;
 pub mod sources;
 pub mod suppliers;
+pub mod task;
 pub mod transfer;
 pub mod usage;
 pub mod validation;
@@ -58,8 +63,8 @@ pub use error::AppError;
 pub use history::History;
 pub use messages::{Message, MessageLevel, MessageLog};
 pub use ports::{
-    LibraryIdentity, LibraryStore, MissingCurrency, Opened, OpenedLibrary, Opening, Peek, ProjectStore, SaveReport,
-    SavedBase, StoreFailure,
+    ArchiveStore, LibraryIdentity, LibraryStore, MissingCurrency, Opened, OpenedLibrary, Opening, Peek, ProjectStore,
+    SaveReport, SavedBase, StoreFailure,
 };
 pub use session::Session;
 pub use validation::{Issue, Severity};

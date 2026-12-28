@@ -13,6 +13,7 @@
 //! puede quedar incompleta. No se fusiona: resolverlo es del usuario.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use neodapus_app::{ProjectDocument, StoreFailure};
 use neodapus_domain::{Budget, BudgetNode, Catalog, Entity, FileKind, LibraryInfo, norm_v1};
@@ -67,6 +68,7 @@ pub(crate) fn is_blank(conn: &Connection) -> Result<bool, StoreFailure> {
 /// (C32): se compara igual que si fuera otra.
 pub(crate) fn check(
     tx: &Transaction<'_>,
+    path: &Path,
     disk: &OnDisk,
     token: &str,
     known: Known<'_>,
@@ -86,7 +88,7 @@ pub(crate) fn check(
     if same {
         return Ok(());
     }
-    let changes = compare(tx, known, disk.migrated).map_err(|e| {
+    let changes = compare(tx, path, known, disk.migrated).map_err(|e| {
         StoreFailure(format!(
             "{context}: otra sesión modificó este archivo y su contenido no se puede leer: {e}. No se escribió nada y \
              sus cambios siguen aquí, sin guardar; guárdelos con otro nombre"
@@ -96,7 +98,7 @@ pub(crate) fn check(
 }
 
 /// Lo que cambió entre lo que conoce la sesión y lo que hay en el archivo.
-fn compare(tx: &Transaction<'_>, known: Known<'_>, migrated: bool) -> Result<Vec<String>, StoreFailure> {
+fn compare(tx: &Transaction<'_>, path: &Path, known: Known<'_>, migrated: bool) -> Result<Vec<String>, StoreFailure> {
     let kind = match known {
         Known::Project(_) => FileKind::Project,
         Known::Library(..) => FileKind::Library,
@@ -105,13 +107,13 @@ fn compare(tx: &Transaction<'_>, known: Known<'_>, migrated: bool) -> Result<Vec
     verify_data(tx)?;
     Ok(match known {
         Known::Project(base) => {
-            let now = SqliteStore::read(tx)?;
+            let now = SqliteStore::read(tx, path)?;
             let mut out = catalog_changes(&base.catalog, &now.catalog, migrated);
             out.extend(project_changes(base, &now));
             out
         }
         Known::Library(info, catalog) => {
-            let mut out = catalog_changes(catalog, &read_catalog(tx, kind)?, migrated);
+            let mut out = catalog_changes(catalog, &read_catalog(tx, kind, path)?, migrated);
             if read_info(tx)? != *info {
                 out.push("nombre o descripción de la biblioteca".into());
             }

@@ -368,6 +368,12 @@ impl<R: Clone + PartialEq> Formula<R> {
         Ok(Self { root, source: text.trim().to_string() })
     }
 
+    /// `true` si las dos hacen la misma operación con los mismos valores, aunque se
+    /// escriban de otra manera.
+    pub fn same_operation(&self, other: &Self) -> bool {
+        self.root == other.root
+    }
+
     /// Valores que usa la fórmula, sin repetir.
     pub fn references(&self) -> Vec<R> {
         fn walk<R: Clone + PartialEq>(n: &Node<R>, out: &mut Vec<R>) {

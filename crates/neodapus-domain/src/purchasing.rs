@@ -1,6 +1,6 @@
 //! Proveedores, cotizaciones y adjuntos del catálogo.
 
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::NaiveDate;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
@@ -203,89 +203,6 @@ impl Entity for QuoteLine {
             return Err(DomainError::InvalidValue {
                 field: "precio comparable",
                 reason: "un renglón con IVA y sin tasa no puede tenerlo".into(),
-            });
-        }
-        Ok(())
-    }
-}
-
-/// Dueño de un adjunto: exactamente uno, y no cambia (RN‑56).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum AttachmentOwner {
-    Resource(ResourceId),
-    Supplier(u64),
-    Quote(u64),
-}
-
-/// Contenido de un adjunto. Clonarlo no copia los bytes.
-#[derive(Clone, Eq)]
-pub struct AttachmentBlob(std::sync::Arc<Vec<u8>>);
-
-impl AttachmentBlob {
-    pub fn new(bytes: Vec<u8>) -> Self {
-        Self(std::sync::Arc::new(bytes))
-    }
-    pub fn bytes(&self) -> &[u8] {
-        &self.0
-    }
-}
-
-impl PartialEq for AttachmentBlob {
-    fn eq(&self, o: &Self) -> bool {
-        std::sync::Arc::ptr_eq(&self.0, &o.0) || self.0 == o.0
-    }
-}
-
-impl std::fmt::Debug for AttachmentBlob {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "AttachmentBlob({} bytes)", self.0.len())
-    }
-}
-
-impl Serialize for AttachmentBlob {
-    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        self.0.as_slice().serialize(s)
-    }
-}
-
-impl<'de> Deserialize<'de> for AttachmentBlob {
-    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        Vec::<u8>::deserialize(d).map(Self::new)
-    }
-}
-
-/// Tamaño máximo de un adjunto: 25 MB (RN‑56).
-pub const MAX_ATTACHMENT_BYTES: usize = 25 * 1024 * 1024;
-
-/// Documento adjunto. La comprobación de tipo, nombre y hash al agregarlo es
-/// del servicio de adjuntos (M1.2.8).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Attachment {
-    pub id: u64,
-    pub owner: AttachmentOwner,
-    pub file_name: String,
-    pub media_type: String,
-    pub hash_algorithm: String,
-    pub hash: String,
-    pub added: DateTime<Utc>,
-    pub description: String,
-    pub data: AttachmentBlob,
-}
-
-impl Entity for Attachment {
-    const WHAT: &'static str = "documentos adjuntos";
-    fn raw_id(&self) -> u64 {
-        self.id
-    }
-    fn set_raw_id(&mut self, id: u64) {
-        self.id = id;
-    }
-    fn check(&self) -> Result<(), DomainError> {
-        check_text("nombre del adjunto", &self.file_name, 1, 180)?;
-        if self.data.bytes().len() > MAX_ATTACHMENT_BYTES {
-            return Err(DomainError::InvalidValue {
-                field: "adjunto",
-                reason: format!("«{}» pesa más de 25 MB", self.file_name),
             });
         }
         Ok(())

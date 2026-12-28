@@ -85,6 +85,17 @@ pub(crate) fn dump_file(path: &Path) -> Dump {
     dump(&conn(path))
 }
 
+/// Quita del contenido las columnas que agregó el catálogo v4, para compararlo con el de un
+/// archivo anterior. Comprueba que traigan su valor inicial.
+pub(crate) fn without_v4(d: &mut Dump) {
+    for row in d.get_mut("resource_field").unwrap() {
+        let Some(i) = row.rfind(" description=") else { continue };
+        let length = if row.contains(" kind=«texto» ") { "2000" } else { "NULL" };
+        assert_eq!(&row[i..], format!(" description=«» comment=«» max_length={length} format=«» currency=«»"));
+        row.truncate(i);
+    }
+}
+
 /// Escribe en `old` la obra de `new` con el esquema de una versión anterior:
 /// aplica las migraciones publicadas hasta esa versión y copia las columnas que
 /// ya existían.
@@ -237,12 +248,23 @@ pub(crate) fn attachment(owner: AttachmentOwner, name: &str, data: Vec<u8>) -> A
         owner,
         file_name: name.into(),
         media_type: "application/pdf".into(),
-        hash_algorithm: "sha256".into(),
-        hash: format!("huella de {name}"),
+        hash_algorithm: HASH_ALGORITHM.into(),
+        hash: neodapus_app::attachments::sha256_hex(&data),
         added: at(9),
         description: "Ficha técnica".into(),
         data: AttachmentBlob::new(data),
     }
+}
+
+/// La misma obra con sus documentos en memoria: guardarla no le cambia a la original de
+/// dónde los lee.
+pub(crate) fn apart(doc: &ProjectDocument) -> ProjectDocument {
+    let mut out = doc.clone();
+    for a in doc.catalog.attachments.all() {
+        let data = AttachmentBlob::new(a.data.read_all().unwrap());
+        out.catalog.attachments.replace(Attachment { data, ..a.clone() }).unwrap();
+    }
+    out
 }
 
 /// Catálogo con filas en todas las tablas y valores límite. `R-*` son recursos
@@ -286,12 +308,19 @@ pub(crate) fn rich_catalog(kind: FileKind) -> Catalog {
         kind,
         decimals: 12,
         expression: expression.into(),
+        description: "Descripción «ñ» 😀".into(),
+        comment: "línea 1\nlínea 2".into(),
+        max_length: (kind == ResourceFieldKind::Text).then_some(2000),
+        format: FieldFormat::Plain,
+        currency: String::new(),
     };
     let f_text = c.fields.add(field("Nota", ResourceFieldKind::Text, None, "")).unwrap();
-    let f_num = c.fields.add(field("Merma", ResourceFieldKind::Number, None, "")).unwrap();
+    let percent = ResourceField { format: FieldFormat::Percent, ..field("Merma", ResourceFieldKind::Number, None, "") };
+    let f_num = c.fields.add(percent).unwrap();
     let f_date = c.fields.add(field("Alta", ResourceFieldKind::Date, None, "")).unwrap();
     let f_flag = c.fields.add(field("Local", ResourceFieldKind::Flag, Some(K::Material), "")).unwrap();
-    c.fields.add(field("Total", ResourceFieldKind::Formula, None, "Merma * 2")).unwrap();
+    let total = field("Total", ResourceFieldKind::Formula, None, "[Merma] * 2");
+    c.fields.add(ResourceField { format: FieldFormat::Currency, currency: "USD".into(), ..total }).unwrap();
 
     let long: String = "ñ😀\"'\\\t\n".chars().cycle().take(2000).collect();
     let origin = (kind == FileKind::Project).then(|| ResourceOrigin {

@@ -7,6 +7,8 @@
 
 use std::path::Path;
 
+use neodapus_app::attachments::opening_notices;
+use neodapus_app::task::Control;
 use neodapus_app::{LibraryDocument, LibraryIdentity, LibraryStore, SaveReport, StoreFailure};
 
 pub use neodapus_app::OpenedLibrary;
@@ -14,15 +16,18 @@ use neodapus_domain::{FileKind, LibraryInfo};
 use rusqlite::{Connection, Transaction, TransactionBehavior, params};
 
 use crate::catalog_read::read_catalog;
-use crate::catalog_schema::{create_triggers, verify_data, verify_schema};
+use crate::catalog_schema::{create_triggers, drop_triggers, verify_data, verify_schema};
 use crate::catalog_write::{compare_marks, write_all, write_changes};
 use crate::conflict;
 use crate::connection::{open_for_reading, open_rw};
+use crate::fault;
 use crate::migrations::{Upgrade, catalog_since, migrate};
+use crate::new_file::{NewFile, last_moment};
 use crate::sqlite::{
-    WriteMode, check_identity, clear_file, fail, full_token, meta, new_token, open_checked, write_identity, write_mode,
-    write_token,
+    WriteMode, backup_file, check_identity, clear_file, fail, full_token, meta, new_token, open_checked,
+    write_identity, write_mode, write_token,
 };
+use crate::stored::{Writing, now_in};
 
 const KIND: FileKind = FileKind::Library;
 const CONTEXT: &str = "no se pudo guardar la biblioteca";
@@ -54,7 +59,8 @@ impl SqliteLibraryStore {
         let file_uid = meta(&conn, "file_uid")?.unwrap_or_default();
         let token =
             full_token(&conn)?.ok_or_else(|| StoreFailure("el archivo no contiene datos de una biblioteca".into()))?;
-        let catalog = read_catalog(&conn, KIND)?;
+        let catalog = read_catalog(&conn, KIND, path)?;
+        up.notices.extend(opening_notices(&catalog, KIND));
         Ok(OpenedLibrary { doc: LibraryDocument { info, catalog }, file_uid, token, notices: up.notices })
     }
 
@@ -67,6 +73,17 @@ impl SqliteLibraryStore {
         base: Option<&OpenedLibrary>,
         doc: &LibraryDocument,
     ) -> Result<SaveReport, StoreFailure> {
+        self.save_impl(path, base, doc, true, &Control::new())
+    }
+
+    fn save_impl(
+        &self,
+        path: &Path,
+        base: Option<&OpenedLibrary>,
+        doc: &LibraryDocument,
+        replace: bool,
+        control: &Control,
+    ) -> Result<SaveReport, StoreFailure> {
         doc.catalog.check().map_err(|e| StoreFailure(format!("{CONTEXT}: {e}")))?;
         if let Some(r) = doc.catalog.resources.all().iter().find(|r| r.origin.is_some()) {
             return Err(StoreFailure(format!(
@@ -77,6 +94,11 @@ impl SqliteLibraryStore {
         if !doc.catalog.resources.legacy_duplicates().is_empty() {
             return Err(StoreFailure(format!("{CONTEXT}: una biblioteca no admite claves repetidas")));
         }
+        let Some(base) = base else {
+            let new = NewFile { path, kind: KIND, replace, context: CONTEXT, control };
+            let w = new.write(&doc.catalog, |tx, token, w| write_whole(tx, doc, token, w))?;
+            return Ok(SaveReport { incremental: false, rows_written: w.rows, token: w.token, notices: w.notices });
+        };
         let mut conn = open_rw(path)?;
         check_identity(&conn, KIND)?;
         let tx = conn
@@ -88,39 +110,53 @@ impl SqliteLibraryStore {
         let disk =
             conflict::OnDisk { token: full_token(&tx)?, blank, migrated: applied.contains(&catalog_since(KIND)) };
         // Igual que en la obra: nada que otra sesión haya cambiado se pierde.
-        if let Some(b) = base {
-            let known = conflict::Known::Library(&b.doc.info, &b.doc.catalog);
-            conflict::check(&tx, &disk, &b.token, known, CONTEXT)?;
-        }
-        let mode = write_mode(disk.token.as_deref(), base.map(|b| b.token.as_str()), disk.migrated);
+        let known = conflict::Known::Library(&base.doc.info, &base.doc.catalog);
+        conflict::check(&tx, path, &disk, &base.token, known, CONTEXT)?;
+        let mode = write_mode(disk.token.as_deref(), &base.token, disk.migrated);
         let token = new_token();
+        let mut w = Writing::new(control, &doc.catalog);
         let rows = if mode == WriteMode::Replace {
             clear_file(&tx, KIND).map_err(fail(CONTEXT))?;
-            write_identity(&tx, KIND, &token).map_err(fail(CONTEXT))?;
-            if let Some(b) = base {
-                // El archivo quedó vacío por fuera: sigue siendo la misma biblioteca y las
-                // ligas de las obras la reconocen.
-                tx.execute("UPDATE app_meta SET value = ?1 WHERE key = 'file_uid'", [&b.file_uid])
-                    .map_err(fail(CONTEXT))?;
-            }
-            let rows = write_all(&tx, &doc.catalog).map_err(|e| e.into_failure(CONTEXT))?;
-            create_triggers(&tx, KIND).map_err(fail(CONTEXT))?;
+            let rows = write_whole(&tx, doc, &token, &mut w)?;
+            // El archivo quedó vacío por fuera: sigue siendo la misma biblioteca y las
+            // ligas de las obras la reconocen.
+            tx.execute("UPDATE app_meta SET value = ?1 WHERE key = 'file_uid'", [&base.file_uid])
+                .map_err(fail(CONTEXT))?;
             verify_schema(&tx, KIND)?;
             verify_data(&tx)?;
             rows
         } else {
             verify_schema(&tx, KIND)?;
             verify_data(&tx)?;
-            let known =
-                base.map(|b| &b.doc.catalog).ok_or_else(|| StoreFailure(format!("{CONTEXT}: falta la base")))?;
-            write_changes(&tx, known, &doc.catalog).map_err(|e| e.into_failure(CONTEXT))?
+            write_info(&tx, &doc.info).map_err(fail(CONTEXT))?;
+            write_changes(&tx, &base.doc.catalog, &doc.catalog, &mut w).map_err(|e| e.into_failure(CONTEXT))?
         };
-        write_info(&tx, &doc.info).map_err(fail(CONTEXT))?;
         let token = write_token(&tx, &token, CONTEXT)?;
+        fault::check(30).map_err(fail(CONTEXT))?;
+        last_moment(control)?;
         tx.commit().map_err(fail("no se pudo confirmar el guardado"))?;
+        // Ya está guardado: desde aquí nada es un error del guardado.
+        fault::check(32).map_err(fail(CONTEXT))?;
         compare_marks(&conn, &doc.catalog);
-        Ok(SaveReport { incremental: mode == WriteMode::Changes, rows_written: rows, token })
+        now_in(path, doc.catalog.attachments.all().iter().filter(|a| w.has(a.id)));
+        let incremental = mode == WriteMode::Changes;
+        Ok(SaveReport { incremental, rows_written: rows, token, notices: w.notices() })
     }
+}
+
+/// Escribe la biblioteca completa en tablas vacías y sin triggers.
+fn write_whole(
+    tx: &Transaction<'_>,
+    doc: &LibraryDocument,
+    token: &str,
+    w: &mut Writing<'_>,
+) -> Result<usize, StoreFailure> {
+    drop_triggers(tx).map_err(fail(CONTEXT))?;
+    write_identity(tx, KIND, token).map_err(fail(CONTEXT))?;
+    let rows = write_all(tx, &doc.catalog, w).map_err(|e| e.into_failure(CONTEXT))?;
+    create_triggers(tx, KIND).map_err(fail(CONTEXT))?;
+    write_info(tx, &doc.info).map_err(fail(CONTEXT))?;
+    Ok(rows)
 }
 
 impl LibraryStore for SqliteLibraryStore {
@@ -153,26 +189,40 @@ impl LibraryStore for SqliteLibraryStore {
         })
     }
 
-    fn create(&self, path: &Path, doc: &LibraryDocument) -> Result<OpenedLibrary, StoreFailure> {
-        // Creación exclusiva: nunca sustituye un archivo, ni si aparece en este momento.
-        std::fs::File::create_new(path)
-            .map_err(|e| StoreFailure(format!("no se pudo crear {}: {e}", path.display())))?;
-        Self::save(self, path, None, doc).and_then(|_| Self::open(self, path)).inspect_err(|_| {
-            let _ = std::fs::remove_file(path);
-        })
+    fn create_watched(
+        &self,
+        path: &Path,
+        doc: &LibraryDocument,
+        control: &Control,
+    ) -> Result<OpenedLibrary, StoreFailure> {
+        // Nunca sustituye un archivo, ni si aparece en este momento.
+        let report = self.save_impl(path, None, doc, false, control)?;
+        let opened = Self::open(self, path)?;
+        // Los documentos son los mismos de la sesión, para que Ctrl+Z los siga encontrando.
+        Ok(OpenedLibrary { notices: report.notices, doc: doc.clone(), ..opened })
     }
 
-    fn save(&self, path: &Path, base: &OpenedLibrary, doc: &LibraryDocument) -> Result<OpenedLibrary, StoreFailure> {
+    fn save_watched(
+        &self,
+        path: &Path,
+        base: &OpenedLibrary,
+        doc: &LibraryDocument,
+        control: &Control,
+    ) -> Result<OpenedLibrary, StoreFailure> {
         // Sin esta revisión, SQLite crearía uno nuevo en su lugar.
         if !path.is_file() {
             return Err(StoreFailure(format!("{CONTEXT}: ya no está el archivo {}", path.display())));
         }
-        let report = Self::save(self, path, Some(base), doc)?;
+        let report = self.save_impl(path, Some(base), doc, true, control)?;
         Ok(OpenedLibrary {
             doc: doc.clone(),
             file_uid: base.file_uid.clone(),
             token: report.token,
-            notices: Vec::new(),
+            notices: report.notices,
         })
+    }
+
+    fn backup(&self, source: &Path, destination: &Path, control: &Control) -> Result<(), StoreFailure> {
+        backup_file(source, destination, KIND, control)
     }
 }

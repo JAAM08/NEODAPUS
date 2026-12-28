@@ -22,8 +22,9 @@ use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use crate::catalog_read::DATETIME;
 use crate::catalog_schema::{
     Edition, ORIGIN_TABLE, RESOURCE_COLUMNS, RESOURCE_INDEXES, TABLES_AFTER_RESOURCE, TABLES_BEFORE_RESOURCE,
-    create_resource_table, damaged, drop_triggers, triggers_v1, triggers_v2, v2, v3, verify_data, verify_edition,
+    create_resource_table, damaged, drop_triggers, triggers_v1, triggers_v2, v2, v3, v4, verify_data, verify_edition,
 };
+use crate::fault;
 use crate::sqlite::{date_from_sql, date_to_sql, dec_from_sql, fail};
 
 /// Qué hacer con una obra de M1.1 que no dice su moneda. El programa nunca supone
@@ -317,6 +318,7 @@ UPDATE version_node SET quantity_set = 1 WHERE kind = 'agrupador' AND CAST(quant
         sql: RESOURCE_COLUMN_TABLE,
         code: None,
     },
+    Migration { version: 9, description: CATALOG_4, sql: "", code: Some(|tx, _| catalog_4(tx, FileKind::Project)) },
 ];
 
 /// Columnas de cada lista de recursos. Solo es apariencia: si el archivo la perdió o está
@@ -347,11 +349,13 @@ pub const LIBRARY_MIGRATIONS: &[Migration] = &[
         code: Some(|tx, up| catalog_2(tx, up, FileKind::Library)),
     },
     Migration { version: 3, description: CATALOG_3, sql: "", code: Some(|tx, _| catalog_3(tx, FileKind::Library)) },
+    Migration { version: 4, description: CATALOG_4, sql: "", code: Some(|tx, _| catalog_4(tx, FileKind::Library)) },
 ];
 
 const CATALOG_2: &str = "M1.2.3: fecha propia del recurso, propietario del equipo e historial que registra cuando se \
                          quita un precio";
 const CATALOG_3: &str = "M1.2.3: la protección del historial de precios compara los costos con todos sus decimales";
+const CATALOG_4: &str = "M1.2.8: descripción, comentario, longitud, formato y moneda de los campos del catálogo";
 
 /// Versión en que ese tipo de archivo recibió el catálogo v1. Al pasar por ella, la
 /// migración genera los `uid` de los recursos y del archivo; desde ahí se conservan.
@@ -467,6 +471,25 @@ fn catalog_3(tx: &Transaction<'_>, kind: FileKind) -> Result<(), StoreFailure> {
     verify_edition(tx, kind, Edition::V2)?;
     tx.execute_batch(&format!("DROP TRIGGER {}", v3::PROTECT_DELETE)).map_err(sql())?;
     tx.execute_batch(&v3::protect_delete()).map_err(sql())
+}
+
+/// Catálogo v4 (obra 9, biblioteca 4). Agrega cinco columnas a los campos personalizados y
+/// no toca nada más. Un texto no guardaba su longitud: toma la mayor, para que lo que ya
+/// está quepa. Un número queda sin formato: no se adivina si guarda dinero.
+fn catalog_4(tx: &Transaction<'_>, kind: FileKind) -> Result<(), StoreFailure> {
+    let sql = || fail("actualización del catálogo");
+    verify_edition(tx, kind, Edition::V3)?;
+    verify_data(tx)?;
+    fault::check(20).map_err(sql())?;
+    for (i, column) in (21..).zip(v4::COLUMNS) {
+        tx.execute_batch(column).map_err(sql())?;
+        fault::check(i).map_err(sql())?;
+    }
+    let text = neodapus_domain::ResourceFieldKind::Text.key();
+    let max = neodapus_domain::fields::MAX_TEXT_LENGTH as i64;
+    tx.execute("UPDATE resource_field SET max_length = ?1 WHERE kind = ?2", params![max, text]).map_err(sql())?;
+    fault::check(26).map_err(sql())?;
+    verify_data(tx)
 }
 
 /// La fecha del recurso: la que hasta ahora se veía en su ficha, que era la de su
@@ -723,7 +746,8 @@ mod tests {
 
     #[test]
     fn migrate_is_idempotent() {
-        for (kind, versions) in [(FileKind::Project, vec![1, 2, 3, 4, 5, 6, 7, 8]), (FileKind::Library, vec![1, 2, 3])]
+        for (kind, versions) in
+            [(FileKind::Project, vec![1, 2, 3, 4, 5, 6, 7, 8, 9]), (FileKind::Library, vec![1, 2, 3, 4])]
         {
             let mut c = open_in_memory().unwrap();
             let tx = c.transaction().unwrap();

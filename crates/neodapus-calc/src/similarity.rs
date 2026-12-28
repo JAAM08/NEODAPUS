@@ -255,6 +255,8 @@ fn insulation_at(t: &[Token], i: usize) -> Option<(Found, usize)> {
         (_, Some(n)) if n.starts_with('2') && gap == Gap::Dash => (Found::Unlisted, 2),
         // «THWN/2», «THWN.2» y «THWN_2», pegados, tampoco. «THWN/2/0» trae el calibre 2/0, que es otra palabra.
         (_, Some("2")) if matches!(t[i].gap.as_str(), "/" | "." | "_") => (Found::Unlisted, 2),
+        // «THWN / 2», «THWN/ 2» y «THWN /2»: la misma duda que «THWN 2» (M1.2.8, decisión 9).
+        (I::Thwn | I::Xhhw, Some("2")) if t[i].gap.trim() == "/" => (Found::Ambiguous, 2),
         // «THW - LSX» no es THW-LS, y tampoco se toma por THW.
         (I::Thw | I::Thhw, Some(n)) if n.starts_with("ls") && gap != Gap::Other => (Found::Unlisted, 2),
         // «RHW-2», «THW-X»: una variante que no está en la lista no se toma por la corta.
@@ -887,6 +889,29 @@ mod tests {
         assert_eq!(names("THWN calibre 2"), [I::Thwn]);
         assert_eq!(names("THWN-2 2/0"), [I::Thwn2]);
         assert_eq!(names("THWN-2 calibre 2"), [I::Thwn2]);
+    }
+
+    /// M1.2.8, decisión 9: con espacios junto a la diagonal, el 2 tampoco dice qué es.
+    #[test]
+    fn a_two_after_a_spaced_slash_is_ambiguous() {
+        for base in ["THWN", "XHHW"] {
+            for w in ["/ 2", "/2", "/  2", " /2 AWG", " / 2", " / 2 rojo"].map(|s| format!("{base}{s}")) {
+                if w.ends_with("/2") && !w.contains(' ') {
+                    continue; // pegada: es D‑171
+                }
+                let r = read(&w);
+                assert!(r.insulation.is_empty() && r.is_ambiguous(), "{w}: {r:?}");
+                for other in ["THWN", "THWN-2", "XHHW", "XHHW-2", "THHN", "THW-LS"] {
+                    assert!(!r.contradicts(&read(other)) && !read(other).contradicts(&r), "{w} | {other}");
+                }
+            }
+        }
+        // Un calibre completo y dos aislamientos siguen igual.
+        assert_eq!((names("THWN / 2/0"), read("THWN / 2/0").measures[0].text.as_str()), (vec![I::Thwn], "calibre 2/0"));
+        assert!(read("THWN / 2/0").contradicts(&read("THWN-2")));
+        assert_eq!(names("THHN / THWN-2"), [I::Thhn, I::Thwn2]);
+        assert_eq!(names("THWN / 12"), [I::Thwn]);
+        assert_eq!(names("THHN / 2"), [I::Thhn], "THHN no tiene la terminación -2");
     }
 
     /// Decisión B: solo descarta si no comparten ninguno.

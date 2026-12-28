@@ -9,6 +9,7 @@
 use std::path::Path;
 
 use neodapus_app::StoreFailure;
+use neodapus_app::task::Control;
 use rusqlite::functions::FunctionFlags;
 use rusqlite::{Connection, OpenFlags};
 
@@ -33,6 +34,14 @@ pub(crate) fn open_in_memory() -> Result<Connection, StoreFailure> {
     Ok(conn)
 }
 
+/// Base de datos temporal, para actualizar una obra anterior sin tocar su archivo. Lo que
+/// no cabe en la memoria de SQLite va a un archivo temporal suyo, que él borra.
+pub(crate) fn open_scratch() -> Result<Connection, StoreFailure> {
+    let conn = Connection::open("").map_err(fail("configuración"))?;
+    prepare(&conn)?;
+    Ok(conn)
+}
+
 /// Abre en solo lectura. Si un guardado anterior se interrumpió (por ejemplo,
 /// un corte de luz), SQLite necesita escribir una vez para deshacer esa
 /// transacción a medias; en ese caso se abre en escritura solo para eso.
@@ -53,19 +62,40 @@ pub(crate) fn open_for_reading(path: &Path) -> Result<Connection, StoreFailure> 
     }
 }
 
-/// Copia una base de datos completa sobre otra (API de respaldo de SQLite).
-pub(crate) fn copy(from: &Connection, to: &mut Connection) -> rusqlite::Result<()> {
+/// Páginas que se copian entre un aviso de avance y el siguiente.
+const STEP_PAGES: i32 = 512;
+
+/// Copia una base de datos completa sobre otra (API de respaldo de SQLite), por partes. Al
+/// cancelar devuelve `false` y el destino no sirve.
+pub(crate) fn copy(from: &Connection, to: &mut Connection, control: &Control) -> rusqlite::Result<bool> {
     use rusqlite::backup::{Backup, StepResult};
+    let page: i64 = from.query_row("PRAGMA page_size", [], |r| r.get(0))?;
+    let bytes = |pages: i32| u64::from(pages.max(0) as u32) * page.max(0) as u64;
     let backup = Backup::new(from, to)?;
-    // El origen puede estar ocupado un momento; se insiste hasta 5 segundos.
-    for _ in 0..50 {
-        match backup.step(-1)? {
-            StepResult::Done => return Ok(()),
-            StepResult::More => {}
-            _ => std::thread::sleep(std::time::Duration::from_millis(100)),
+    let (mut busy, mut left) = (0, None);
+    while control.check().is_ok() {
+        match backup.step(STEP_PAGES)? {
+            StepResult::Done => return Ok(true),
+            StepResult::More => {
+                let now = backup.progress();
+                match left {
+                    None => control.expect(bytes(now.remaining)),
+                    Some(l) => control.advance(bytes(l - now.remaining)),
+                }
+                left = Some(now.remaining);
+            }
+            // El origen puede estar ocupado un momento; se insiste hasta 5 segundos.
+            _ if busy < 50 => {
+                busy += 1;
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            _ => {
+                let e = rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_BUSY);
+                return Err(rusqlite::Error::SqliteFailure(e, None));
+            }
         }
     }
-    Err(rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_BUSY), None))
+    Ok(false)
 }
 
 fn prepare(conn: &Connection) -> Result<(), StoreFailure> {
@@ -73,6 +103,7 @@ fn prepare(conn: &Connection) -> Result<(), StoreFailure> {
     register_norm(conn).map_err(&config)?;
     conn.pragma_update(None, "foreign_keys", true).map_err(&config)?;
     conn.pragma_update(None, "recursive_triggers", true).map_err(&config)?;
+    crate::fault::opened(conn).map_err(&config)?;
     check_pragmas(conn)
 }
 

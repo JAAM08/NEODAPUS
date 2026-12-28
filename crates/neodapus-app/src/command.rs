@@ -7,11 +7,11 @@ use std::collections::BTreeMap;
 
 use chrono::{DateTime, NaiveDate, Utc};
 use neodapus_domain::{
-    Budget, BudgetNode, BudgetVersion, CapturedPrice, ColumnSpec, CostPart, CurrencySet, CustomField, DomainError,
-    Family, FieldId, FieldValue, MergeRequest, MergeState, NodeField, NodeId, NodeValue, PriceChange, PriceMeta,
-    ProjectInfo, Quote, QuoteLine, QuoteState, ReadAs, RemovedSubtree, Resource, ResourceColumnSpec, ResourceFamily,
-    ResourceId, ResourceKind, ResourceList, ResourceState, ResourceStatus, ResourceSubkind, Returned, SheetSettings,
-    Supplier, VersionId,
+    Attachment, Budget, BudgetNode, BudgetVersion, CapturedPrice, ColumnSpec, CostPart, CurrencySet, CustomField,
+    DomainError, Family, FieldEntry, FieldId, FieldState, FieldValue, MergeRequest, MergeState, NodeField, NodeId,
+    NodeValue, PriceChange, PriceMeta, ProjectInfo, Quote, QuoteLine, QuoteState, ReadAs, RemovedSubtree, Resource,
+    ResourceColumnSpec, ResourceFamily, ResourceField, ResourceId, ResourceKind, ResourceList, ResourceState,
+    ResourceStatus, ResourceSubkind, Returned, SheetSettings, Supplier, VersionId,
 };
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -180,6 +180,26 @@ pub enum Command {
     /// Homologa: uno se queda y sustituye a los demás (RN‑51 a RN‑53). Los usos que se
     /// mueven los pone la sesión, no quien lo pide.
     MergeResources(Box<MergeRequest>),
+    /// Agrega un campo personalizado al catálogo (RN‑64 a RN‑66).
+    AddCatalogField(Box<ResourceField>),
+    /// Cambia su definición. Renombrarlo corrige las fórmulas que lo citan, todas o ninguna.
+    /// `confirmed`: el usuario ya dijo qué quieren decir los valores que hay
+    /// ([`crate::catalog_fields::ChangePlan::confirm`]).
+    SetCatalogField { field: Box<ResourceField>, confirmed: bool },
+    /// Elimina un campo del catálogo con sus valores (RN‑67).
+    RemoveCatalogField { id: u64 },
+    /// Pone o quita valores de campos del catálogo, todos o ninguno.
+    SetCatalogValues { items: Vec<FieldEntry>, at: DateTime<Utc> },
+    /// Inverso de los cuatro anteriores.
+    ReturnCatalogFields(Box<FieldState>),
+    /// Agrega documentos que ya preparó [`crate::attachments::plan_add`], todos o ninguno.
+    AddAttachments(Vec<Attachment>),
+    /// Quita documentos. Su contenido se conserva mientras se pueda deshacer.
+    RemoveAttachments { ids: Vec<u64> },
+    /// Cambia la descripción de un documento.
+    DescribeAttachment { id: u64, text: String },
+    /// Inverso de los tres anteriores.
+    ReturnAttachments(crate::attachments::DocumentState),
     /// Revierte una homologación completa y conserva su registro (RN‑54).
     RevertMerge { id: u64, at: DateTime<Utc> },
     /// Inverso de los dos anteriores.
@@ -280,6 +300,22 @@ impl Command {
             Command::ImportResources(i) => i.label(),
             Command::UpdateResources(u) => u.to_string(),
             Command::MergeResources(m) => format!("Homologar {} recurso(s) en «{}»", m.sources.len(), m.target.code),
+            Command::AddCatalogField(f) => format!("Agregar campo «{}»", f.name.trim()),
+            Command::SetCatalogField { field, .. } => format!("Cambiar campo «{}»", field.name.trim()),
+            Command::RemoveCatalogField { .. } => "Eliminar campo del catálogo".into(),
+            Command::SetCatalogValues { items, .. } => match items.len() {
+                1 => "Cambiar un campo de un recurso".into(),
+                n => format!("Cambiar {n} valores de campos"),
+            },
+            Command::ReturnCatalogFields(_) => "Restaurar campos del catálogo".into(),
+            Command::AddAttachments(items) => match items.as_slice() {
+                [one] => format!("Agregar documento «{}»", one.file_name),
+                many => format!("Agregar {} documentos", many.len()),
+            },
+            Command::RemoveAttachments { ids } if ids.len() > 1 => format!("Quitar {} documentos", ids.len()),
+            Command::RemoveAttachments { .. } => "Quitar documento".into(),
+            Command::DescribeAttachment { .. } => "Cambiar la descripción de un documento".into(),
+            Command::ReturnAttachments(_) => "Restaurar documentos".into(),
             Command::RevertMerge { .. } => "Revertir homologación".into(),
             Command::ReturnMerge(_) => "Restaurar homologación".into(),
             Command::SetResourceColumns { list, .. } => format!("Cambiar columnas de {}", list.label()),
@@ -758,6 +794,44 @@ impl Command {
                 let id = doc.catalog.merge_resources(&m)?;
                 let effect = Effect { resources: vec![m.target.id], ..Effect::default() };
                 (Command::ReturnMerge(Box::new(MergeState { id, ..before })), effect)
+            }
+            Command::AddCatalogField(f) => {
+                let (_, state) = crate::catalog_fields::add(&mut doc.catalog, *f)?;
+                (Command::ReturnCatalogFields(Box::new(state)), Effect::default())
+            }
+            Command::SetCatalogField { field, confirmed } => {
+                let (state, notices) = crate::catalog_fields::change(&mut doc.catalog, *field, confirmed)?;
+                let unchanged = state.fields.is_empty();
+                (Command::ReturnCatalogFields(Box::new(state)), Effect { notices, unchanged, ..Effect::default() })
+            }
+            Command::RemoveCatalogField { id } => {
+                let state = crate::catalog_fields::remove(&mut doc.catalog, id)?;
+                (Command::ReturnCatalogFields(Box::new(state)), Effect::default())
+            }
+            Command::SetCatalogValues { items, at } => {
+                let state = doc.catalog.set_values(items, at)?;
+                let resources = state.updated.iter().map(|(id, _)| *id).collect();
+                let unchanged = state.values.is_empty();
+                (Command::ReturnCatalogFields(Box::new(state)), Effect { resources, unchanged, ..Effect::default() })
+            }
+            Command::ReturnCatalogFields(state) => {
+                let resources = state.updated.iter().map(|(id, _)| *id).collect();
+                let (now, notices) = doc.catalog.return_fields(*state)?;
+                (Command::ReturnCatalogFields(Box::new(now)), Effect { resources, notices, ..Effect::default() })
+            }
+            Command::AddAttachments(items) => {
+                (Command::ReturnAttachments(crate::attachments::add(&mut doc.catalog, items)?), Effect::default())
+            }
+            Command::RemoveAttachments { ids } => {
+                (Command::ReturnAttachments(crate::attachments::remove(&mut doc.catalog, &ids)?), Effect::default())
+            }
+            Command::DescribeAttachment { id, text } => {
+                let state = crate::attachments::describe(&mut doc.catalog, id, &text)?;
+                let unchanged = state.is_empty();
+                (Command::ReturnAttachments(state), Effect { unchanged, ..Effect::default() })
+            }
+            Command::ReturnAttachments(state) => {
+                (Command::ReturnAttachments(crate::attachments::put_back(&mut doc.catalog, state)?), Effect::default())
             }
             Command::RevertMerge { id, at } => {
                 let touched: Vec<ResourceId> =

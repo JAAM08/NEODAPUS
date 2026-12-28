@@ -29,12 +29,13 @@ fn arranged(list: ResourceList) -> Vec<ResourceColumnSpec> {
 
 fn content(path: &std::path::Path) -> Dump {
     let mut d = dump_file(path);
+    without_v4(&mut d);
     d.get_mut("app_meta").unwrap().retain(|r| !r.contains("«save_token»"));
     d
 }
 
 #[test]
-fn a_project_of_schema_7_only_gains_the_table_of_columns() {
+fn a_project_of_schema_7_only_gains_its_new_columns_and_table() {
     let (_dir, path, expected) = sample("esquema-7", "neodapus");
     assert_eq!(user_version(&path), 7);
     let (original, before) = (std::fs::read(&path).unwrap(), content(&path));
@@ -50,7 +51,7 @@ fn a_project_of_schema_7_only_gains_the_table_of_columns() {
     assert_eq!((user_version(&path), std::fs::read(&path).unwrap() == original), (7, true));
 
     let report = SqliteStore.save_changes(&path, Some(&base), &base.doc).unwrap();
-    assert_eq!((report.incremental, report.rows_written, user_version(&path)), (true, 0, 8));
+    assert_eq!((report.incremental, report.rows_written, user_version(&path)), (true, 0, 9));
     let mut after = content(&path);
     assert_eq!(after.remove("resource_column"), Some(Vec::new()));
     assert!(after == before, "ningún valor de ninguna tabla cambió");

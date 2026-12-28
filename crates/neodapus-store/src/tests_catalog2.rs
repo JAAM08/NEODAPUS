@@ -77,6 +77,7 @@ fn old_content(path: &Path) -> Dump {
             }
         }
     }
+    without_v4(&mut d);
     d.get_mut("app_meta").unwrap().retain(|r| !r.contains("«save_token»"));
     assert!(d.remove("resource_column").is_none_or(|rows| rows.is_empty()));
     d

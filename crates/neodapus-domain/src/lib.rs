@@ -12,6 +12,7 @@
 //! - Los cálculos de ingeniería de costos viven en `neodapus-calc`; aquí solo se
 //!   modelan los datos y sus invariantes.
 
+pub mod attachments;
 pub mod budget;
 pub mod catalog;
 pub mod check;
@@ -19,6 +20,7 @@ pub mod columns;
 pub mod currency;
 pub mod error;
 pub mod family;
+pub mod fields;
 pub mod form;
 pub mod merge;
 pub mod money;
@@ -33,12 +35,16 @@ pub mod table;
 pub mod text;
 pub mod version;
 
+pub use attachments::{
+    ATTACHMENTS_WARNING, Attachment, AttachmentBlob, AttachmentOwner, HASH_ALGORITHM, MAX_ATTACHMENT_BYTES,
+    MAX_ATTACHMENTS_TOTAL, StoredContent,
+};
 pub use budget::{
     Budget, BudgetNode, MAX_ID, NodeField, NodeId, NodeKind, NodeValue, PriceOrigin, RemovedSubtree, check_id,
 };
 pub use catalog::{
-    Catalog, FileKind, LibraryInfo, PriceBook, PriceMeta, RelatedInfo, ResourceFamily, ResourceField,
-    ResourceFieldKind, ResourceState, Returned, whole_second,
+    Catalog, FileKind, LibraryInfo, PriceBook, PriceMeta, RelatedInfo, ResourceFamily, ResourceState, Returned,
+    whole_second,
 };
 pub use columns::{
     MIN_RESOURCE_COLUMN, ResourceColumn, ResourceColumnSpec, ResourceColumns, ResourceList, check_columns,
@@ -49,6 +55,9 @@ pub use currency::{
 };
 pub use error::DomainError;
 pub use family::{Family, FamilyTree, MAX_FAMILY_CHARS};
+pub use fields::{
+    FieldEntry, FieldFormat, FieldMatch, FieldState, NoPass, OverlongText, ResourceField, ResourceFieldKind,
+};
 pub use form::{FormField, FormProblem, check_price_note, takes_supplier};
 pub use merge::{
     CodeOwner, MergeBook, MergeItem, MergeRecord, MergeRequest, MergeSource, MergeStanding, MergeState, missing_parts,
@@ -66,7 +75,7 @@ pub use project::{
     ContractInfo, DEFAULT_DIVISION_LABELS, Division, FinancialSettings, ImageFormat, Logo, MAX_DIVISIONS,
     MAX_LOGO_BYTES, Party, ProjectInfo, Responsible, TenderInfo, TenderKind, WorkType,
 };
-pub use purchasing::{Attachment, AttachmentBlob, AttachmentOwner, Quote, QuoteLine, Supplier, TaxMode};
+pub use purchasing::{Quote, QuoteLine, Supplier, TaxMode};
 pub use quotes::{QuoteState, ReadAs, SupplierUse, check_validity, quotable, same_unit};
 pub use resource::{
     CostOrigin, EquipmentData, KindData, LaborData, MaterialData, Ownership, PercentBase, Provenance, Resource,

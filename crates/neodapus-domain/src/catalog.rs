@@ -13,11 +13,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+use crate::attachments::{Attachment, AttachmentOwner};
 use crate::budget::MAX_ID;
-use crate::check::check_text;
 use crate::currency::{CostFormulaSet, CostPart, CurrencyRole, CurrencySet};
 use crate::error::DomainError;
 use crate::family::{Family, FamilyTree};
+use crate::fields::ResourceField;
 use crate::form::{FormField, FormProblem};
 use crate::merge::{MergeBook, MergeRecord};
 use crate::money::RoundingStrategy;
@@ -26,10 +27,10 @@ use crate::price::{
     CALC_VERSION, CapturedPrice, CostResult, Costing, FormulaSource, PriceChange, PriceHistory, PriceRecord,
     PriceSnapshot, RecordedPrice,
 };
-use crate::purchasing::{Attachment, AttachmentOwner, Quote, QuoteLine, Supplier};
+use crate::purchasing::{Quote, QuoteLine, Supplier};
 use crate::quotes::same_unit;
 use crate::resource::{
-    Resource, ResourceCatalog, ResourceId, ResourceKind, ResourceOrigin, ResourceStatus, ResourceSubkind, ResourceValue,
+    Resource, ResourceCatalog, ResourceId, ResourceKind, ResourceOrigin, ResourceStatus, ResourceSubkind,
 };
 use crate::table::{Entity, Table};
 
@@ -59,77 +60,6 @@ impl FileKind {
 pub struct LibraryInfo {
     pub name: String,
     pub description: String,
-}
-
-/// Tipo de un campo personalizado del catálogo (RN‑65).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum ResourceFieldKind {
-    Text,
-    Number,
-    Date,
-    Flag,
-    Formula,
-}
-
-impl ResourceFieldKind {
-    pub const ALL: [ResourceFieldKind; 5] = [Self::Text, Self::Number, Self::Date, Self::Flag, Self::Formula];
-    pub fn key(self) -> &'static str {
-        match self {
-            Self::Text => "texto",
-            Self::Number => "numero",
-            Self::Date => "fecha",
-            Self::Flag => "sino",
-            Self::Formula => "formula",
-        }
-    }
-    pub fn from_key(k: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|f| f.key() == k)
-    }
-    /// `true` si el valor es de este tipo. Un campo calculado no guarda valores.
-    pub fn accepts(self, v: &ResourceValue) -> bool {
-        matches!(
-            (self, v),
-            (Self::Text, ResourceValue::Text(_))
-                | (Self::Number, ResourceValue::Number(_))
-                | (Self::Date, ResourceValue::Date(_))
-                | (Self::Flag, ResourceValue::Flag(_))
-        )
-    }
-}
-
-/// Campo personalizado del catálogo (RN‑64 a RN‑66). Distinto de los de la hoja.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ResourceField {
-    pub id: u64,
-    pub sort_index: u32,
-    /// Naturaleza a la que aplica; `None` = todas.
-    pub scope: Option<ResourceKind>,
-    pub name: String,
-    pub kind: ResourceFieldKind,
-    pub decimals: u32,
-    pub expression: String,
-}
-
-impl Entity for ResourceField {
-    const WHAT: &'static str = "campos del catálogo";
-    fn raw_id(&self) -> u64 {
-        self.id
-    }
-    fn set_raw_id(&mut self, id: u64) {
-        self.id = id;
-    }
-    fn check(&self) -> Result<(), DomainError> {
-        check_text("nombre del campo", &self.name, 1, 80)?;
-        let fail =
-            |reason: &str| Err(DomainError::InvalidValue { field: "campo del catálogo", reason: reason.into() });
-        if self.decimals > crate::money::MAX_INPUT_DECIMALS as u32 {
-            return fail("tiene demasiados decimales");
-        }
-        if (self.kind == ResourceFieldKind::Formula) == self.expression.trim().is_empty() {
-            return fail("solo un campo calculado lleva fórmula, y la necesita");
-        }
-        Ok(())
-    }
 }
 
 /// Historial de precios de todos los recursos, con su contador.
@@ -1079,11 +1009,14 @@ impl PriceMeta<'_> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::attachments::AttachmentBlob;
     use crate::currency::Currency;
+    use crate::fields::ResourceFieldKind;
     use crate::merge::MergeSource;
     use crate::money::Money;
     use crate::price::tests::date;
-    use crate::purchasing::{AttachmentBlob, TaxMode};
+    use crate::purchasing::TaxMode;
+    use crate::resource::ResourceValue;
     use crate::resource::tests::{res, uid};
     use rust_decimal_macros::dec;
 
@@ -1376,15 +1309,7 @@ pub(crate) mod tests {
             .is_err()
         );
         let mut c = base.clone();
-        let field = ResourceField {
-            id: 0,
-            sort_index: 0,
-            scope: Some(ResourceKind::Material),
-            name: "Calibre".into(),
-            kind: ResourceFieldKind::Number,
-            decimals: 0,
-            expression: String::new(),
-        };
+        let field = ResourceField::new(Some(ResourceKind::Material), "Calibre", ResourceFieldKind::Number);
         let f = c.fields.add(field.clone()).unwrap();
         let mut r = c.resources.get(a).unwrap().clone();
         r.values.insert(f, ResourceValue::Text("12".into()));
@@ -1397,7 +1322,8 @@ pub(crate) mod tests {
         assert!(c.add_resource(labor, NOW, R).is_err(), "campo de otra naturaleza");
         c.fields.add(ResourceField { name: "CALIBRE".into(), ..field.clone() }).unwrap();
         assert!(c.check().is_err(), "nombre repetido en el mismo alcance");
-        assert!(c.fields.add(ResourceField { kind: ResourceFieldKind::Formula, ..field }).is_err());
+        let formula = ResourceField { kind: ResourceFieldKind::Formula, ..field };
+        assert!(formula.check_new().is_err(), "un calculado nuevo necesita su fórmula");
         let mut c = base;
         c.suppliers.add(Supplier::new("Uno")).unwrap();
         c.suppliers.add(Supplier::new("UNO")).unwrap();

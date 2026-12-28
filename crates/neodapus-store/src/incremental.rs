@@ -17,6 +17,7 @@ use crate::catalog_write::{self, SaveError};
 use crate::nodes::{Tree, TreeWriter};
 use crate::settings::{delete_version, replace_resource_columns, write_info_extra, write_sheet, write_version};
 use crate::sqlite::{SqliteStore, id_to_sql};
+use crate::stored::Writing;
 
 /// Renglón de un elemento sin sus valores personalizados ni sus hijos.
 pub(crate) fn same_row(a: &BudgetNode, ai: usize, b: &BudgetNode, bi: usize) -> bool {
@@ -87,8 +88,9 @@ pub(crate) fn write_changes(
     tx: &Transaction<'_>,
     base: &ProjectDocument,
     doc: &ProjectDocument,
+    w: &mut Writing<'_>,
 ) -> Result<usize, SaveError> {
-    let mut rows = catalog_write::write_changes(tx, &base.catalog, &doc.catalog)?;
+    let mut rows = catalog_write::write_changes(tx, &base.catalog, &doc.catalog, w)?;
     if base.info != doc.info {
         // Tablas pequeñas: se reescriben completas.
         for t in ["division", "logo", "responsible", "level_label", "party", "project"] {

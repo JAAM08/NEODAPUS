@@ -9,13 +9,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
+use crate::attachments::{Attachment, AttachmentOwner};
 use crate::catalog::{Catalog, ResourceState};
 use crate::check::{check_line, check_number, check_text};
 use crate::currency::{CostPart, CurrencyRole};
 use crate::error::DomainError;
 use crate::form::MAX_NOTE_CHARS;
 use crate::norm::norm_v1;
-use crate::purchasing::{Attachment, AttachmentOwner, Quote, QuoteLine, Supplier, TaxMode};
+use crate::purchasing::{Quote, QuoteLine, Supplier, TaxMode};
 use crate::resource::{Resource, ResourceId, ResourceStatus};
 use crate::table::Entity;
 

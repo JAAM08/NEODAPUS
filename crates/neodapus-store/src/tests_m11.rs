@@ -580,12 +580,16 @@ fn zip_restore_rejects_bad_archives_without_leaving_files() {
     // Entrada demasiado grande (se cuentan los bytes reales).
     make_zip(&junk, &[("ok.neodapus", &good)]);
     let small = ZipLimits { entry_bytes: good.len() as u64 - 1, ..ZipLimits::default() };
-    assert!(restore_zip_with(&SqliteStore, &junk, &back, small).unwrap_err().contains("demasiado grande"));
+    assert!(
+        restore_zip_with(&SqliteStore, &junk, &back, small, &Default::default())
+            .unwrap_err()
+            .contains("demasiado grande")
+    );
     let total = ZipLimits { total_bytes: good.len() as u64 + 10, ..ZipLimits::default() };
     make_zip(&junk, &[("a.neodapus", &good), ("b.neodapus", &good)]);
-    assert!(restore_zip_with(&SqliteStore, &junk, &back, total).unwrap_err().contains("suman"));
+    assert!(restore_zip_with(&SqliteStore, &junk, &back, total, &Default::default()).unwrap_err().contains("suman"));
     let few = ZipLimits { entries: 1, ..ZipLimits::default() };
-    assert!(restore_zip_with(&SqliteStore, &junk, &back, few).unwrap_err().contains("más de 1"));
+    assert!(restore_zip_with(&SqliteStore, &junk, &back, few, &Default::default()).unwrap_err().contains("más de 1"));
     assert_eq!(listing(&back), before);
     // El contrato de nombres, entrada por entrada.
     for ok in ["obra.neodapus", "Construcción 2027 (2).neodapus", ".oculta.NEODAPUS"] {

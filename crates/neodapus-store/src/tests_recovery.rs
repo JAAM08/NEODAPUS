@@ -12,12 +12,14 @@ use std::path::{Path, PathBuf};
 use std::process::Command as Process;
 
 use neodapus_app::demo::demo_document;
+use neodapus_app::task::Control;
 use neodapus_app::{ProjectDocument, ProjectStore, SavedBase};
 use neodapus_domain::{BudgetNode, FileKind, Money, Quantity, Resource, ResourceKind};
 use rust_decimal::Decimal;
 
 use crate::SqliteStore;
 use crate::fault::testing::{Fault, arm};
+use crate::stored::Writing;
 use crate::testkit::{add, dump_file, id_of, project, res, rich_catalog};
 
 const ENV_FILE: &str = "NEODAPUS_CRASH_FILE";
@@ -79,16 +81,19 @@ fn crash_helper() {
     if let Some(step) = mode.strip_prefix("catálogo, paso ") {
         // Muere dentro del guardado en sitio, justo después de ese paso.
         arm(Fault::Abort(step.parse().unwrap()));
-        let _ = crate::catalog_write::write_changes(&tx, &keys(0).catalog, &keys(1).catalog);
+        let (old, new, control) = (keys(0), keys(1), Control::new());
+        let mut w = Writing::new(&control, &new.catalog);
+        let _ = crate::catalog_write::write_changes(&tx, &old.catalog, &new.catalog, &mut w);
         unreachable!("la falla provocada termina el proceso");
     }
-    let big = big_document();
+    let (big, control) = (big_document(), Control::new());
+    let mut w = Writing::new(&control, &big.catalog);
     match mode.as_str() {
         "completo" => {
-            SqliteStore::write(&tx, &big, "token-del-hijo").unwrap();
+            SqliteStore::write(&tx, &big, "token-del-hijo", &mut w).unwrap();
         }
         _ => {
-            crate::incremental::write_changes(&tx, &demo_document(), &big).unwrap();
+            crate::incremental::write_changes(&tx, &demo_document(), &big, &mut w).unwrap();
         }
     }
     // Corte a la mitad: no hay commit ni reversión ordenada.

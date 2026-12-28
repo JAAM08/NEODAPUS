@@ -24,6 +24,10 @@
 //!
 //! Qué tanto se parecen dos descripciones, para proponer duplicados ([`similarity`]).
 //!
+//! ## M1.2.8
+//!
+//! Campos calculados del catálogo de recursos ([`resource_fields`]), con el mismo motor.
+//!
 //! **No** contiene todavía análisis de precios unitarios, salario real (FSR),
 //! costo horario, sobrecostos ni programación. Cada uno se incorporará como
 //! módulo propio de este crate en su etapa (ver `docs/ROADMAP_M1.md`), y cada
@@ -34,6 +38,7 @@ pub mod custom;
 pub mod formula;
 pub mod quote;
 pub mod resource_cost;
+pub mod resource_fields;
 pub mod similarity;
 
 pub use amounts::{BudgetTotals, concept_amount};
@@ -42,4 +47,8 @@ pub use formula::{Formula, FormulaError};
 pub use quote::{QuoteError, QuotedCost, line_matches, quoted_cost};
 pub use resource_cost::{
     CostSteps, CostTable, DerivedCost, cost_steps, cost_words, costing, is_tied_to_the_currency, parse_cost_formula,
+};
+pub use resource_fields::{
+    FieldOutcome, FieldTable, FieldUse, check_field_formula, currency_warning, field_problems, field_use,
+    parse_field_formula, rename_reference,
 };
