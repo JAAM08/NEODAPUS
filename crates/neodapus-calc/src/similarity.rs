@@ -173,6 +173,10 @@ enum Gap {
     SpacedHyphen,
     LeftSpaceHyphen,
     RightSpaceHyphen,
+    /// Una raya, un signo menos u otro trazo que no está autorizado como guion, pegado.
+    Dash,
+    /// Lo mismo, con espacios.
+    SpacedDash,
     Other,
 }
 
@@ -180,11 +184,17 @@ impl Gap {
     fn of(text: &str) -> Self {
         // Los guiones que pone un procesador de texto son el mismo guion.
         let hyphen = |c: char| matches!(c, '-' | '\u{2010}' | '\u{2011}' | '\u{2012}' | '\u{2013}');
+        let dash = |c: char| {
+            matches!(c, '\u{AD}' | '\u{2014}' | '\u{2015}' | '\u{2212}' | '\u{FE58}' | '\u{FE63}' | '\u{FF0D}')
+        };
         if text.is_empty() {
             return Self::None;
         }
         if text.chars().all(char::is_whitespace) {
             return Self::Space;
+        }
+        if text.trim().chars().count() == 1 && text.trim().chars().all(dash) {
+            return if text.trim() == text { Self::Dash } else { Self::SpacedDash };
         }
         if text.trim().chars().count() != 1 || !text.trim().chars().all(hyphen) {
             return Self::Other;
@@ -240,7 +250,9 @@ fn insulation_at(t: &[Token], i: usize) -> Option<(Found, usize)> {
         }
         // Un 2 separado puede ser la terminación o el calibre (dictamen 2, decisión final 2).
         // «2/0» es otra palabra: un calibre completo.
-        (I::Thwn | I::Xhhw, Some("2")) if !matches!(gap, Gap::Other | Gap::None) => (Found::Ambiguous, 2),
+        (I::Thwn | I::Xhhw, Some("2")) if !matches!(gap, Gap::Other | Gap::None | Gap::Dash) => (Found::Ambiguous, 2),
+        // «THWN—2», con raya o signo menos: no es una escritura autorizada, y no se toma por THWN.
+        (_, Some(n)) if n.starts_with('2') && gap == Gap::Dash => (Found::Unlisted, 2),
         // «THW - LSX» no es THW-LS, y tampoco se toma por THW.
         (I::Thw | I::Thhw, Some(n)) if n.starts_with("ls") && gap != Gap::Other => (Found::Unlisted, 2),
         // «RHW-2», «THW-X»: una variante que no está en la lista no se toma por la corta.
@@ -722,6 +734,11 @@ mod tests {
             (I::ThhwLs, &["THHW–LS", "THHW – LS"]),
             (I::Thwn2, &["THWN–2"]),
             (I::Xhhw2, &["XHHW–2"]),
+            // Los guiones U+2010, U+2011 y U+2012, autorizados el 27/12/2026 a las 19:29.
+            (I::ThwLs, &["THW\u{2010}LS", "THW\u{2011}LS", "THW\u{2012}LS", "THW \u{2011} LS"]),
+            (I::ThhwLs, &["THHW\u{2010}LS", "THHW\u{2011}LS", "THHW\u{2012}LS"]),
+            (I::Thwn2, &["THWN\u{2010}2", "THWN\u{2011}2", "THWN\u{2012}2"]),
+            (I::Xhhw2, &["XHHW\u{2010}2", "XHHW\u{2011}2", "XHHW\u{2012}2"]),
             (I::Thw, &["THW"]),
             (I::Thhw, &["THHW"]),
             (I::Thhn, &["THHN"]),
@@ -746,6 +763,30 @@ mod tests {
         // Lo que no se autorizó con guion corto tampoco vale con el largo, ni la raya «—».
         for w in ["THHW –LS", "THHW– LS", "THW — LS", "THW—LS", "THW – LSX"] {
             assert_eq!((names(w), unclear(w).len()), (vec![], 1), "{w}");
+        }
+    }
+
+    /// Una raya o un signo menos no valen como guion: se resaltan y no descartan (precisión 1).
+    #[test]
+    fn a_dash_that_is_not_authorized_never_discards() {
+        for dash in ['—', '\u{2015}', '\u{2212}', '\u{FF0D}', '\u{FE63}', '\u{FE58}', '\u{AD}'] {
+            for (base, end) in
+                [("THWN", "2"), ("XHHW", "2"), ("RHW", "2"), ("THW", "LS"), ("THHW", "LS"), ("THWN", "2/0")]
+            {
+                let w = format!("{base}{dash}{end}");
+                let text = format!("Cable {w} rojo");
+                assert_eq!((names(&text), unclear(&text)), (vec![], vec![(w.clone(), false)]), "{w}");
+                for other in ["THWN-2", "XHHW-2", "THWN", "THHN", "THW-LS"] {
+                    assert!(!read(&text).contradicts(&read(other)), "{w} | {other}");
+                }
+            }
+            // Con espacios, el 2 puede ser el calibre: es la misma duda que «THWN - 2».
+            for base in ["THWN", "XHHW"] {
+                let w = format!("{base} {dash} 2");
+                assert_eq!((names(&w), unclear(&w)), (vec![], vec![(w.clone(), true)]), "{w}");
+            }
+            // Como puntuación entre palabras no cambia el aislamiento.
+            assert_eq!(names(&format!("Cable THWN{dash}rojo")), [Insulation::Thwn]);
         }
     }
 

@@ -1,7 +1,7 @@
 # Entrega M1.2.7 · Duplicados y homologación
 
 > **Estado: en revisión, en `revision/m1.2.7`.** No está en `main` ni se considera cerrada: eso lo decide Antonio.
-> Plan: `PLAN_M1.2.7.md`. Diseño: `DISEÑO_M1.2.md`, revisión 2.24, §6.7 y §6.8. Decisiones: D-160 a D-167.
+> Plan: `PLAN_M1.2.7.md`. Diseño: `DISEÑO_M1.2.md`, revisión 2.24, §6.7 y §6.8. Decisiones: D-160 a D-170.
 >
 > Las páginas son las impresas del manual de OPUS, Módulo 1. [D] lo dice el manual, [R] es un requisito técnico y [P] es
 > regla propia de NEODAPUS.
@@ -81,27 +81,29 @@ Todos son [P].
 - **Lo que se acepta perder se olvida si cambias al que se conserva,** porque ya se pierde otra cosa.
 - **Desde «Duplicados posibles» ninguno empieza marcado.** Desde la lista empiezan marcados los que seleccionaste.
 - **«Marcar todos», con un filtro puesto, marca solo los que se ven,** y el botón dice cuántos son.
+  Es lo más seguro: no marca algo que no estás viendo.
 - **Depurar cuenta aparte los ya inactivos.** No los ofrece: ya están como los dejaría.
 - **«Lo sustituye» es una columna que aparece sola** con el filtro «Homologados».
+- **Deshacer una reversión no siempre homologa otra vez.** Pasa si revertiste, le cambiaste la unidad a uno y guardaste una
+  cotización en la unidad nueva. Esa cotización fija la unidad, así que los dos ya no se pueden homologar. Ctrl+Z los deja
+  separados, lo avisa y sigue con los pasos anteriores. No se pierde ningún dato.
 
-### Sin confirmar por Antonio
+### Lo que Antonio confirmó al final
 
-Estas dos ya funcionan así, pero las decidí yo y faltan de su visto bueno.
+El 27/12/2026 contestó «Sí a los dos» (D‑170):
 
-1. **Tres guiones cortos que se ven igual al del teclado** (U+2010, U+2011 y U+2012) se leen como ese guion en los
-   aislamientos. A veces llegan al pegar desde Word o desde un PDF. Los guiones largos que Antonio autorizó van aparte
-   (D‑166); la raya «—» no se acepta.
-2. **Una obra alterada fuera de NEODAPUS no se abre** si su registro de homologaciones y sus recursos no dicen lo mismo, por
-   ejemplo un recurso marcado como homologado sin registro que lo respalde. NEODAPUS no guarda obras así, pero en ese caso
-   hay que abrir un respaldo. La alternativa sería abrirla con un aviso.
+1. **Tres guiones que se ven igual que el del teclado** (U+2010, U+2011 y U+2012) se leen como ese guion en los
+   aislamientos. Llegan al pegar desde Word o desde un PDF.
+2. **Una obra que otro programa cambió no se abre** si sus homologaciones ya no coinciden con sus recursos. El mensaje dice
+   por qué, que el archivo quedó como estaba y que se abra un respaldo.
 
 ## 5. Verificación
 
 | Grupo | Resultado en el equipo de desarrollo, Linux |
 |---|---|
 | Formato y Clippy con `-D warnings` | Sin avisos |
-| Suite automática | **849 pasan, 0 fallan** y las que solo corren si se piden |
-| Prueba de uso (`--prueba-de-uso`) | **596 de 596**; el recorrido de la interfaz, 87 de 87 |
+| Suite automática | **852 pasan, 0 fallan** y las que solo corren si se piden |
+| Prueba de uso (`--prueba-de-uso`) | **597 de 597**; el recorrido de la interfaz, 87 de 87 |
 | Mini Súper | Cuadra al centavo |
 | Errores puestos a propósito | Más de 130 en la construcción. Los que pasaban sin notarse ya tienen prueba. Quedan dos que no cambian nada de lo que se ve: volver a enseñar el recurso conservado, que la lista ya deja elegido, y qué recursos lleva la ventana de reemplazar, que cuida otra prueba |
 
@@ -118,7 +120,11 @@ y Windows, y falla también si de algún caso no se pudo medir ninguna cancelaci
 
 Otra sesión, que no construyó, revisó los pasos 1 a 4 sobre `54d2126` con sus propias pruebas: 1 200 obras al azar, 3 949
 homologaciones y 1 325 reversiones, sin que cambiara un precio, una moneda, una fecha o una unidad. No encontró fallas
-graves. Las tres medias, las cinco bajas y los tres huecos de prueba están corregidos (D‑167). Falta la revisión final.
+graves. Las tres medias, las cinco bajas y los tres huecos de prueba están corregidos (D‑167).
+
+La revisión final, sobre `0efee36` y los dos commits que le siguen, tampoco encontró fallas graves. La media, las cuatro
+bajas y los diez avisos sin prueba están corregidos (D‑169 y D‑170). Comparó la búsqueda rápida con una cuenta suya en
+80 341 catálogos al azar: los mismos grupos.
 
 ## 6. Riesgos y lo que queda pendiente
 
@@ -127,6 +133,9 @@ graves. Las tres medias, las cinco bajas y los tres huecos de prueba están corr
 | Antonio | Los diez pasos a mano de la sección 7, en Windows. Ninguno está hecho |
 | Antonio | Los pendientes de M1.2.4 (Excel abierto), M1.2.5 (diez pasos) y M1.2.6 (once pasos), en Windows |
 
+- **No edites con M1.2.6 una obra que ya homologaste con M1.2.7.** M1.2.6 deja cambiar, por ejemplo, la unidad del recurso
+  que se conservó, y entonces M1.2.7 ya no abre la obra. No se pierde nada: se arregla regresando la unidad en M1.2.6 o
+  abriendo un respaldo.
 - **Un precio pegado que ya no dice de dónde vino** puede contar como reciente. Es un límite aceptado: se enseña su fecha,
   no se presenta como comprobado y tú eliges.
 - **Repetidos escritos de otra forma.** «cal.» y «calibre», o decir «AWG» y no decirlo, cuentan como palabras distintas, y
@@ -134,6 +143,8 @@ graves. Las tres medias, las cinco bajas y los tres huecos de prueba están corr
 - **«m2» y «m²» son unidades distintas,** como en M1.2.6, así que esos dos no se homologan.
 - **«THWN-2/0», con guion,** se resalta y no se reconoce: no se sabe si el 2 es del aislamiento o del calibre.
 - **Miles a la vez:** con 20 000 seleccionados, cada casilla que marques en Homologar tarda cerca de un segundo.
+- **Con la computadora muy ocupada, detener la búsqueda puede tardar más.** En la revisión, con otras pruebas corriendo al
+  mismo tiempo, llegó a 1.07 segundos; con el equipo libre, 0.17. El límite de 0.5 se exige en la CI.
 - **La clave de un sustituido no se puede reutilizar.** Es a propósito, para poder revertir.
 - **Los usos son inventados hasta M1.3.** Con las matrices se conectan los de verdad.
 

@@ -521,9 +521,12 @@ impl Catalog {
         for m in self.merges.all().iter().filter(|m| m.is_live()) {
             for s in &m.sources {
                 let same = self.resources.get(s.resource).is_some_and(|r| r.merged_into == Some(m.target));
-                if !same || recorded.insert(s.resource, m.target).is_some() {
-                    let (code, target) = (self.label_of(s.resource), self.label_of(m.target));
+                let (code, target) = (self.label_of(s.resource), self.label_of(m.target));
+                if !same {
                     return bad(format!("el registro dice que {code} está homologado en {target}, y el recurso no"));
+                }
+                if recorded.insert(s.resource, m.target).is_some() {
+                    return bad(format!("{code} tiene dos registros vigentes de su homologación en {target}"));
                 }
             }
         }

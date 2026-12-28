@@ -12,7 +12,9 @@ use chrono::{DateTime, NaiveDate, Utc};
 use copia_datos::*;
 use homologar_aparte::{File, cell, faults, links, text};
 use neodapus_app::command::Command;
-use neodapus_app::merge::{self, DateProof, Draft, DraftRow, NoProposal, Review, date_proof, proposed_target};
+use neodapus_app::merge::{
+    self, DateProof, Draft, DraftRow, MergeRow, NoProposal, Review, date_proof, proposed_target,
+};
 use neodapus_app::transfer::{self, Pick};
 use neodapus_app::usage::{ResourceUse, SimulatedUsage, UseSite};
 use neodapus_app::{ProjectDocument, Session};
@@ -264,6 +266,18 @@ fn a_file_with_a_chain_or_mixed_units_is_not_opened() {
         Session::open(&SqliteStore, &p).map(|_| ()).map_err(|e| e.to_string())
     };
     open("UPDATE app_meta SET value = value".into()).unwrap();
+    let before = std::fs::read(&file).unwrap();
+    // Dice en simple qué pasó, que el archivo sigue igual y qué hacer.
+    let e = open(format!("UPDATE resource SET unit = 'rollo' WHERE id = {}", b.0)).unwrap_err();
+    for part in [
+        "sus homologaciones y sus recursos no coinciden: ",
+        "se cambió con otro programa o con una versión anterior de NEODAPUS",
+        "El archivo quedó como estaba: abra un respaldo",
+    ] {
+        assert!(e.contains(part), "{e}");
+    }
+    assert!(!e.contains("valor inválido") && !e.contains("inconsistente"), "{e}");
+    assert_eq!(std::fs::read(&file).unwrap(), before);
     let chain = format!("UPDATE resource SET status = 'homologado', merged_into = {} WHERE id = {}", c.0, b.0);
     let e = open(chain).unwrap_err();
     assert!(e.contains("«A» está homologado en «B», que a su vez está homologado"), "{e}");
@@ -278,6 +292,12 @@ fn a_file_with_a_chain_or_mixed_units_is_not_opened() {
     assert!(e.contains("el registro dice que «A» está homologado en «B», y el recurso no"), "{e}");
     let e = open(format!("UPDATE resource SET merged_into = {} WHERE id = {}", c.0, a.0)).unwrap_err();
     assert!(e.contains("el registro dice que «A»"), "{e}");
+    // Dos registros vigentes del mismo recurso.
+    let twice = "INSERT INTO merge_record SELECT 99, target_id, merged_at, NULL, note FROM merge_record;
+        INSERT INTO merge_source SELECT 99, source_id, prev_status, moved_uses FROM merge_source;
+        UPDATE app_meta SET value = '100' WHERE key = 'next_merge_id'";
+    let e = open(twice.into()).unwrap_err();
+    assert!(e.contains("«A» tiene dos registros vigentes de su homologación en «B»"), "{e}");
     for sql in ["SET merged_into = NULL", "SET status = 'activo'", "SET merged_into = id"] {
         assert!(open(format!("UPDATE resource {sql} WHERE id = {}", a.0)).is_err(), "{sql}");
     }
@@ -1253,7 +1273,8 @@ fn each_row_says_what_to_look_at() {
     let zero = ("Su costo nacional quedaría en cero".to_string(), true);
     let gauge = ("Medidas: calibre 12, y se conserva calibre 14".to_string(), true);
     assert_eq!(told(&r, a), vec![zero.clone()]);
-    assert_eq!(told(&r, b)[..2], [zero, gauge.clone()]);
+    let words = ("Otras palabras: 12, y se conserva 14".to_string(), false);
+    assert_eq!(told(&r, b), [zero, gauge.clone(), words]);
     assert!(line(&r, b).merge.differs() && !line(&r, a).merge.differs());
     assert_eq!(told(&r, c), [("Compuesto: Sí, y se conserva No".to_string(), true)]);
     // Al elegir otro, los avisos son frente a ese.
@@ -1270,6 +1291,71 @@ fn each_row_says_what_to_look_at() {
     let r = review(&s, &d).unwrap();
     assert_eq!(told(&r, usd), [("El que se conserva no tiene costo extranjero".to_string(), true)]);
     assert!(told(&r, b).contains(&("Fecha sin comprobar".to_string(), true)));
+}
+
+/// Los datos de la ficha y las cotizaciones: cuáles son importantes y cuáles solo se mencionan.
+#[test]
+fn each_row_tells_the_card_and_the_quotes_apart() {
+    let mut s = mxn("Obra");
+    let card = |code: &str, brand: &str, country: &str| {
+        let mut r = mat(code, "m", 5);
+        r.description = "Contacto dúplex".into();
+        r.data = KindData::Material(MaterialData {
+            brand: brand.into(),
+            country: country.into(),
+            ..MaterialData::default()
+        });
+        r
+    };
+    let [t, brand, none, country, one, two] = [
+        card("T", "Viakon", "México"),
+        card("MARCA", "Condumex", "México"),
+        card("SIN", "", "México"),
+        card("PAIS", "Viakon", "Canadá"),
+        card("UNA", "Viakon", "México"),
+        card("DOS", "Viakon", "México"),
+    ]
+    .map(|r| add(&mut s, r));
+    let [p, q] = ["P", "Q"].map(|x| supplier(&mut s, x));
+    for (p, x) in [(p, one), (p, two), (q, two)] {
+        quote_line(&mut s, p, x, "m");
+    }
+    let v = merge::preview(s.doc(), s.usage(), s.costs(), t, &[brand, none, country, one, two], day(341)).unwrap();
+    let told: Vec<Vec<(String, bool)>> =
+        v.rows.iter().map(|r| r.notices().into_iter().map(|n| (n.text, n.serious)).collect()).collect();
+    let say = |text: &str, serious| vec![(text.to_string(), serious)];
+    assert_eq!(
+        told,
+        [
+            say("Marca: Condumex, y se conserva Viakon", true),
+            say("Marca: no lo dice, y se conserva Viakon", true),
+            say("También es distinto en: país", false),
+            say("1 cotización vigente deja de contar", true),
+            say("2 cotizaciones vigentes dejan de contar", true),
+        ]
+    );
+    let differs: Vec<bool> = v.rows.iter().map(MergeRow::differs).collect();
+    assert_eq!(differs, [true, true, false, false, false]);
+}
+
+/// Los marcados que no se van a sustituir se dicen todos: por su unidad o por no aceptarlos.
+#[test]
+fn everyone_left_out_is_told() {
+    let mut s = mxn("Obra");
+    let usd = Resource { price: Some(price(Some(dec!(1)), Some(dec!(1)), 1)), ..mat("USD", "m", 1) };
+    let [t, ok, roll, usd, off] =
+        [mat("T", "m", 1), mat("OK", "m", 1), mat("ROLLO", "rollo", 1), usd, mat("NO", "rollo", 1)]
+            .map(|r| add(&mut s, r));
+    let mut d = Draft::new([t, ok, roll, usd, off], true);
+    d.choose(Some(t));
+    d.include(off, false);
+    let out = |r: &Review| r.left_out().iter().map(|r| r.merge.resource.id).collect::<Vec<_>>();
+    assert_eq!(out(&review(&s, &d).unwrap()), [roll, usd], "el que no se marcó no se dice");
+    d.accept(usd, true);
+    let r = review(&s, &d).unwrap();
+    assert_eq!(out(&r), [roll]);
+    s.execute(d.command(&r, now()).unwrap()).unwrap();
+    assert_eq!([ok, roll, usd, off].map(|x| status(&s, x).1), [Some(t), None, Some(t), None]);
 }
 
 /// La propuesta no dice «el más reciente» si hay otro más nuevo que no se tomó en cuenta.
@@ -1315,6 +1401,7 @@ fn undoing_a_revert_never_mixes_units() {
             .unwrap();
         quote_in(&mut s, supplier, x, "kg");
         s.save(&SqliteStore).unwrap();
+        let saved = s.doc().catalog.merges.all().to_vec();
         let mut notices = Vec::new();
         while s.history().can_undo() {
             notices.extend(s.undo().unwrap().1.notices);
@@ -1338,14 +1425,26 @@ fn undoing_a_revert_never_mixes_units() {
             s.redo().unwrap();
             s.doc().catalog.check().unwrap();
         }
+        // El registro queda como se guardó, y se puede volver a deshacer y rehacer.
+        assert_eq!(s.doc().catalog.merges.all(), saved);
+        for _ in 0..2 {
+            while s.history().can_undo() {
+                s.undo().unwrap();
+                assert_eq!((status(&s, a).1, status(&s, b).1), (None, None));
+            }
+            while s.history().can_redo() {
+                s.redo().unwrap();
+            }
+            assert_eq!(s.doc().catalog.merges.all(), saved);
+        }
         s.save(&SqliteStore).unwrap();
         let s = Session::open(&SqliteStore, &p).unwrap();
         assert_eq!((status(&s, a).1, status(&s, b).1), (None, None));
     }
 }
 
-/// Cotiza un recurso en una unidad y aplica ese precio.
-fn quote_in(s: &mut Session, supplier: u64, x: ResourceId, unit: &str) {
+/// Cotiza un recurso en una unidad, sin aplicar el precio.
+fn quote_line(s: &mut Session, supplier: u64, x: ResourceId, unit: &str) {
     let q = Quote {
         id: 0,
         supplier,
@@ -1374,6 +1473,11 @@ fn quote_in(s: &mut Session, supplier: u64, x: ResourceId, unit: &str) {
         comparable_price: None,
     };
     s.execute(Command::PutQuoteLines { quote, lines: vec![line] }).unwrap();
+}
+
+/// Cotiza un recurso en una unidad y aplica ese precio.
+fn quote_in(s: &mut Session, supplier: u64, x: ResourceId, unit: &str) {
+    quote_line(s, supplier, x, unit);
     let l = s.doc().catalog.quote_lines.all()[0].id;
     let rows = neodapus_app::quotes::preview_apply(s.doc(), &[(l, None)], day(350));
     let items = rows.iter().map(|r| r.item(true)).collect::<Option<Vec<_>>>().unwrap();

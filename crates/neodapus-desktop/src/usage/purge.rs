@@ -130,18 +130,36 @@ fn lower(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
     app.injected.push_back(Injected::Call(|_, ctx| {
         MIDWAY.lock().expect("estado de la prueba").push(unseen(ctx, &["celda.CAB-D.Code"]).is_empty());
     }));
+    app.injected.push_back(Injected::Call(|app, ctx| wheel(app, ctx, "lista.cuenta", egui::vec2(0.0, -400.0))));
+    idle(app, 40);
+    // Tampoco cabe todo el ancho: se llega a la última columna.
     app.injected.push_back(Injected::Call(|app, ctx| {
-        let at = crate::script::last_rect(ctx, "lista.cuenta").expect("la cuenta de la lista").center();
-        app.injected.push_front(Injected::Event(egui::Event::MouseWheel {
-            unit: egui::MouseWheelUnit::Point,
-            delta: egui::vec2(0.0, -400.0),
-            phase: egui::TouchPhase::Move,
-            source: egui::MouseWheelSource::Wheel,
-            modifiers: egui::Modifiers::NONE,
-        }));
-        app.injected.push_front(Injected::Event(egui::Event::PointerMoved(at)));
+        MIDWAY.lock().expect("estado de la prueba").push(unseen(ctx, &USES).is_empty() && !last_columns(ctx));
+        wheel(app, ctx, "usos.columna.2", egui::vec2(-900.0, 0.0));
     }));
     idle(app, 40);
+}
+
+/// Mueve la rueda con el ratón sobre un control.
+fn wheel(app: &mut NeoApp, ctx: &egui::Context, key: &str, delta: egui::Vec2) {
+    let at = crate::script::last_rect(ctx, key).expect("el control").center();
+    app.injected.push_front(Injected::Event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta,
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+        modifiers: egui::Modifiers::NONE,
+    }));
+    app.injected.push_front(Injected::Event(egui::Event::PointerMoved(at)));
+}
+
+/// Si se ven completas Total y De.
+fn last_columns(ctx: &egui::Context) -> bool {
+    let rect = |k: &str| crate::script::last_rect(ctx, k);
+    let Some(table) = rect("usos.tabla") else { return false };
+    ["usos.columna.8", "usos.columna.9"]
+        .iter()
+        .all(|k| rect(k).is_some_and(|r| r.left() >= table.left() && r.right() <= table.right() + 1.0))
 }
 
 fn low_at(app: &mut NeoApp, ctx: &egui::Context, x: f32, y: f32) {
@@ -169,14 +187,14 @@ fn low_check(_app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
     let missing = unseen(ctx, &[&["celda.CAB-D.Code", "usos.renglon.1"], &USES[..]].concat());
     check(
         c,
-        "Donde se usa: a 1366 × 768, con el panel de abajo abierto, se ven la lista y sus usos",
-        missing.is_empty(),
+        "Donde se usa: a 1366 × 768, con el panel de abajo abierto, se ven la lista y todos sus usos",
+        missing.is_empty() && last_columns(ctx),
     );
 }
 
 fn lower_check(_app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
-    let ok = midway() && unseen(ctx, &USES).is_empty();
-    check(c, "Donde se usa: a 960 × 600, con el panel de abajo abierto, se llega a sus usos con la rueda", ok);
+    check(c, "Donde se usa: a 960 × 600, con el panel de abajo abierto, se llega a sus usos con la rueda", midway());
+    check(c, "Donde se usa: a 960 × 600 se llega a las columnas Total y De", last_columns(ctx));
 }
 
 /// TUB-1 cotizado no: con dos precios. CAB12 inactivo. CAB-D y MZ-1 se usan.

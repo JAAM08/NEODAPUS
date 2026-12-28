@@ -130,7 +130,14 @@ impl Fields<'_, '_> {
 }
 
 fn inconsistent(e: neodapus_domain::DomainError) -> StoreFailure {
-    StoreFailure(format!("catálogo de recursos inconsistente: {e}"))
+    match e {
+        neodapus_domain::DomainError::InvalidValue { field: "homologación", reason } => StoreFailure(format!(
+            "sus homologaciones y sus recursos no coinciden: {reason}. Pasa si la obra se cambió con otro programa o con \
+             una versión anterior de NEODAPUS. El archivo quedó como estaba: abra un respaldo, o deshaga ese cambio con el \
+             programa donde se hizo"
+        )),
+        e => StoreFailure(format!("catálogo de recursos inconsistente: {e}")),
+    }
 }
 
 /// Datos por naturaleza, valores y liga de cada recurso.

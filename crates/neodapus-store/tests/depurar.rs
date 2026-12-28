@@ -164,7 +164,9 @@ fn undoing_returns_the_same_resource() {
         let before = s.doc().clone();
         let mut m = Marks::default();
         m.all(&list(&s), &[a, b]);
-        s.execute(m.command(now()).unwrap()).unwrap();
+        let purge = m.command(now()).unwrap();
+        assert_eq!(purge.label(), "Depurar 2 recurso(s)");
+        s.execute(purge).unwrap();
         assert!(s.doc().catalog.resources.all().is_empty());
         if saved {
             s.save(&SqliteStore).unwrap();
@@ -333,4 +335,19 @@ fn each_use_says_where_it_is() {
         ["2 registros en su historial de precios", "1 renglón de cotización", "1 documento adjunto"]
     );
     assert!(also_has(&doc, m9).is_empty());
+    let mut linked = mat("LIGA");
+    linked.origin = Some(ResourceOrigin {
+        library_file_uid: neodapus_app::ids::new_uid(),
+        origin_uid: neodapus_app::ids::new_uid(),
+        library_name: "Eléctrica".into(),
+        copied_at: chrono::DateTime::UNIX_EPOCH,
+        copied_national: None,
+        copied_foreign: None,
+        copied_price_date: None,
+    });
+    let linked = add(&mut s, linked);
+    assert_eq!(
+        also_has(s.doc(), linked),
+        ["1 registro en su historial de precios", "liga con la biblioteca «Eléctrica»"]
+    );
 }

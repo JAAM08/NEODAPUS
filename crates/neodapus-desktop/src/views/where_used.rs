@@ -18,6 +18,8 @@ use crate::theme::Palette;
 use crate::widgets::tool_button;
 
 const ROW_H: f32 = 22.0;
+/// Con las columnas como empiezan y la descripción en su mínimo.
+const MIN_WIDTH: f32 = 880.0;
 const COLUMNS: [&str; 10] =
     ["Dónde", "C", "Clave", "Tipo", "Descripción", "Unidad", "Cantidad", "Rendimiento", "Total", "De"];
 
@@ -167,7 +169,11 @@ fn table(
     queue: &mut Vec<Action>,
     cells: &dyn Fn(&UseRow) -> [String; COLUMNS.len()],
 ) {
-    ui.push_id("usos", |ui| {
+    let ctx = ui.ctx().clone();
+    let area = egui::ScrollArea::horizontal().id_salt("usos").auto_shrink([false, false]);
+    let out = area.show(ui, |ui| {
+        // En una ventana angosta se llega a Total y De con la barra de abajo.
+        ui.set_min_width(MIN_WIDTH);
         ui.style_mut().interaction.selectable_labels = false;
         TableBuilder::new(ui)
             .cell_layout(Layout::left_to_right(Align::Center))
@@ -188,7 +194,8 @@ fn table(
             .header(20.0, |mut h| {
                 for (n, t) in COLUMNS.into_iter().enumerate() {
                     let t = RichText::new(t).strong().size(11.5).color(pal.text_muted);
-                    h.col(|ui| cell(ui, n, t.into()));
+                    let (rect, _) = h.col(|ui| cell(ui, n, t.into()));
+                    mark(&ctx, format!("usos.columna.{n}"), rect);
                 }
             })
             .body(|body| {
@@ -217,4 +224,5 @@ fn table(
                 });
             });
     });
+    mark(&ctx, "usos.tabla", out.inner_rect);
 }
