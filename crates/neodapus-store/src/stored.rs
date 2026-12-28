@@ -100,6 +100,7 @@ impl<'a> Writing<'a> {
         }
         let id = id_to_sql(a.id)?;
         self.written.push((id, a.hash.clone(), hash));
+        fault::writing(&mut bytes);
         fault::check(12)?;
         let sql = "INSERT INTO attachment_blob (attachment_id, data) VALUES (?1, ?2)";
         Ok(tx.prepare_cached(sql)?.execute(params![id, bytes])?)

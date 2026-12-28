@@ -407,7 +407,13 @@ impl Measure {
             now.pause = now.pause.max(gap);
         }
         let done = match now.task {
-            Task::Open(hard) => self.open(app, ctx, hard, now.frame),
+            Task::Open(hard) => {
+                // Una obra grande se abre en otro hilo: los cuadros cuentan desde que terminó.
+                if app.task.is_some() {
+                    now.frame = 2;
+                }
+                self.open(app, ctx, hard, now.frame)
+            }
             Task::Idle => self.idle(app, ctx, &mut now),
             Task::Homologate => self.homologate(app, ctx, &mut now),
             Task::Many => self.many(app, ctx, &mut now),

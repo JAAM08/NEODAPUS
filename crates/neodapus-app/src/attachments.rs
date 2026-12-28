@@ -186,14 +186,22 @@ pub struct Workspace {
     _lock: File,
 }
 
+#[cfg(unix)]
+fn create_private(path: &Path) -> io::Result<()> {
+    std::os::unix::fs::DirBuilderExt::mode(&mut std::fs::DirBuilder::new(), 0o700).create(path)
+}
+
+/// En Windows la carpeta temporal ya es solo del usuario, y la nueva hereda sus permisos.
+#[cfg(not(unix))]
+fn create_private(path: &Path) -> io::Result<()> {
+    std::fs::create_dir(path)
+}
+
 impl Workspace {
     /// Crea una carpeta nueva dentro de `parent`, que solo puede leer el usuario.
     pub fn create_in(parent: &Path) -> io::Result<Self> {
         let path = parent.join(format!("{FOLDER_PREFIX}{}", crate::ids::new_uid()));
-        let mut builder = std::fs::DirBuilder::new();
-        #[cfg(unix)]
-        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-        builder.create(&path)?;
+        create_private(&path)?;
         let lock = File::create_new(path.join(LOCK_NAME))?;
         lock.lock()?;
         Ok(Self { path, _lock: lock })

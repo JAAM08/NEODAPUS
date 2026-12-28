@@ -21,12 +21,20 @@ pub(crate) fn opened(_conn: &rusqlite::Connection) -> rusqlite::Result<()> {
     Ok(())
 }
 
+/// Cambia un byte de lo que se escribe, como un disco que falla sin avisar.
+#[cfg(not(test))]
+#[inline(always)]
+pub(crate) fn writing(_bytes: &mut [u8]) {}
+
 #[cfg(test)]
-pub(crate) use testing::{check, opened, reading};
+pub(crate) use testing::{check, opened, reading, writing};
 
 #[cfg(test)]
 pub(crate) mod testing {
-    use std::cell::Cell;
+    use std::cell::{Cell, RefCell};
+    use std::sync::Arc;
+
+    use neodapus_app::task::Control;
 
     #[derive(Clone, Copy, PartialEq, Eq)]
     pub(crate) enum Fault {
@@ -71,6 +79,28 @@ pub(crate) mod testing {
         }
     }
 
+    thread_local!(static SPOIL: Cell<bool> = const { Cell::new(false) });
+
+    /// El siguiente documento que se escriba lleva un byte cambiado.
+    pub(crate) fn spoil_next() {
+        SPOIL.set(true);
+    }
+
+    pub(crate) fn writing(bytes: &mut [u8]) {
+        if SPOIL.replace(false)
+            && let Some(b) = bytes.last_mut()
+        {
+            *b ^= 1;
+        }
+    }
+
+    thread_local!(static CANCEL: RefCell<Option<(u8, Arc<Control>)>> = const { RefCell::new(None) });
+
+    /// El usuario cancela justo en ese paso.
+    pub(crate) fn cancel_at(step: u8, control: &Arc<Control>) {
+        CANCEL.set(Some((step, control.clone())));
+    }
+
     /// Prepara una sola falla en este hilo.
     pub(crate) fn arm(f: Fault) {
         NEXT.set(Some(f));
@@ -82,6 +112,9 @@ pub(crate) mod testing {
     }
 
     pub(crate) fn check(step: u8) -> rusqlite::Result<()> {
+        if let Some((_, c)) = CANCEL.with_borrow_mut(|x| x.take_if(|(s, _)| *s == step)) {
+            c.cancel();
+        }
         match NEXT.get() {
             Some(Fault::Error(s)) if s == step => {
                 NEXT.set(None);

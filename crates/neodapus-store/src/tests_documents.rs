@@ -14,7 +14,7 @@ use neodapus_domain::attachments::PIECE;
 use neodapus_domain::*;
 use rust_decimal_macros::dec;
 
-use crate::fault::testing::unreadable;
+use crate::fault::testing::{cancel_at, spoil_next, unreadable};
 use crate::testkit::*;
 use crate::tests_format9::{documents, open, save, save_as};
 use crate::{SqliteLibraryStore, SqliteStore};
@@ -578,6 +578,48 @@ fn canceling_leaves_everything_as_it_was() {
         let done = Control::new();
         restore_zip_with(&SqliteStore, &zip, &back, Default::default(), &done).unwrap();
         assert!(!done.cancel());
+    }
+}
+
+/// Cancelar justo antes del momento del cambio, y lo que se escribe distinto de lo leído.
+#[test]
+fn the_last_moment_and_a_bad_write_leave_the_files_alone() {
+    for kind in [Project, Library] {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut s, path, _) = three(dir.path(), kind);
+        attach(&mut s, "M-4", "nuevo.pdf", &pdf(30, 80_000));
+        let fresh = dir.path().join(format!("nueva.{}", extension(kind)));
+        let (file, listing) = (std::fs::read(&path).unwrap(), files_in(dir.path()));
+        for (to, step) in [(None, 30), (Some(fresh.as_path()), 31)] {
+            let control = Arc::new(Control::new());
+            cancel_at(step, &control);
+            let job = s.save_job(to).unwrap();
+            let e = match kind {
+                Project => job.run_project(&SqliteStore, &control).err(),
+                Library => job.run_library(&SqliteLibraryStore, &control).err(),
+            };
+            assert!(e.unwrap().to_string().contains("se canceló"), "paso {step}");
+            assert!(std::fs::read(&path).unwrap() == file && files_in(dir.path()) == listing);
+        }
+        spoil_next();
+        let e = save_as(kind, &mut s, &fresh).unwrap_err();
+        assert!(e.contains("no quedó igual en el archivo nuevo"), "{e}");
+        assert!(std::fs::read(&path).unwrap() == file && files_in(dir.path()) == listing);
+    }
+}
+
+/// Después de «Guardar como», los documentos se leen del archivo nuevo.
+#[test]
+fn after_save_as_the_previous_file_is_not_needed() {
+    for kind in [Project, Library] {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut s, path, bytes) = three(dir.path(), kind);
+        let fresh = dir.path().join(format!("nueva.{}", extension(kind)));
+        save_as(kind, &mut s, &fresh).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        for (id, b) in (1..).zip(&bytes) {
+            check(&s, id, b);
+        }
     }
 }
 
