@@ -66,7 +66,7 @@ fn names(app: &NeoApp, code: &str) -> Vec<String> {
 }
 
 fn said(app: &NeoApp, text: &str) -> bool {
-    app.log.items().iter().rev().take(6).any(|e| e.text.contains(text))
+    app.log.items().iter().rev().take(8).any(|e| e.text.contains(text))
 }
 
 fn column_ids(app: &NeoApp) -> Vec<String> {
@@ -81,7 +81,11 @@ fn column_ids(app: &NeoApp) -> Vec<String> {
 fn attach(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
     press(app, Key::Escape);
     std::fs::create_dir_all(folder()).expect("carpeta de la prueba");
-    app.injected.push_back(Injected::Call(cables));
+    app.injected.push_back(Injected::Call(|app, ctx| {
+        // El catálogo grande de la prueba anterior no tiene archivo: al cerrarlo preguntaría.
+        app.session = None;
+        cables(app, ctx);
+    }));
     idle(app, 8);
     click(app, "celda.CAB-D.Code");
     app.injected.push_back(Injected::Call(|_, _| {
@@ -157,6 +161,7 @@ fn refused(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
         prepare("vacío.pdf", b"");
         std::fs::create_dir_all(folder().join("otra")).expect("carpeta");
         prepare("otra/ficha técnica.pdf", &pdf("dos"));
+        prepare("gemelo.pdf", &pdf("dos"));
     }));
     click(app, "documentos.agregar");
     idle(app, 5);
@@ -167,6 +172,9 @@ fn refused_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
         said(app, "copia.pdf no se agregó. Ya está aquí como «ficha técnica.pdf»")
             && said(app, "programa.pdf no se agregó")
             && said(app, "vacío.pdf no se agregó")
+    });
+    check(c, "Documentos: dos iguales elegidos juntos: solo entra el primero", {
+        said(app, "gemelo.pdf no se agregó. Ya está aquí como «ficha técnica.pdf»")
     });
     check(c, "Documentos: el mismo nombre con otro contenido entra, con aviso", {
         names(app, "CAB-D") == ["ficha técnica.pdf", "medidas.csv", "ficha técnica.pdf"] && said(app, "Quedan los dos")

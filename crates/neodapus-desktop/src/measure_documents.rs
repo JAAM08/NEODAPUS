@@ -32,6 +32,9 @@ const MB: usize = 1024 * 1024;
 const TIMES: usize = 5;
 const RESOURCES: u64 = 500;
 
+/// Desde cuántos milisegundos un documento tarda más de lo normal.
+const SLOW: f64 = 500.0;
+
 /// Límites en milisegundos, y el de la memoria en MB, para lo peor de todas las cargas. Los
 /// decidió Antonio el 28/12/2026 (D-179) y solo él los cambia.
 const LIMITS: [(&str, f64); 8] = [
@@ -550,8 +553,9 @@ impl Measure {
             self.problems.push(format!("{what}: {e}"));
             self.steps.clear();
         }
-        if !cancel && matches!(op, Op::Add | Op::Look) && std::env::var("NEODAPUS_TESTIGO").is_ok() {
+        if !cancel && matches!(op, Op::Add | Op::Look) && took > SLOW {
             note = self.disk().unwrap_or_else(|e| e.to_string());
+            eprintln!("{what}: {took:.0} ms; en ese momento, el disco por su cuenta: {note}");
         }
         app.saved = false;
         // Lo que se restauró al cancelar tarde no debe estorbar a la vuelta completa.
@@ -574,8 +578,9 @@ impl Measure {
         });
     }
 
-    /// TEMPORAL. En el mismo momento, lo que tarda el disco por su cuenta con 25 MB: escribir,
-    /// esperar a que queden en el disco y leer otro archivo.
+    /// Lo que tarda el disco por su cuenta con 25 MB: escribir, esperar a que queden en el
+    /// disco y leer otro archivo. Se anota junto a un documento que tardó de más, para
+    /// distinguir si fue el programa o el equipo.
     fn disk(&self) -> std::io::Result<String> {
         let path = std::env::temp_dir().join("neodapus-testigo.bin");
         let bytes = std::fs::read(self.file("nuevo.pdf"))?;

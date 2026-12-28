@@ -21,11 +21,27 @@ La CI de Linux y Windows los exige a lo peor de todas las cargas, con el ejecuta
 
 **Por qué queda margen.** Las computadoras de GitHub cambian de una corrida a otra. Con un límite pegado a lo medido, la CI fallaría sin que el programa estuviera peor. Son topes para detectar que algo se echó a perder, no los tiempos de uso normal.
 
-**El límite 2 tiene una rareza.** En Windows, agregar o abrir un documento de 25 MB tardó casi siempre entre 0.36 y 0.54 s. En 6 de 40 veces tardó más, entre 0.86 y 6.84 s, y en dos vueltas les tocó a las dos cosas seguidas. La ventana siguió respondiendo: su pausa más larga ahí fue de 0.05 s. No sé la causa. Puede ser el disco de esa computadora virtual, y no lo he comprobado. En Linux no pasó.
+**El límite 2 tenía una rareza en Windows.** Casi siempre tardaba entre 0.36 y 0.54 s, y en unas pocas veces mucho más. Había una espera de más en el programa, y se quitó: está en «Dos esperas de más que se quitaron».
 
 **La pausa de 0.25 s** ocurrió una vez, al abrir la obra de 300 MB. La siguiente más larga fue de 0.07 s.
 
 Siguen vigentes los límites de duplicados (D‑164) y las 200 milésimas de F5.
+
+## Dos esperas de más que se quitaron
+
+Las tablas de abajo son de la primera corrida, con la que se decidieron los límites. Después se midió dos veces más en Windows. **La segunda corrida, con el mismo programa, habría rebasado dos de los ocho límites:** abrir un documento de 25 MB tardó una vez 12.2 s (límite: 10) y detener un guardado, una vez 1.13 s (límite: 1). No era solo la computadora de GitHub.
+
+1. **Al agregar o abrir un documento.** El programa hace una copia temporal y esperaba a que Windows la dejara escrita en el disco. Si el disco tenía otras escrituras pendientes, esperaba también por ellas. No hacía falta: es una copia que se borra al cerrar, y su contenido se comprueba con la huella. Se quitó en `838fa49`. Guardar la obra sigue esperando al disco, porque ahí sí hace falta.
+2. **Al detener un guardado.** Con un documento grande, SQLite empezaba a escribir en el archivo antes de confirmar. Cancelar obligaba a regresarlo y a esperar al disco. Ahora hasta 64 MB esperan en memoria: con un documento de 25 MB el archivo no se toca hasta confirmar, y cancelar solo suelta memoria. Una prueba lo comprueba.
+
+| Corrida en Windows | Programa | Procesador | Lo peor al agregar o abrir 25 MB | Veces que pasó de medio segundo |
+|---|---|---|---|---|
+| [52347069181](https://github.com/JAAM08/NEODAPUS/actions/runs/52347069181) | `bf3f209`, con la espera | Intel 8573C | 6.84 s | 7 de 40 |
+| [52350476776](https://github.com/JAAM08/NEODAPUS/actions/runs/52350476776) | `aa48aa4`, con la espera | AMD 9V74 | 12.16 s | 4 de 40 |
+| [52352091876](https://github.com/JAAM08/NEODAPUS/actions/runs/52352091876) | `838fa49`, sin la espera | AMD 7763 | 1.63 s | 2 de 40 |
+| La misma, ocho vueltas más | `838fa49`, sin la espera | AMD 7763 | 0.22 s | 0 de 64 |
+
+**Lo que no está comprobado.** Las corridas usaron procesadores distintos, así que no son una comparación exacta. Y quedan dos casos de cerca de 1.5 s, seguidos, sin una causa vista. Desde ahora, cuando un documento tarda más de medio segundo, la medición anota lo que el disco tarda por su cuenta en ese momento.
 
 ## Cómo se midió
 

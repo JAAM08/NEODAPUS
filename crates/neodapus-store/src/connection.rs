@@ -15,10 +15,20 @@ use rusqlite::{Connection, OpenFlags};
 
 use crate::sqlite::fail;
 
+/// Memoria para lo que se escribe antes de confirmar, en KiB. Alcanza para un documento de
+/// 25 MB con holgura: hasta ahí el archivo no se toca antes de confirmar, y cancelar es soltar
+/// memoria. Con la de fábrica, de 2 MB, se escribía antes y cancelar esperaba al disco para
+/// regresar el archivo: 1.1 s en una medición de Windows (D-181).
+const WRITE_CACHE: i64 = 64 * 1024;
+
 /// Abre (o crea) un archivo para escribir.
 pub(crate) fn open_rw(path: &Path) -> Result<Connection, StoreFailure> {
     let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE;
-    open_with(path, flags, "no se pudo abrir el archivo")
+    let conn = Connection::open_with_flags(path, flags).map_err(fail("no se pudo abrir el archivo"))?;
+    // Antes que los ajustes de las pruebas, que piden la mínima para interrumpir a medias.
+    conn.pragma_update(None, "cache_size", -WRITE_CACHE).map_err(fail("configuración"))?;
+    prepare(&conn)?;
+    Ok(conn)
 }
 
 fn open_with(path: &Path, flags: OpenFlags, context: &str) -> Result<Connection, StoreFailure> {
@@ -131,4 +141,31 @@ pub(crate) fn register_norm(conn: &Connection) -> rusqlite::Result<()> {
             Ok(neodapus_domain::norm_v1(text))
         },
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Hasta un documento de 25 MB, el archivo no cambia antes de confirmar: cancelar no
+    /// tiene nada que regresar.
+    #[test]
+    fn a_canceled_document_never_reaches_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.neodapus");
+        let mut conn = open_rw(&path).unwrap();
+        conn.execute_batch("CREATE TABLE t (b BLOB NOT NULL)").unwrap();
+        let before = std::fs::read(&path).unwrap();
+        let tx = conn.transaction().unwrap();
+        tx.execute("INSERT INTO t VALUES (zeroblob(?1))", [neodapus_domain::attachments::MAX_ATTACHMENT_BYTES as i64])
+            .unwrap();
+        let mut blob = tx.blob_open("main", "t", "b", 1, false).unwrap();
+        for _ in 0..25 {
+            std::io::Write::write_all(&mut blob, &vec![7; 1024 * 1024]).unwrap();
+        }
+        drop(blob);
+        assert!(std::fs::read(&path).unwrap() == before, "se escribió antes de confirmar");
+        tx.rollback().unwrap();
+        assert!(std::fs::read(&path).unwrap() == before);
+    }
 }

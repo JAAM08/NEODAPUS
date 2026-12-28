@@ -256,18 +256,6 @@ jobs:
           $p = Start-Process medir-exe\neodapus.exe -ArgumentList "--medir-documentos", "medicion-windows\documentos" -Wait -PassThru
           Get-Content medicion-windows\documentos\medicion.txt -Encoding utf8 -ErrorAction SilentlyContinue
           if ($p.ExitCode -ne 0) { throw "la medición de documentos terminó con código $($p.ExitCode)" }
-      - name: Diagnóstico del disco (temporal, se quita al terminar)
-        if: ${{ !cancelled() }}
-        shell: pwsh
-        env:
-          GALLIUM_DRIVER: llvmpipe
-          NEODAPUS_TESTIGO: "si"
-          NEODAPUS_VUELTAS: "8"
-        run: |
-          $env:PATH = "$env:MESA_BIN;$env:PATH"
-          New-Item -ItemType Directory -Force medicion-windows\diagnostico | Out-Null
-          $p = Start-Process medir-exe\neodapus.exe -ArgumentList "--medir-documentos", "medicion-windows\diagnostico" -Wait -PassThru
-          Get-Content medicion-windows\diagnostico\medicion.csv -Encoding utf8 | Select-String "agregar|abrir un"
       - uses: actions/upload-artifact@v6
         if: always()
         with:
