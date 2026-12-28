@@ -113,9 +113,18 @@ fn chosen(here: &Catalog, source: &Source<'_>, f: &ResourceField, kind: Resource
     (to.applies_to(kind) && to.kind != ResourceFieldKind::Formula).then_some(to.id)
 }
 
-fn matched(here: &Catalog, f: &ResourceField, kind: ResourceKind, known: &mut Matches) -> FieldMatch {
+fn matched(
+    here: &Catalog,
+    source: &Source<'_>,
+    f: &ResourceField,
+    kind: ResourceKind,
+    known: &mut Matches,
+) -> FieldMatch {
     let calculated = |id| here.fields.get(id).is_some_and(|x| x.kind == ResourceFieldKind::Formula);
+    let twice = || match_field(&f.name, kind, source.catalog.fields.all()) == FieldMatch::Choose { similar: None };
     *known.entry((f.id, kind)).or_insert_with(|| match match_field(&f.name, kind, here.fields.all()) {
+        // El otro archivo trae dos con ese nombre: tampoco se sabe cuál es el de aquí (D‑190).
+        FieldMatch::Sure(_) if twice() => FieldMatch::Choose { similar: None },
         // Uno calculado no se puede elegir: se sugiere otro o ninguno.
         FieldMatch::Choose { similar: Some(s) } if calculated(s) => similar_field(&f.name, choices(here, kind))
             .map_or(FieldMatch::Missing, |x| FieldMatch::Choose { similar: Some(x.id) }),
@@ -131,7 +140,7 @@ pub(crate) fn target_of(
     kind: ResourceKind,
     known: &mut Matches,
 ) -> Option<u64> {
-    chosen(here, source, f, kind).or_else(|| match matched(here, f, kind, known) {
+    chosen(here, source, f, kind).or_else(|| match matched(here, source, f, kind, known) {
         FieldMatch::Sure(id) => Some(id),
         _ => None,
     })
@@ -154,7 +163,7 @@ pub fn fates(here: &Catalog, source: &Source<'_>, r: &Resource, known: &mut Matc
             if picked.is_some() != by_hand {
                 continue;
             }
-            let to = match (picked, matched(here, f, r.kind, known)) {
+            let to = match (picked, matched(here, source, f, r.kind, known)) {
                 (Some(to), _) | (None, FieldMatch::Sure(to)) => to,
                 (None, FieldMatch::Choose { similar }) => {
                     out.insert(i, Fate::Choose { similar });

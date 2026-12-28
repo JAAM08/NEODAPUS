@@ -200,7 +200,7 @@ fn options(ui: &mut egui::Ui, pal: &crate::theme::Palette, d: &mut PasteDraft) {
                     (CostPart::National, CellField::National, "nacional"),
                     (CostPart::Foreign, CellField::Foreign, "extranjero"),
                 ] {
-                    if part == CostPart::Foreign && words.foreign.is_none() {
+                    if d.setup.asks_field(column) || (part == CostPart::Foreign && words.foreign.is_none()) {
                         continue;
                     }
                     let r = ui.radio(chosen == Some(part), name(field));

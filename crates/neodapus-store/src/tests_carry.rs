@@ -158,6 +158,40 @@ fn capitals_match_and_accents_do_not() {
     assert_eq!(to.stored("A"), values(&[("Calibre", t("12"))]));
 }
 
+/// CT‑02a: el otro archivo trae dos con el mismo nombre, uno general y uno de Materiales. Aquí
+/// hay uno solo y no se sabe cuál de los dos es: se pregunta por los dos (D‑190).
+#[test]
+fn two_with_the_same_name_in_the_other_file_are_never_told_apart_by_order() {
+    let mine = ResourceField { scope: Some(MATERIAL), ..text("calibre", 20) };
+    let mut from = site(
+        Project,
+        &[text("Calibre", 20), text("Norma", 20)],
+        &[("A", &[(0, t("12")), (1, t("NMX"))]), ("B", &[(0, t("14"))])],
+    );
+    let mut doc = from.doc().clone();
+    let second = doc.catalog.fields.add(mine).unwrap();
+    let mut all = doc.catalog.resources.all().to_vec();
+    all[0].values.insert(second, t("10"));
+    doc.catalog.resources = ResourceCatalog::from_stored(all, Default::default()).unwrap();
+    from.s = Session::from_document(doc, None);
+    from.s.save_as(&SqliteStore, &from.path).unwrap();
+    let book = from.book();
+
+    let mut to = site(Project, &[text("Calibre", 20), text("Norma", 20)], &[]);
+    let (rows, done) = to.copy(&book, &Carry::default(), &["A", "B"]);
+    done.unwrap();
+    let said = stays(&rows);
+    assert_eq!(said.len(), 3, "los dos de A y el de B, aunque B solo tenga uno: {said:?}");
+    assert!(said.iter().all(|x| x.contains("elija a qué campo va: hay más de uno con ese nombre")), "{said:?}");
+    assert_eq!(to.stored("A"), values(&[("Norma", t("NMX"))]));
+    assert_eq!(to.stored("B"), values(&[]));
+    to.s.undo().unwrap();
+    let (rows, done) = to.copy(&book, &picked(&[(second, to.fields[0])]), &["A"]);
+    done.unwrap();
+    assert_eq!(stays(&rows).len(), 1);
+    assert_eq!(to.stored("A"), values(&[("Calibre", t("10")), ("Norma", t("NMX"))]), "llega el elegido");
+}
+
 /// CT‑03 y CT‑05: otro tipo, otro formato u otra moneda no pasan ni elegidos a mano.
 #[test]
 fn another_type_format_or_currency_never_passes() {

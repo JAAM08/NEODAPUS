@@ -17,7 +17,7 @@ use crate::dialogs::resource_compare::Way;
 use crate::dialogs::resource_copy::CopyDraft;
 use crate::views::documents::Question;
 
-pub(super) const STEPS: [(&str, Setup, Setup); 9] = [
+pub(super) const STEPS: [(&str, Setup, Setup); 13] = [
     ("u327_copiar_dice_que_campos_pasan", preview, preview_check),
     ("u328_importar_la_definicion_que_falta", import, import_check),
     ("u329_copiar_con_campos_y_documentos", copy, copy_check),
@@ -27,6 +27,10 @@ pub(super) const STEPS: [(&str, Setup, Setup); 9] = [
     ("u333_los_campos_al_copiar_a_960x600", small, small_check),
     ("u334_un_campo_solo_con_el_teclado", keys_field, keys_field_check),
     ("u335_documentos_solo_con_el_teclado", keys_documents, keys_documents_check),
+    ("u336_clic_en_un_documento_y_supr", click_keys, click_keys_check),
+    ("u337_supr_en_el_panel_de_documentos", panel_keys, panel_keys_check),
+    ("u338_aceptar_dos_veces_con_la_descripcion_larga", accept_twice, accept_twice_check),
+    ("u339_cerrar_la_ventana_con_la_descripcion_larga", close_window, close_window_check),
 ];
 
 const CODE: &str = "INT-3";
@@ -496,6 +500,107 @@ fn keys_documents_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
         docs.len() == 2 && matches!(app.dialogs.documents.question, Some(Question::Remove(_)))
     });
     crate::script::set_opener(None);
+}
+
+/// Con un clic las teclas ya son del documento, no de la ficha ni del recurso.
+fn click_keys(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    press(app, Key::Escape);
+    idle(app, 3);
+    note_midway(app, |app| app.dialogs.documents.question.is_none() && app.dialogs.resource.form.is_some());
+    click(app, "documentos.renglon.1");
+    press(app, Key::Delete);
+    idle(app, 3);
+}
+
+fn asked(app: &NeoApp) -> String {
+    let Some(Question::Remove(id)) = app.dialogs.documents.question else { return String::new() };
+    catalog(app).attachments.get(id).map(|a| a.file_name.clone()).unwrap_or_default()
+}
+
+fn click_keys_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "Esc cierra la pregunta y deja la ficha abierta", midway());
+    check(c, "Clic en un documento de la ficha y Supr pregunta por ese documento", {
+        asked(app) == "dos.pdf" && app.dialogs.resource.form.is_some()
+    });
+}
+
+fn panel_keys(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    press(app, Key::Escape);
+    press(app, Key::Escape);
+    idle(app, 3);
+    app.injected.push_back(Injected::Call(|app, _| app.views.documents_panel = true));
+    idle(app, 3);
+    click(app, "celda.TUB-1.Code");
+    click(app, "documentos.renglon.0");
+    press(app, Key::Delete);
+    idle(app, 3);
+    note_midway(app, |app| asked(app) == "uno.pdf" && app.dialogs.resource.removal.is_none());
+    press(app, Key::Escape);
+    // De regreso en la lista de recursos, las teclas vuelven a ser de ella.
+    click(app, "celda.TUB-1.Code");
+    press(app, Key::Delete);
+    idle(app, 3);
+}
+
+fn panel_keys_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "Clic en un documento del panel y Supr pregunta por el documento, no por el recurso", midway());
+    check(c, "Clic en el recurso y Supr pregunta por el recurso, no por el documento", {
+        app.dialogs.resource.removal.is_some() && app.dialogs.documents.question.is_none()
+    });
+}
+
+/// Una descripción que no cabe detiene la ficha las veces que se acepte.
+fn accept_twice(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    press(app, Key::Escape);
+    idle(app, 3);
+    app.injected.push_back(Injected::Call(|app, _| app.views.documents_panel = false));
+    double_click(app, "celda.TUB-1.Code");
+    idle(app, 5);
+    click(app, "ficha.pestana.Documentos");
+    idle(app, 3);
+    click(app, "documentos.renglon.0");
+    click(app, "documentos.descripcion");
+    type_cell(app, &"x".repeat(300));
+    idle(app, 2);
+    for _ in 0..3 {
+        click(app, "ficha.aceptar");
+        idle(app, 5);
+    }
+    note_midway(app, |app| app.dialogs.resource.form.is_some());
+}
+
+fn accept_twice_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    check(c, "Aceptar otra vez con una descripción que no cabe no cierra la ficha", midway());
+    let shown = crate::script::last_rect(ctx, "documentos.descripcion.error").is_some();
+    check(c, "El aviso de la descripción que no cabe sigue a la vista", shown);
+    let kept = catalog(app).attachments.all().iter().any(|a| a.file_name == "uno.pdf" && a.description.is_empty());
+    check(c, "El documento conserva la descripción que tenía", kept);
+    press(app, Key::Escape);
+    press(app, Key::Escape);
+}
+
+/// «Cerrar» tampoco pierde lo escrito; Esc sí cierra.
+fn close_window(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    app.injected.push_back(Injected::Call(|app, _| {
+        let id = find(app, M, "TUB-1").expect("recurso").id;
+        app.dialogs.documents.window = Some(AttachmentOwner::Resource(id));
+    }));
+    idle(app, 5);
+    click(app, "documentos.renglon.0");
+    click(app, "documentos.descripcion");
+    type_cell(app, &"x".repeat(300));
+    idle(app, 2);
+    click(app, "documentos.cerrar");
+    click(app, "documentos.cerrar");
+    note_midway(app, |app| app.dialogs.documents.window.is_some());
+    press(app, Key::Escape);
+    idle(app, 3);
+}
+
+fn close_window_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "«Cerrar» no pierde una descripción que no cabe y Esc sí cierra la ventana", {
+        midway() && app.dialogs.documents.window.is_none()
+    });
 }
 
 static OPENED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());

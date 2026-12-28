@@ -18,8 +18,8 @@ use neodapus_app::resource_list::GroupBy;
 use neodapus_app::{Command, ProjectDocument, ProjectStore, ViewId};
 use neodapus_domain::fields::FieldEntry;
 use neodapus_domain::{
-    CapturedPrice, Catalog, FieldFormat, Money, ProjectInfo, Resource, ResourceColumn as Col, ResourceColumnSpec,
-    ResourceField, ResourceFieldKind as F, ResourceId, ResourceKind, ResourceValue as V,
+    CapturedPrice, Catalog, FieldFormat, Money, PriceChange, ProjectInfo, Resource, ResourceColumn as Col,
+    ResourceColumnSpec, ResourceField, ResourceFieldKind as F, ResourceId, ResourceKind, ResourceValue as V,
 };
 use rust_decimal::Decimal;
 
@@ -52,10 +52,14 @@ enum Op {
     Change,
     Undo,
     Save,
+    ChangeAll,
+    SaveAll,
+    PriceAll,
+    SavePrices,
 }
 
 impl Op {
-    const ALL: [Self; 12] = [
+    const ALL: [Self; 16] = [
         Self::Open,
         Self::SortText,
         Self::SortNumber,
@@ -68,7 +72,14 @@ impl Op {
         Self::Change,
         Self::Undo,
         Self::Save,
+        Self::ChangeAll,
+        Self::SaveAll,
+        Self::PriceAll,
+        Self::SavePrices,
     ];
+    /// Las que cambian los 50 000 van al final, una tras otra: cada vuelta le agrega 50 000
+    /// precios al historial y haría más lento lo demás.
+    const LAST: usize = 12;
 
     fn label(self) -> &'static str {
         match self {
@@ -83,7 +94,11 @@ impl Op {
             Self::Slide => "deslizar la lista: el cuadro más lento",
             Self::Change => "cambiar un valor que usa un calculado",
             Self::Undo => "deshacer ese cambio",
-            Self::Save => "guardar",
+            Self::Save => "guardar un cambio",
+            Self::ChangeAll => "cambiar un campo en los 50 000",
+            Self::SaveAll => "guardar con ese campo cambiado en los 50 000",
+            Self::PriceAll => "cambiar el precio de los 50 000",
+            Self::SavePrices => "guardar con el precio cambiado en los 50 000",
         }
     }
 }
@@ -94,12 +109,14 @@ struct Line {
     pause: f64,
 }
 
-/// Los límites que decidió Antonio, en milisegundos (D‑188). Solo él los cambia.
-fn limit(op: Op) -> f64 {
+/// Los límites que decidió Antonio, en milisegundos (D‑188). Solo él los cambia. El de guardar
+/// vale también con los 50 000 cambiados. Cambiarlos todos de una vez no tiene límite suyo.
+fn limit(op: Op) -> Option<f64> {
     match op {
-        Op::Open => 3_000.0,
-        Op::Save => 2_000.0,
-        _ => 500.0,
+        Op::Open => Some(3_000.0),
+        Op::Save | Op::SaveAll | Op::SavePrices => Some(2_000.0),
+        Op::ChangeAll | Op::PriceAll => None,
+        _ => Some(500.0),
     }
 }
 
@@ -108,14 +125,18 @@ fn judge(lines: &[Line]) -> (String, Vec<String>) {
     let (mut out, mut over) = (String::from("\nLÍMITES\n"), Vec::new());
     for op in Op::ALL {
         let worst = lines.iter().filter(|l| l.op == op).map(|l| l.took.max(l.pause)).fold(f64::NAN, f64::max);
+        let Some(limit) = limit(op) else {
+            let _ = writeln!(out, "  {}: lo peor {worst:.0} ms, sin límite: solo se anota", op.label());
+            continue;
+        };
         let state = match worst {
             w if w.is_nan() => "SIN MEDIR",
-            w if w <= limit(op) => "cumple",
+            w if w <= limit => "cumple",
             _ => "LO REBASA",
         };
-        let _ = writeln!(out, "  {}: lo peor {worst:.0} ms, límite {:.0}: {state}", op.label(), limit(op));
+        let _ = writeln!(out, "  {}: lo peor {worst:.0} ms, límite {limit:.0}: {state}", op.label());
         if state != "cumple" {
-            over.push(format!("{}: {worst:.0} ms; el límite es de {:.0}", op.label(), limit(op)));
+            over.push(format!("{}: {worst:.0} ms; el límite es de {limit:.0}", op.label()));
         }
     }
     (out, over)
@@ -236,7 +257,9 @@ impl Measure {
         let mut problems = Vec::new();
         let made = document()
             .and_then(|d| neodapus_store::SqliteStore.save(&dir.join("obra.neodapus"), &d).map_err(|e| e.to_string()));
-        let mut steps: VecDeque<Op> = (0..times()).flat_map(|_| Op::ALL).collect();
+        let (each, last) = Op::ALL.split_at(Op::LAST);
+        let turns = |ops: &[Op]| (0..times()).flat_map(|_| ops.to_vec()).collect::<Vec<_>>();
+        let mut steps: VecDeque<Op> = turns(each).into_iter().chain(turns(last)).collect();
         if let Err(e) = made {
             problems.push(format!("no se preparó la obra: {e}"));
             steps.clear();
@@ -315,7 +338,7 @@ impl Measure {
     /// El cuadro que acaba de dibujarse ya enseña el resultado: la lista se calculó otra vez.
     /// Si no, se estaría midiendo un cuadro que no hizo el trabajo.
     fn is_shown(&self, app: &mut NeoApp, now: &Now) -> bool {
-        let same = matches!(now.op, Op::Slide | Op::Save);
+        let same = matches!(now.op, Op::Slide | Op::Save | Op::SaveAll | Op::SavePrices);
         let list = app.views.list(LIST);
         list.layout.is_some() && (same || list.builds > now.builds)
     }
@@ -344,13 +367,38 @@ impl Measure {
                 app.execute(Command::SetCatalogValues { items: vec![entry], at: chrono::Utc::now() });
             }
             Op::Undo => app.dispatch(ctx, Action::Undo),
-            Op::Save => app.save_to(None),
+            Op::Save | Op::SaveAll | Op::SavePrices => app.save_to(None),
+            Op::ChangeAll => {
+                let turn = self.turn(op);
+                let one = |i| FieldEntry { resource: ResourceId(i), field: 5, value: Some(V::Number(length(i, turn))) };
+                app.execute(Command::SetCatalogValues {
+                    items: (1..=TOTAL).map(one).collect(),
+                    at: chrono::Utc::now(),
+                });
+            }
+            Op::PriceAll => {
+                let Some(s) = app.session.as_ref() else { return };
+                // El mismo importe con otra fecha es otro precio, y pasa por el historial.
+                let (at, date) = (chrono::Utc::now(), dated(self.turn(op)));
+                let one = |r: &Resource| {
+                    let price = r.price.map(|p| CapturedPrice { date, ..p });
+                    let resource = Box::new(Resource { price, ..r.clone() });
+                    Command::SetResource { resource, at, origin: PriceChange::Captured }
+                };
+                let commands = s.doc().catalog.resources.all().iter().map(one).collect();
+                app.execute(Command::Batch { label: "cambiar precios".into(), commands });
+            }
         }
+    }
+
+    /// Cuántas veces se ha hecho ya esa operación.
+    fn turn(&self, op: Op) -> u64 {
+        self.lines.iter().filter(|l| l.op == op).count() as u64
     }
 
     fn done(&mut self, app: &mut NeoApp, now: Now) {
         let took = if now.op == Op::Slide { now.pause } else { now.begun.elapsed() };
-        if let Err(e) = check(app, now.op) {
+        if let Err(e) = check(app, now.op, self.turn(now.op)) {
             self.problems.push(format!("{}: {e}", now.op.label()));
         }
         eprintln!("{}: {:.0} ms", now.op.label(), ms(took));
@@ -413,8 +461,18 @@ impl Measure {
     }
 }
 
+/// El «Largo» del recurso i después de cambiarlos todos por vez `turn` + 1.
+fn length(i: u64, turn: u64) -> Decimal {
+    Decimal::new((i % 90 + 11 + turn) as i64, 1)
+}
+
+/// La fecha de los precios después de cambiarlos todos por vez `turn` + 1.
+fn dated(turn: u64) -> NaiveDate {
+    NaiveDate::from_ymd_opt(2026, 2, 1).expect("fecha") + chrono::Days::new(turn)
+}
+
 /// Comprueba lo que quedó a la vista con cuentas hechas aparte. No cuenta en el tiempo.
-fn check(app: &mut NeoApp, op: Op) -> Result<(), String> {
+fn check(app: &mut NeoApp, op: Op, turn: u64) -> Result<(), String> {
     let s = app.session.as_ref().ok_or("no hay obra abierta")?;
     let doc = s.doc();
     let view = app.views.list(LIST).view(s, LIST.list());
@@ -434,7 +492,16 @@ fn check(app: &mut NeoApp, op: Op) -> Result<(), String> {
         Op::FilterDate => ids.len() == all().filter(|i| i * 7 % 700 < 365).count(),
         Op::FilterCalculated => ids.len() == all().filter(|i| with_merma(*i, merma(*i)) > Decimal::from(5_000)).count(),
         Op::Group => whole && view.rows.len() as u64 == TOTAL + 4,
-        Op::Slide | Op::Save => whole,
+        Op::Slide => whole,
+        Op::Save | Op::SaveAll | Op::SavePrices => whole && !s.is_dirty(),
+        Op::ChangeAll => {
+            let all = doc.catalog.resources.all();
+            whole && all.iter().all(|r| r.values.get(&5) == Some(&V::Number(length(r.id.0, turn))))
+        }
+        Op::PriceAll => {
+            let all = doc.catalog.resources.all();
+            whole && all.iter().all(|r| r.price.is_some_and(|p| p.date == dated(turn)))
+        }
         Op::Change | Op::Undo => {
             let r = doc.catalog.resources.get(ResourceId(25_000)).ok_or("no está el recurso")?;
             let expected = with_merma(25_000, if op == Op::Change { 50 } else { merma(25_000) });
@@ -468,12 +535,13 @@ mod tests {
     #[test]
     fn the_limits_of_antonio_are_required() {
         let at = |op, took, pause| Line { op, took, pause };
-        let mut lines: Vec<Line> = Op::ALL.into_iter().map(|op| at(op, limit(op), 1.0)).collect();
+        let mut lines: Vec<Line> = Op::ALL.into_iter().map(|op| at(op, limit(op).unwrap_or(9_000.0), 1.0)).collect();
         assert_eq!(judge(&lines).1, Vec::<String>::new(), "justo en el límite cumple");
         lines.extend([at(Op::Open, 3_000.6, 1.0), at(Op::Save, 1.0, 2_001.0), at(Op::Slide, 501.0, 1.0)]);
+        lines.push(at(Op::SavePrices, 2_000.6, 1.0));
         let over = judge(&lines).1;
-        assert_eq!(over.len(), 3, "{over:?}");
+        assert_eq!(over.len(), 4, "{over:?}");
         lines.retain(|l| l.op != Op::Group);
-        assert_eq!(judge(&lines).1.len(), 4, "lo que no se midió no cumple");
+        assert_eq!(judge(&lines).1.len(), 5, "lo que no se midió no cumple");
     }
 }

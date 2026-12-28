@@ -204,6 +204,16 @@ fn read_amount(f: &ResourceField, set: &CurrencySet, t: &str) -> CellReading {
         return CellReading::Invalid(format!("«{t}» no es un importe"));
     }
     let words = format!("{} {after}", before.replace('-', " "));
+    // Junto al número solo va su moneda. «(1,250.00 MXN)» es un negativo de Excel: leerlo sin
+    // sus paréntesis le quitaría el signo.
+    if words.contains(['(', ')']) {
+        return CellReading::Invalid(format!("«{t}» trae paréntesis; si es negativo, escríbalo con el signo menos"));
+    }
+    let sign = |c: char| c.is_alphabetic() || c.is_whitespace() || "$€£¥".contains(c);
+    let unit = words.split_whitespace().any(|w| ["x", "por", "per", "cada", "c"].contains(&w.to_lowercase().as_str()));
+    if unit || !words.chars().all(sign) {
+        return CellReading::Invalid(format!("«{t}» no es un importe"));
+    }
     let n = match digits.parse::<Quantity>() {
         Ok(q) if signs == 1 => -q.0,
         Ok(q) => q.0,
@@ -388,7 +398,31 @@ mod tests {
         for (t, n) in [("1,250.50", dec!(1250.50)), ("1,250 MXN", dec!(1250)), ("MXN 5", dec!(5)), ("-$5", dec!(-5))] {
             assert_eq!(number(paste(&mxn, t)), n, "{t}");
         }
-        for t in ["1,250 USD", "US$ 45", "45 dólares", "€5", "5%", "5 kg", "$", "abc", "--5", "5-", "5 5"] {
+        let bad = ["1,250 USD", "US$ 45", "45 dólares", "€5", "5%", "5 kg", "$", "abc", "--5", "5-", "5 5"];
+        // CE‑05b: un negativo de Excel entre paréntesis no pierde su signo; ni pasa lo que no es
+        // la moneda, aunque la moneda venga junto.
+        let around = [
+            "(1,250.00 MXN)",
+            "(MXN 1,250.00)",
+            "($1,250.00)",
+            "(1,250.00)",
+            "MXN (1,250.00)",
+            "($1,250.00 MXN)",
+            "+5 MXN",
+            "5 MXN/m",
+            "MXN/5",
+            "5 x MXN",
+            "2x5 MXN",
+            "5 MXN x pza",
+            "5 MXN por pieza",
+            "[5 MXN]",
+            "~5 MXN",
+            "5% MXN",
+            "*5 MXN",
+            "MXN 5!",
+            "5 MXN?",
+        ];
+        for t in bad.into_iter().chain(around) {
             assert!(matches!(paste(&mxn, t), CellReading::Invalid(_)), "{t}");
         }
         assert_eq!(number(paste(&money("USD"), "US$ 45")), dec!(45));

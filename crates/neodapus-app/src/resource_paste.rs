@@ -197,6 +197,10 @@ pub struct Setup {
     /// Columnas de importes que no dicen cuál costo son, o lo que lo pone en duda, con la
     /// frase con que se pregunta (D‑131, D‑132).
     unnamed: Vec<(usize, String)>,
+    /// De las anteriores, las que van a un campo de dinero: no se pregunta cuál costo son.
+    doubted: BTreeSet<usize>,
+    /// Hay una columna de costos: la moneda dicha aparte puede hablar de ellos.
+    priced: bool,
 }
 
 impl Setup {
@@ -279,12 +283,18 @@ impl Setup {
             notes: Vec::new(),
             dropped: Vec::new(),
             unnamed: Vec::new(),
+            doubted: BTreeSet::new(),
+            priced: false,
         };
         if let Some(from) = copied {
             // Sin encabezados, la moneda es la de la obra de donde se copió.
             let source = |c: &C| match c {
                 C::NationalCost => Some(from.currencies.national.code.clone()),
                 C::ForeignCost => from.currencies.foreign.as_ref().map(|f| f.code.clone()),
+                C::Field(id) => {
+                    let f = from.fields.iter().find(|f| f.id == *id && f.format == FieldFormat::Currency);
+                    f.map(|f| f.currency.clone())
+                }
                 _ => None,
             };
             s.sources = from.columns.iter().map(source).collect();
@@ -298,6 +308,7 @@ impl Setup {
         self.notes.clear();
         self.dropped.clear();
         self.unnamed.clear();
+        self.doubted.clear();
         self.offers.clear();
         let width = self.rows.iter().map(|(_, r)| r.len()).max().unwrap_or(0);
         let titles = titles(&self.rows, self.head, self.span, &self.words);
@@ -324,6 +335,7 @@ impl Setup {
                 currency_columns(&self.rows[first..], named, width, &self.words)
             }
         };
+        self.priced = self.header && read.iter().flatten().any(Heading::is_cost);
         // Un título que no dice nada de las columnas: se salta y lo de abajo va sin encabezado.
         self.by_order = self.copied.is_none() && (!self.header || read.iter().all(Option::is_none));
         self.loose = self.copied.is_none() && read.iter().flatten().all(|h| h.vague);
@@ -523,8 +535,8 @@ impl Setup {
         }
     }
 
-    /// Un costo ya reconocido se pregunta si algo más de lo pegado nombra otra moneda: un
-    /// título, un importe escrito «US$ 45» o la columna «Moneda» (D‑132).
+    /// Un costo ya reconocido, o un campo de dinero, se pregunta si algo más de lo pegado nombra
+    /// otra moneda: un título, un importe escrito «US$ 45» o la columna «Moneda» (D‑132, D‑190).
     fn doubt_currencies(&mut self, titles: &[String]) {
         let body = self.skipped();
         let head = if self.by_order { body } else { self.head };
@@ -564,7 +576,7 @@ impl Setup {
             }
         }
         for i in 0..self.columns.len() {
-            let Some(own) = self.columns[i].part().and_then(|p| self.code_of(p)) else { continue };
+            let Some(own) = self.currency_at(i, self.columns[i]) else { continue };
             let other = |code: &str| !code.trim().eq_ignore_ascii_case(own.trim());
             let declared = |code: &str| {
                 let of = |(k, s): (usize, &Option<String>)| {
@@ -590,10 +602,32 @@ impl Setup {
                 || format!("En la columna {}, «{}»", i + 1, self.words.label(self.columns[i])),
                 |t| format!("En «{t}»"),
             );
+            if let Target::Cell(CellField::Field(f)) = self.columns[i] {
+                self.offers.insert(i, f);
+                self.doubted.insert(i);
+            }
             self.unnamed.push((i, format!("{name} hay duda: {why}")));
             self.columns[i] = Target::Unset;
         }
         self.unnamed.sort();
+    }
+
+    /// La moneda en que entran los importes de una columna, si algo de la hoja la puede
+    /// contradecir: la de su costo o la de su campo. No la de un campo cuyo título ya dice la
+    /// suya junto a los costos, «Flete (USD)»: lo demás que diga la hoja habla de ellos.
+    fn currency_at(&self, column: usize, t: Target) -> Option<String> {
+        if let Some(part) = t.part() {
+            return self.code_of(part);
+        }
+        let f = self.words.field_of(t).filter(|f| f.format == FieldFormat::Currency)?;
+        let own = |code: &String| code.trim().eq_ignore_ascii_case(f.currency.trim());
+        let apart = self.sources.get(column).is_some_and(|s| s.as_ref().is_some_and(own));
+        (!(apart && (self.priced || self.copied.is_some()))).then(|| f.currency.clone())
+    }
+
+    /// Si lo que se pregunta de una columna es de su campo de dinero y no de un costo.
+    pub fn asks_field(&self, column: usize) -> bool {
+        self.doubted.contains(&column)
     }
 
     fn code_of(&self, part: CostPart) -> Option<String> {
@@ -715,7 +749,8 @@ impl Setup {
         let mut out = Vec::new();
         for (i, t) in self.columns.iter().enumerate() {
             let Some(f) = self.words.field_of(*t).filter(|f| f.format == FieldFormat::Currency) else { continue };
-            let stated = self.header && self.sources.get(i).is_some_and(Option::is_some);
+            let own = |code: &String| code.trim().eq_ignore_ascii_case(f.currency.trim());
+            let stated = self.header && self.sources.get(i).is_some_and(|s| s.as_ref().is_some_and(own));
             let bare = |c: &str| {
                 c.contains('$') && matches!(read_pasted(f, &self.words, c), CellReading::Value { bare_sign: true, .. })
             };
@@ -887,8 +922,9 @@ impl Setup {
                 self.rows[i].0
             ));
         }
-        if let Some((_, why)) = self.unnamed.iter().find(|(i, _)| self.columns[*i] == Target::Unset) {
-            return Err(format!("{why}. Elija arriba qué costo es para seguir."));
+        if let Some((i, why)) = self.unnamed.iter().find(|(i, _)| self.columns[*i] == Target::Unset) {
+            let ask = if self.asks_field(*i) { "Diga arriba si es ese campo" } else { "Elija arriba qué costo es" };
+            return Err(format!("{why}. {ask} para seguir."));
         }
         if self.columns.contains(&Target::Unset) {
             return Err("Falta decir qué es una columna: elíjalo en su título, o «(no usar)».".into());
@@ -915,7 +951,16 @@ impl Setup {
             }
         }
         for (t, source) in self.columns.iter().zip(&self.sources) {
-            let (Some(part), Some(from)) = (t.part(), source) else { continue };
+            let Some(from) = source else { continue };
+            if let Some(f) = self.words.field_of(*t).filter(|f| f.format == FieldFormat::Currency)
+                && !f.currency.trim().eq_ignore_ascii_case(from.trim())
+            {
+                return Err(format!(
+                    "Hay importes en {from} y el campo «{}» es en {}: convierta los importes en la hoja o no use esa columna.",
+                    f.name, f.currency
+                ));
+            }
+            let Some(part) = t.part() else { continue };
             let own = match part {
                 CostPart::National => Some(&self.words.national),
                 CostPart::Foreign => self.words.foreign.as_ref(),
@@ -1551,8 +1596,9 @@ fn check_currency(s: &Setup, cells: &[String], row: &mut PlanRow) -> Result<(), 
     // Cualquier otra celda del renglón que nombra otra moneda habla de su importe, se use o no
     // (R‑13). En un texto del recurso, «perfil euro» no: ahí debe ser la moneda y nada más, o
     // hablar de precios.
-    for (t, text) in s.columns.iter().zip(cells) {
-        let Some(own) = t.part().filter(|_| !text.is_empty()).and_then(|p| s.code_of(p)) else { continue };
+    let label = |t: Target| s.words.field_of(t).map_or(t.label().to_string(), |f| f.name.clone());
+    for (i, (t, text)) in s.columns.iter().zip(cells).enumerate() {
+        let Some(own) = s.currency_at(i, *t).filter(|_| !text.is_empty()) else { continue };
         let same = |code: &String| code.trim().eq_ignore_ascii_case(own.trim());
         let money = |t: &Target| s.words.field_of(*t).is_some_and(|f| f.format == FieldFormat::Currency);
         let others = s.columns.iter().zip(cells);
@@ -1561,7 +1607,7 @@ fn check_currency(s: &Setup, cells: &[String], row: &mut PlanRow) -> Result<(), 
             let speaks = !matches!(at, Target::Cell(_)) || only_currency(c, &s.words).is_some() || speaks_of_money(c);
             // «USD/MXN 18.50» nombra también la suya: es un tipo de cambio.
             if let Some(code) = named.first().filter(|_| speaks && !named.iter().any(same)) {
-                return Err(format!("dice «{c}», que es {code}, y «{}» es en {own}", t.label()));
+                return Err(format!("dice «{c}», que es {code}, y «{}» es en {own}", label(*t)));
             }
         }
     }
@@ -1570,9 +1616,8 @@ fn check_currency(s: &Setup, cells: &[String], row: &mut PlanRow) -> Result<(), 
     }
     let marked = s.columns.iter().enumerate().filter(|(_, t)| **t == Target::Currency).map(|(i, _)| i);
     let of_row: BTreeSet<usize> = s.row_currency.iter().copied().chain(marked).collect();
-    for (t, text) in s.columns.iter().zip(cells) {
-        let Some(part) = t.part().filter(|_| !text.is_empty()) else { continue };
-        let own = s.code_of(part).unwrap_or_default();
+    for (i, (t, text)) in s.columns.iter().zip(cells).enumerate() {
+        let Some(own) = s.currency_at(i, *t).filter(|_| !text.is_empty()) else { continue };
         let said: Vec<&String> = of_row.iter().filter_map(|i| cells.get(*i)).filter(|c| !c.is_empty()).collect();
         if said.is_empty() {
             row.notes.push(format!("no dice su moneda; se toma en {own}, la de la columna"));
@@ -1580,7 +1625,7 @@ fn check_currency(s: &Setup, cells: &[String], row: &mut PlanRow) -> Result<(), 
         for c in said {
             match only_currency(c, &s.words) {
                 Some(code) if code.trim().eq_ignore_ascii_case(own.trim()) => {}
-                Some(code) => return Err(format!("está en {code} y «{}» es en {own}", t.label())),
+                Some(code) => return Err(format!("está en {code} y «{}» es en {own}", label(*t))),
                 None => return Err(format!("su moneda dice «{c}», que no se reconoce")),
             }
         }

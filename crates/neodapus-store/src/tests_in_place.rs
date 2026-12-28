@@ -173,6 +173,35 @@ fn keys_of_a_legacy_duplicate_and_of_an_anchor_change() {
 
 /// La versión que se anota es la que creó el archivo: guardar con otra no la cambia, y un
 /// archivo nuevo lleva la de esta compilación (F‑13).
+/// Lo que está en un índice solo se escribe si cambió (D‑190): cada dato, cambiado él solo,
+/// llega al archivo, y los demás se quedan como estaban.
+#[test]
+fn each_datum_changed_alone_reaches_the_file() {
+    let c = rich_catalog(FileKind::Project);
+    let mut f = File::new(&c);
+    let id = id_of(&c, K::Material, "L-MAT");
+    let of = |f: &File| f.base.doc.catalog.resources.get(id).unwrap().clone();
+    let supplier = Some(c.suppliers.all()[0].id);
+    let family = c.families.all().first().map(|x| x.id);
+    assert!(family.is_some());
+    let changes: [fn(&mut Resource, Option<u64>, Option<u64>); 8] = [
+        |r, _, _| r.code = "l-mat".into(),
+        |r, _, _| r.code = "L-MAT-2".into(),
+        |r, family, _| r.family = if r.family == family { None } else { family },
+        |r, _, supplier| r.supplier = if r.supplier == supplier { None } else { supplier },
+        |r, _, _| r.status = ResourceStatus::Inactive,
+        |r, _, _| r.description = "Otra descripción".into(),
+        |r, _, _| r.weight_kg = Some("2.5".parse().unwrap()),
+        |r, _, _| (r.specs, r.status) = ("Todo junto".into(), ResourceStatus::Active),
+    ];
+    for (i, change) in changes.into_iter().enumerate() {
+        let before = of(&f);
+        f.edit(|c| edit(c, id, |r| change(r, family, supplier)));
+        assert_ne!(of(&f), before, "{i}");
+        assert_eq!(open(&f.path).doc.catalog.resources.get(id), Some(&of(&f)), "{i}");
+    }
+}
+
 #[test]
 fn a_file_remembers_the_version_that_created_it() {
     let created = |path: &Path| -> String {

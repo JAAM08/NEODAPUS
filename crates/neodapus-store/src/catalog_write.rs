@@ -115,7 +115,7 @@ fn put_supplier(tx: &Transaction<'_>, s: &Supplier, new: bool) -> Saved {
 /// Ficha común de un recurso. `new` = alta, con su marca de repetición heredada
 /// (solo la escritura completa la lleva; un alta en sitio entra con `false`). Al
 /// actualizar no toca `uid`, `legacy_dup` ni `merged_into`.
-fn put_resource(tx: &Transaction<'_>, r: &Resource, new: Option<bool>) -> Saved {
+fn put_resource(tx: &Transaction<'_>, old: Option<&Resource>, r: &Resource, new: Option<bool>) -> Saved {
     use rusqlite::types::Value;
     const COLUMNS: [&str; 30] = [
         "kind",
@@ -191,13 +191,31 @@ fn put_resource(tx: &Transaction<'_>, r: &Resource, new: Option<bool>) -> Saved 
             let marks = vec!["?"; values.len()].join(", ");
             format!("INSERT INTO resource ({}, id, uid, legacy_dup) VALUES ({marks})", COLUMNS.join(", "))
         }
-        None => format!("UPDATE resource SET {} WHERE id = ?", COLUMNS.map(|c| format!("{c} = ?")).join(", ")),
+        None => {
+            let kept = old.is_some_and(|o| same_place(o, r));
+            if kept {
+                let mut listed = COLUMNS.iter().chain(&["id"]).map(|c| INDEXED.contains(c));
+                values.retain(|_| !listed.next().unwrap_or(false));
+            }
+            let set = COLUMNS.iter().filter(|c| !(kept && INDEXED.contains(c)));
+            let set: Vec<String> = set.map(|c| format!("{c} = ?")).collect();
+            format!("UPDATE resource SET {} WHERE id = ?", set.join(", "))
+        }
     };
     let rows = tx.prepare_cached(&sql)?.execute(rusqlite::params_from_iter(values))?;
     if rows != 1 {
         return Err(SaveError::Rule(format!("el recurso «{}» no está en el archivo", r.code)));
     }
     Ok(rows)
+}
+
+/// Las columnas de `resource` que están en algún índice.
+const INDEXED: [&str; 6] = ["kind", "code", "code_norm", "family_id", "supplier_id", "status"];
+
+/// Lo que va en los índices no cambió: no se escribe otra vez. Actualizarlos con lo mismo era
+/// la mitad del tiempo de guardar 50 000 recursos cambiados (D‑190).
+fn same_place(o: &Resource, n: &Resource) -> bool {
+    (o.kind, &o.code, o.family, o.supplier, o.status) == (n.kind, &n.code, n.family, n.supplier, n.status)
 }
 
 fn put_merged_into(tx: &Transaction<'_>, r: &Resource) -> Saved {
@@ -576,7 +594,7 @@ pub(crate) fn write_all(tx: &Transaction<'_>, c: &Catalog, w: &mut Writing<'_>) 
         rows += put_supplier(tx, s, true)?;
     }
     for r in c.resources.all() {
-        rows += put_resource(tx, r, Some(c.resources.is_legacy_duplicate(r.id)))?;
+        rows += put_resource(tx, None, r, Some(c.resources.is_legacy_duplicate(r.id)))?;
     }
     for r in c.resources.all().iter().filter(|r| r.merged_into.is_some()) {
         put_merged_into(tx, r)?;
@@ -715,7 +733,9 @@ fn check_append_only(base: &Catalog, doc: &Catalog) -> Result<(), SaveError> {
         let old = base.prices.of(r.id).map_or(&[][..], |h| h.records());
         let new = doc.prices.of(r.id).map_or(&[][..], |h| h.records());
         let same = |a: &PriceRecord, b: &PriceRecord| {
-            PriceRecord { note: String::new(), ..a.clone() } == PriceRecord { note: String::new(), ..b.clone() }
+            // Casi siempre son iguales con todo y nota: copiarlos solo para comparar era lento.
+            a == b
+                || PriceRecord { note: String::new(), ..a.clone() } == PriceRecord { note: String::new(), ..b.clone() }
         };
         if new.len() < old.len() || old.iter().zip(new).any(|(a, b)| !same(a, b)) {
             return rule(format!(
@@ -823,15 +843,15 @@ pub(crate) fn write_changes(tx: &Transaction<'_>, base: &Catalog, doc: &Catalog,
     fault::check(2)?;
 
     // Paso 3: valores finales.
-    for (_, n) in &changed {
-        rows += put_resource(tx, n, None)?;
+    for (o, n) in &changed {
+        rows += put_resource(tx, Some(o), n, None)?;
     }
     fault::check(3)?;
 
     // Paso 4: altas, siempre sin marca. Al final, el recurso que sustituye a
     // cada homologado: puede ser uno que acaba de entrar.
     for r in doc.resources.all().iter().filter(|r| survivor(base, r).is_none()) {
-        rows += put_resource(tx, r, Some(false))?;
+        rows += put_resource(tx, None, r, Some(false))?;
     }
     for r in doc.resources.all() {
         if survivor(base, r).and_then(|o| o.merged_into) != r.merged_into {

@@ -402,6 +402,88 @@ fn a_bare_sign_is_confirmed_and_a_foreign_number_stops_the_column() {
     }
 }
 
+/// CE‑05f: la moneda que dice la hoja fuera de la celda cuenta para un campo de dinero igual que
+/// para un costo: en una columna «Moneda», en un título, en una nota o en el encabezado (D‑190).
+#[test]
+fn a_currency_said_elsewhere_in_the_sheet_stops_a_money_field() {
+    let mut w = site(2, &[money("Flete", "MXN")]);
+    let f = to(w.fields[0]);
+    let by_row = "Clave\tFlete\tMoneda\nM-01\t1250\tUSD\nM-02\t10\tMXN\n";
+    for (sheet, says) in [
+        (by_row, "el renglón 2 dice «USD» en su moneda"),
+        ("Clave\tMoneda\tFlete\nM-01\tdólares\t$1,250\nM-02\tMXN\t5\n", "«dólares» en su moneda"),
+        ("Clave\tFlete\tMoneda\nM-01\t1250\tcualquiera\nM-02\t10\tMXN\n", "«cualquiera» en su moneda"),
+        ("Precios en USD\n\nClave\tFlete\nM-01\t1250\nM-02\t10\n", "«Precios en USD»"),
+        ("Clave\tFlete\tNotas\nM-01\t1250\tprecio en USD\nM-02\t10\t\n", "«precio en USD»"),
+        ("Clave\tFlete\tNotas (precios en USD)\nM-01\t1250\t\nM-02\t10\t\n", "«Notas (precios en USD)»"),
+    ] {
+        let s = w.setup(sheet);
+        let at = s.unnamed().first().unwrap_or_else(|| panic!("{sheet:?} entra solo")).0;
+        assert_eq!(s.columns[at], Target::Unset, "{sheet:?}");
+        assert_eq!((s.offer(at), s.asks_field(at)), (Some(f), true));
+        let why = s.check().unwrap_err();
+        assert!(why.contains(says) && why.contains("Diga arriba si es ese campo"), "{why}");
+        assert!(w.plan(&s).command.is_none());
+    }
+    // Aunque se diga que sí es ese campo, el renglón que dice otra moneda no entra.
+    let mut s = w.setup(by_row);
+    s.columns[1] = f;
+    s.forget_answers();
+    let out = w.paste(&s);
+    assert!(out[0].starts_with("no:") && out[0].contains("está en USD y «Flete» es en MXN"), "{}", out[0]);
+    assert_eq!(w.values(0), ["-", "10"]);
+    // Un encabezado en otra moneda no se puede llevar a ese campo ni a mano, con «$» o sin él.
+    for title in ["Flete (USD)", "Flete USD", "Costo USD"] {
+        for cell in ["1250", "$1,250.00"] {
+            let mut s = w.setup(&sheet(title, &[cell, "10"]));
+            assert_ne!(s.columns[1], f);
+            s.columns[1] = f;
+            s.forget_answers();
+            if cell.starts_with('$') {
+                assert_eq!(s.bare_signs().len(), 1, "el encabezado dice otra moneda: el «$» no es la del campo");
+                s.accept_sign(1, true);
+            }
+            let why = s.check().unwrap_err();
+            assert!(why.contains("Hay importes en USD y el campo «Flete» es en MXN"), "«{title}» {cell}: {why}");
+        }
+    }
+    assert_eq!(w.values(0), ["-", "10"]);
+}
+
+/// Si la hoja dice la misma moneda del campo, nada se pregunta; y un campo que dice la suya
+/// junto a los costos no se confunde con ellos.
+#[test]
+fn the_same_currency_elsewhere_in_the_sheet_asks_nothing() {
+    let mut w = site(2, &[money("Flete", "MXN"), money("Ajuste", "USD")]);
+    for sheet in [
+        "Clave\tFlete\tMoneda\nM-01\t1250\tMXN\nM-02\t10\tpesos\n",
+        "Precios en MXN\n\nClave\tFlete\nM-01\t1250\nM-02\t10\n",
+        "Clave\tFlete\tUnidad\nM-01\t1250\tpza\nM-02\t10\tpza\n",
+    ] {
+        let s = w.setup(sheet);
+        assert_eq!((s.columns[1], s.check()), (to(w.fields[0]), Ok(())), "{sheet:?}");
+        w.paste(&s);
+        assert_eq!(w.values(0), ["1250", "10"]);
+        w.s.undo().unwrap();
+    }
+    let s = w.setup("Clave\tCosto nacional\tMoneda\tAjuste (USD)\nM-01\t7\tMXN\t3\nM-02\t8\tMXN\t4\n");
+    assert_eq!((s.columns[3], s.check()), (to(w.fields[1]), Ok(())), "«Moneda» es la del costo");
+    w.paste(&s);
+    assert_eq!(w.values(1), ["3", "4"]);
+}
+
+/// CE‑05g: «(1,250.00 MXN)» es un negativo escrito como en Excel. Entrar como positivo sería
+/// otro dato: se rechaza y dice cómo escribirlo.
+#[test]
+fn an_amount_in_parentheses_never_enters_as_positive() {
+    let mut w = site(3, &[money("Ajuste", "MXN")]);
+    let s = w.setup(&sheet("Ajuste (MXN)", &["(1,250.00 MXN)", "-1,250.00 MXN", "MXN (3)"]));
+    let out = w.paste(&s);
+    assert!(out[0].contains("«Ajuste»") && out[0].contains("escríbalo con el signo menos"), "{}", out[0]);
+    assert!(out[2].starts_with("no:"), "{}", out[2]);
+    assert_eq!(w.values(0), ["-", "-1250", "-"]);
+}
+
 /// CT‑04a por pegado, y una celda vacía no borra.
 #[test]
 fn a_text_that_does_not_fit_is_rejected_whole_and_a_blank_erases_nothing() {

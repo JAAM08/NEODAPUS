@@ -468,6 +468,11 @@ fn form(app: &mut NeoApp, ctx: &egui::Context) {
         app.dialogs.resource.form = Some(dlg);
         return;
     }
+    // Ni con el aviso ya a la vista: aceptar otra vez no pierde lo escrito.
+    if matches!(answer, Some(Answer::Accept { .. })) && !crate::views::documents::accept_written(app) {
+        app.dialogs.resource.form = Some(dlg);
+        return;
+    }
     match answer {
         None => {
             app.dialogs.resource.form = Some(dlg);

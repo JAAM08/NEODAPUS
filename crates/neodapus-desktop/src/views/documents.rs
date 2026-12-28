@@ -161,8 +161,8 @@ pub fn list(
         mark(ui.ctx(), "documentos.ninguno", r.rect);
     } else {
         let ids: Vec<u64> = docs.iter().map(|a| a.id).collect();
-        let area = table(ui, pal, place, &docs, st, rows, &mut ask);
-        ask.extend(keys(ui, pal, area, &ids, closed.is_none(), st));
+        let (area, clicked) = table(ui, pal, place, &docs, st, rows, &mut ask);
+        ask.extend(keys(ui, pal, area, clicked, &ids, closed.is_none(), st));
         description(ui, pal, c, closed.is_none(), st, &mut ask);
     }
     let own: u64 = docs.iter().map(|a| a.data.len()).sum();
@@ -179,12 +179,13 @@ pub fn list(
     ask
 }
 
-/// La lista con el teclado: con Tab se llega a ella, las flechas eligen, Intro abre y Supr
+/// La lista con el teclado: con Tab o un clic se llega a ella, las flechas eligen, Intro abre y Supr
 /// quita, como el doble clic y el botón.
 fn keys(
     ui: &egui::Ui,
     pal: &Palette,
     area: egui::Rect,
+    clicked: bool,
     docs: &[u64],
     free: bool,
     st: &mut DocumentsState,
@@ -192,6 +193,11 @@ fn keys(
     let id = ui.scope_id().with("lista_de_documentos");
     let r = ui.interact(area, id, Sense::focusable_noninteractive());
     mark(ui.ctx(), "documentos.lista", area);
+    if clicked {
+        // Las teclas son para el documento que se acaba de elegir, no para el recurso. Va
+        // después de `interact`, que suelta el teclado si el clic fue en un renglón.
+        r.request_focus();
+    }
     if !r.has_focus() {
         return None;
     }
@@ -220,8 +226,9 @@ fn table(
     st: &mut DocumentsState,
     height: f32,
     ask: &mut Vec<Ask>,
-) -> egui::Rect {
-    ui.scope(|ui| {
+) -> (egui::Rect, bool) {
+    let mut clicked = false;
+    let area = ui.scope(|ui| {
         ui.style_mut().interaction.selectable_labels = false;
         let name = ((ui.available_width() - 200.0) * 0.5).max(150.0);
         TableBuilder::new(ui)
@@ -272,15 +279,15 @@ fn table(
                     mark(&r.ctx, format!("documentos.renglon.{n}"), r.rect);
                     if r.clicked() || r.double_clicked() {
                         st.selected = Some(a.id);
+                        clicked = true;
                     }
                     if r.double_clicked() {
                         ask.push(Ask::Open(a.id));
                     }
                 });
             });
-    })
-    .response
-    .rect
+    });
+    (area.response.rect, clicked)
 }
 
 /// La descripción del elegido. Se aplica con Intro o al salir del cuadro; si no se admite,
@@ -472,10 +479,11 @@ pub fn window(app: &mut NeoApp, ctx: &egui::Context) {
             close = r.on_hover_text("Esc").clicked();
         });
     });
-    if close || esc {
+    // «Cerrar» no pierde una descripción que no se admite: el cuadro dice por qué.
+    let done = run_all(app, owner, ask);
+    if esc || (close && done && accept_written(app)) {
         app.dialogs.documents.window = None;
     }
-    run_all(app, owner, ask);
 }
 
 /// La pregunta abierta. `true` si hay una: lo demás no se dibuja.
