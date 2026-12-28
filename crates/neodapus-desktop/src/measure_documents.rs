@@ -5,7 +5,8 @@
 //!
 //! Mide cada operación completa, la pausa más larga de la ventana mientras corre, la memoria
 //! más alta y lo que tarda en detenerse al cancelar. Falla si algo no termina, si un documento
-//! no llega igual o si cancelar cambia un archivo. No tiene límites: los decide Antonio.
+//! no llega igual o si cancelar cambia un archivo. En la CI (`NEODAPUS_LIMITES=si`) también
+//! falla si algo rebasa su límite; en otro equipo los tiempos solo se anotan.
 
 use std::collections::VecDeque;
 use std::fmt::Write as _;
@@ -30,6 +31,19 @@ use crate::app::NeoApp;
 const MB: usize = 1024 * 1024;
 const TIMES: usize = 5;
 const RESOURCES: u64 = 500;
+
+/// Límites en milisegundos, y el de la memoria en MB, para lo peor de todas las cargas. Los
+/// decidió Antonio el 28/12/2026 (D-179) y solo él los cambia.
+const LIMITS: [(&str, f64); 8] = [
+    ("abrir la obra", 2_000.0),
+    ("agregar, abrir o guardar un documento de 25 MB", 10_000.0),
+    ("guardar un cambio de texto", 500.0),
+    ("«Guardar como», copiar a una biblioteca o restaurar", 15_000.0),
+    ("respaldar en .zip", 30_000.0),
+    ("pausa más larga de la ventana", 500.0),
+    ("detener una tarea", 1_000.0),
+    ("memoria más alta", 500.0),
+];
 
 /// Lo que llevan los documentos de una obra. El último, de 25 MB, se agrega en la medición.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -103,6 +117,43 @@ struct Line {
     /// MB al empezar y lo más alto que llegó.
     memory: (f64, f64),
     note: String,
+}
+
+/// Lo peor de cada cosa que tiene límite, en el orden de [`LIMITS`]. `NaN` si no se midió.
+fn worst(lines: &[Line]) -> [f64; 8] {
+    let max = |pick: &dyn Fn(&Line) -> Option<f64>| {
+        lines.iter().filter_map(pick).filter(|x| !x.is_nan()).fold(f64::NAN, f64::max)
+    };
+    let whole = |ops: &[Op]| max(&|l| (!l.canceled && ops.contains(&l.op)).then_some(l.took));
+    [
+        whole(&[Op::Open]),
+        whole(&[Op::Add, Op::Look, Op::SaveAdded]),
+        whole(&[Op::SaveSmall]),
+        whole(&[Op::SaveAs, Op::ToLibrary, Op::Restore]),
+        whole(&[Op::Backup]),
+        max(&|l| Some(l.pause)),
+        max(&|l| l.canceled.then_some(l.took)),
+        // 0 = no se pudo leer la memoria.
+        max(&|l| Some(l.memory.1).filter(|m| *m > 0.0)),
+    ]
+}
+
+/// El renglón de cada límite, y los que no se cumplen. Lo que no se midió tampoco cumple.
+fn judge(lines: &[Line]) -> (String, Vec<String>) {
+    let (mut out, mut over) = (String::from("\nLÍMITES\n"), Vec::new());
+    for (i, ((what, limit), worst)) in LIMITS.into_iter().zip(worst(lines)).enumerate() {
+        let unit = if i == 7 { "MB" } else { "ms" };
+        let state = match worst {
+            w if w.is_nan() => "SIN MEDIR",
+            w if w <= limit => "cumple",
+            _ => "LO REBASA",
+        };
+        let _ = writeln!(out, "  {what}: lo peor {worst:.0} {unit}, límite {limit:.0}: {state}");
+        if state != "cumple" {
+            over.push(format!("{what}: {worst:.0} {unit}; el límite es de {limit:.0}"));
+        }
+    }
+    (out, over)
 }
 
 struct Now {
@@ -384,6 +435,7 @@ impl Measure {
         let doc = ProjectDocument { catalog: c, ..ProjectDocument::new(info) };
         let made = std::fs::File::create(self.file("nuevo.pdf"))
             .and_then(|mut f| Invented { seed: 9_999, len: 25 * MB }.copy_to(&mut f))
+            .and_then(|_| std::fs::copy(self.file("nuevo.pdf"), self.file("testigo.pdf")))
             .map_err(|e| e.to_string())
             .and_then(|_| app.store.save(&self.file("base.neodapus"), &doc).map_err(|e| e.to_string()));
         if let Err(e) = made {
@@ -498,6 +550,9 @@ impl Measure {
             self.problems.push(format!("{what}: {e}"));
             self.steps.clear();
         }
+        if !cancel && matches!(op, Op::Add | Op::Look) && std::env::var("NEODAPUS_TESTIGO").is_ok() {
+            note = self.disk().unwrap_or_else(|e| e.to_string());
+        }
         app.saved = false;
         // Lo que se restauró al cancelar tarde no debe estorbar a la vuelta completa.
         if op == Op::Restore {
@@ -517,6 +572,24 @@ impl Measure {
             memory: (in_mb(now.memory), top),
             note,
         });
+    }
+
+    /// TEMPORAL. En el mismo momento, lo que tarda el disco por su cuenta con 25 MB: escribir,
+    /// esperar a que queden en el disco y leer otro archivo.
+    fn disk(&self) -> std::io::Result<String> {
+        let path = std::env::temp_dir().join("neodapus-testigo.bin");
+        let bytes = std::fs::read(self.file("nuevo.pdf"))?;
+        let a = Instant::now();
+        let mut f = std::fs::File::create(&path)?;
+        std::io::Write::write_all(&mut f, &bytes)?;
+        let b = Instant::now();
+        f.sync_all()?;
+        let c = Instant::now();
+        drop(f);
+        std::fs::remove_file(&path)?;
+        std::fs::read(self.file("testigo.pdf"))?;
+        let d = Instant::now();
+        Ok(format!("escribir {:.0}, esperar al disco {:.0}, leer otro {:.0}", ms(b - a), ms(c - b), ms(d - c)))
     }
 
     /// Comprueba lo que quedó, documento por documento. No cuenta en el tiempo.
@@ -609,6 +682,13 @@ impl Measure {
                 }
             }
         }
+        let (limits, over) = judge(&self.lines);
+        out.push_str(&limits);
+        if std::env::var("NEODAPUS_LIMITES").is_ok_and(|v| v == "si") {
+            self.problems.extend(over);
+        } else {
+            out.push_str("  En este equipo solo se anotan.\n");
+        }
         for p in &self.problems {
             let _ = writeln!(out, "\n[FALLA] {p}");
         }
@@ -657,6 +737,49 @@ fn to_library(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Todos se cumplen justo en su límite; uno arriba, no, y solo ese; y lo que no se midió
+    /// tampoco cumple.
+    #[test]
+    fn every_limit_is_enforced() {
+        let line = |op, canceled, took, pause, memory| Line {
+            load: "x",
+            op,
+            canceled,
+            took,
+            pause,
+            memory: (0.0, memory),
+            note: String::new(),
+        };
+        let all = |more: [f64; 8]| {
+            let at = |i: usize| LIMITS[i].1 + more[i];
+            vec![
+                line(Op::Open, false, at(0), 1.0, 1.0),
+                line(Op::Add, false, at(1), at(5), 1.0),
+                line(Op::SaveSmall, false, at(2), 1.0, 1.0),
+                line(Op::Restore, false, at(3), 1.0, at(7)),
+                line(Op::Backup, false, at(4), 1.0, 1.0),
+                line(Op::Backup, true, at(6), 1.0, 1.0),
+            ]
+        };
+        assert_eq!(judge(&all([0.0; 8])).1, Vec::<String>::new());
+        for i in 0..8 {
+            let mut more = [0.0; 8];
+            more[i] = 1.0;
+            let over = judge(&all(more)).1;
+            assert_eq!(over.len(), 1, "{over:?}");
+            assert!(over[0].starts_with(LIMITS[i].0), "{over:?}");
+        }
+        for op in [Op::Look, Op::SaveAdded, Op::SaveAs, Op::ToLibrary] {
+            let mut lines = all([0.0; 8]);
+            lines.push(line(op, false, 15_001.0, 1.0, 1.0));
+            assert_eq!(judge(&lines).1.len(), 1, "{op:?}");
+        }
+        assert_eq!(judge(&[]).1.len(), 8);
+        let mut late = all([0.0; 8]);
+        late[5].took = f64::NAN;
+        assert!(judge(&late).1[0].starts_with("detener una tarea"));
+    }
 
     #[test]
     fn every_case_is_measured_five_times() {

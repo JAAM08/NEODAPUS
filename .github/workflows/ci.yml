@@ -173,7 +173,7 @@ jobs:
   medicion-linux:
     name: Medición con 50 000 recursos (Linux)
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
@@ -195,6 +195,7 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           NEODAPUS_DIBUJO: sin tarjeta de video (Mesa)
+          NEODAPUS_LIMITES: "si"
         run: |
           export NEODAPUS_SISTEMA="$(. /etc/os-release; echo "$PRETTY_NAME")" NEODAPUS_EQUIPO="$ImageOS $ImageVersion"
           timeout 1800 xvfb-run -a -s "-screen 0 1920x1080x24" target/release/neodapus --medir-documentos medicion-linux/documentos
@@ -209,7 +210,7 @@ jobs:
     name: Medición con 50 000 recursos (Windows)
     runs-on: windows-latest
     needs: windows-ejecutable
-    timeout-minutes: 75
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v6
       - uses: actions/download-artifact@v7
@@ -243,6 +244,7 @@ jobs:
         env:
           GALLIUM_DRIVER: llvmpipe
           NEODAPUS_DIBUJO: sin tarjeta de video (Mesa)
+          NEODAPUS_LIMITES: "si"
         run: |
           $env:PATH = "$env:MESA_BIN;$env:PATH"
           $env:NEODAPUS_PROCESADOR = (Get-CimInstance Win32_Processor | Select-Object -First 1).Name
@@ -254,6 +256,18 @@ jobs:
           $p = Start-Process medir-exe\neodapus.exe -ArgumentList "--medir-documentos", "medicion-windows\documentos" -Wait -PassThru
           Get-Content medicion-windows\documentos\medicion.txt -Encoding utf8 -ErrorAction SilentlyContinue
           if ($p.ExitCode -ne 0) { throw "la medición de documentos terminó con código $($p.ExitCode)" }
+      - name: Diagnóstico del disco (temporal, se quita al terminar)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        env:
+          GALLIUM_DRIVER: llvmpipe
+          NEODAPUS_TESTIGO: "si"
+          NEODAPUS_VUELTAS: "8"
+        run: |
+          $env:PATH = "$env:MESA_BIN;$env:PATH"
+          New-Item -ItemType Directory -Force medicion-windows\diagnostico | Out-Null
+          $p = Start-Process medir-exe\neodapus.exe -ArgumentList "--medir-documentos", "medicion-windows\diagnostico" -Wait -PassThru
+          Get-Content medicion-windows\diagnostico\medicion.csv -Encoding utf8 | Select-String "agregar|abrir un"
       - uses: actions/upload-artifact@v6
         if: always()
         with:

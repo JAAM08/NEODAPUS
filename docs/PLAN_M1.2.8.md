@@ -784,6 +784,21 @@ En un disco lento, una memoria USB o OneDrive será más. Calcular la huella de 
 
 Te presento todos los tiempos con una propuesta para cada límite, y me detengo hasta que decidas. Desde entonces la CI los exige. Siguen vigentes los límites de duplicados (D‑164) y las 200 milésimas de F5.
 
+**Medido y decidido el 28/12/2026 (D‑179).** Todos los tiempos están en `MEDICION_M1.2.8.md`. Aprobaste ocho límites, para lo peor de todas las cargas, hasta 300 MB:
+
+| Qué se limita | Límite |
+|---|---|
+| Abrir la obra | 2 s |
+| Agregar, abrir o guardar un documento de 25 MB | 10 s |
+| Guardar un cambio de texto | 0.5 s |
+| «Guardar como», copiar a una biblioteca o restaurar | 15 s |
+| Respaldar en .zip | 30 s |
+| La pausa más larga de la ventana | 0.5 s |
+| Detener una tarea | 1 s |
+| La memoria más alta | 500 MB |
+
+Falta el límite de los campos, que se decide en el paso 6.
+
 ## 8. Casos que intentan romperlo
 
 Se escriben antes que el programa. Un segundo cálculo independiente lee el archivo guardado por su cuenta y compara documentos byte por byte, valores, precios y total. Se pondrán errores a propósito: si uno pasa sin que falle una prueba, falta una prueba. **Ninguno está programado ni se ha ejecutado,** porque nada está construido: son especificaciones. Las fallas provocadas existen solo para los pasos del guardado (`fault.rs`, desde M1.2.1); faltan las de leer un documento y las de escribir una copia. Tampoco existe el programa aparte que compara. Se harían en el paso 1.

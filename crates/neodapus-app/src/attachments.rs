@@ -217,8 +217,9 @@ impl Workspace {
         let path = self.path.join(format!("{}.doc", crate::ids::new_uid()));
         let mut file = File::create_new(&path)?;
         let kept = Arc::new(TempContent { path, len });
+        // Sin esperar a que el disco lo tenga: es una copia temporal y al guardar se comprueba
+        // su huella. Esperar solo atrasa.
         write(&mut file)?;
-        file.sync_all()?;
         if file.metadata()?.len() != len {
             return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "la copia no quedó completa"));
         }
@@ -695,9 +696,7 @@ pub fn copy_to_open(a: &Attachment, place: FileKind, control: &Control) -> Resul
             let mut bytes = Vec::with_capacity(usize::try_from(a.data.len()).unwrap_or_default());
             copy_verified(a, &mut bytes, control)?;
             document_type::identify(&a.file_name, &bytes).map_err(|why| UseError::Damaged(Damage::Refused(why)))?;
-            f.write_all(&bytes)
-                .and_then(|()| f.sync_all())
-                .map_err(|e| UseError::Write(format!("no se pudo escribir la copia temporal: {e}")))
+            f.write_all(&bytes).map_err(|e| UseError::Write(format!("no se pudo escribir la copia temporal: {e}")))
         });
     match made {
         Ok(()) => {
@@ -1072,10 +1071,16 @@ mod tests {
         }
         // Un programa que otro metió con nombre de PDF y con su huella correcta.
         assert!(open(&listed("ficha.pdf", b"MZ programa")).unwrap_err().contains("no es un PDF"));
-        let made = || std::fs::read_dir(workspace().unwrap().path()).unwrap().count();
-        let before = made();
-        assert!(open(&Attachment { data: AttachmentBlob::stored(13, 13, broken()), ..a }).is_err());
-        assert_eq!(made(), before, "no queda copia de lo que se alcanzó a leer");
+        // Otras pruebas usan la misma carpeta al mismo tiempo: se busca por su nombre.
+        let left = |name: &str| {
+            let all = std::fs::read_dir(workspace().unwrap().path()).unwrap().flatten();
+            all.filter(|e| e.path().join(name).exists()).count()
+        };
+        let named = |name: &str, data| Attachment { file_name: name.into(), data, ..a.clone() };
+        open(&named("completa.pdf", a.data.clone())).unwrap();
+        assert_eq!(left("completa.pdf"), 1);
+        assert!(open(&named("cortada.pdf", AttachmentBlob::stored(13, 13, broken()))).is_err());
+        assert_eq!(left("cortada.pdf"), 0, "no queda copia de lo que se alcanzó a leer");
     }
 
     /// CA‑05c y CA‑08a a CA‑08d.

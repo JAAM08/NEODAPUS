@@ -1,14 +1,14 @@
 # M1.2.8: medición de los documentos guardados en la obra
 
-Son los tiempos que pide la sección 7 de `PLAN_M1.2.8.md`. **Los límites de este documento son una propuesta: los decide Antonio.** Mientras no los decida, la construcción no pasa al paso 4.
+Son los tiempos que pide la sección 7 de `PLAN_M1.2.8.md`. Con ellos **Antonio decidió los ocho límites el 28/12/2026, a las 11:45, hora de México: «Sí, los ocho»** (D‑179). Solo él los cambia.
 
 Los campos personalizados se miden aparte en el paso 6, con 50 000 recursos.
 
-## Propuesta de límites
+## Límites
 
-Cada límite se exigiría a la peor de cinco veces, con el archivo más pesado que se permite, 300 MB. Solo Antonio los cambia.
+La CI de Linux y Windows los exige a lo peor de todas las cargas, con el ejecutable optimizado. En otro equipo los tiempos solo se anotan.
 
-| # | Qué se limita | Lo peor en Linux | Lo peor en Windows | Límite propuesto |
+| # | Qué se limita | Lo peor en Linux | Lo peor en Windows | Límite |
 |---|---|---|---|---|
 | 1 | Abrir la obra | 0.12 s | 0.52 s | **2 s** |
 | 2 | Agregar, abrir o guardar un documento de 25 MB | 0.14 s | 6.84 s | **10 s** |
