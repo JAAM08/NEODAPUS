@@ -50,6 +50,7 @@
 | 2.27 | 28/12/2026 | **Propuesta, sin aprobar.** Con la auditoría de ChatGPT sobre `bfba5d0`, §5.12 separa la regla base ya aprobada de lo que se propone. Quedan elegidas 18B y 21F, por encargo de Antonio ese día (D‑175): un adjunto de otro tamaño se tratará como alterado y no impedirá abrir la obra; las fechas propias del recurso siguen en día/mes/año. Mientras no se construya, el programa sigue rechazando la obra con un adjunto de otro tamaño. Ninguna regla aprobada cambia: RN‑57, RN‑07 a RN‑07e y §8.4.7 dicen lo mismo. M1.2.8 no se ha construido ni autorizado |
 | 2.28 | 28/12/2026 | **Propuesta, sin aprobar.** Con la auditoría final de ChatGPT sobre `11ba4b4` (D‑176), §5.12 separa una definición de campo mal formada de un texto antiguo más largo que su límite, que se conserva y se lee; precisa los mensajes y las restricciones de un adjunto de otro tamaño o alterado, los porcentajes en columnas mixtas y la decisión 7; y clasifica como función nueva el aviso de repetidos, que no modifica RN‑57. 18B (b) y 21F (a) quedan como vigentes por instrucción de Antonio. Ninguna regla aprobada cambia. M1.2.8 no se ha autorizado ni construido |
 | 2.29 | 28/12/2026 | **Aprobada.** Antonio autorizó las 30 decisiones de M1.2.8 y su construcción en `revision/m1.2.8` (D‑177). §5.12 pasa de propuestas a reglas, sin cambiar su contenido. `main` no cambia |
+| 2.30 | 28/12/2026 | Construcción de M1.2.8, paso 2 (D‑178): §8.3 trae las columnas nuevas de `resource_field`, §8.4.7 los dos casos de adjuntos y §8.5 la migración 8 a 9 y 3 a 4. Ninguna regla cambia |
 
 ## Índice
 
@@ -1472,7 +1473,7 @@ Todas [P] salvo marca distinta. Las que vienen de un dictamen llevan [A].
 > cita una página.
 >
 > El programa publicado en `main` sigue con las reglas anteriores hasta que se autorice
-> integrar esta etapa. §8.3, §8.4.7 y §8.5 reciben sus tablas en el paso 2 de la obra.
+> integrar esta etapa. §8.3, §8.4.7 y §8.5 ya traen lo de esta etapa (D‑178).
 
 **Vocabulario de los campos.** Son dos operaciones y no se mezclan:
 
@@ -2175,7 +2176,14 @@ CREATE TABLE resource_field (
     name TEXT NOT NULL,
     kind TEXT NOT NULL CHECK (kind IN ('texto','numero','fecha','sino','formula')),
     decimals INTEGER NOT NULL DEFAULT 0,
-    expression TEXT NOT NULL DEFAULT ''
+    expression TEXT NOT NULL DEFAULT '',
+    -- M1.2.8 (obra 9, biblioteca 4). Una longitud o un formato inválido no los rechaza la
+    -- tabla: los revisa el programa, para poder abrir la obra y avisar
+    description TEXT NOT NULL DEFAULT '',
+    comment TEXT NOT NULL DEFAULT '',
+    max_length INTEGER,                             -- solo en los de texto
+    format TEXT NOT NULL DEFAULT '',                -- '', 'porcentaje' o 'moneda'
+    currency TEXT NOT NULL DEFAULT ''               -- código, solo con formato 'moneda'
 );
 CREATE TABLE resource_value (
     resource_id INTEGER NOT NULL REFERENCES resource (id) ON DELETE CASCADE,
@@ -2666,6 +2674,12 @@ motivo. Las bibliotecas usan el mismo código.
    los triggers una marca incoherente solo puede venir de una modificación
    externa del esquema.
 5. RN‑19, solo sobre datos capturados.
+6. **Desde M1.2.8 (D‑178):** un adjunto sin contenido se rechaza con su propio mensaje: «El
+   archivo está dañado: hay un documento sin su contenido. Abra un respaldo». Uno cuyo contenido
+   mide otra cosa que lo anotado no impide abrir: se avisa con las dos medidas y solo ese
+   documento no se usa (§5.12, 18B). Las huellas no se comprueban al abrir, porque obligaría a leer
+   todos los documentos. Las definiciones de campos mal formadas y los textos más largos que su
+   límite salen en Validación.
 
 Una obra de esquema 1 a 4 no pasa por estas comprobaciones hasta después de
 su migración, que las ejecuta al final dentro de la misma transacción (§8.5).
@@ -2809,6 +2823,14 @@ listas que el usuario cambió; una tabla vacía significa las columnas iniciales
 reglas: abrir no escribe, y una versión anterior del programa no abre el archivo ya guardado. Si esa tabla está
 dañada, y solo esa, la obra abre con las columnas iniciales y un aviso; el archivo no cambia hasta
 que se guarda. Las tablas con precios se siguen revisando igual (D‑129).
+
+**Obra 8 → 9 y biblioteca 3 → 4 (rev. 2.30, D‑178).** Agrega a `resource_field` las cinco columnas
+de §8.3 (`migrations::catalog_4`). Antes comprueba que el esquema y los datos sean los de la edición
+anterior. Un campo de texto que ya existe toma la longitud de 2 000, porque el formato anterior no
+guardaba ninguna; un valor más largo se conserva y se avisa. Ninguna otra tabla, índice, trigger ni
+dato cambia, tampoco los documentos. Valen las mismas reglas: abrir no escribe, el archivo se
+actualiza en su lugar la primera vez que se guarda, en la misma transacción que el cambio, y una
+versión anterior del programa no lo abre ni lo toca.
 
 ### 8.6 Restricciones de integridad
 

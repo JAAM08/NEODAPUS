@@ -18,6 +18,8 @@ costos sin fecha, un recurso sin clave y moneda secundaria.
 | `esquema-6.neodapus` | 6 | `c1e5617` (M1.2.3, código probado en Windows) |
 | `esquema-7.neodapus` | 7 | `1853eac` (cierre de M1.2.3), al guardar `esquema-6` |
 | `biblioteca-2.neodapuslib` | biblioteca 2 | `c1e5617` (M1.2.3, código probado en Windows) |
+| `esquema-8.neodapus` | 8 | `153e09b` (cierre de M1.2.7) |
+| `biblioteca-3.neodapuslib` | biblioteca 3 | `153e09b` (cierre de M1.2.7) |
 
 `m11-sin-moneda` no tiene los recursos sintéticos: es la obra de demostración con la
 moneda vacía y una versión congelada con precios. Lo usan `tests_currency.rs`, el
@@ -40,3 +42,8 @@ dentro la protección anterior, la que comparaba como `REAL`. Los usa
 
 `esquema-7` tiene lo mismo que `esquema-6`, guardado por la versión siguiente. Lo usa
 `tests_columns.rs`: la migración 8 solo agrega la tabla de las columnas de los catálogos.
+
+`esquema-8` y `biblioteca-3` tienen todas las tablas del catálogo con datos, columnas
+acomodadas (la obra) y tres documentos, uno por cada tipo de dueño. M1.2.7 no tenía
+pantallas para agregarlos: los escribió su propio almacén, y las huellas SHA-256 se
+calcularon aparte, con Python. Los usa `tests_format9.rs`.

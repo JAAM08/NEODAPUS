@@ -563,7 +563,7 @@ El manual enseña fórmulas con nombres de campos (págs. 35 a 38), pero no dice
 | **Referencia inexistente** | No se acepta la fórmula. Se dice el nombre, su posición y, si hay un campo parecido, se sugiere sin ponerlo. Un calculado para «Todos» solo puede usar campos para «Todos»; uno de Materiales, los de «Todos» y los de Materiales |
 | **Referencia ambigua** | Es la que puede ser dos campos. Con la decisión 2 no se puede crear. Puede venir en un archivo anterior, con «Calibre» en Todos y en Materiales: la fórmula no se acepta o enseña «Error: hay dos campos “Calibre”». **Nunca se elige uno solo.** Se arregla renombrando |
 
-**Cómo las reconoce el programa.** El analizador que ya existe separa la fórmula en sus partes y devuelve cada referencia con su posición. Al aceptarla, cada `[campo]` se liga con el número interno de un solo campo, y se guarda con el nombre exacto de ese campo. Al abrir un archivo se repite la liga; si no da un campo y solo uno, sale «Error». Comparar textos no basta para nada de esto.
+**Cómo las reconoce el programa.** El analizador que ya existe separa la fórmula en sus partes y devuelve cada referencia con su posición. Al aceptarla, cada `[campo]` se liga con el número interno de un solo campo, y se guarda como se escribió (precisado al construir, D‑178: `[ flete ]` se queda así y Ctrl+Z lo regresa igual, como pide CF‑07; al renombrar el campo toma el nombre nuevo). Al abrir un archivo se repite la liga; si no da un campo y solo uno, sale «Error». Comparar textos no basta para nada de esto.
 
 #### 4.5.2 Renombrar, eliminar y cambiar el tipo
 

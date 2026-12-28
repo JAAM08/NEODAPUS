@@ -270,7 +270,7 @@ La UI **lee** la sesión para dibujar y **escribe** solo mediante comandos.
 - Las vistas que requieren obra se cierran al cerrar la obra y no se restauran
   sin obra.
 
-## 7. Persistencia: obra, esquema 8; biblioteca, esquema 3
+## 7. Persistencia: obra, esquema 9; biblioteca, esquema 4
 
 | Tabla | Contenido |
 |-------|-----------|
@@ -374,6 +374,24 @@ La migración 8 de la obra agrega `resource_column` (lista, orden, columna, visi
 más (D-118). Son datos de la obra, no del catálogo: la biblioteca no la tiene. Solo guarda las
 listas que difieren de `ResourceColumns::initial`. Al abrir se comprueba que cada lista tenga todas
 sus columnas una vez, con la clave y la descripción a la vista.
+
+### Catálogo v4 y documentos (M1.2.8, 28/12/2026)
+
+La migración 9 de la obra y la 4 de la biblioteca (`migrations::catalog_4`, D-178) agregan a
+`resource_field` descripción, comentario, longitud, formato y moneda. El v3 queda congelado
+(`Edition::V3`).
+
+- **Contenido de los documentos:** `AttachmentBlob` no trae los bytes, dice de dónde leerlos
+  (`StoredContent`): del archivo (`store::stored::InFile`) o de la carpeta privada de la ventana
+  (`app::attachments::Workspace`). Las copias de un documento comparten su origen: al guardar,
+  todas pasan a leerlo del archivo, también las que Ctrl+Z puede regresar.
+- **Archivo completo:** `store::new_file` arma el temporal junto al destino, lo comprueba con la
+  huella de cada documento y le pone su nombre. Lo usan «Guardar como» y la biblioteca nueva; los
+  respaldos hacen lo mismo en `app::library` con `ArchiveStore`.
+- **Tareas largas:** `app::task::Control` lleva el avance y la cancelación, con un solo momento en
+  que el cambio se hace. En la ventana las corre `desktop::tasks`.
+- **Limpieza:** la carpeta privada y los temporales quedan anotados; al iniciar se borran los de
+  una ventana que ya no está abierta.
 
 Reglas de evolución: nunca se edita una migración publicada; cada etapa agrega
 la suya. M2 agregará tablas propias referidas a `budget_node.id` sin alterar las
