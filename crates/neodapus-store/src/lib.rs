@@ -104,3 +104,5 @@ mod tests_quotes;
 mod tests_recovery;
 #[cfg(test)]
 mod tests_resources;
+#[cfg(test)]
+mod tests_sqlite;

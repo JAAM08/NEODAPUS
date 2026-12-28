@@ -92,7 +92,12 @@ trabajos bien. Lo que se suba después de la revisión final se anota aquí.
 | Ordenar, filtrar, agrupar, deslizar o cambiar un valor | 0.09 s | 0.11 s | 0.5 s |
 
 Los límites de duplicados de M1.2.7 también se cumplen: 3.0 s la búsqueda, 0.11 s la pausa y 0.15 s detener, lo peor de los
-dos sistemas. No se quitó ninguna prueba anterior.
+dos sistemas.
+
+**Catorce pruebas de M1.2.7 se habían quitado por error** al construir el paso 2 (`2f74d62`), y ni las dos revisiones ni las
+corridas lo notaron. Salieron al comparar los nombres de todas las pruebas de `main` con los de la rama. Regresaron sin cambios,
+en `tests_sqlite.rs`, y las catorce pasan. Con eso están todas las de `main`; una cambió de nombre, porque el formato nuevo
+agrega más que una tabla. De la prueba de uso no se quitó nada.
 
 Los tiempos completos están en `MEDICION_M1.2.8.md`.
 
