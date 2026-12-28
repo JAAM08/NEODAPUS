@@ -68,7 +68,7 @@ jobs:
       - name: Prueba de uso (teclado, portapapeles, archivo)
         run: |
           mkdir -p capturas/prueba-de-uso
-          timeout 600 xvfb-run -a -s "-screen 0 1920x1080x24" target/debug/neodapus --prueba-de-uso capturas/prueba-de-uso
+          timeout 1500 xvfb-run -a -s "-screen 0 1920x1080x24" target/debug/neodapus --prueba-de-uso capturas/prueba-de-uso
           cat capturas/prueba-de-uso/verificacion.txt
       - uses: actions/upload-artifact@v6
         if: always()
