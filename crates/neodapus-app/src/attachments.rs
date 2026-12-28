@@ -390,7 +390,10 @@ pub fn read_named(name: &str, path: &Path, control: &Control) -> Result<NewDocum
         control.check().map_err(|_| no(capital(CANCELED_TEXT)))?;
         match file.read(&mut buf) {
             Ok(0) => break,
-            Ok(n) => bytes.extend_from_slice(&buf[..n]),
+            Ok(n) => {
+                bytes.extend_from_slice(&buf[..n]);
+                control.advance(n as u64);
+            }
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
             Err(e) => return Err(failed(e)),
         }

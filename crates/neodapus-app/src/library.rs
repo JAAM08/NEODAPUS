@@ -207,6 +207,29 @@ fn copy_whole(
     })
 }
 
+/// Copia una obra o biblioteca en `dest`, comprobada con sus documentos: un respaldo o su
+/// restauración. Sustituye lo que haya ahí, que el usuario ya confirmó, solo al terminar.
+/// Devuelve lo que conviene avisar.
+pub fn copy_archive(
+    store: &dyn ArchiveStore,
+    source: &Path,
+    dest: &Path,
+    control: &Control,
+) -> Result<Vec<String>, String> {
+    if crate::libraries::same_file(source, dest) {
+        return Err("es el mismo archivo".into());
+    }
+    let dir = dest.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let staged = Staged::new(dir);
+    let kind = kind_of(store, source)?;
+    copy_whole(store, source, staged.path(), kind, control)?;
+    let altered = store.check(staged.path(), kind, control).map_err(|e| e.0)?;
+    control.commit().map_err(|_| CANCELED_TEXT.to_string())?;
+    place_file(staged.path(), dest, true).map_err(|e| format!("no se pudo escribir {}: {e}", dest.display()))?;
+    let name = source.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    Ok(altered_notice(&name, &altered).into_iter().collect())
+}
+
 /// Respalda varias obras y bibliotecas en una carpeta. Cada copia se verifica abriéndola,
 /// con sus documentos; una falla no detiene las demás.
 pub fn backup_many(store: &dyn ArchiveStore, sources: &[PathBuf], dest: &Path, stamp: &str) -> Vec<BackupOutcome> {
@@ -407,7 +430,7 @@ pub fn backup_many_zip_watched(
         return ZipBackup { zip: None, outcomes };
     }
     // 2. Escribir el .zip en la carpeta temporal. Se escribe, se extrae y se lee.
-    control.expect(size * 2);
+    control.expect(size);
     let staged = work.path().join("respaldo.zip");
     let only_names = names.iter().map(|(n, _)| n.as_str());
     if let Err(e) = write_zip(&staged, work.path(), only_names, control) {
@@ -455,6 +478,9 @@ fn open_entry(store: &dyn ArchiveStore, name: &str, path: &Path, control: &Contr
     store.check(path, kind, control).map_err(|e| no(e.0))
 }
 
+/// Un archivo de más bytes que estos se guarda en el `.zip` con compresión rápida.
+const FAST_ABOVE: u64 = 20 * 1024 * 1024;
+
 fn write_zip<'a>(
     zip_path: &Path,
     dir: &Path,
@@ -465,10 +491,15 @@ fn write_zip<'a>(
     let failed = |e: &dyn std::fmt::Display| format!("no se pudo escribir el .zip: {e}");
     let file = std::fs::File::create_new(zip_path).map_err(|e| failed(&e))?;
     let mut zip = zip::ZipWriter::new(std::io::BufWriter::new(file));
-    let opts =
-        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated).large_file(true);
+    // Con documentos se comprime rápido: un PDF o una foto casi no se hacen más chicos.
+    let opts = |bytes: u64| {
+        let level = (bytes > FAST_ABOVE).then_some(1);
+        let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+        opts.compression_level(level).large_file(true)
+    };
     for name in names {
-        zip.start_file(name, opts).map_err(|e| failed(&e))?;
+        let bytes = std::fs::metadata(dir.join(name)).map_or(0, |m| m.len());
+        zip.start_file(name, opts(bytes)).map_err(|e| failed(&e))?;
         copy_file(&dir.join(name), &mut zip, control).map_err(|e| failed(&e))?;
     }
     let mut out = zip.finish().map_err(|e| failed(&e))?;
@@ -532,6 +563,8 @@ fn read_backup_zip(
         }
         names.push(raw.to_string());
     }
+    // Extraer cada una y después leer sus documentos.
+    control.expect(declared_total * 2);
     // 2. Extraer contando los bytes reales (un .zip puede mentir en su índice);
     //    el lector comprueba el CRC de cada entrada al terminarla.
     let mut out = Vec::new();

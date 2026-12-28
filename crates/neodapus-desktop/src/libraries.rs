@@ -1,7 +1,7 @@
 //! Bibliotecas de referencia en la ventana: crearlas, registrarlas, reconocer una que se
 //! movió, abrirlas para editarlas y guardarlas (`docs/PLAN_M1.2.6.md`, paso 2).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use neodapus_app::libraries::Added;
 use neodapus_app::{APP_DISPLAY_NAME, LIBRARY_FILE_EXTENSION, LibraryDocument, Session};
@@ -81,61 +81,48 @@ impl NeoApp {
     }
 
     pub fn open_library(&mut self, path: &Path) {
-        match Session::open_library(&self.libraries, path) {
-            Ok(s) => {
-                self.log.success(format!("Biblioteca abierta para editarla: {}", path.display()));
-                for n in s.notices() {
-                    self.log.warn(n.clone());
+        let (store, path) = (self.libraries, path.to_path_buf());
+        self.run_task("Abriendo la biblioteca…", crate::tasks::weight([path.as_path()]), move |control| {
+            let opened = Session::open_library(&store, &path);
+            let canceled = control.commit().is_err();
+            Box::new(move |app| match opened {
+                _ if canceled => app.log.info(format!("No se abrió {}: se canceló.", path.display())),
+                Ok(s) => {
+                    app.log.success(format!("Biblioteca abierta para editarla: {}", path.display()));
+                    for n in s.notices() {
+                        app.log.warn(n.clone());
+                    }
+                    app.replace_session(s, Some(&path));
                 }
-                self.replace_session(s, Some(path));
-            }
-            Err(e) => self.log.error(format!("No se pudo abrir {}: {e}", path.display())),
-        }
+                Err(e) => app.log.error(format!("No se pudo abrir {}: {e}", path.display())),
+            })
+        });
     }
 
-    /// Guarda la biblioteca abierta; con `other`, en un archivo nuevo, que es otra
-    /// biblioteca y queda registrada.
-    pub(crate) fn save_library(&mut self, other: bool) -> bool {
+    /// Dónde guardar la biblioteca abierta con otro nombre.
+    pub(crate) fn pick_library_path(&self) -> Option<PathBuf> {
         let name = self.session.as_ref().map(|s| s.title().to_string()).unwrap_or_default();
-        let result = if other {
-            let mut path = match crate::script::save_file(
-                rfd::FileDialog::new()
-                    .set_title("Guardar la biblioteca con otro nombre")
-                    .add_filter(format!("Biblioteca de {APP_DISPLAY_NAME}"), &[LIBRARY_FILE_EXTENSION])
-                    .set_file_name(format!("{}.{LIBRARY_FILE_EXTENSION}", crate::dialogs::safe_file_name(&name))),
-            ) {
-                Some(p) => p,
-                None => {
-                    self.log.info("Guardado cancelado.");
-                    return false;
-                }
-            };
-            if path.extension().is_none_or(|e| e != LIBRARY_FILE_EXTENSION) {
-                path.set_extension(LIBRARY_FILE_EXTENSION);
-            }
-            let session = self.session.as_mut().expect("verificado");
-            session.save_library_as(&self.libraries, &path).map(|()| path)
-        } else {
-            self.session.as_mut().expect("verificado").save_library(&self.libraries)
-        };
-        self.views.reference.forget();
-        match result {
-            Ok(path) => {
-                match self.drafts_text().filter(|_| !self.drafts_discarded) {
-                    Some(left) => self.log.warn(format!("Guardada, pero falta aplicar: {left}.")),
-                    None => self.log.success(format!("Biblioteca guardada en {}", path.display())),
-                }
-                if other {
-                    self.register_library(&path);
-                } else if let Some(uid) = self.session.as_ref().and_then(Session::library_uid) {
-                    self.prefs.libraries.rename(uid, &name);
-                }
-                true
-            }
-            Err(e) => {
-                self.log.error(format!("No se pudo guardar: {e}"));
-                false
-            }
+        let mut path = crate::script::save_file(
+            rfd::FileDialog::new()
+                .set_title("Guardar la biblioteca con otro nombre")
+                .add_filter(format!("Biblioteca de {APP_DISPLAY_NAME}"), &[LIBRARY_FILE_EXTENSION])
+                .set_file_name(format!("{}.{LIBRARY_FILE_EXTENSION}", crate::dialogs::safe_file_name(&name))),
+        )?;
+        if path.extension().is_none_or(|e| e != LIBRARY_FILE_EXTENSION) {
+            path.set_extension(LIBRARY_FILE_EXTENSION);
+        }
+        Some(path)
+    }
+
+    /// La biblioteca abierta quedó guardada en `path`. En un archivo nuevo (`other`) es otra
+    /// biblioteca y queda registrada.
+    pub(crate) fn library_saved(&mut self, path: &Path, other: bool) {
+        if other {
+            self.register_library(path);
+        } else if let Some(s) = self.session.as_ref()
+            && let Some(uid) = s.library_uid()
+        {
+            self.prefs.libraries.rename(uid, s.title());
         }
     }
 }

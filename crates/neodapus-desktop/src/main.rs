@@ -1,6 +1,6 @@
 //! Punto de entrada de la aplicación de escritorio.
 //!
-//! Uso: `neodapus [archivo.neodapus] [--demo] [--reset-layout] [--screenshot <carpeta>] [--prueba-de-uso <carpeta>] [--medir-duplicados <carpeta>]`
+//! Uso: `neodapus [archivo.neodapus] [--demo] [--reset-layout] [--screenshot <carpeta>] [--prueba-de-uso <carpeta>] [--medir-duplicados <carpeta>] [--medir-documentos <carpeta>]`
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -8,14 +8,17 @@ mod actions;
 mod app;
 mod books;
 mod dialogs;
+mod documents;
 mod drafts;
 mod icons;
 mod libraries;
 mod measure;
+mod measure_documents;
 mod screenshot;
 mod script;
 mod shell;
 mod state;
+mod tasks;
 mod theme;
 mod usage;
 mod views;
@@ -46,9 +49,14 @@ fn parse_args() -> Result<StartupOptions, String> {
                 let dir = args.next().ok_or("--medir-duplicados requiere una carpeta")?;
                 opts.measure_dir = Some(PathBuf::from(dir));
             }
+            "--medir-documentos" => {
+                let dir = args.next().ok_or("--medir-documentos requiere una carpeta")?;
+                opts.measure_dir = Some(PathBuf::from(dir));
+                opts.measure_documents = true;
+            }
             "-h" | "--help" => {
                 println!(
-                    "{APP_DISPLAY_NAME} — uso: {APP_TECHNICAL_NAME} [archivo] [--demo] [--reset-layout] [--screenshot <carpeta>] [--prueba-de-uso <carpeta>] [--medir-duplicados <carpeta>]"
+                    "{APP_DISPLAY_NAME} — uso: {APP_TECHNICAL_NAME} [archivo] [--demo] [--reset-layout] [--screenshot <carpeta>] [--prueba-de-uso <carpeta>] [--medir-duplicados <carpeta>] [--medir-documentos <carpeta>]"
                 );
                 std::process::exit(0);
             }
@@ -89,9 +97,12 @@ fn main() -> eframe::Result<()> {
         persist_window: opts.screenshot_dir.is_none() && opts.measure_dir.is_none(),
         ..Default::default()
     };
+    // Lo que haya quedado de otra vez: copias temporales de documentos y archivos a medias.
+    neodapus_app::attachments::clean_leftovers();
     let screenshot = opts.screenshot_dir.is_some() || opts.measure_dir.is_some();
     let result =
         eframe::run_native(APP_TECHNICAL_NAME, native, Box::new(move |cc| Ok(Box::new(NeoApp::new(cc, opts)))));
+    neodapus_app::attachments::close_workspace();
     // En el recorrido automático, el código de salida dice si pasó (lo usa la CI).
     if screenshot {
         match screenshot::OUTCOME.load(std::sync::atomic::Ordering::SeqCst) {

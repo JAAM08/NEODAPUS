@@ -33,6 +33,8 @@ pub struct StartupOptions {
     pub usage_test: bool,
     /// Mide «Duplicados posibles» con 50 000 recursos y deja ahí el resultado.
     pub measure_dir: Option<PathBuf>,
+    /// Medir documentos en vez de duplicados.
+    pub measure_documents: bool,
     pub reset_layout: bool,
 }
 
@@ -57,6 +59,7 @@ pub struct NeoApp {
     last_title: String,
     pub screenshot: Option<ScreenshotScript>,
     measure: Option<crate::measure::Measure>,
+    measure_documents: Option<crate::measure_documents::Measure>,
     /// Vista con foco en el área central durante este cuadro.
     pub focused_view: Option<ViewId>,
     /// Eventos de teclado que la prueba de uso entrega a egui, uno por
@@ -70,6 +73,13 @@ pub struct NeoApp {
     pub proposed: std::collections::BTreeSet<ResourceId>,
     /// Dónde se buscó la última vez.
     pub search_in: crate::dialogs::resource_search::Where,
+    pub ctx: egui::Context,
+    /// Lo que corre en otro hilo. Mientras hay algo, lo abierto no se toca.
+    pub task: Option<crate::tasks::Task>,
+    /// Qué hacer cuando termine de guardarse lo que se está guardando.
+    pub after_save: Option<Action>,
+    /// Cómo terminó el último guardado.
+    pub saved: bool,
 }
 
 /// Pide el archivo de una biblioteca.
@@ -127,12 +137,20 @@ impl NeoApp {
             screenshot: opts
                 .screenshot_dir
                 .map(|d| if opts.usage_test { ScreenshotScript::usage(d) } else { ScreenshotScript::new(d) }),
-            measure: opts.measure_dir.map(crate::measure::Measure::new),
+            measure: opts.measure_dir.clone().filter(|_| !opts.measure_documents).map(crate::measure::Measure::new),
+            measure_documents: opts
+                .measure_dir
+                .filter(|_| opts.measure_documents)
+                .map(crate::measure_documents::Measure::new),
             focused_view: None,
             injected: Default::default(),
             books: Default::default(),
             proposed: Default::default(),
             search_in: Default::default(),
+            ctx: cc.egui_ctx.clone(),
+            task: None,
+            after_save: None,
+            saved: false,
         };
         app.log.info(format!("{APP_DISPLAY_NAME} {DEVELOPMENT_STAGE} iniciado."));
         if let Some(p) = opts.open {
@@ -469,45 +487,88 @@ impl NeoApp {
         !self.accept_open_cell() || self.is_dirty()
     }
 
-    /// Guarda; devuelve `true` si quedó guardado. Lo escrito en una celda abierta entra
-    /// en el guardado; si no es válido, no se guarda nada (F-02).
+    /// Guarda; devuelve `true` si ya quedó guardado. Lo escrito en una celda abierta entra
+    /// en el guardado; si no es válido, no se guarda nada (F-02). Con documentos que leer o
+    /// escribir sigue en otro hilo: devuelve `false` y [`NeoApp::task`] lo dice.
     pub fn save(&mut self, force_dialog: bool) -> bool {
+        self.saved = false;
         if !self.accept_open_cell() {
             self.log.warn("No se guardó: antes corrija la celda abierta o cancélela con Esc, o conteste el aviso.");
             return false;
         }
-        if self.in_library() {
-            return self.save_library(force_dialog);
-        }
         let Some(session) = self.session.as_ref() else { return false };
-        let needs_dialog = force_dialog || session.path().is_none();
-        let result = if needs_dialog {
-            let Some(path) = self.pick_save_path(&self.sanitized_name()) else {
+        let library = session.is_library();
+        let other = force_dialog || session.path().is_none();
+        let path = if other {
+            let path = if library { self.pick_library_path() } else { self.pick_save_path(&self.sanitized_name()) };
+            if path.is_none() {
                 self.log.info("Guardado cancelado.");
                 return false;
-            };
-            let session = self.session.as_mut().expect("verificado");
-            session.save_as(&self.store, &path).map(|_| path)
+            }
+            path
         } else {
-            self.session.as_mut().expect("verificado").save(&self.store)
+            None
         };
-        match result {
-            Ok(path) => {
-                // «Guardada» no incluye lo que se escribió y no se ha aplicado (N-02).
-                match self.drafts_text().filter(|_| !self.drafts_discarded) {
-                    Some(left) => self.log.warn(format!(
-                        "Guardada, pero falta aplicar: {left}. Eso no está en el archivo {}",
-                        path.display()
-                    )),
-                    None => self.log.success(format!("Obra guardada en {}", path.display())),
-                }
-                self.prefs.push_recent(path);
-                true
-            }
+        self.save_to(path.as_deref());
+        self.saved
+    }
+
+    /// Guarda en su archivo, o en `path` si se da (lo que hace «Guardar como» después de
+    /// elegir el nombre).
+    pub fn save_to(&mut self, path: Option<&Path>) {
+        self.saved = false;
+        let Some(session) = self.session.as_ref() else { return };
+        let job = match session.save_job(path) {
+            Ok(j) => j,
+            Err(e) => return self.log.error(format!("No se pudo guardar: {e}")),
+        };
+        let (project, library) = (self.store, self.libraries);
+        let (other, discarded) = (path.is_some(), self.drafts_discarded);
+        let title = if job.is_library() { "Guardando la biblioteca…" } else { "Guardando la obra…" };
+        self.run_task(title, job.document_bytes(), move |control| {
+            let done =
+                if job.is_library() { job.run_library(&library, control) } else { job.run_project(&project, control) };
+            Box::new(move |app| app.save_finished(done, other, discarded))
+        });
+    }
+
+    fn save_finished(
+        &mut self,
+        done: Result<neodapus_app::session::SaveDone, neodapus_app::AppError>,
+        other: bool,
+        drafts_discarded: bool,
+    ) {
+        let library = self.in_library();
+        if library {
+            self.views.reference.forget();
+        }
+        let Some(session) = self.session.as_mut() else { return };
+        let path = match done {
+            Ok(d) => session.finish_save(d),
             Err(e) => {
-                self.log.error(format!("No se pudo guardar: {e}"));
-                false
+                let error = e.to_string();
+                if error.contains(neodapus_app::task::CANCELED_TEXT) {
+                    return self.log.info("Guardado cancelado: ningún archivo cambió.");
+                }
+                return self.log.error(format!("No se pudo guardar: {error}"));
             }
+        };
+        self.saved = true;
+        for n in session.save_notices().to_vec() {
+            self.log.warn(n);
+        }
+        // «Guardada» no incluye lo que se escribió y no se ha aplicado (N-02).
+        let what = if library { "Biblioteca" } else { "Obra" };
+        match self.drafts_text().filter(|_| !drafts_discarded) {
+            Some(left) => self
+                .log
+                .warn(format!("Guardada, pero falta aplicar: {left}. Eso no está en el archivo {}", path.display())),
+            None => self.log.success(format!("{what} guardada en {}", path.display())),
+        }
+        if library {
+            self.library_saved(&path, other);
+        } else {
+            self.prefs.push_recent(path);
         }
     }
 
@@ -516,8 +577,16 @@ impl NeoApp {
         if matches!(neodapus_store::file_kind(&path), Ok(Some(neodapus_domain::FileKind::Library))) {
             return self.open_library(&path);
         }
-        let opened = Session::open(&self.store, &path);
-        self.after_open(path, opened);
+        let store = self.store;
+        let bytes = crate::tasks::weight([path.as_path()]);
+        self.run_task("Abriendo la obra…", bytes, move |control| {
+            let opened = Session::open(&store, &path);
+            let canceled = control.commit().is_err();
+            Box::new(move |app| match canceled {
+                true => app.log.info(format!("No se abrió {}: se canceló.", path.display())),
+                false => app.after_open(path, opened),
+            })
+        });
     }
 
     /// Respuesta del diálogo «Moneda de la obra». `None` = canceló.
@@ -631,22 +700,26 @@ impl NeoApp {
     }
 
     /// Respalda la obra abierta en `dest` (lo que hace «Respaldar» después de
-    /// elegir el archivo). Devuelve `true` si se creó el respaldo.
+    /// elegir el archivo). Devuelve `true` si ya se creó el respaldo.
     pub fn backup_to(&mut self, dest: &Path) -> bool {
+        self.saved = false;
         let Some(src) = self.session.as_ref().and_then(|s| s.path().map(Path::to_path_buf)) else {
             self.log.warn("Guarde la obra en un archivo antes de respaldarla.");
             return false;
         };
-        match neodapus_app::ProjectStore::backup(&self.store, &src, dest) {
-            Ok(()) => {
-                self.log.success(format!("Respaldo creado: {}", dest.display()));
-                true
-            }
-            Err(e) => {
-                self.log.error(format!("No se pudo respaldar: {e}"));
-                false
-            }
-        }
+        let (store, dest) = (self.store, dest.to_path_buf());
+        self.run_task("Respaldando la obra…", crate::tasks::weight([src.as_path()]), move |control| {
+            let made = neodapus_app::library::copy_archive(&store, &src, &dest, control);
+            Box::new(move |app| match made {
+                Ok(notices) => {
+                    app.saved = true;
+                    app.log.success(format!("Respaldo creado: {}", dest.display()));
+                    notices.into_iter().for_each(|n| app.log.warn(n));
+                }
+                Err(e) => app.log.error(format!("No se pudo respaldar: {e}")),
+            })
+        });
+        self.saved
     }
 
     fn restore(&mut self) {
@@ -665,13 +738,18 @@ impl NeoApp {
         else {
             return;
         };
-        match neodapus_app::ProjectStore::backup(&self.store, &src, &dest) {
-            Ok(()) => {
-                self.log.success(format!("Respaldo restaurado en {}", dest.display()));
-                self.open_path(dest);
-            }
-            Err(e) => self.log.error(format!("No se pudo restaurar: {e}")),
-        }
+        let store = self.store;
+        self.run_task("Restaurando la obra…", crate::tasks::weight([src.as_path()]), move |control| {
+            let made = neodapus_app::library::copy_archive(&store, &src, &dest, control);
+            Box::new(move |app| match made {
+                Ok(notices) => {
+                    app.log.success(format!("Respaldo restaurado en {}", dest.display()));
+                    notices.into_iter().for_each(|n| app.log.warn(n));
+                    app.open_path(dest);
+                }
+                Err(e) => app.log.error(format!("No se pudo restaurar: {e}")),
+            })
+        });
     }
 
     // ------------------------------------------------------------------ despacho
@@ -1407,7 +1485,8 @@ impl NeoApp {
     fn handle_shortcuts(&mut self, ctx: &egui::Context) {
         use egui::{Key, KeyboardShortcut as K, Modifiers as M};
         // Con una ficha o su diálogo abiertos, las teclas son suyas.
-        if self.dialogs.covers_lists()
+        if self.task.is_some()
+            || self.dialogs.covers_lists()
             || crate::views::families::is_open(self)
             || self.views.purchasing.is_open()
             || self.dialogs.currency.is_some()
@@ -1517,7 +1596,10 @@ impl eframe::App for NeoApp {
         if ctx.input(|i| i.viewport().close_requested()) && !self.allow_close {
             let form = self.dialogs.resource.form.as_mut().is_some_and(|f| f.ask_before_losing())
                 | self.views.purchasing.ask_before_losing();
-            if form {
+            if self.task.is_some() {
+                // Una tarea en curso se espera o se cancela; no se corta.
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            } else if form {
                 // La ficha hace su propia pregunta; al contestarla se puede cerrar.
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             } else if self.asks_before_leaving(Action::Exit) {
@@ -1525,6 +1607,7 @@ impl eframe::App for NeoApp {
             }
         }
 
+        self.poll_task(&ctx);
         self.books.poll();
         self.poll_duplicates(&ctx);
         self.propose_new(&ctx);
@@ -1539,6 +1622,10 @@ impl eframe::App for NeoApp {
             m.tick(self, &ctx);
             self.measure = Some(m);
         }
+        if let Some(mut m) = self.measure_documents.take() {
+            m.tick(self, &ctx);
+            self.measure_documents = Some(m);
+        }
 
         crate::shell::topbar::show(self, ui);
         crate::shell::ribbon::show(self, ui);
@@ -1552,6 +1639,7 @@ impl eframe::App for NeoApp {
         }
         crate::shell::workspace::show(self, ui);
         crate::dialogs::show(self, &ctx);
+        crate::tasks::show(self, &ctx);
 
         // Despacho diferido: los controles solo encolan.
         let queued: Vec<Action> = std::mem::take(&mut self.queue);
@@ -1587,6 +1675,8 @@ impl eframe::App for NeoApp {
                     crate::dialogs::ConfirmAnswer::Save => {
                         if self.save(false) {
                             self.confirm_then(&ctx, action);
+                        } else if self.task.is_some() {
+                            self.after_save = Some(action);
                         }
                     }
                     crate::dialogs::ConfirmAnswer::Discard => self.confirm_then(&ctx, action),
@@ -1604,7 +1694,7 @@ impl eframe::App for NeoApp {
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
-        if self.screenshot.is_some() || self.measure.is_some() {
+        if self.screenshot.is_some() || self.measure.is_some() || self.measure_documents.is_some() {
             return; // la corrida de capturas no altera las preferencias del usuario
         }
         eframe::set_value(storage, PREFS_KEY, &self.prefs);
@@ -1616,7 +1706,7 @@ impl eframe::App for NeoApp {
 
 impl NeoApp {
     /// Ejecuta la acción que se había detenido para confirmar.
-    fn confirm_then(&mut self, ctx: &egui::Context, action: Action) {
+    pub(crate) fn confirm_then(&mut self, ctx: &egui::Context, action: Action) {
         if action == Action::Exit {
             self.allow_close = true;
         }

@@ -173,7 +173,7 @@ jobs:
   medicion-linux:
     name: Medición con 50 000 recursos (Linux)
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
@@ -191,6 +191,13 @@ jobs:
         run: |
           export NEODAPUS_SISTEMA="$(. /etc/os-release; echo "$PRETTY_NAME")" NEODAPUS_EQUIPO="$ImageOS $ImageVersion"
           timeout 1500 xvfb-run -a -s "-screen 0 1920x1080x24" target/release/neodapus --medir-duplicados medicion-linux
+      - name: Medición de documentos
+        if: ${{ !cancelled() }}
+        env:
+          NEODAPUS_DIBUJO: sin tarjeta de video (Mesa)
+        run: |
+          export NEODAPUS_SISTEMA="$(. /etc/os-release; echo "$PRETTY_NAME")" NEODAPUS_EQUIPO="$ImageOS $ImageVersion"
+          timeout 1800 xvfb-run -a -s "-screen 0 1920x1080x24" target/release/neodapus --medir-documentos medicion-linux/documentos
       - uses: actions/upload-artifact@v6
         if: always()
         with:
@@ -202,7 +209,7 @@ jobs:
     name: Medición con 50 000 recursos (Windows)
     runs-on: windows-latest
     needs: windows-ejecutable
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v6
       - uses: actions/download-artifact@v7
@@ -230,6 +237,23 @@ jobs:
           $p = Start-Process medir-exe\neodapus.exe -ArgumentList "--medir-duplicados", "medicion-windows" -Wait -PassThru
           Get-Content medicion-windows\medicion.txt -Encoding utf8 -ErrorAction SilentlyContinue
           if ($p.ExitCode -ne 0) { throw "la medición terminó con código $($p.ExitCode)" }
+      - name: Medición de documentos
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        env:
+          GALLIUM_DRIVER: llvmpipe
+          NEODAPUS_DIBUJO: sin tarjeta de video (Mesa)
+        run: |
+          $env:PATH = "$env:MESA_BIN;$env:PATH"
+          $env:NEODAPUS_PROCESADOR = (Get-CimInstance Win32_Processor | Select-Object -First 1).Name
+          $env:NEODAPUS_MEMORIA = "{0:N1} GB" -f ((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB)
+          $os = Get-CimInstance Win32_OperatingSystem
+          $env:NEODAPUS_SISTEMA = "$($os.Caption) $($os.Version)"
+          $env:NEODAPUS_EQUIPO = "$env:ImageOS $env:ImageVersion"
+          New-Item -ItemType Directory -Force medicion-windows\documentos | Out-Null
+          $p = Start-Process medir-exe\neodapus.exe -ArgumentList "--medir-documentos", "medicion-windows\documentos" -Wait -PassThru
+          Get-Content medicion-windows\documentos\medicion.txt -Encoding utf8 -ErrorAction SilentlyContinue
+          if ($p.ExitCode -ne 0) { throw "la medición de documentos terminó con código $($p.ExitCode)" }
       - uses: actions/upload-artifact@v6
         if: always()
         with:

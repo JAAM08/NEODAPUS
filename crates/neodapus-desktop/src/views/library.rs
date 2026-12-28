@@ -195,25 +195,20 @@ pub fn show(app: &mut NeoApp, ui: &mut egui::Ui) {
 }
 
 /// Extrae un respaldo `.zip` en `dest` (también lo usa la prueba de uso).
-pub fn restore_zip_now(app: &mut NeoApp, zip: &std::path::Path, dest: &std::path::Path) -> usize {
-    match neodapus_app::library::restore_zip(&app.store, zip, dest) {
-        Ok(out) => {
-            let ok = out.iter().filter(|o| o.result.is_ok()).count();
-            let bad = out.len() - ok;
-            if bad == 0 {
-                app.log.success(format!("{ok} obra(s) restauradas en {}.", dest.display()));
-            } else {
-                app.log.warn(format!("{ok} obra(s) restauradas; {bad} no abren y se descartaron."));
+pub fn restore_zip_now(app: &mut NeoApp, zip: &std::path::Path, dest: &std::path::Path) {
+    let (store, zip, dest) = (app.store, zip.to_path_buf(), dest.to_path_buf());
+    app.run_task("Restaurando el respaldo…", crate::tasks::weight([zip.as_path()]), move |control| {
+        let r = neodapus_app::library::restore_zip_with(&store, &zip, &dest, Default::default(), control);
+        Box::new(move |app| match r {
+            Ok(out) => {
+                app.log.success(format!("{} archivo(s) restaurados en {}.", out.len(), dest.display()));
+                out.iter().flat_map(|o| &o.notices).for_each(|n| app.log.warn(n.clone()));
+                app.views.library.last_zip = None;
+                app.views.library.last_backup = out;
             }
-            app.views.library.last_zip = None;
-            app.views.library.last_backup = out;
-            ok
-        }
-        Err(e) => {
-            app.log.error(format!("No se pudo restaurar {}: {e}", zip.display()));
-            0
-        }
-    }
+            Err(e) => app.log.error(format!("No se pudo restaurar {}: {e}", zip.display())),
+        })
+    });
 }
 
 /// Busca con los datos del formulario (también lo usa el recorrido automático).
@@ -235,28 +230,33 @@ pub fn search_now(app: &mut NeoApp) {
 
 /// Respalda las obras seleccionadas en la carpeta de destino.
 pub fn backup_now(app: &mut NeoApp) {
-    let st = &mut app.views.library;
+    let st = &app.views.library;
     let dest = PathBuf::from(st.dest.trim());
     let sources: Vec<PathBuf> = st.selected.iter().cloned().collect();
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M").to_string();
-    if st.zip {
-        if !dest.is_dir() {
-            app.log.error(format!("«{}» no es una carpeta.", dest.display()));
-            return;
-        }
-        let zip = neodapus_app::library::zip_backup_path(&dest, &stamp);
-        let r = neodapus_app::library::backup_many_zip(&app.store, &sources, &zip);
-        st.last_backup = r.outcomes;
-        st.last_zip = r.zip;
-    } else {
-        st.last_backup = neodapus_app::library::backup_many(&app.store, &sources, &dest, &stamp);
-        st.last_zip = None;
+    if !dest.is_dir() {
+        app.log.error(format!("«{}» no es una carpeta.", dest.display()));
+        return;
     }
-    let ok = st.last_backup.iter().filter(|o| o.result.is_ok()).count();
-    let bad = st.last_backup.len() - ok;
-    if bad == 0 {
-        app.log.success(format!("{ok} obra(s) respaldadas en {}.", dest.display()));
-    } else {
-        app.log.warn(format!("{ok} obra(s) respaldadas; {bad} con error (vea Obras en carpeta)."));
-    }
+    let (store, zipped) = (app.store, st.zip);
+    app.run_task("Respaldando…", crate::tasks::weight(sources.iter().map(PathBuf::as_path)), move |control| {
+        use neodapus_app::library::{backup_many_watched, backup_many_zip_watched, zip_backup_path};
+        let (out, zip) = if zipped {
+            let r = backup_many_zip_watched(&store, &sources, &zip_backup_path(&dest, &stamp), control);
+            (r.outcomes, r.zip)
+        } else {
+            (backup_many_watched(&store, &sources, &dest, &stamp, control), None)
+        };
+        Box::new(move |app| {
+            let ok = out.iter().filter(|o| o.result.is_ok()).count();
+            let bad = out.len() - ok;
+            if bad == 0 {
+                app.log.success(format!("{ok} archivo(s) respaldados en {}.", dest.display()));
+            } else {
+                app.log.warn(format!("{ok} archivo(s) respaldados; {bad} con error (vea Obras en carpeta)."));
+            }
+            out.iter().flat_map(|o| &o.notices).for_each(|n| app.log.warn(n.clone()));
+            (app.views.library.last_backup, app.views.library.last_zip) = (out, zip);
+        })
+    });
 }

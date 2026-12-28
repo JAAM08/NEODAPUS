@@ -825,7 +825,7 @@ impl Measure {
 }
 
 /// En qué equipo se midió. Lo que el programa no puede leer lo agrega la receta de la CI.
-fn machine() -> Vec<(&'static str, String)> {
+pub fn machine() -> Vec<(&'static str, String)> {
     let var = |n: &str| std::env::var(n).ok().filter(|v| !v.is_empty());
     let line = |file: &str, start: &str| {
         let text = std::fs::read_to_string(file).ok()?;
