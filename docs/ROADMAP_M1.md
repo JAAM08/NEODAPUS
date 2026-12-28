@@ -86,7 +86,7 @@ orden, cada una con la revisión de Antonio antes de la siguiente:
 | M1.2.5 Historial de precios, proveedores y cotizaciones | **APROBADA Y CERRADA** (25/12/2026), `1dc018e` (`ENTREGA_M1.2.5.md`, `AUDITORIA_M1.2.5.md`, `CIERRE_M1.2.5.md`). Quedan pendientes los diez pasos a mano en Windows |
 | M1.2.6 Biblioteca y F5 | **APROBADA Y CERRADA** (26/12/2026), `a129b06` (`PLAN_M1.2.6.md`, `ENTREGA_M1.2.6.md`, `CIERRE_M1.2.6.md`). Quedan pendientes los once pasos a mano en Windows |
 | M1.2.7 Duplicados y homologación | **APROBADA Y CERRADA** (27/12/2026), `2d63194` (`PLAN_M1.2.7.md`, `ENTREGA_M1.2.7.md`, `CIERRE_M1.2.7.md`). Quedan pendientes los diez pasos a mano en Windows |
-| M1.2.8 Adjuntos y campos personalizados | **Plan en revisión, sin aprobar.** No se ha construido ni autorizado (`PLAN_M1.2.8.md`, `TRAZABILIDAD_M1.2.8.md`, D-173 y D-174). Hay dos preguntas abiertas para Antonio: 18B y 21F |
+| M1.2.8 Adjuntos y campos personalizados | **Plan en revisión, sin aprobar.** No se ha construido ni autorizado (`PLAN_M1.2.8.md`, `TRAZABILIDAD_M1.2.8.md`, D-173 a D-175). 18B y 21F se eligieron por encargo de Antonio; las 30 propuestas siguen por autorizar |
 | M1.2.9 | Sin iniciar |
 
 El catálogo de **proveedores** ya se captura en Insumos › Proveedores y desde la ficha del recurso.

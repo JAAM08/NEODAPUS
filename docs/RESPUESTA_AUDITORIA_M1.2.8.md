@@ -2,7 +2,7 @@
 
 > **27/12/2026. Solo investigación.** No cambié el plan, el código ni `main`. Este documento es lo único que se agregó a la rama `revision/m1.2.8`, para que Antonio lo revise con ChatGPT. Revisé `PLAN_M1.2.8.md` en el commit `c7fc004` y el programa en `153e09b`. Nada de lo que propongo aquí está aprobado.
 
-> **Nota del 28/12/2026.** Este documento es el registro de la respuesta del día 27 y su texto se conserva. Después hubo dos auditorías. **Donde no coincida con `PLAN_M1.2.8.md`, vale el plan.** Estos puntos ya no valen como están escritos aquí:
+> **Nota del 28/12/2026.** Este documento es el registro de la respuesta del día 27 y su texto se conserva. Después hubo tres auditorías. **Donde no coincida con `PLAN_M1.2.8.md`, vale el plan.** Estos puntos ya no valen como están escritos aquí:
 >
 > | Aquí dice | Ahora | Dónde |
 > |---|---|---|
@@ -12,6 +12,8 @@
 > | Sección 3: seis condiciones para pegar campos | Once reglas | Plan, sección 4.7 |
 > | Sección 5: importar definiciones y copiar valores, sin decir qué pasa si falta el campo | Dos operaciones. Copiar valores nunca crea ni cambia un campo | Plan, sección 4.6 |
 > | Secciones 4 y 6: fórmulas sin reglas de nombres ni de renombrado | Nombres reservados, referencias y renombrado por referencia | Plan, secciones 4.5.1 y 4.5.2 |
+>
+> **Sobre las decisiones:** 18B (documento de otro tamaño) y 21F (fechas del recurso) son posteriores a este documento. Se eligieron por encargo de Antonio el 28/12/2026 y están en el plan, sección 1, y en la bitácora, D‑175.
 >
 > **Sobre Excel:** la sección 3 sigue bien. El vínculo vivo está fuera (D‑137, punto 4), importar y exportar por archivo sigue en M1.9, y pegar es una captura puntual que no sustituye a ninguno de los dos. Ninguna de estas correcciones aprueba nada.
 
