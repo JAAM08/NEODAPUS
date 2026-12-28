@@ -826,6 +826,25 @@ mod tests {
     }
 
     /// CA‑11a, por el camino del lote.
+    /// Con el texto que ya tenía, un valor antiguo que no cabe se queda y la ficha se guarda.
+    #[test]
+    fn an_old_value_that_does_not_fit_stays_until_it_is_changed() {
+        let mut c = Catalog::default();
+        let field = ResourceField { max_length: Some(5), ..ResourceField::new(None, "Norma", K::Text) };
+        let id = c.fields.add(field).unwrap();
+        let field = c.fields.get(id).unwrap().clone();
+        let mut r = Resource::new(crate::ids::new_uid(), ResourceKind::Material, "M1", "Cable", "m");
+        r.values.insert(id, V::Text("0123456789".into()));
+        let r = c.resources.add(r).map(|id| c.resources.get(id).unwrap().clone()).unwrap();
+        let mut form = crate::resources::ResourceForm::for_edit(&r);
+        let same = form.value_text(&field);
+        form.set_value(&field, same.clone());
+        assert!(form.problems(&c, now().date_naive()).iter().all(|p| p.field != neodapus_domain::FormField::Value(id)));
+        assert_eq!(form.resource(&c, now().date_naive()).values, r.values);
+        form.set_value(&field, format!("{same}0"));
+        assert!(form.problems(&c, now().date_naive()).iter().any(|p| p.field == neodapus_domain::FormField::Value(id)));
+    }
+
     #[test]
     fn a_batch_skips_what_only_can_be_seen_and_says_so() {
         use ResourceKind::{Labor, Material};

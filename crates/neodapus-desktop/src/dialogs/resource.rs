@@ -461,8 +461,12 @@ fn form(app: &mut NeoApp, ctx: &egui::Context) {
         return;
     }
     // También al aceptar: lo escrito en la descripción de un documento se aplica.
-    if let Some((owner, asks)) = document_ask {
-        crate::views::documents::run_all(app, owner, asks);
+    // Una que no se admite deja abierta la ficha, con lo escrito y el motivo.
+    if let Some((owner, asks)) = document_ask
+        && !crate::views::documents::run_all(app, owner, asks)
+    {
+        app.dialogs.resource.form = Some(dlg);
+        return;
     }
     match answer {
         None => {

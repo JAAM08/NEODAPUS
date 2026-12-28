@@ -681,6 +681,62 @@ mod tests {
     use neodapus_domain::{CapturedPrice, Money};
     use rust_decimal::Decimal;
 
+    /// Un catálogo con un texto, un calculado que falla y un material que tiene los dos.
+    fn with_fields() -> (Catalog, u64, u64) {
+        let mut c = Catalog::default();
+        let add = |c: &mut Catalog, f| c.fields.add(f).unwrap();
+        let text = add(&mut c, ResourceField::new(None, "Norma", ResourceFieldKind::Text));
+        let half = ResourceField::new(None, "Mitad", ResourceFieldKind::Formula);
+        let half = add(&mut c, ResourceField { expression: "1 / (peso - peso)".into(), ..half });
+        let mut r = Resource::new(crate::ids::new_uid(), ResourceKind::Material, "M1", "Cable", "m");
+        r.weight_kg = Some(Decimal::ONE);
+        r.values.insert(text, ResourceValue::Text("NMX-J-010".into()));
+        c.resources.add(r).unwrap();
+        (c, text, half)
+    }
+
+    /// Lo que pregunta por un campo que ya no existe deja de aplicarse.
+    #[test]
+    fn a_removed_field_stops_filtering() {
+        let (mut c, text, _) = with_fields();
+        let column = ResourceColumn::Field(text);
+        let mut q = ListQuery {
+            filters: vec![ListFilter { column, op: FilterOp::Empty, value: String::new(), second: String::new() }],
+            sort: vec![(column, false)],
+            ..ListQuery::default()
+        };
+        q.search.column = Some(column);
+        let before = q.clone();
+        q.forget_missing_fields(ResourceList::All, &c);
+        assert_eq!(q, before);
+        c.fields.remove(text).unwrap();
+        q.forget_missing_fields(ResourceList::All, &c);
+        assert!(q.filters.is_empty() && q.search.column.is_none());
+        assert_eq!(q.sort, [(ResourceColumn::Code, true)]);
+    }
+
+    /// La búsqueda general también lee los textos de los campos.
+    #[test]
+    fn the_search_reads_the_text_fields() {
+        let (c, ..) = with_fields();
+        let costs = CostTable::compute(&c, Default::default());
+        let r = &c.resources.all()[0];
+        let finds = |text: &str| {
+            let s = ViewSearch { text: text.into(), ..ViewSearch::default() };
+            search_accepts(&c, &costs, ResourceList::All, r, &s)
+        };
+        assert!(finds("nmx-j") && finds("cable") && !finds("otra"));
+    }
+
+    /// Un calculado con error hace su propio grupo: no es lo mismo que no tener el dato.
+    #[test]
+    fn an_error_is_its_own_group() {
+        let (c, _, half) = with_fields();
+        let costs = CostTable::compute(&c, Default::default());
+        let key = field_group(&c, &costs, &c.resources.all()[0], half);
+        assert_eq!((key.0, key.3.0.as_str()), (true, "Error"));
+    }
+
     /// Generador simple para combinaciones repetibles.
     struct Rng(u64);
     impl Rng {

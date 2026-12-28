@@ -446,6 +446,20 @@ mod tests {
         assert_eq!(c, ResourceColumns::default());
     }
 
+    /// La columna de un campo que ya no existe no se guarda, pero aquí conserva su lugar.
+    #[test]
+    fn the_column_of_a_removed_field_is_not_stored() {
+        let list = ResourceList::Kind(ResourceKind::Material);
+        let mut own = ResourceColumns::initial(list);
+        own.insert(1, ResourceColumnSpec { column: ResourceColumn::Field(7), visible: true, width: Some(90) });
+        let mut c = ResourceColumns::default();
+        c.set(list, own.clone()).unwrap();
+        let field = ResourceField { id: 7, ..ResourceField::new(None, "Norma", crate::ResourceFieldKind::Text) };
+        assert_eq!(c.stored(&[field]).of(list), own);
+        assert_eq!(c.stored(&[]), ResourceColumns::default());
+        assert_eq!(c.of(list), own);
+    }
+
     #[test]
     fn wrong_columns_are_refused() {
         let list = ResourceList::Kind(ResourceKind::Tool);

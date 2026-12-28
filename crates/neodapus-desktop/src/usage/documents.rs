@@ -353,15 +353,30 @@ fn form(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
     app.injected.push_back(Injected::Call(|_, _| prepare("plano.pdf", &pdf("tres"))));
     click(app, "documentos.agregar");
     idle(app, 5);
+    // Una descripción que no cabe detiene Aceptar, con lo escrito y el motivo a la vista.
+    click(app, "documentos.renglon.2");
+    click(app, "documentos.descripcion");
+    type_cell(app, &"ñ".repeat(257));
+    click(app, "ficha.aceptar");
+    idle(app, 5);
+    drawn_midway!(app, "documentos.descripcion.error");
+    note_midway(app, |app| app.dialogs.resource.form.is_some());
+    click(app, "documentos.descripcion");
+    type_cell(app, "Plano de la caseta");
     click(app, "ficha.aceptar");
     idle(app, 5);
 }
 
 fn form_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
-    check(c, "Documentos en la ficha: quitar uno no pierde lo escrito en las otras pestañas", midway());
+    check(
+        c,
+        "Documentos en la ficha: quitar uno no pierde lo escrito, y una descripción que no cabe detiene Aceptar",
+        midway(),
+    );
     check(c, "Documentos en la ficha: se agregan ahí mismo y Aceptar guarda lo demás", {
         names(app, "CAB-D") == ["ficha técnica.pdf", "medidas.csv", "plano.pdf"]
             && find(app, M, "CAB-D").is_some_and(|r| r.description == "Cable cambiado en la ficha")
+            && docs(app, cable(app, "CAB-D")).iter().any(|a| a.description == "Plano de la caseta")
     });
 }
 

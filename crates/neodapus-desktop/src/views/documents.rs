@@ -306,14 +306,16 @@ fn description(
     }
 }
 
-/// Hace todo lo que se pidió, en orden. Una descripción que no se admite detiene lo demás.
-pub fn run_all(app: &mut NeoApp, owner: AttachmentOwner, asks: Vec<Ask>) {
+/// Hace todo lo que se pidió, en orden. Una descripción que no se admite detiene lo demás:
+/// `false`.
+pub fn run_all(app: &mut NeoApp, owner: AttachmentOwner, asks: Vec<Ask>) -> bool {
     for ask in asks {
         run(app, owner, ask);
         if app.views.documents.edit.as_ref().is_some_and(|e| e.error.is_some()) {
-            return;
+            return false;
         }
     }
+    true
 }
 
 /// Aplica la descripción que quedó escrita. `false` si no se admite: el cuadro dice por qué.

@@ -390,6 +390,23 @@ mod tests {
         assert!(f(BuiltinColumn::Code, FilterOp::Contains, " ").check().is_err());
     }
 
+    /// El signo de por ciento solo vale en un campo que es un porcentaje.
+    #[test]
+    fn a_percent_sign_is_only_for_percentages() {
+        let field = |id, format| ResourceField {
+            id,
+            format,
+            ..ResourceField::new(None, format!("Campo {id}"), ResourceFieldKind::Number)
+        };
+        let fields = [field(1, FieldFormat::Percent), field(2, FieldFormat::Plain)];
+        let check = |id, value: &str| {
+            let column = ResourceColumn::Field(id);
+            ListFilter { column, op: FilterOp::Greater, value: value.into(), second: String::new() }.check(&fields)
+        };
+        assert!(check(1, "12.5 %").is_ok() && check(1, "12.5").is_ok() && check(2, "12.5").is_ok());
+        assert!(check(2, "12.5 %").is_err());
+    }
+
     #[test]
     fn rows_keep_ancestors_as_context() {
         let mut b = Budget::new();

@@ -479,6 +479,17 @@ mod tests {
         assert!(field_problems(&c)[0].1.contains("reservado"));
     }
 
+    /// Un campo de otra naturaleza no tiene resultado en ese recurso.
+    #[test]
+    fn a_calculated_field_of_another_kind_says_nothing() {
+        let (mut c, r) = catalog(&[]);
+        let own = c.fields.add(formula("Propio", MAT, "peso * 2")).unwrap();
+        let other = c.fields.add(formula("Ajeno", Some(ResourceKind::Tool), "peso * 2")).unwrap();
+        let costs = CostTable::compute(&c, RoundingStrategy::default());
+        let get = |f| costs.field(&c, c.resources.get(r).unwrap(), f);
+        assert_eq!((get(own), get(other)), (Some(FieldOutcome::Value(dec!(4))), None));
+    }
+
     /// CF‑03.
     #[test]
     fn accents_and_the_n_with_tilde_count() {
