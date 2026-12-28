@@ -214,6 +214,7 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           NEODAPUS_DIBUJO: sin tarjeta de video (Mesa)
+          NEODAPUS_LIMITES: "si"
         run: |
           export NEODAPUS_SISTEMA="$(. /etc/os-release; echo "$PRETTY_NAME")" NEODAPUS_EQUIPO="$ImageOS $ImageVersion"
           timeout 900 xvfb-run -a -s "-screen 0 1920x1080x24" target/release/neodapus --medir-campos medicion-linux/campos
@@ -282,6 +283,7 @@ jobs:
         env:
           GALLIUM_DRIVER: llvmpipe
           NEODAPUS_DIBUJO: sin tarjeta de video (Mesa)
+          NEODAPUS_LIMITES: "si"
         run: |
           $env:PATH = "$env:MESA_BIN;$env:PATH"
           $env:NEODAPUS_PROCESADOR = (Get-CimInstance Win32_Processor | Select-Object -First 1).Name

@@ -2,7 +2,7 @@
 
 > **Estado: construida en `revision/m1.2.8`, sin aprobar.** `main` no ha cambiado. Falta la revisión final independiente, la
 > prueba de Antonio en Windows y su autorización para pasar a `main`.
-> Plan: `PLAN_M1.2.8.md`. Diseño: `DISEÑO_M1.2.md`, §5.12. Decisiones: D-177 a D-187.
+> Plan: `PLAN_M1.2.8.md`. Diseño: `DISEÑO_M1.2.md`, §5.12. Decisiones: D-177 a D-188.
 >
 > [D] lo dice el manual de OPUS, [R] se deduce de él y [P] es regla propia de NEODAPUS. Las 30 decisiones y su
 > clasificación están en la sección 1 del plan.
@@ -49,7 +49,7 @@ Son los de la sección 10 del plan. Las `u` son pasos de la prueba de uso, con r
 | Ningún precio, costo, fecha, moneda ni total cambia por usar documentos o campos | Segundo cálculo en `tests_documents.rs` y `tests_format9.rs`; `the_dates_and_costs_of_a_resource_are_read_as_before` | Pasa |
 | Ningún documento se pierde al guardar, copiar, respaldar o terminar el programa de golpe | `an_interruption_leaves_one_format_or_the_other`; `save_as_never_leaves_a_partial_file`; revisión independiente 2 | Pasa. El corte de luz real es a mano |
 | Se cumplen los ocho límites de los documentos | `--medir-documentos`, exigidos en la CI | Pasa |
-| Se cumplen los límites de los campos | `--medir-campos` | Medido. **Falta que Antonio los decida** |
+| Se cumplen los tres límites de los campos | `--medir-campos`, exigidos en la CI | Pasa |
 | Las 854 pruebas y las 597 comprobaciones de M1.2.7 se conservan y el presupuesto real cuadra al centavo | Suite completa; `presupuesto_real_cuadra_al_centavo` | Pasa |
 
 Los 44 casos críticos de la sección 8 del plan, con sus subescenarios, tienen su prueba, y cada una lleva la clave de su caso.

@@ -86,7 +86,7 @@ orden, cada una con la revisión de Antonio antes de la siguiente:
 | M1.2.5 Historial de precios, proveedores y cotizaciones | **APROBADA Y CERRADA** (25/12/2026), `1dc018e` (`ENTREGA_M1.2.5.md`, `AUDITORIA_M1.2.5.md`, `CIERRE_M1.2.5.md`). Quedan pendientes los diez pasos a mano en Windows |
 | M1.2.6 Biblioteca y F5 | **APROBADA Y CERRADA** (26/12/2026), `a129b06` (`PLAN_M1.2.6.md`, `ENTREGA_M1.2.6.md`, `CIERRE_M1.2.6.md`). Quedan pendientes los once pasos a mano en Windows |
 | M1.2.7 Duplicados y homologación | **APROBADA Y CERRADA** (27/12/2026), `2d63194` (`PLAN_M1.2.7.md`, `ENTREGA_M1.2.7.md`, `CIERRE_M1.2.7.md`). Quedan pendientes los diez pasos a mano en Windows |
-| M1.2.8 Adjuntos y campos personalizados | **Construida en `revision/m1.2.8`, sin aprobar** (`PLAN_M1.2.8.md`, `ENTREGA_M1.2.8.md`, `MEDICION_M1.2.8.md`). Antonio autorizó las 30 decisiones y la construcción el 28/12/2026 (D-177) y fijó ocho límites (D-179). Faltan sus tres límites de los campos, la revisión final independiente y su prueba en Windows. Pasar a `main` pide otra autorización |
+| M1.2.8 Adjuntos y campos personalizados | **Construida en `revision/m1.2.8`, sin aprobar** (`PLAN_M1.2.8.md`, `ENTREGA_M1.2.8.md`, `MEDICION_M1.2.8.md`). Antonio autorizó las 30 decisiones y la construcción el 28/12/2026 (D-177) y fijó los límites de los documentos (D-179) y de los campos (D-188). Faltan la revisión final independiente y su prueba en Windows. Pasar a `main` pide otra autorización |
 | M1.2.9 | Sin iniciar |
 
 El catálogo de **proveedores** ya se captura en Insumos › Proveedores y desde la ficha del recurso.

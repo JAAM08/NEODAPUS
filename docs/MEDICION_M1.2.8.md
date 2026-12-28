@@ -46,13 +46,13 @@ Procesadores: AMD EPYC 9V74 en Linux y AMD EPYC 9V45 en Windows, con 4 núcleos 
 
 ## Los campos personalizados, con 50 000 materiales
 
-Es lo que pide la misma sección 7 para el paso 6. **Todavía no tienen límite.** Se le proponen a Antonio tres, y solo él los decide:
+Es lo que pide la misma sección 7 para el paso 6. **Antonio decidió los tres límites el 28/12/2026, a las 16:12, hora de México: «Sí, los tres»** (D‑188). Solo él los cambia. La CI de Linux y Windows los exige a lo peor de todas las veces.
 
-| Qué se limita | Lo peor en Linux | Lo peor en Windows | Límite propuesto |
+| Qué se limita | Lo peor en Linux | Lo peor en Windows | Límite |
 |---|---|---|---|
-| Abrir la obra | 1.2 s | 1.5 s | 3 s |
-| Guardar | 0.8 s | 1.0 s | 2 s |
-| Ordenar, filtrar, agrupar, deslizar, cambiar un valor o deshacerlo | 0.09 s | 0.11 s | 0.5 s |
+| Abrir la obra | 1.2 s | 1.5 s | **3 s** |
+| Guardar | 0.8 s | 1.0 s | **2 s** |
+| Ordenar, filtrar, agrupar, deslizar, cambiar un valor o deshacerlo | 0.09 s | 0.11 s | **0.5 s** |
 
 - **Programa:** el de verdad, optimizado y con su ventana. Commit `4887db4b860cd8376191e0a7d6fe15fce625288b`, corrida [52392199510](https://github.com/JAAM08/NEODAPUS/actions/runs/52392199510).
 - **Datos:** 50 000 materiales inventados con diez campos, dos de ellos calculados, y las diez columnas a la vista.

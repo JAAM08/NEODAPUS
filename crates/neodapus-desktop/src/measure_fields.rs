@@ -94,6 +94,33 @@ struct Line {
     pause: f64,
 }
 
+/// Los límites que decidió Antonio, en milisegundos (D‑188). Solo él los cambia.
+fn limit(op: Op) -> f64 {
+    match op {
+        Op::Open => 3_000.0,
+        Op::Save => 2_000.0,
+        _ => 500.0,
+    }
+}
+
+/// El renglón de cada límite, y los que no se cumplen. Lo que no se midió tampoco cumple.
+fn judge(lines: &[Line]) -> (String, Vec<String>) {
+    let (mut out, mut over) = (String::from("\nLÍMITES\n"), Vec::new());
+    for op in Op::ALL {
+        let worst = lines.iter().filter(|l| l.op == op).map(|l| l.took.max(l.pause)).fold(f64::NAN, f64::max);
+        let state = match worst {
+            w if w.is_nan() => "SIN MEDIR",
+            w if w <= limit(op) => "cumple",
+            _ => "LO REBASA",
+        };
+        let _ = writeln!(out, "  {}: lo peor {worst:.0} ms, límite {:.0}: {state}", op.label(), limit(op));
+        if state != "cumple" {
+            over.push(format!("{}: {worst:.0} ms; el límite es de {:.0}", op.label(), limit(op)));
+        }
+    }
+    (out, over)
+}
+
 struct Now {
     op: Op,
     frame: u64,
@@ -358,6 +385,14 @@ impl Measure {
                 self.problems.push(format!("{}: no se midió", op.label()));
             }
         }
+        let (text, over) = judge(&self.lines);
+        out.push_str(&text);
+        // Solo en la CI: en otro equipo los tiempos se anotan y nada más.
+        if std::env::var("NEODAPUS_LIMITES").is_ok_and(|v| v == "si") {
+            self.problems.extend(over);
+        } else {
+            out.push_str("  En este equipo solo se anotan.\n");
+        }
         for p in &self.problems {
             let _ = writeln!(out, "\n[FALLA] {p}");
         }
@@ -427,5 +462,18 @@ mod tests {
             let got = costs.field(&doc.catalog, r, 9);
             assert_eq!(got, Some(neodapus_calc::FieldOutcome::Value(with_merma(i, merma(i)))), "{i}");
         }
+    }
+
+    /// Lo peor de cada operación contra su límite, también si solo la pausa lo rebasa.
+    #[test]
+    fn the_limits_of_antonio_are_required() {
+        let at = |op, took, pause| Line { op, took, pause };
+        let mut lines: Vec<Line> = Op::ALL.into_iter().map(|op| at(op, limit(op), 1.0)).collect();
+        assert_eq!(judge(&lines).1, Vec::<String>::new(), "justo en el límite cumple");
+        lines.extend([at(Op::Open, 3_000.6, 1.0), at(Op::Save, 1.0, 2_001.0), at(Op::Slide, 501.0, 1.0)]);
+        let over = judge(&lines).1;
+        assert_eq!(over.len(), 3, "{over:?}");
+        lines.retain(|l| l.op != Op::Group);
+        assert_eq!(judge(&lines).1.len(), 4, "lo que no se midió no cumple");
     }
 }
