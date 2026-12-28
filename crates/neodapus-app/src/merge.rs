@@ -7,10 +7,11 @@ use chrono::{DateTime, NaiveDate, Utc};
 use neodapus_calc::CostTable;
 use neodapus_domain::text::fold;
 use neodapus_domain::{
-    Catalog, CostPart, MergeItem, MergeRequest, Money, PriceChange, PriceRecord, Quantity, Resource, ResourceId,
-    ResourceStatus, missing_parts,
+    AttachmentOwner, Catalog, CostPart, MergeItem, MergeRequest, Money, PriceChange, PriceRecord, Quantity, Resource,
+    ResourceId, ResourceStatus, missing_parts,
 };
 
+use crate::attachments;
 use crate::command::Command;
 use crate::document::ProjectDocument;
 use crate::duplicates::{self, Difference};
@@ -136,6 +137,29 @@ pub fn propose(c: &Catalog, ids: impl IntoIterator<Item = ResourceId>) -> Result
         [.., (_, id)] => Ok(*id),
         [] => Err(NoProposal::NoDate),
     }
+}
+
+/// Lo que no pasa al que se conserva y sigue en el sustituido: los valores de sus campos
+/// personalizados y sus documentos, por su nombre (M1.2.8, decisión 24).
+pub fn left_out(c: &Catalog, r: &Resource) -> Option<String> {
+    let named = |names: Vec<String>| names.iter().map(|n| format!("«{n}»")).collect::<Vec<_>>().join(", ");
+    let fields: Vec<String> =
+        c.fields_in_order().iter().filter(|f| r.values.contains_key(&f.id)).map(|f| f.name.clone()).collect();
+    let owner = AttachmentOwner::Resource(r.id);
+    let documents: Vec<String> =
+        attachments::of_owner(c, owner).map(|a| attachments::shown_name(&a.file_name)).collect();
+    let mut parts = Vec::new();
+    match fields.len() {
+        0 => {}
+        1 => parts.push(format!("el valor del campo {}", named(fields))),
+        _ => parts.push(format!("los valores de los campos {}", named(fields))),
+    }
+    match documents.len() {
+        0 => {}
+        1 => parts.push(format!("el documento {}", named(documents))),
+        n => parts.push(format!("{n} documentos: {}", named(documents))),
+    }
+    (!parts.is_empty()).then(|| format!("Se quedan en «{}» y ahí se consultan: {}.", r.code, parts.join(", y ")))
 }
 
 /// Lo que se le dice al usuario de la propuesta. Si otro tiene un precio de fecha posterior

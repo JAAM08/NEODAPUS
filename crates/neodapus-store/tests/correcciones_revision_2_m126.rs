@@ -10,6 +10,7 @@ use neodapus_app::command::Command;
 use neodapus_app::compare::{self, Answers, Choice, Datum, Row};
 use neodapus_app::send::{self, Item};
 use neodapus_app::sources::ALL_DATED;
+use neodapus_app::task::Control;
 use neodapus_app::transfer::{Codes, MissingPart, Pick, Source, SourceName, command as copy};
 use neodapus_app::{ProjectDocument, Session};
 use neodapus_domain::ResourceKind as K;
@@ -81,7 +82,14 @@ fn refused(b: &mut Session, u: Box<compare::Update>, why: &str) {
 /// La obra abierta como origen de un envío.
 fn sender<'a>(s: &'a Session, name: &'a SourceName) -> Source<'a> {
     let d = s.doc();
-    Source { name, catalog: &d.catalog, has_currency: true, rounding: d.info.rounding.strategy, undated: &ALL_DATED }
+    Source {
+        name,
+        catalog: &d.catalog,
+        has_currency: true,
+        rounding: d.info.rounding.strategy,
+        undated: &ALL_DATED,
+        carry: &neodapus_app::carry::NOTHING,
+    }
 }
 
 fn uid(o: &Origin) -> &str {
@@ -159,10 +167,11 @@ fn writing_checks_that_it_is_the_same_library() {
     let commands = || send::commands(&doc, &sender(&a, &name), &sent, &Choice::new(), &Answers::new(), false, now());
     std::fs::copy(&other.path, &mine.path).unwrap();
     let before = std::fs::read(&mine.path).unwrap();
-    let e = send::write(&SqliteLibraryStore, &mine.path, uid(&mine), commands()).unwrap_err().to_string();
+    let e =
+        send::write(&SqliteLibraryStore, &mine.path, uid(&mine), commands(), &Control::new()).unwrap_err().to_string();
     assert!(e.contains("otra biblioteca"), "{e}");
     assert_eq!(std::fs::read(&mine.path).unwrap(), before);
-    send::write(&SqliteLibraryStore, &mine.path, uid(&other), commands()).unwrap();
+    send::write(&SqliteLibraryStore, &mine.path, uid(&other), commands(), &Control::new()).unwrap();
 }
 
 /// T‑8, T‑9: el comando vuelve a revisar la moneda y la naturaleza.

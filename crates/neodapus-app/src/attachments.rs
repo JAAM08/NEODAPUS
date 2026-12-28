@@ -164,6 +164,24 @@ pub fn verify(a: &Attachment, control: &Control) -> Result<(), UseError> {
     copy_verified(a, &mut io::sink(), control)
 }
 
+/// Prepara un documento de otro archivo para agregarlo aquí: lo lee completo, comprueba que
+/// sea el que se guardó y deja su contenido en la carpeta privada, para no depender más del
+/// otro archivo. El error es el motivo.
+pub(crate) fn take_in(a: &mut Attachment, place: FileKind, control: &Control) -> Result<(), String> {
+    check_listed(a).map_err(|d| d.message(&a.file_name, place))?;
+    let folder = workspace().map_err(|e| format!("no se pudo abrir la carpeta temporal: {e}"))?;
+    let mut failed = None;
+    let kept = folder.keep(a.data.len(), |file| {
+        copy_verified(a, file, control).map_err(|e| {
+            failed = Some(e.message(&a.file_name, place));
+            io::Error::other("copia detenida")
+        })
+    });
+    let kept = kept.map_err(|e| failed.unwrap_or_else(|| format!("no se pudo copiar: {e}")))?;
+    a.data = AttachmentBlob::stored(a.data.len(), a.data.len(), kept);
+    Ok(())
+}
+
 /// Comprueba el nombre y el tipo de un documento que ya está en la lista: otro programa pudo
 /// cambiarlos. No lee el contenido.
 fn check_listed(a: &Attachment) -> Result<DocumentType, Damage> {

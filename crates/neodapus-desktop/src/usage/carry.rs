@@ -1,0 +1,349 @@
+//! Pasos de M1.2.8 de la prueba de uso: los campos y los documentos de un recurso al copiarlo
+//! de otra obra, al enviarlo a una biblioteca, al compararlo y al homologarlo.
+
+use neodapus_app::Session;
+use neodapus_app::carry::listed;
+use neodapus_app::transfer::Pick;
+use neodapus_app::{LibraryDocument, field_values};
+use neodapus_domain::{
+    AttachmentOwner, Catalog, LibraryInfo, PriceChange, Resource, ResourceField, ResourceFieldKind as F, ResourceValue,
+};
+
+use super::lists::{fits, undo_once};
+use super::merges::cables;
+use super::search::{M, day, put, resource, settle};
+use super::*;
+use crate::dialogs::resource_compare::Way;
+use crate::dialogs::resource_copy::CopyDraft;
+
+pub(super) const STEPS: [(&str, Setup, Setup); 7] = [
+    ("u327_copiar_dice_que_campos_pasan", preview, preview_check),
+    ("u328_importar_la_definicion_que_falta", import, import_check),
+    ("u329_copiar_con_campos_y_documentos", copy, copy_check),
+    ("u330_enviar_con_documentos", send, send_check),
+    ("u331_comparar_campos_y_documentos", compare, compare_check),
+    ("u332_homologar_dice_que_se_queda", merge, merge_check),
+    ("u333_los_campos_al_copiar_a_960x600", small, small_check),
+];
+
+const CODE: &str = "INT-3";
+
+fn other() -> PathBuf {
+    paths().0.join(ext("Obra con campos"))
+}
+
+fn library() -> PathBuf {
+    paths().0.join("Campos.neodapuslib")
+}
+
+fn pdf(text: &str) -> Vec<u8> {
+    format!("%PDF-1.7\n{text}\n%%EOF\n").into_bytes()
+}
+
+fn attach(s: &mut Session, code: &str, name: &str, bytes: &[u8]) {
+    use neodapus_app::attachments::{plan_add, read_new};
+    let path = paths().0.join(name);
+    std::fs::write(&path, bytes).expect("archivo de la prueba");
+    let new = read_new(&path, &neodapus_app::task::Control::new()).expect("documento");
+    let owner = AttachmentOwner::Resource(find_in(s.doc(), M, code).expect("recurso").id);
+    let control = neodapus_app::task::Control::new();
+    let plan = plan_add(&s.doc().catalog, owner, &new, chrono::Utc::now(), &control).expect("cabe");
+    s.execute(Command::AddAttachments(vec![plan.attachment])).expect("agregado");
+}
+
+fn text(name: &str) -> ResourceField {
+    ResourceField { max_length: Some(40), ..ResourceField::new(None, name, F::Text) }
+}
+
+/// La otra obra: un recurso con cuatro campos y dos documentos.
+fn write_other(app: &NeoApp) {
+    let mut s = Session::new_project(ProjectInfo { name: "Obra con campos".into(), ..Default::default() });
+    for f in [text("Norma"), text("Año"), text("Color"), ResourceField::new(None, "Garantía", F::Number)] {
+        s.execute(Command::AddCatalogField(Box::new(f))).expect("campo");
+    }
+    let ids: Vec<u64> = s.doc().catalog.fields.all().iter().map(|f| f.id).collect();
+    let word = |t: &str| ResourceValue::Text(t.into());
+    let values = [word("NMX-J-266"), word("2026"), word("Gris"), ResourceValue::Number(dec!(12))];
+    let mut r = resource(CODE, "Interruptor termomagnético 3 polos", dec!(1250), day(2026, 6, 1));
+    r.values = ids.into_iter().zip(values).collect();
+    put(&mut s, r);
+    attach(&mut s, CODE, "ficha del interruptor.pdf", &pdf("ficha"));
+    attach(&mut s, CODE, "certificado.pdf", &pdf("certificado"));
+    app.store.save(&other(), s.doc()).expect("obra de la prueba");
+}
+
+fn catalog(app: &NeoApp) -> &Catalog {
+    &app.session.as_ref().expect("obra").doc().catalog
+}
+
+/// Los valores de un recurso, por el nombre de su campo.
+fn values(c: &Catalog, code: &str) -> Vec<String> {
+    let Some(r) = c.resources.all().iter().find(|r| r.code == code) else { return vec!["no está".into()] };
+    let one = |f: &&ResourceField| Some(format!("{}={}", f.name, field_values::edit_text(f, r.values.get(&f.id)?)));
+    c.fields_in_order().iter().filter_map(one).collect()
+}
+
+fn document_names(c: &Catalog, code: &str) -> Vec<String> {
+    let id = c.resources.all().iter().find(|r| r.code == code).map(|r| r.id);
+    id.map(|id| listed(c, id).into_iter().map(|d| d.0).collect()).unwrap_or_default()
+}
+
+/// Abre la vista previa para copiar el recurso de la otra obra.
+fn open_copy(app: &mut NeoApp) {
+    app.injected.push_back(Injected::Call(|app, ctx| app.books.ask(ctx, &other())));
+    settle(app);
+    app.injected.push_back(Injected::Call(|app, _| {
+        let book = app.books.get(&other()).cloned().expect("se leyó");
+        let id = book.file.doc.catalog.resources.all()[0].id;
+        app.dialogs.copy = Some(CopyDraft::new(app, vec![book], vec![Pick::new(0, id)], 0));
+    }));
+    idle(app, 5);
+}
+
+fn preview(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    low_screen(ctx);
+    app.prefs.show_context = true;
+    app.session = None;
+    cables(app, ctx);
+    idle(app, 8);
+    app.injected.push_back(Injected::Call(|app, _| {
+        write_other(app);
+        for f in [text("Norma"), text("Ano"), ResourceField::new(None, "Color", F::Flag)] {
+            app.execute(Command::AddCatalogField(Box::new(f)));
+        }
+    }));
+    open_copy(app);
+    drawn_midway!(app, "copia.documentos", "copia.campos");
+    click(app, "copia.campos");
+    idle(app, 5);
+}
+
+fn preview_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    check(c, "Copiar: se ven los documentos, sin marcar, y cuántos valores no pasan", midway());
+    let keys = ["copia.destino.Año.material", "copia.motivo.Color.0", "copia.importar", "copia.aceptar"];
+    check(c, "Copiar: campo por campo dice cuál no pasa, por qué, y deja elegir a dónde va", {
+        fits(ctx, &keys) && app.dialogs.copy.is_some()
+    });
+}
+
+fn import(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    click(app, "copia.destino.Año.material");
+    click(app, "copia.destino.a.Ano");
+    idle(app, 3);
+    click(app, "copia.importar");
+    idle(app, 5);
+    app.injected.push_back(Injected::Call(|app, ctx| {
+        let only = |k: &str| crate::script::was_drawn(ctx, &format!("importar_campos.{k}"));
+        let none = app.dialogs.fields.import.as_ref().is_some_and(|d| d.picked.is_empty());
+        MIDWAY.lock().expect("estado").push(none && only("Garantía") && !only("Norma") && !only("Año"));
+    }));
+    click(app, "importar_campos.Garantía");
+    click(app, "importar_campos.aceptar");
+    idle(app, 5);
+}
+
+fn import_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    check(c, "Importar desde la copia: solo salen las que faltan, sin marcar", midway());
+    check(c, "Importar desde la copia: crea el campo y regresa a la vista previa, ya con ese valor", {
+        let row = app.dialogs.copy.as_ref().and_then(|d| d.rows.first());
+        catalog(app).fields.all().iter().any(|f| f.name == "Garantía")
+            && find(app, M, CODE).is_none()
+            && !crate::script::was_drawn(ctx, "copia.importar")
+            && row.is_some_and(|r| r.values.len() == 4 && r.values.iter().filter(|v| is_passing(v)).count() == 3)
+    });
+}
+
+fn is_passing(v: &neodapus_app::carry::ValueFate) -> bool {
+    matches!(v.fate, neodapus_app::carry::Fate::Passes(_))
+}
+
+fn copy(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    click(app, "copia.documentos");
+    click(app, "copia.aceptar");
+    settle(app);
+    app.injected.push_back(Injected::Until(|app| app.task.is_none(), 500));
+    idle(app, 5);
+    note_midway(app, |app| {
+        app.dialogs.copy.is_none()
+            && values(catalog(app), CODE) == ["Norma=NMX-J-266", "Ano=2026", "Garantía=12"]
+            && document_names(catalog(app), CODE) == ["ficha del interruptor.pdf", "certificado.pdf"]
+    });
+    undo_once(app);
+    note_midway(app, |app| {
+        find(app, M, CODE).is_none()
+            && catalog(app).attachments.all().is_empty()
+            && catalog(app).fields.all().len() == 4
+    });
+    app.injected.push_back(Injected::Call(|app, ctx| {
+        app.dispatch(ctx, Action::Redo);
+        app.dispatch(ctx, Action::Save);
+        app.dispatch(ctx, Action::OpenView(ViewId::Catalog(M)));
+        app.show_resources(&[find(app, M, CODE).expect("recurso").id]);
+    }));
+    idle(app, 8);
+}
+
+fn copy_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(
+        c,
+        "Copiar con campos y documentos: llega lo elegido, y un solo Ctrl+Z quita la copia y no el campo",
+        midway(),
+    );
+    check(c, "Copiar con documentos: los contenidos son los mismos y se guardan", {
+        let saved = app.session.as_ref().is_some_and(|s| !s.is_dirty());
+        let all = catalog(app).attachments.all();
+        saved && all.len() == 2 && all[0].data.read_all().is_ok_and(|b| b == pdf("ficha"))
+    });
+}
+
+/// Una biblioteca que solo tiene «Norma», y se le envía el recurso con sus documentos.
+fn send(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    app.injected.push_back(Injected::Call(|app, ctx| {
+        let mut own = Catalog::default();
+        own.fields.add(text("Norma")).expect("campo");
+        let info = LibraryInfo { name: "Campos".into(), description: String::new() };
+        Session::create_library(&app.libraries, &library(), &LibraryDocument { info, catalog: own }).expect("creada");
+        app.register_library(&library());
+        let uid = app.prefs.libraries.entries().iter().find(|e| e.path == library()).map(|e| e.file_uid.clone());
+        app.prefs.libraries.set_active(uid.as_deref());
+        let id = find(app, M, CODE).expect("recurso").id;
+        app.open_compare(ctx, Way::Send, Some(vec![id]));
+    }));
+    settle(app);
+    drawn_midway!(app, "comparar.documentos", "comparar.campos");
+    click(app, "comparar.campos");
+    click(app, "comparar.importar");
+    idle(app, 5);
+    click(app, "importar_campos.Garantía");
+    click(app, "importar_campos.aceptar");
+    app.injected.push_back(Injected::Until(|app| app.task.is_none(), 500));
+    settle(app);
+    note_midway(app, |app| {
+        let d = app.dialogs.compare.as_ref();
+        let known = d.and_then(|d| d.book.as_ref()).map_or(0, |b| b.file.doc.catalog.fields.all().len());
+        known == 2 && d.is_some_and(|d| d.counts() == (0, 1))
+    });
+    click(app, "comparar.documentos");
+    click(app, "comparar.aceptar");
+    settle(app);
+    app.injected.push_back(Injected::Until(|app| app.task.is_none(), 500));
+    idle(app, 5);
+}
+
+fn shelf(app: &NeoApp) -> Session {
+    Session::open_library(&app.libraries, &library()).expect("biblioteca")
+}
+
+fn send_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "Enviar: importa a la biblioteca la definición que falta, y la vista previa se rehace", midway());
+    check(c, "Enviar con documentos: llegan los valores que caben y los dos documentos", {
+        let s = shelf(app);
+        let there = &s.doc().catalog;
+        app.dialogs.compare.is_none()
+            && values(there, CODE) == ["Norma=NMX-J-266", "Garantía=12"]
+            && document_names(there, CODE).len() == 2
+            && catalog(app).attachments.all().len() == 2
+    });
+}
+
+/// La biblioteca cambia el valor de un campo de un recurso que la obra copió de ella.
+fn compare(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    low_screen(ctx);
+    app.injected.push_back(Injected::Call(|app, ctx| {
+        let mut s = shelf(app);
+        let mut r = Resource {
+            uid: neodapus_app::ids::new_uid(),
+            code: "INT-4".into(),
+            ..s.doc().catalog.resources.all()[0].clone()
+        };
+        r.id = neodapus_domain::ResourceId(0);
+        put(&mut s, r);
+        s.save_library(&app.libraries).expect("guardada");
+        app.books.ask(ctx, &library());
+    }));
+    settle(app);
+    app.injected.push_back(Injected::Call(|app, _| {
+        let book = app.books.get(&library()).cloned().expect("se leyó");
+        let id = find_in(&book.file.doc, M, "INT-4").expect("recurso").id;
+        app.dialogs.copy = Some(CopyDraft::new(app, vec![book], vec![Pick::new(0, id)], 0));
+    }));
+    idle(app, 5);
+    click(app, "copia.aceptar");
+    settle(app);
+    app.injected.push_back(Injected::Call(|app, ctx| {
+        let mut s = shelf(app);
+        let mut r = find_in(s.doc(), M, "INT-4").expect("recurso");
+        let norma = s.doc().catalog.fields.all()[0].id;
+        r.values.insert(norma, ResourceValue::Text("NMX-J-515".into()));
+        let at = chrono::Utc::now();
+        s.execute(Command::SetResource { resource: Box::new(r), at, origin: PriceChange::Captured }).expect("cambio");
+        attach(&mut s, "INT-4", "ficha nueva.pdf", &pdf("nueva"));
+        s.save_library(&app.libraries).expect("guardada");
+        let id = find(app, M, "INT-4").expect("se copió").id;
+        app.open_compare(ctx, Way::Update, Some(vec![id]));
+    }));
+    settle(app);
+    note_midway(app, |app| app.dialogs.compare.as_ref().is_some_and(|d| d.counts() == (0, 0)));
+    drawn_midway!(app, "comparar.dato.Campo «Norma»");
+}
+
+fn compare_check(_app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    check(c, "Comparar: la diferencia del campo se ve sin marcar", midway());
+    check(c, "Comparar: se ven los documentos de cada lado y se aclara que no se comparan", {
+        fits(ctx, &["comparar.documentos.0", "comparar.documentos.1", "comparar.documentos.nota"])
+    });
+}
+
+/// Al homologar uno con campos y documentos se dice qué se queda en él.
+fn merge(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    click(app, "comparar.dato.Campo «Norma»");
+    click(app, "comparar.aceptar");
+    settle(app);
+    note_midway(app, |app| {
+        app.dialogs.compare.is_none() && values(catalog(app), "INT-4").first().is_some_and(|v| v == "Norma=NMX-J-515")
+    });
+    app.injected.push_back(Injected::Call(|app, _| {
+        let ids = [CODE, "INT-4"].map(|x| find(app, M, x).expect("recurso").id);
+        app.open_merge(&ids);
+    }));
+    idle(app, 8);
+    click(app, "homologar.conserva.INT-4");
+    click(app, "homologar.renglon.INT-3");
+    idle(app, 5);
+}
+
+fn merge_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    check(c, "Comparar: pasa solo el valor del campo que se marcó", midway());
+    let r = find(app, M, CODE).expect("recurso");
+    let text = neodapus_app::merge::left_out(catalog(app), &r).unwrap_or_default();
+    check(c, "Homologar: dice qué valores y documentos se quedan en el sustituido", {
+        crate::script::was_drawn(ctx, "homologar.se_quedan")
+            && text.contains("«Garantía»")
+            && text.contains("certificado.pdf")
+    });
+}
+
+fn small(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    click(app, "homologar.cancelar");
+    ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(960.0, 600.0)));
+    undo_all_fields(app);
+    open_copy(app);
+    click(app, "copia.campos");
+    idle(app, 5);
+}
+
+/// Otra obra sin campos, para que ninguno pase.
+fn undo_all_fields(app: &mut NeoApp) {
+    app.injected.push_back(Injected::Call(|app, ctx| {
+        app.session = None;
+        cables(app, ctx);
+    }));
+    idle(app, 10);
+}
+
+fn small_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    let keys = ["copia.documentos", "copia.campos", "copia.importar", "copia.aceptar", "copia.cancelar"];
+    check(c, "A 960 × 600 la copia enseña los campos, la casilla de los documentos y sus botones", {
+        fits(ctx, &keys) && app.dialogs.copy.is_some()
+    });
+}

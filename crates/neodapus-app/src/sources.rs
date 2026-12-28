@@ -111,6 +111,7 @@ impl Book {
             has_currency: f.has_currency,
             rounding: f.doc.info.rounding.strategy,
             undated: &f.undated,
+            carry: &crate::carry::NOTHING,
         }
     }
 

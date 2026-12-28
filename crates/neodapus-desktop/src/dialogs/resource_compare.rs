@@ -6,22 +6,25 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use egui::{Align, Key, Layout, RichText, Sense};
 use egui_extras::{Column, TableBuilder};
+use neodapus_app::Command;
+use neodapus_app::carry::{self, Carry, DocumentTotals, FieldReport};
 use neodapus_app::compare::{self, Answers, Choice, Datum, Difference, Found, Row};
 use neodapus_app::send::{self, Item, Sent};
 use neodapus_app::sources::{ALL_DATED, Book};
 use neodapus_app::transfer::{Lost, MissingPart, Notice, Outcome, Pick, PreviewRow, Source, SourceName};
 use neodapus_domain::{CurrencySet, ResourceId, takes_supplier};
 
+use super::carry as carry_ui;
 use super::resource::{capitalized, modal};
 use super::resource_copy::{
     Asking, Waiting, answer_all, consent, detail_area, lost_text, missing_part, supplier_choice,
 };
 use crate::app::NeoApp;
 use crate::script::mark;
+use crate::views::catalog_fields::ImportDialog;
 
 const ROW_H: f32 = 22.0;
 
@@ -62,8 +65,12 @@ pub struct CompareDraft {
     pub only_changes: bool,
     /// Se confirmó y se está viendo si la biblioteca sigue igual.
     checking: bool,
-    /// Se está escribiendo en la biblioteca.
-    writing: Option<Receiver<Result<(), String>>>,
+    /// Lo confirmado, que falta escribir en la biblioteca.
+    commands: Vec<Command>,
+    /// Qué se lleva además de la ficha. Empieza sin nada elegido.
+    carry: Carry,
+    /// Se ven los campos en lugar del renglón elegido.
+    show_fields: bool,
     pub note: Option<String>,
     scroll: bool,
 }
@@ -76,6 +83,8 @@ enum Asked {
     Datum(usize, Datum, bool),
     Answer(usize, MissingPart),
     AnswerAll(MissingPart),
+    /// Los documentos y los campos.
+    Carry(carry_ui::Asked),
     Supplier(usize, Option<u64>),
     MarkPrices,
     MarkAll,
@@ -83,11 +92,6 @@ enum Asked {
 }
 
 impl CompareDraft {
-    /// Está escribiendo en la biblioteca, en otro hilo.
-    pub fn is_writing(&self) -> bool {
-        self.writing.is_some()
-    }
-
     fn new(way: Way, library: Library, ids: Option<Vec<ResourceId>>) -> Self {
         Self {
             way,
@@ -102,7 +106,9 @@ impl CompareDraft {
             active: 0,
             only_changes: way == Way::Update,
             checking: false,
-            writing: None,
+            commands: Vec::new(),
+            carry: Carry::default(),
+            show_fields: false,
             note: None,
             scroll: false,
         }
@@ -118,14 +124,14 @@ impl CompareDraft {
         let (Some(s), Some(b)) = (app.session.as_ref(), &self.book) else { return };
         let doc = s.doc();
         self.items = match self.way {
-            Way::Update => compare::linked(doc, &b.source())
+            Way::Update => compare::linked(doc, &Source { carry: &self.carry, ..b.source() })
                 .into_iter()
                 .filter(|r| self.ids.as_ref().is_none_or(|ids| ids.contains(&r.target)))
                 .map(|r| Sent { id: r.target, item: Item::There(r) })
                 .collect(),
             Way::Send => {
                 let name = Self::project_name(app);
-                send::review(&b.file.doc, &self.library.uid, &project(app, &name), &self.picks)
+                send::review(&b.file.doc, &self.library.uid, &project(app, &name, &self.carry), &self.picks)
             }
         };
         self.active = self.active.min(self.items.len().saturating_sub(1));
@@ -138,6 +144,39 @@ impl CompareDraft {
             }
         }
         self.choice = choice;
+    }
+
+    /// Qué pasa con los campos que tienen valor, en el archivo que recibe.
+    fn reports(&self, app: &NeoApp) -> Vec<FieldReport> {
+        let (Some(s), Some(b)) = (app.session.as_ref(), &self.book) else { return Vec::new() };
+        let one = |s: &'_ Sent| match &s.item {
+            Item::New(r) if r.acts() => Some((r.kind, r.values.clone())),
+            Item::There(r) => Some((r.kind, r.values.clone())),
+            _ => None,
+        };
+        let some: Vec<_> = self.items.iter().filter_map(one).collect();
+        let some = some.iter().map(|(kind, values)| (0, *kind, values.as_slice()));
+        let name = Self::project_name(app);
+        match self.way {
+            Way::Update => carry::report(&s.doc().catalog, &[Source { carry: &self.carry, ..b.source() }], some),
+            Way::Send => carry::report(&b.file.doc.catalog, &[project(app, &name, &self.carry)], some),
+        }
+    }
+
+    /// Los documentos de los que entran como nuevos en la biblioteca.
+    fn documents(&self) -> Option<DocumentTotals> {
+        let b = self.book.as_ref().filter(|_| self.way == Way::Send)?;
+        let new = self.items.iter().filter_map(|s| if let Item::New(r) = &s.item { Some(r.clone()) } else { None });
+        Some(DocumentTotals::of(&b.file.doc.catalog, &new.collect::<Vec<_>>()))
+    }
+
+    /// Abre «Importar definiciones…» con las que faltan en el archivo que recibe.
+    fn import_missing(&self, app: &mut NeoApp) {
+        let missing = carry::missing_definitions(&self.reports(app), 0);
+        app.dialogs.fields.import = Some(match self.way {
+            Way::Update => ImportDialog::missing(&self.library.path, missing),
+            Way::Send => ImportDialog::to_library(&self.library.path, &self.library.uid, &self.library.name, missing),
+        });
     }
 
     /// Los que ya están en los dos archivos.
@@ -196,14 +235,26 @@ impl CompareDraft {
 
     fn apply(&mut self, app: &NeoApp, asked: Asked) {
         self.note = None;
-        let again = !matches!(asked, Asked::Datum(..) | Asked::Answer(..) | Asked::AnswerAll(_) | Asked::MarkPrices);
+        let again = match asked {
+            Asked::Datum(..) | Asked::Answer(..) | Asked::AnswerAll(_) | Asked::MarkPrices => false,
+            Asked::Carry(_) => true,
+            _ => self.way == Way::Send,
+        };
         let available = |s: &Self, i: usize| match &s.items[i].item {
             Item::There(r) => r.at_once().collect(),
             _ => BTreeSet::new(),
         };
         match asked {
+            Asked::Carry(a) => match a {
+                carry_ui::Asked::Documents(on) => self.carry.documents = on,
+                carry_ui::Asked::ShowFields(on) => self.show_fields = on,
+                carry_ui::Asked::Choose { field, kind, to, .. } => self.carry.choose(field, kind, to),
+                // Lo abre [`show`], que tiene la aplicación.
+                carry_ui::Asked::Import(_) => {}
+            },
             Asked::Library(l) => {
                 self.library = l;
+                (self.carry, self.show_fields) = Default::default();
                 (self.book, self.items, self.active) = (None, Vec::new(), 0);
                 self.picks.iter_mut().for_each(|p| (p.include, p.supplier) = (true, None));
                 self.clear();
@@ -256,7 +307,7 @@ impl CompareDraft {
             }
         }
         // Marcar datos no cambia la comparación; elegir qué se envía como nuevo, sí.
-        if again && self.way == Way::Send {
+        if again {
             self.refresh(app);
         }
     }
@@ -268,20 +319,20 @@ impl CompareDraft {
         };
         let answer = self.answers.get(&r.target).copied();
         match self.way {
-            Way::Update => compare::conflicts(s.doc(), &b.source(), r, data, answer),
+            Way::Update => compare::conflicts(s.doc(), &Source { carry: &self.carry, ..b.source() }, r, data, answer),
             Way::Send => {
                 let name = Self::project_name(app);
-                compare::conflicts(&b.file.doc, &project(app, &name), r, data, answer)
+                compare::conflicts(&b.file.doc, &project(app, &name, &self.carry), r, data, answer)
             }
         }
     }
 }
 
 /// La obra abierta como origen.
-fn project<'a>(app: &'a NeoApp, name: &'a SourceName) -> Source<'a> {
+fn project<'a>(app: &'a NeoApp, name: &'a SourceName, carry: &'a Carry) -> Source<'a> {
     let d = app.session.as_ref().expect("hay una obra abierta").doc();
     let rounding = d.info.rounding.strategy;
-    Source { name, catalog: &d.catalog, has_currency: true, rounding, undated: &ALL_DATED }
+    Source { name, catalog: &d.catalog, has_currency: true, rounding, undated: &ALL_DATED, carry }
 }
 
 impl NeoApp {
@@ -348,7 +399,11 @@ pub fn show(app: &mut NeoApp, ctx: &egui::Context) {
         return;
     }
     arrived(app, &mut d);
-    if d.checking && !finish(app, ctx, &mut d) || d.writing.is_some() && !written(app, &mut d) {
+    if d.checking && !finish(app, &mut d) {
+        return;
+    }
+    if !d.commands.is_empty() {
+        send(app, d);
         return;
     }
     let pal = app.palette;
@@ -359,21 +414,43 @@ pub fn show(app: &mut NeoApp, ctx: &egui::Context) {
         Way::Update => format!("Actualizar «{project}» desde la biblioteca «{}»", d.library.name),
         Way::Send => format!("Enviar de «{project}» a la biblioteca «{}»", d.library.name),
     };
-    let busy = d.checking || d.writing.is_some();
+    let (mut reports, totals) = (d.reports(app), d.documents());
+    // Al actualizar, si todos tienen a dónde ir, sus diferencias ya lo dicen todo.
+    if d.way == Way::Update && reports.iter().all(|r| r.stays.is_empty() && r.chosen.is_none()) {
+        reports.clear();
+    }
+    d.show_fields &= !reports.is_empty();
+    let too_big = d.carry.documents && totals.is_some_and(|t| t.too_big().is_some());
+    let carried = !reports.is_empty() || totals.is_some_and(|t| t.count > 0);
+    let busy = d.checking || app.task.is_some();
     let esc = modal(ctx, "comparar_con_biblioteca", &title, 1000.0_f32.min(screen.x - 40.0), |ui| {
         ui.add_enabled_ui(!busy, |ui| {
             top(ui, app, &mut d, &mut asked);
             let waiting = waiting(app, &d);
             // La pregunta para todos ocupa dos renglones.
-            let less = if waiting.is_empty() { 0.0 } else { 24.0 };
+            let less = [!waiting.is_empty(), carried, too_big].into_iter().filter(|x| *x).count() as f32 * 24.0;
             let height = (screen.y - 440.0 - less).clamp(80.0, 230.0);
             table(ui, app, &mut d, height, &mut asked);
             ui.separator();
             let height = (screen.y - 400.0).clamp(150.0, 230.0);
             detail_area(ui, "comparar_detalle", height, height.min(170.0), |ui| {
-                detail(ui, app, &d, &project, &mut asked);
+                let here = match d.way {
+                    Way::Update => app.session.as_ref().map(|s| s.doc()),
+                    Way::Send => d.book.as_ref().map(|b| &b.file.doc),
+                };
+                if let Some(here) = here.filter(|_| d.show_fields) {
+                    let from = if d.way == Way::Update { &d.library.name } else { &project };
+                    let a = carry_ui::fields(ui, &pal, "comparar", &here.catalog, &[from], &reports);
+                    asked = a.map(Asked::Carry);
+                } else {
+                    detail(ui, app, &d, &project, &mut asked);
+                }
             });
             ui.separator();
+            let documents = totals.map(|t| (t, d.carry.documents));
+            if let Some(a) = carry_ui::line(ui, &pal, "comparar", documents, &reports, d.show_fields) {
+                asked = Some(Asked::Carry(a));
+            }
             let fixed = d.needs_consent();
             let to = if d.way == Way::Update { "la obra" } else { "la biblioteca" };
             let code = |s: &'_ Sent| match &s.item {
@@ -397,7 +474,7 @@ pub fn show(app: &mut NeoApp, ctx: &egui::Context) {
                 mark(ui.ctx(), "comparar.resumen", r.rect);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let (change, new) = d.counts();
-                    let ready = change + new > 0 && waiting.is_empty() && fixed.is_subset(&d.accepted);
+                    let ready = change + new > 0 && waiting.is_empty() && fixed.is_subset(&d.accepted) && !too_big;
                     let label = match (d.way, change + new) {
                         (Way::Update, 0) => "Actualizar la obra".to_string(),
                         (Way::Update, n) => format!("Actualizar {n} de la obra"),
@@ -424,13 +501,16 @@ pub fn show(app: &mut NeoApp, ctx: &egui::Context) {
     });
     if let Some(a) = asked {
         let other = matches!(a, Asked::Library(_));
+        if let Asked::Carry(carry_ui::Asked::Import(_)) = a {
+            d.import_missing(app);
+        }
         d.apply(app, a);
         if other {
             app.books.ask_library(ctx, &d.library.path, &d.library.uid);
         }
     }
     // Lo que se está escribiendo termina: cerrar no lo detendría.
-    if d.writing.is_none() && (esc || answer == Some(false)) {
+    if app.task.is_none() && (esc || answer == Some(false)) {
         return;
     }
     if answer == Some(true) {
@@ -441,10 +521,18 @@ pub fn show(app: &mut NeoApp, ctx: &egui::Context) {
     app.dialogs.compare = Some(d);
 }
 
+/// Compara otra vez: el archivo que recibe ganó campos.
+pub fn again(app: &mut NeoApp) {
+    if let Some(mut d) = app.dialogs.compare.take() {
+        d.refresh(app);
+        app.dialogs.compare = Some(d);
+    }
+}
+
 /// Pone lo que se leyó de la biblioteca. Si ya había algo a la vista y cambió, se compara
 /// otra vez y no queda nada marcado.
 fn arrived(app: &NeoApp, d: &mut CompareDraft) {
-    if d.checking || d.writing.is_some() || app.books.is_reading(&d.library.path) {
+    if d.checking || app.task.is_some() || app.books.is_reading(&d.library.path) {
         return;
     }
     let book = app.books.get(&d.library.path);
@@ -454,6 +542,13 @@ fn arrived(app: &NeoApp, d: &mut CompareDraft) {
         _ => false,
     };
     if !same {
+        if let (Some(old), Some(new), Some(s)) = (&d.book, book, app.session.as_ref()) {
+            let (own, old, new) = (&s.doc().catalog, &old.file.doc.catalog, &new.file.doc.catalog);
+            match d.way {
+                Way::Update => d.carry.keep_same((old, own), (new, own)),
+                Way::Send => d.carry.keep_same((own, old), (own, new)),
+            }
+        }
         d.book = book.cloned();
         d.items.clear();
         d.clear();
@@ -463,7 +558,7 @@ fn arrived(app: &NeoApp, d: &mut CompareDraft) {
 
 /// Con la biblioteca revisada, actualiza la obra o empieza a escribir en la biblioteca.
 /// `false` si ya terminó.
-fn finish(app: &mut NeoApp, ctx: &egui::Context, d: &mut CompareDraft) -> bool {
+fn finish(app: &mut NeoApp, d: &mut CompareDraft) -> bool {
     if app.books.is_reading(&d.library.path) {
         return true;
     }
@@ -488,23 +583,18 @@ fn finish(app: &mut NeoApp, ctx: &egui::Context, d: &mut CompareDraft) -> bool {
     let (now, accepted) = (chrono::Utc::now(), d.needs_consent().is_subset(&d.accepted));
     if d.way == Way::Send {
         let name = CompareDraft::project_name(app);
-        let source = project(app, &name);
+        let source = project(app, &name, &d.carry);
         let commands = send::commands(&b.file.doc, &source, &d.items, &d.choice, &d.answers, accepted, now);
         if commands.is_empty() {
             d.note = Some("No hay nada que enviar.".into());
             return true;
         }
-        let (tell, listen) = channel();
-        let (store, path, uid, ctx) = (app.libraries, d.library.path.clone(), d.library.uid.clone(), ctx.clone());
-        std::thread::spawn(move || {
-            let _ = tell.send(send::write(&store, &path, &uid, commands).map_err(|e| e.to_string()));
-            ctx.request_repaint();
-        });
-        d.writing = Some(listen);
+        d.commands = commands;
         return true;
     }
     let rows: Vec<Row> = d.rows().cloned().collect();
-    let Some(cmd) = compare::command(s.doc(), &b.source(), &rows, &d.choice, &d.answers, accepted, now) else {
+    let source = Source { carry: &d.carry, ..b.source() };
+    let Some(cmd) = compare::command(s.doc(), &source, &rows, &d.choice, &d.answers, accepted, now) else {
         d.note = Some("Con lo elegido, la obra queda como está.".into());
         return true;
     };
@@ -522,14 +612,27 @@ fn finish(app: &mut NeoApp, ctx: &egui::Context, d: &mut CompareDraft) -> bool {
     }
 }
 
+/// Escribe en la biblioteca lo confirmado.
+fn send(app: &mut NeoApp, mut d: CompareDraft) {
+    let commands = std::mem::take(&mut d.commands);
+    let (store, path, uid) = (app.libraries, d.library.path.clone(), d.library.uid.clone());
+    let bytes = crate::tasks::weight([path.as_path()]) + send::document_bytes(&commands);
+    app.dialogs.compare = Some(d);
+    app.run_task("Enviando a la biblioteca", bytes, move |control| {
+        let answer = send::write(&store, &path, &uid, commands, control).map_err(|e| e.to_string());
+        let answer = if answer.is_err() && control.is_canceled() { Err("se canceló".into()) } else { answer };
+        Box::new(move |app| {
+            if let Some(mut d) = app.dialogs.compare.take()
+                && written(app, &mut d, answer)
+            {
+                app.dialogs.compare = Some(d);
+            }
+        })
+    });
+}
+
 /// Lo que contestó la escritura en la biblioteca. `false` si ya terminó bien.
-fn written(app: &mut NeoApp, d: &mut CompareDraft) -> bool {
-    let answer = match d.writing.as_ref().map(|r| r.try_recv()) {
-        None | Some(Err(TryRecvError::Empty)) => return true,
-        Some(Ok(a)) => a,
-        Some(Err(TryRecvError::Disconnected)) => Err("la escritura se interrumpió".into()),
-    };
-    d.writing = None;
+fn written(app: &mut NeoApp, d: &mut CompareDraft, answer: Result<(), String>) -> bool {
     match answer {
         Ok(()) => {
             let (change, new) = d.counts();
@@ -550,9 +653,6 @@ fn written(app: &mut NeoApp, d: &mut CompareDraft) -> bool {
 fn summary(d: &CompareDraft) -> String {
     if d.checking {
         return "Revisando que la biblioteca no haya cambiado…".into();
-    }
-    if d.writing.is_some() {
-        return "Guardando en la biblioteca…".into();
     }
     let equal = d.rows().filter(|r| r.is_equal()).count();
     let missing = d.rows().filter(|r| r.source.is_none()).count();
@@ -664,8 +764,8 @@ fn what_happens(item: &Item) -> String {
             Found::Differences(d) if d.is_empty() => "Sin diferencias".into(),
             Found::Differences(d) => {
                 let names = |blocked: bool, what: &str| {
-                    let some = d.iter().filter(|d| d.blocked.is_some() == blocked).map(|d| d.datum.label());
-                    let some = some.collect::<Vec<_>>().join(", ");
+                    let some = d.iter().filter(|d| d.blocked.is_some() == blocked);
+                    let some = some.map(|d| d.label.as_str()).collect::<Vec<_>>().join(", ");
                     (!some.is_empty()).then(|| format!("{what}: {some}"))
                 };
                 let both = [names(false, "Cambia"), names(true, "Distinto y no se puede pasar")];
@@ -816,6 +916,12 @@ fn detail(ui: &mut egui::Ui, app: &NeoApp, d: &CompareDraft, project: &str, aske
             for n in &r.notices {
                 ui.label(RichText::new(format!("• {}", capitalized(n))).color(pal.warn));
             }
+            if let (Some(s), Some(b)) = (app.session.as_ref(), &d.book) {
+                let (own, library) =
+                    if d.way == Way::Update { (Some(r.target), r.source) } else { (r.source, Some(r.target)) };
+                let sides = [("En la obra", &s.doc().catalog, own), ("En la biblioteca", &b.file.doc.catalog, library)];
+                carry_ui::both_lists(ui, &pal, "comparar", sides);
+            }
             for why in d.conflicts(app, r) {
                 let text = format!("Con lo marcado no se puede: {why}");
                 let l = ui.label(RichText::new(text).color(pal.error));
@@ -886,10 +992,10 @@ fn differences(
             let c = ui
                 .scope(|ui| {
                     ui.set_width(name);
-                    ui.add_enabled(x.blocked.is_none(), egui::Checkbox::new(&mut on, x.datum.label()))
+                    ui.add_enabled(x.blocked.is_none(), egui::Checkbox::new(&mut on, &x.label))
                 })
                 .inner;
-            mark(ui.ctx(), format!("comparar.dato.{}", x.datum.label()), c.rect);
+            mark(ui.ctx(), format!("comparar.dato.{}", x.label), c.rect);
             if c.changed() {
                 *asked = Some(Asked::Datum(i, x.datum, on));
             }
@@ -907,7 +1013,7 @@ fn differences(
                 let changes = x.notices.iter().any(|n| matches!(n, Notice::PriceInOtherUnit { .. }));
                 let color = if changes { warn } else { muted };
                 let l = ui.add(egui::Label::new(RichText::new(notes.join(". ")).small().color(color)).wrap());
-                mark(ui.ctx(), format!("comparar.nota.{}", x.datum.label()), l.rect);
+                mark(ui.ctx(), format!("comparar.nota.{}", x.label), l.rect);
             });
             ui.end_row();
         }

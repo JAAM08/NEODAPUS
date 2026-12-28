@@ -338,6 +338,7 @@ fn fifty_thousand_are_compared_at_once() {
         has_currency: true,
         rounding: Default::default(),
         undated: &neodapus_app::sources::ALL_DATED,
+        carry: &neodapus_app::carry::NOTHING,
     };
     let doc = |catalog: &Catalog| neodapus_app::ProjectDocument { catalog: catalog.clone(), ..Default::default() };
     let (obra, lib) = (doc(&o), doc(&c));
@@ -590,6 +591,7 @@ fn zeros_from_m11_are_written_zeros() {
         has_currency: true,
         rounding: Default::default(),
         undated: &neodapus_app::sources::ALL_DATED,
+        carry: &neodapus_app::carry::NOTHING,
     };
     let row = compare::pair(&doc, &source, &r, Some(&there), false);
     assert!(row.lost().is_none() && row.available().any(|d| d == Datum::Price), "{row:?}");

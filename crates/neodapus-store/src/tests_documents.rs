@@ -21,7 +21,7 @@ use crate::{SqliteLibraryStore, SqliteStore};
 use FileKind::{Library, Project};
 
 /// Un PDF de mentira de ese tamaño, distinto para cada semilla y sin partes repetidas.
-fn pdf(seed: u64, len: usize) -> Vec<u8> {
+pub(crate) fn pdf(seed: u64, len: usize) -> Vec<u8> {
     let mut out = b"%PDF-1.7\n".to_vec();
     let mut x = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
     while out.len() < len {
@@ -34,7 +34,7 @@ fn pdf(seed: u64, len: usize) -> Vec<u8> {
     out
 }
 
-fn extension(kind: FileKind) -> &'static str {
+pub(crate) fn extension(kind: FileKind) -> &'static str {
     if kind == Project { "neodapus" } else { "neodapuslib" }
 }
 
@@ -65,7 +65,7 @@ fn owner(s: &Session, code: &str) -> AttachmentOwner {
 }
 
 /// Agrega un documento como lo hace el programa: lee el archivo elegido y lo comprueba.
-fn attach(s: &mut Session, code: &str, name: &str, bytes: &[u8]) -> u64 {
+pub(crate) fn attach(s: &mut Session, code: &str, name: &str, bytes: &[u8]) -> u64 {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join(name);
     std::fs::write(&file, bytes).unwrap();
@@ -91,7 +91,7 @@ fn files_in(dir: &Path) -> Vec<String> {
     out
 }
 
-fn check(s: &Session, id: u64, bytes: &[u8]) {
+pub(crate) fn check(s: &Session, id: u64, bytes: &[u8]) {
     let a = document(s, id);
     assert_eq!((a.data.size(), a.data.len()), (bytes.len() as u64, bytes.len() as u64));
     assert_eq!(a.hash, sha256_hex(bytes));
@@ -261,7 +261,7 @@ fn three(dir: &Path, kind: FileKind) -> (Session, PathBuf, [Vec<u8>; 3]) {
     (s, path, bytes)
 }
 
-fn replace_content(path: &Path, id: u64, data: &[u8]) {
+pub(crate) fn replace_content(path: &Path, id: u64, data: &[u8]) {
     tamper(path, "CREATE TABLE aparte (d BLOB)");
     external(path).execute("INSERT INTO aparte VALUES (?1)", [data]).unwrap();
     tamper(

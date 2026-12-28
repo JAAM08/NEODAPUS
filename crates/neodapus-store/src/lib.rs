@@ -71,6 +71,8 @@ mod testkit;
 #[cfg(test)]
 mod tests_audit;
 #[cfg(test)]
+mod tests_carry;
+#[cfg(test)]
 mod tests_catalog2;
 #[cfg(test)]
 mod tests_columns;

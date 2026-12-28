@@ -15,15 +15,17 @@ use std::fmt;
 use chrono::{DateTime, NaiveDate, Utc};
 use neodapus_calc::{costing, is_tied_to_the_currency};
 use neodapus_domain::{
-    CapturedPrice, Catalog, CodeOwner, CostOrigin, CostPart, CurrencySet, DomainError, Money, PriceChange, PriceMeta,
-    Resource, ResourceId, ResourceKind, ResourceOrigin, ResourceStatus, RoundingStrategy, norm_v1, same_unit,
-    takes_supplier,
+    Attachment, AttachmentOwner, CapturedPrice, Catalog, CodeOwner, CostOrigin, CostPart, CurrencySet, DomainError,
+    FileKind, Money, PriceChange, PriceMeta, Resource, ResourceId, ResourceKind, ResourceOrigin, ResourceStatus,
+    RoundingStrategy, norm_v1, same_unit, takes_supplier,
 };
 use serde::{Deserialize, Serialize};
 
+use crate::carry::{self, CarriedValue, Carry, Matches, ValueFate};
 use crate::command::{Command, Effect};
 use crate::document::ProjectDocument;
 use crate::error::AppError;
+use crate::task::Control;
 
 /// Archivo del que se copia.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -55,6 +57,8 @@ pub struct Source<'a> {
     /// Los que tienen un costo sin fecha: la que trae el catálogo es la del día en que se
     /// leyó, ver [`crate::sources::SourceFile::undated`].
     pub undated: &'a BTreeSet<ResourceId>,
+    /// Lo que se eligió llevar de él, además de la ficha.
+    pub carry: &'a Carry,
 }
 
 /// Códigos de las monedas de un archivo.
@@ -185,8 +189,10 @@ pub enum Notice {
     NewFamily(String),
     /// Se copia su ficha, no sus componentes (M1.3).
     WithoutComposition,
-    /// Adjuntos y valores de campos personalizados, que no se copian (M1.2.8).
-    LeftBehind { documents: usize, fields: usize },
+    /// El valor de un campo personalizado que no pasa, y por qué (M1.2.8, sección 4.6).
+    ValueStays { name: String, why: String },
+    /// Sus documentos: cuántos, cuánto pesan y si se traen (M1.2.8, decisión 4).
+    Documents { count: usize, bytes: u64, brought: bool },
     /// El mismo recurso de esa biblioteca ya se copió antes con otra clave.
     AlreadyCopied(String),
     /// No tiene precio y viene de otra obra: su historial no puede decir de cuál (RN‑21).
@@ -227,15 +233,11 @@ impl fmt::Display for Notice {
             }
             Self::NewFamily(name) => write!(f, "se crea «{name}»"),
             Self::WithoutComposition => f.write_str("se copia sin su composición, que llega en M1.3"),
-            Self::LeftBehind { documents, fields } => {
-                let mut what = Vec::new();
-                if *documents > 0 {
-                    what.push(format!("{documents} documento(s) adjunto(s)"));
-                }
-                if *fields > 0 {
-                    what.push(format!("{fields} campo(s) personalizado(s)"));
-                }
-                write!(f, "no se copian {}", what.join(" ni "))
+            Self::ValueStays { name, why } => write!(f, "«{name}» no pasa: {why}"),
+            Self::Documents { count, bytes, brought } => {
+                let what = if *count == 1 { "su documento".into() } else { format!("sus {count} documentos") };
+                let size = neodapus_domain::attachments::size_text(*bytes);
+                write!(f, "{} {what} ({size})", if *brought { "se copia con" } else { "se copia sin" })
             }
             Self::AlreadyCopied(code) => write!(f, "ya se había copiado: aquí es «{code}»"),
             Self::NoRecord => f.write_str("no tiene precio: el historial no podrá decir de qué obra vino"),
@@ -271,6 +273,10 @@ pub struct PreviewRow {
     /// Con lo elegido, el precio quedaría como está.
     unchanged: bool,
     pub notices: Vec<Notice>,
+    /// Qué pasa con cada valor de sus campos personalizados, si entra como nuevo.
+    pub values: Vec<ValueFate>,
+    /// Cuántos documentos tiene y cuánto pesan, se traigan o no.
+    pub documents: (usize, u64),
 }
 
 impl PreviewRow {
@@ -464,12 +470,15 @@ pub(crate) fn new_family(catalog: &Catalog, family: Option<&(String, Option<Stri
 pub fn preview(target: &ProjectDocument, sources: &[Source<'_>], picks: &[Pick]) -> Vec<PreviewRow> {
     let mut taken: BTreeSet<(ResourceKind, String)> = BTreeSet::new();
     let mut rows = Vec::with_capacity(picks.len());
+    let mut matches: Vec<Matches> = vec![Matches::new(); sources.len()];
+    let weights: Vec<_> = sources.iter().map(|s| carry::weights(s.catalog)).collect();
     for pick in picks {
         let Some((source, r)) = sources.get(pick.source).and_then(|s| Some((s, s.catalog.resources.get(pick.id)?)))
         else {
             continue;
         };
-        let mut row = row(target, source, r, *pick);
+        let documents = weights[pick.source].get(&r.id).copied().unwrap_or_default();
+        let mut row = row(target, source, r, *pick, documents, &mut matches[pick.source]);
         if row.acts() && !taken.insert((row.kind, norm_v1(&row.code))) {
             // Ninguna se elige sola: se quita la otra marca y esta queda libre.
             row.outcome = Outcome::Refused(vec![format!("«{}» ya va en esta copia, desde otro renglón", row.code)]);
@@ -479,7 +488,14 @@ pub fn preview(target: &ProjectDocument, sources: &[Source<'_>], picks: &[Pick])
     rows
 }
 
-fn row(target: &ProjectDocument, source: &Source<'_>, r: &Resource, pick: Pick) -> PreviewRow {
+fn row(
+    target: &ProjectDocument,
+    source: &Source<'_>,
+    r: &Resource,
+    pick: Pick,
+    documents: (usize, u64),
+    matches: &mut Matches,
+) -> PreviewRow {
     let here = &target.catalog;
     let codes = Codes::of(&here.currencies);
     let carried = carried(source, r);
@@ -502,6 +518,7 @@ fn row(target: &ProjectDocument, source: &Source<'_>, r: &Resource, pick: Pick) 
         CodeOwner::Several(ids) => (here.resources.find_code(r.kind, &r.code), ids.len()),
     };
     let (mut missing, mut unchanged) = (None, false);
+    let mut values = Vec::new();
     let outcome = if let (Some(id), true) = (exists, refused.is_empty()) {
         let x = here.resources.get(id).expect("está en el catálogo");
         compare(x, source, r, &mut notices);
@@ -530,6 +547,15 @@ fn row(target: &ProjectDocument, source: &Source<'_>, r: &Resource, pick: Pick) 
         }
         if refused.is_empty() {
             copy_notices(target, source, r, &carried, &codes, &mut notices);
+            values = carry::fates(here, source, r, matches);
+            notices.extend(values.iter().filter_map(|v| {
+                let name = source.catalog.fields.get(v.field)?.title();
+                Some(Notice::ValueStays { name, why: v.why(here, source.catalog)? })
+            }));
+            if documents.0 > 0 {
+                let (count, bytes) = documents;
+                notices.push(Notice::Documents { count, bytes, brought: source.carry.documents });
+            }
             Outcome::Copy
         } else {
             Outcome::Refused(refused)
@@ -547,6 +573,8 @@ fn row(target: &ProjectDocument, source: &Source<'_>, r: &Resource, pick: Pick) 
         lost: missing,
         unchanged,
         notices,
+        values,
+        documents,
     }
 }
 
@@ -656,11 +684,6 @@ fn copy_notices(
     if r.is_compound {
         notices.push(Notice::WithoutComposition);
     }
-    let owner = neodapus_domain::AttachmentOwner::Resource(r.id);
-    let documents = source.catalog.attachments.all().iter().filter(|a| a.owner == owner).count();
-    if documents + r.values.len() > 0 {
-        notices.push(Notice::LeftBehind { documents, fields: r.values.len() });
-    }
     if r.price.is_some_and(|p| [p.national, p.foreign].into_iter().flatten().all(|m| m.is_zero())) {
         notices.push(Notice::ZeroPrice);
     }
@@ -675,6 +698,10 @@ pub struct ImportItem {
     /// Liga con la que queda; siempre vacía si viene de una obra o si recibe una biblioteca.
     pub link: Option<ResourceOrigin>,
     pub action: ImportAction,
+    /// Los valores de campos personalizados que llegan, solo en uno nuevo.
+    pub values: Vec<CarriedValue>,
+    /// Los documentos que se traen, solo en uno nuevo y si se marcó.
+    pub documents: Vec<Attachment>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -693,9 +720,31 @@ pub struct Import {
     /// Se aceptó que las fórmulas con importes fijos se lean en otra moneda.
     pub fixed_amounts_accepted: bool,
     pub at: DateTime<Utc>,
+    /// Los documentos ya se leyeron completos y se comprobaron ([`Self::prepare`]).
+    pub documents_ready: bool,
 }
 
 impl Import {
+    /// Bytes de documentos que hay que leer antes de copiar.
+    pub fn document_bytes(&self) -> u64 {
+        self.items.iter().flat_map(|i| &i.documents).map(|a| a.data.len()).sum()
+    }
+
+    /// Lee y comprueba los documentos que se traen. Con uno alterado o que no se puede leer no
+    /// se copia nada; el error dice cuál.
+    pub fn prepare(&mut self, control: &Control) -> Result<(), String> {
+        control.expect(self.document_bytes());
+        let place = |from: &SourceName| match from {
+            SourceName::Library { .. } => FileKind::Library,
+            SourceName::Project { .. } => FileKind::Project,
+        };
+        for i in &mut self.items {
+            carry::prepare(&i.carried.resource.code, &mut i.documents, place(&i.carried.from), control)?;
+        }
+        self.documents_ready = true;
+        Ok(())
+    }
+
     pub fn label(&self) -> String {
         let new = self.items.iter().filter(|i| matches!(i.action, ImportAction::Create { .. })).count();
         match (new, self.items.len() - new) {
@@ -741,10 +790,16 @@ pub fn command(
                 // biblioteca; si ya era de ese mismo recurso, la liga se renueva.
                 link = link.filter(|new| expected.origin.as_ref().is_some_and(|old| same_link(old, new)));
             }
-            ImportItem { carried: carried(source, r), link, action }
+            let new = matches!(action, ImportAction::Create { .. });
+            let values = if new { carry::values(source, &target.catalog, r, &row.values) } else { Vec::new() };
+            let documents =
+                if new && source.carry.documents { carry::documents(source.catalog, r.id) } else { Vec::new() };
+            ImportItem { carried: carried(source, r), link, action, values, documents }
         })
         .collect();
-    (!items.is_empty()).then(|| Command::ImportResources(Box::new(Import { items, fixed_amounts_accepted, at })))
+    let documents_ready = items.iter().all(|i| i.documents.is_empty());
+    let import = Import { items, fixed_amounts_accepted, at, documents_ready };
+    (!import.items.is_empty()).then(|| Command::ImportResources(Box::new(import)))
 }
 
 /// `true` si las dos ligas son con el mismo recurso de la misma biblioteca.
@@ -796,10 +851,13 @@ fn apply_all(
     import: Import,
     inverses: &mut Vec<Command>,
 ) -> Result<Vec<ResourceId>, AppError> {
-    let Import { items, fixed_amounts_accepted, at } = import;
+    let Import { items, fixed_amounts_accepted, at, documents_ready } = import;
+    if !documents_ready {
+        return Err(AppError::Invalid("falta comprobar los documentos que se traen".into()));
+    }
     let costing = costing(doc.info.rounding.strategy);
     let mut resources = Vec::new();
-    for ImportItem { carried, link, action } in items {
+    for ImportItem { carried, link, action, values, documents } in items {
         let codes = Codes::of(&doc.catalog.currencies);
         let Carried { from, codes: theirs, resource, family } = carried;
         let fail = |why: String| Err(AppError::Invalid(format!("«{}»: {why}", resource.code)));
@@ -824,7 +882,9 @@ fn apply_all(
                     return fail("el proveedor elegido ya no está activo; vuelva a elegirlo".into());
                 }
                 let family = family.map(|f| ensure_family(doc, &f, inverses)).transpose()?;
-                let r = Resource { family, supplier, origin: link, ..*resource };
+                let values = carry::received(&doc.catalog, resource.kind, &values)
+                    .map_err(|why| AppError::Invalid(format!("«{}»: {why}", resource.code)))?;
+                let r = Resource { family, supplier, origin: link, values, ..*resource };
                 if let Some(p) = crate::resources::formula_problems(&doc.catalog, &r).into_iter().next() {
                     return Err(AppError::Invalid(format!("«{}»: {p}", r.code)));
                 }
@@ -837,9 +897,18 @@ fn apply_all(
                 let id =
                     doc.catalog.create_resource_noted(r, at, costing, &note).map_err(|e| named(&resource_code, e))?;
                 inverses.push(Command::ReturnResource(Box::new(state)));
+                if !documents.is_empty() {
+                    let owner = AttachmentOwner::Resource(id);
+                    let added = neodapus_domain::whole_second(at);
+                    let items = documents.into_iter().map(|a| Attachment { owner, added, ..a }).collect();
+                    inverses.push(Command::ReturnAttachments(crate::attachments::add(&mut doc.catalog, items)?));
+                }
                 resources.push(id);
             }
             ImportAction::SetPrice { expected, missing } => {
+                if !(values.is_empty() && documents.is_empty()) {
+                    return fail("al actualizar un precio no se traen campos ni documentos".into());
+                }
                 let id = expected.id;
                 if doc.catalog.resources.get(id) != Some(&*expected) {
                     return fail("cambió mientras se veía la comparación; revísela otra vez".into());

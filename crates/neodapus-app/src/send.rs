@@ -9,12 +9,14 @@ use std::path::Path;
 use chrono::{DateTime, Utc};
 use neodapus_domain::{Resource, ResourceId};
 
+use crate::carry::Matches;
 use crate::command::Command;
 use crate::compare::{self, Answers, Choice, Row};
 use crate::document::ProjectDocument;
 use crate::error::AppError;
 use crate::ports::LibraryStore;
 use crate::session::Session;
+use crate::task::Control;
 use crate::transfer::{self, Outcome, Pick, PreviewRow, Source};
 
 /// Qué pasaría en la biblioteca con un recurso de la obra.
@@ -51,6 +53,7 @@ pub fn review(library: &ProjectDocument, file_uid: &str, project: &Source<'_>, p
     let rest: Vec<Pick> = picks.iter().filter(|p| resource(p).is_some_and(|r| linked(r).is_none())).copied().collect();
     let mut new = transfer::preview(library, &[*project], &rest).into_iter();
     let mut used: HashMap<ResourceId, String> = HashMap::new();
+    let mut known = Matches::new();
     let mut out = Vec::with_capacity(picks.len());
     for pick in picks {
         let Some(r) = resource(pick) else { continue };
@@ -73,12 +76,18 @@ pub fn review(library: &ProjectDocument, file_uid: &str, project: &Source<'_>, p
             }
             None => {
                 used.insert(x.id, r.code.clone());
-                Item::There(compare::pair(library, project, x, Some(r), identified))
+                Item::There(compare::pair_known(library, project, x, Some(r), identified, &mut known))
             }
         };
         out.push(Sent { id: r.id, item });
     }
     out
+}
+
+/// Bytes de documentos que llevan esos comandos.
+pub fn document_bytes(commands: &[Command]) -> u64 {
+    let of = |c: &Command| if let Command::ImportResources(i) = c { i.document_bytes() } else { 0 };
+    commands.iter().map(of).sum()
 }
 
 /// Los comandos para la biblioteca. Vacío si no hay nada que enviar.
@@ -102,7 +111,19 @@ pub fn commands(
 
 /// Aplica los comandos al archivo de la biblioteca y lo guarda una sola vez. Si algo falla,
 /// si alguien la guardó mientras tanto o si en su lugar hay otra, el archivo queda como estaba.
-pub fn write(store: &dyn LibraryStore, path: &Path, file_uid: &str, commands: Vec<Command>) -> Result<(), AppError> {
+/// Los documentos que se traen se leen y se comprueban antes.
+pub fn write(
+    store: &dyn LibraryStore,
+    path: &Path,
+    file_uid: &str,
+    mut commands: Vec<Command>,
+    control: &Control,
+) -> Result<(), AppError> {
+    for c in &mut commands {
+        if let Command::ImportResources(i) = c {
+            i.prepare(control).map_err(AppError::Invalid)?;
+        }
+    }
     let mut s = Session::open_library(store, path)?;
     if s.library_uid() != Some(file_uid) {
         return Err(AppError::Invalid("en su lugar hay otra biblioteca".into()));
@@ -110,7 +131,7 @@ pub fn write(store: &dyn LibraryStore, path: &Path, file_uid: &str, commands: Ve
     for c in commands {
         s.execute(c)?;
     }
-    s.save_library(store).map(drop)
+    s.save_job(None)?.run_library(store, control).map(drop)
 }
 
 /// Los recursos de la obra que conviene proponer a la biblioteca: los que siguen ahí y no

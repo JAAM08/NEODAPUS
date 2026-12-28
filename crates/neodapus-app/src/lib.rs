@@ -14,6 +14,7 @@
 
 pub mod attachments;
 pub mod budget_ops;
+pub mod carry;
 pub mod catalog_fields;
 pub mod clipboard;
 pub mod command;

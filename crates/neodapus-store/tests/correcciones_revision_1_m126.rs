@@ -94,7 +94,7 @@ fn an_attachment_alone_is_said() {
     };
     o.catalog.attachments.add(file).unwrap();
     let said = one(&mxn("B"), &o, "X").notices;
-    assert_eq!(said, [Notice::LeftBehind { documents: 1, fields: 0 }]);
+    assert_eq!(said, [Notice::Documents { count: 1, bytes: 3, brought: false }]);
 }
 
 /// T‑5: una familia con un nombre que aquí no cabe se rechaza desde la vista previa.

@@ -106,12 +106,12 @@ impl NewFile<'_> {
         if meta.permissions().readonly() {
             return Err(self.no(format!("{} es de solo lectura", target.display())));
         }
+        // Si alguien está guardando en él, se dice antes de leerlo y de escribir nada.
+        crate::place::free(&target).map_err(|e| self.no(e))?;
         if meta.len() > 0 {
             // Al abrirlo, SQLite termina de deshacer un guardado que se hubiera cortado.
             check_identity(&open_for_reading(&target)?, self.kind)?;
         }
-        // Si alguien está guardando en él, se dice antes de escribir nada.
-        crate::place::free(&target).map_err(|e| self.no(e))?;
         Ok(target)
     }
 

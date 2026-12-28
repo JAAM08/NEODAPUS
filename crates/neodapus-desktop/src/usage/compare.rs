@@ -59,7 +59,7 @@ fn price(national: Decimal, foreign: Option<Decimal>, d: u32) -> Option<Captured
 
 /// Lo enviado ya se escribió en la biblioteca, o no se pudo.
 fn written(app: &NeoApp) -> bool {
-    app.dialogs.compare.as_ref().is_none_or(|d| !d.is_writing())
+    app.task.is_none()
 }
 
 fn shelf(app: &NeoApp, code: &str) -> Option<Resource> {

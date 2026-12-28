@@ -9,15 +9,19 @@ use std::fmt;
 
 use chrono::{DateTime, Utc};
 use neodapus_calc::costing;
+use neodapus_domain::fields::check_pass;
 use neodapus_domain::{
     CapturedPrice, Catalog, CostPart, CurrencySet, FormField, KindData, MAX_INPUT_DECIMALS, PriceChange, PriceMeta,
-    Resource, ResourceId, ResourceKind, ResourceOrigin, ResourceStatus, RoundingPolicy, norm_v1, same_unit,
+    Resource, ResourceField, ResourceId, ResourceKind, ResourceOrigin, ResourceStatus, ResourceValue, RoundingPolicy,
+    norm_v1, same_unit,
 };
 use serde::{Deserialize, Serialize};
 
+use crate::carry::{self, CarriedValue, Fate, Matches, ValueFate};
 use crate::command::{Command, Effect};
 use crate::document::ProjectDocument;
 use crate::error::AppError;
+use crate::field_values;
 use crate::resource_list::family_names;
 use crate::transfer::{
     self, Carried, Codes, Lost, MissingPart, Notice, Source, SourceName, carried, currency_refusal, ensure_family,
@@ -43,9 +47,14 @@ pub enum Datum {
     Weight,
     Inegi,
     Specs,
+    /// Un campo personalizado, por su número en el archivo que recibe.
+    Field(u64),
+    /// Un valor del otro archivo que no tiene a dónde ir, por su número allá: solo se dice.
+    Stays(u64),
 }
 
 impl Datum {
+    /// Los de la ficha. Los campos personalizados dependen de cada archivo.
     pub const ALL: [Self; 16] = [
         Self::Price,
         Self::Code,
@@ -83,6 +92,7 @@ impl Datum {
             Self::Weight => "Peso",
             Self::Inegi => "Índice INEGI",
             Self::Specs => "Especificaciones",
+            Self::Field(_) | Self::Stays(_) => "Campo personalizado",
         }
     }
 
@@ -104,7 +114,8 @@ impl Datum {
             F::Weight => Self::Weight,
             F::Inegi => Self::Inegi,
             F::Specs => Self::Specs,
-            F::Supplier | F::Status | F::Values | F::Value(_) => return None,
+            F::Value(id) => Self::Field(id),
+            F::Supplier | F::Status | F::Values => return None,
             F::Owner
             | F::Brand
             | F::Country
@@ -119,7 +130,8 @@ impl Datum {
         })
     }
 
-    /// Pasa el dato de una ficha a la otra. La familia no: va por su nombre.
+    /// Pasa el dato de una ficha a la otra. La familia no: va por su nombre. Los valores de
+    /// `from` ya tienen los números de campo del que recibe ([`with_values`]).
     fn take(self, into: &mut Resource, from: &Resource) {
         match self {
             Self::Price => into.price = from.price,
@@ -138,6 +150,11 @@ impl Datum {
             Self::Weight => into.weight_kg = from.weight_kg,
             Self::Inegi => into.inegi_index = from.inegi_index.clone(),
             Self::Specs => into.specs = from.specs.clone(),
+            Self::Field(id) => match from.values.get(&id) {
+                Some(v) => drop(into.values.insert(id, v.clone())),
+                None => drop(into.values.remove(&id)),
+            },
+            Self::Stays(_) => {}
         }
     }
 
@@ -153,6 +170,8 @@ impl Datum {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Difference {
     pub datum: Datum,
+    /// Cómo se llama: el del dato, o el nombre del campo.
+    pub label: String,
     /// Cómo está en el archivo que recibe.
     pub here: String,
     /// Cómo está en el otro.
@@ -188,6 +207,8 @@ pub struct Row {
     pub found: Found,
     /// Lo que conviene saber del recurso, además de sus datos.
     pub notices: Vec<String>,
+    /// Qué pasa con cada valor de sus campos personalizados allá.
+    pub values: Vec<ValueFate>,
 }
 
 impl Row {
@@ -235,11 +256,12 @@ pub fn linked(target: &ProjectDocument, source: &Source<'_>) -> Vec<Row> {
     let there: HashMap<&str, &Resource> = source.catalog.resources.all().iter().map(|r| (r.uid.as_str(), r)).collect();
     let resources = target.catalog.resources.all().iter().filter(|r| r.status != ResourceStatus::Merged);
     let mine = |r: &&Resource| r.origin.as_ref().is_some_and(|o| o.library_file_uid == *file_uid);
+    let mut known = Matches::new();
     resources
         .filter(mine)
         .map(|x| {
             let r = x.origin.as_ref().and_then(|o| there.get(o.origin_uid.as_str())).copied();
-            pair(target, source, x, r, true)
+            pair_known(target, source, x, r, true, &mut known)
         })
         .collect()
 }
@@ -253,7 +275,20 @@ pub fn pair(
     r: Option<&Resource>,
     identified: bool,
 ) -> Row {
+    pair_known(target, source, x, r, identified, &mut Matches::new())
+}
+
+/// Lo mismo, con los campos que ya se buscaron para otros recursos de la misma comparación.
+pub(crate) fn pair_known(
+    target: &ProjectDocument,
+    source: &Source<'_>,
+    x: &Resource,
+    r: Option<&Resource>,
+    identified: bool,
+    known: &mut Matches,
+) -> Row {
     let mut notices = Vec::new();
+    let mut values = Vec::new();
     let found = match r {
         None => Found::Gone,
         Some(r) if r.kind != x.kind => Found::OtherKind(r.kind),
@@ -270,7 +305,16 @@ pub fn pair(
                 let here = if matches!(source.name, SourceName::Library { .. }) { "la obra" } else { "la biblioteca" };
                 notices.push(format!("el de {here} está inactivo"));
             }
-            Found::Differences(differences(target, source, x, r, identified))
+            values = carry::fates(&target.catalog, source, r, known);
+            let mut all = differences(target, source, x, r, identified);
+            // Un sustituido no se cambia mientras lo esté.
+            let whole = replaced_here(target, source, x).or((!identified).then(|| ONLY_PRICE.to_string()));
+            all.extend(
+                field_differences(target, source, x, r, &values, known)
+                    .into_iter()
+                    .map(|d| Difference { blocked: whole.clone().or(d.blocked), ..d }),
+            );
+            Found::Differences(all)
         }
     };
     Row {
@@ -281,7 +325,69 @@ pub fn pair(
         description: x.description.clone(),
         found,
         notices,
+        values,
     }
+}
+
+const ONLY_PRICE: &str = "coinciden por la clave: solo se puede pasar el precio";
+
+/// Los campos personalizados que no dicen lo mismo, en el orden de los del otro archivo.
+fn field_differences(
+    target: &ProjectDocument,
+    source: &Source<'_>,
+    x: &Resource,
+    r: &Resource,
+    fates: &[ValueFate],
+    known: &mut Matches,
+) -> Vec<Difference> {
+    let (here, there) = (&target.catalog, source.catalog);
+    let shown = |f: Option<&ResourceField>, v: Option<&ResourceValue>, exact: bool| match (f, v) {
+        (Some(f), Some(v)) if exact => field_values::edit_text(f, v),
+        (Some(f), Some(v)) => field_values::shown(f, v, target.info.rounding.strategy).replace('\n', " "),
+        _ => "—".into(),
+    };
+    let one = |datum, field: Option<&ResourceField>, to: Option<u64>, blocked| {
+        let (f, own) = (to.and_then(|id| here.fields.get(id)), to.and_then(|id| x.values.get(&id)));
+        let theirs = field.and_then(|f| r.values.get(&f.id));
+        let (mut a, mut b) = (shown(f, own, false), shown(field, theirs, false));
+        if a == b {
+            // Con sus decimales se leen iguales y no lo son: se enseñan completos.
+            (a, b) = (shown(f, own, true), shown(field, theirs, true));
+        }
+        let label = f.or(field).map(|f| format!("Campo «{}»", f.title())).unwrap_or_default();
+        Difference { datum, label, here: a, there: b, blocked, lost: None, notices: Vec::new() }
+    };
+    let mut out = Vec::new();
+    for v in fates {
+        let field = there.fields.get(v.field);
+        match &v.fate {
+            Fate::Passes(to) if x.values.get(to) == r.values.get(&v.field) => {}
+            Fate::Passes(to) => out.push(one(Datum::Field(*to), field, Some(*to), None)),
+            fate => {
+                let to = if let Fate::Refused { to, .. } = fate { Some(*to) } else { None };
+                out.push(one(Datum::Stays(v.field), field, to, v.why(here, there)));
+            }
+        }
+    }
+    // Los que allá están vacíos y aquí no.
+    for f in there.fields_for(r.kind).into_iter().filter(|f| !r.values.contains_key(&f.id)) {
+        let Some(to) = carry::target_of(here, source, f, r.kind, known).and_then(|id| here.fields.get(id)) else {
+            continue;
+        };
+        let used = fates.iter().any(|v| v.fate == Fate::Passes(to.id));
+        if let Some(v) = x.values.get(&to.id)
+            && !used
+            && check_pass(f, to, v).is_ok()
+        {
+            out.push(one(Datum::Field(to.id), Some(f), Some(to.id), None));
+        }
+    }
+    out
+}
+
+/// La ficha del otro archivo con sus valores en los campos del que recibe.
+fn with_values(r: &Resource, values: &[CarriedValue]) -> Resource {
+    Resource { values: values.iter().map(|v| (v.to.id, v.value.clone())).collect(), ..r.clone() }
 }
 
 fn differences(
@@ -349,7 +455,7 @@ fn differences(
             _ => None,
         };
         if !identified && datum != Datum::Price {
-            blocked = Some("coinciden por la clave: solo se puede pasar el precio".into());
+            blocked = Some(ONLY_PRICE.into());
         }
         // Lo que no se admitiría ni solo ni acompañado, como la unidad de un recurso con
         // cotizaciones o una clave que ya tiene otro.
@@ -375,7 +481,7 @@ fn differences(
         if let Some(why) = replaced_here(target, source, x) {
             blocked = Some(why);
         }
-        out.push(Difference { datum, here: own, there: other, blocked, lost, notices });
+        out.push(Difference { datum, label: datum.label().into(), here: own, there: other, blocked, lost, notices });
     }
     out
 }
@@ -450,6 +556,8 @@ fn text(datum: Datum, r: &Resource, c: &Catalog, rounding: &RoundingPolicy, has_
         Datum::Weight => number(r.weight_kg),
         Datum::Inegi => or(&r.inegi_index, "—"),
         Datum::Specs => or(&r.specs, "—"),
+        // Los compara y los enseña `field_differences`.
+        Datum::Field(_) | Datum::Stays(_) => String::new(),
     }
 }
 
@@ -537,6 +645,7 @@ pub fn conflicts(
     else {
         return Vec::new();
     };
+    let r = &with_values(r, &carry::values(source, here, r, &row.values));
     let after = updated(x, r, data, answer);
     let mut out: Vec<String> = crate::resources::problems(here, &after).iter().map(ToString::to_string).collect();
     if data.contains(&Datum::Price) {
@@ -578,6 +687,8 @@ pub struct UpdateItem {
     pub missing: Option<MissingPart>,
     /// La liga renovada, si el precio que se pasa viene de su biblioteca.
     pub link: Option<ResourceOrigin>,
+    /// Los valores de los campos elegidos. Uno elegido que no está aquí se vacía.
+    pub values: Vec<CarriedValue>,
 }
 
 /// Actualización confirmada: entra toda o no entra nada (RN‑71).
@@ -614,6 +725,7 @@ pub fn command(
             };
             let x = target.catalog.resources.get(row.target)?;
             let r = source.catalog.resources.get(row.source?)?;
+            let values = carry::values(source, &target.catalog, r, &row.values);
             let missing = answers.get(&row.target).copied().filter(|_| row.lost().is_some());
             // Con la parte que se conserva puede quedar el precio que ya había.
             if missing.is_some() && updated(x, r, &data, missing).price == x.price {
@@ -626,7 +738,9 @@ pub fn command(
             let link = new.filter(|n| {
                 data.contains(&Datum::Price) && x.origin.as_ref().is_some_and(|o| transfer::same_link(o, n))
             });
-            Some(UpdateItem { expected: Box::new(x.clone()), carried: carried(source, r), data, missing, link })
+            let values = values.into_iter().filter(|v| data.contains(&Datum::Field(v.to.id))).collect();
+            let expected = Box::new(x.clone());
+            Some(UpdateItem { expected, carried: carried(source, r), data, missing, link, values })
         })
         .collect();
     (!items.is_empty()).then(|| Command::UpdateResources(Box::new(Update { items, fixed_amounts_accepted, at })))
@@ -639,7 +753,7 @@ pub(crate) fn apply(doc: &mut ProjectDocument, update: Update) -> Result<(Comman
         let Update { items, fixed_amounts_accepted, at } = update;
         let costing = costing(doc.info.rounding.strategy);
         let mut resources = Vec::new();
-        for UpdateItem { expected, carried, data, missing, link } in items {
+        for UpdateItem { expected, carried, data, missing, link, values } in items {
             let id = expected.id;
             let codes = Codes::of(&doc.catalog.currencies);
             let fail = |why: String| Err(AppError::Invalid(format!("«{}»: {why}", expected.code)));
@@ -667,6 +781,14 @@ pub(crate) fn apply(doc: &mut ProjectDocument, update: Update) -> Result<(Comman
                     return fail(transfer::UNANSWERED.into());
                 }
             }
+            if data.iter().any(|d| matches!(d, Datum::Field(id) if doc.catalog.fields.get(*id).is_none())) {
+                return fail("un campo ya no existe aquí; revise la comparación otra vez".into());
+            }
+            let values = match carry::received(&doc.catalog, expected.kind, &values) {
+                Ok(v) => v,
+                Err(why) => return fail(why),
+            };
+            let resource = Resource { values, ..*resource };
             let mut r = updated(&expected, &resource, &data, missing);
             // Una fórmula que ya estaba aquí no se revisa: no viene del otro archivo.
             let mut brought = Resource { formula_national: String::new(), formula_foreign: String::new(), ..r.clone() };

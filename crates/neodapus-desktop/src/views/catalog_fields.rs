@@ -3,7 +3,7 @@
 //! que enseña cada celda. Qué se admite lo dice [`neodapus_app::catalog_fields`].
 
 use std::collections::BTreeSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use egui::{Align, Layout, RichText};
 use neodapus_app::catalog_fields::{
@@ -191,12 +191,40 @@ impl DefinitionDialog {
     }
 }
 
+/// Una biblioteca que recibe definiciones sin estar abierta.
+#[derive(Clone, Debug)]
+struct Receiver {
+    uid: String,
+    name: String,
+}
+
 /// Importar definiciones de otro archivo.
 #[derive(Clone, Debug)]
 pub struct ImportDialog {
+    /// El otro archivo.
     path: PathBuf,
+    /// La biblioteca de `path` es la que recibe, y las definiciones son de lo abierto.
+    to: Option<Receiver>,
+    /// Solo estos, los que faltan en una copia. `None` = todos.
+    only: Option<BTreeSet<u64>>,
     pub picked: BTreeSet<u64>,
     error: Option<String>,
+}
+
+impl ImportDialog {
+    fn new(path: &Path) -> Self {
+        Self { path: path.into(), to: None, only: None, picked: BTreeSet::new(), error: None }
+    }
+
+    /// Los que faltan aquí para copiar de `path`, sin nada marcado.
+    pub fn missing(path: &Path, only: BTreeSet<u64>) -> Self {
+        Self { only: Some(only), ..Self::new(path) }
+    }
+
+    /// Los que faltan en esa biblioteca para enviarle.
+    pub fn to_library(path: &Path, uid: &str, name: &str, only: BTreeSet<u64>) -> Self {
+        Self { to: Some(Receiver { uid: uid.into(), name: name.into() }), ..Self::missing(path, only) }
+    }
 }
 
 /// Poner el mismo valor en varios recursos.
@@ -717,7 +745,7 @@ pub fn ask_import(app: &mut NeoApp, ctx: &egui::Context) {
         return;
     }
     app.books.ask(ctx, &path);
-    app.dialogs.fields.import = Some(ImportDialog { path, picked: BTreeSet::new(), error: None });
+    app.dialogs.fields.import = Some(ImportDialog::new(&path));
 }
 
 fn importing(app: &mut NeoApp, ctx: &egui::Context) {
@@ -725,11 +753,15 @@ fn importing(app: &mut NeoApp, ctx: &egui::Context) {
     let pal = app.palette;
     let book = app.books.get(&d.path).cloned();
     let problem = app.books.problem(&d.path).map(str::to_string);
-    let catalog = &app.session.as_ref().expect("verificado en dialogs").doc().catalog;
+    let own = &app.session.as_ref().expect("verificado en dialogs").doc().catalog;
     let mut answer = None;
     let esc = modal(ctx, "importar_campos", "Importar definiciones de campos", 640.0, |ui| {
         let file = d.path.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
-        ui.label(RichText::new(format!("De {file}")).color(pal.text_muted));
+        let which = match &d.to {
+            Some(l) => format!("De la obra a la biblioteca «{}»", l.name),
+            None => format!("De {file}"),
+        };
+        ui.label(RichText::new(which).color(pal.text_muted));
         let Some(book) = &book else {
             match &problem {
                 Some(e) => ui.label(RichText::new(format!("No se pudo leer: {e}")).color(pal.error)),
@@ -738,12 +770,17 @@ fn importing(app: &mut NeoApp, ctx: &egui::Context) {
             answer = buttons(ui, "importar_campos", "Importar", false);
             return;
         };
-        let from = &book.file.doc.catalog;
-        ui.label("Crea aquí los campos que elija, sin sus valores. Los que ya existen no se cambian.");
+        let other = &book.file.doc.catalog;
+        let (catalog, from) = if d.to.is_some() { (other, own) } else { (own, other) };
+        ui.label(match &d.to {
+            Some(_) => "Crea en la biblioteca los campos que elija, sin sus valores, y la guarda. Los que ya existen no se cambian.",
+            None => "Crea aquí los campos que elija, sin sus valores. Los que ya existen no se cambian.",
+        });
         if from.fields.is_empty() {
             ui.label(RichText::new("Ese archivo no tiene campos en sus catálogos.").color(pal.text_muted));
         }
-        let rows = import_rows(catalog, from, &d.picked);
+        let mut rows = import_rows(catalog, from, &d.picked);
+        rows.retain(|r| d.only.as_ref().is_none_or(|o| o.contains(&r.field.id)));
         let height = (ctx.content_rect().height() - 280.0).clamp(120.0, 420.0);
         egui::ScrollArea::vertical().max_height(height).show(ui, |ui| {
             egui::Grid::new("definiciones").num_columns(4).striped(true).spacing([12.0, 5.0]).show(ui, |ui| {
@@ -779,8 +816,18 @@ fn importing(app: &mut NeoApp, ctx: &egui::Context) {
     match answer {
         None if !esc => app.dialogs.fields.import = Some(d),
         Some(true) => {
-            let from = book.as_ref().expect("el botón solo sirve con el archivo leído");
-            let done = import(catalog, &from.file.doc.catalog, &d.picked).and_then(|cmd| {
+            let other = &book.as_ref().expect("el botón solo sirve con el archivo leído").file.doc.catalog;
+            if d.to.is_some() {
+                match import(other, own, &d.picked) {
+                    Ok(cmd) => import_to_library(app, ctx, d, cmd),
+                    Err(e) => {
+                        d.error = Some(capitalized(&e.to_string()));
+                        app.dialogs.fields.import = Some(d);
+                    }
+                }
+                return;
+            }
+            let done = import(own, other, &d.picked).and_then(|cmd| {
                 let label = cmd.label();
                 app.try_execute(cmd).map(|_| label)
             });
@@ -794,6 +841,26 @@ fn importing(app: &mut NeoApp, ctx: &egui::Context) {
         }
         _ => {}
     }
+}
+
+/// Crea las definiciones en la biblioteca y la guarda. La obra no cambia.
+fn import_to_library(app: &mut NeoApp, ctx: &egui::Context, mut d: ImportDialog, cmd: Command) {
+    let Some(Receiver { uid, name }) = d.to.clone() else { return };
+    let (store, path, label, ctx) = (app.libraries, d.path.clone(), cmd.label(), ctx.clone());
+    app.run_task("Guardando en la biblioteca", crate::tasks::weight([path.as_path()]), move |control| {
+        let done = neodapus_app::send::write(&store, &path, &uid, vec![cmd], control);
+        Box::new(move |app| match done {
+            Ok(()) => {
+                app.log.success(format!("{label} en la biblioteca «{name}». La obra no cambió."));
+                app.books.ask_library(&ctx, &path, &uid);
+                app.views.reference.forget();
+            }
+            Err(e) => {
+                d.error = Some(format!("No se importó nada: {e}"));
+                app.dialogs.fields.import = Some(d);
+            }
+        })
+    });
 }
 
 // ---------------------------------------------------------------- varios recursos

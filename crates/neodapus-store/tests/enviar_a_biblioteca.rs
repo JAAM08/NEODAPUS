@@ -15,6 +15,7 @@ use neodapus_app::command::Command;
 use neodapus_app::compare::{Answers, Choice, Datum, Row, conflicts};
 use neodapus_app::send::{self, Item, Sent};
 use neodapus_app::sources::{ALL_DATED, Book};
+use neodapus_app::task::Control;
 use neodapus_app::transfer::{MissingPart, Outcome, Pick, Source, SourceName, command as copy};
 use neodapus_domain::ResourceKind as K;
 use neodapus_domain::*;
@@ -51,7 +52,14 @@ fn name(s: &Session) -> SourceName {
 
 fn source<'a>(s: &'a Session, name: &'a SourceName) -> Source<'a> {
     let d = s.doc();
-    Source { name, catalog: &d.catalog, has_currency: true, rounding: d.info.rounding.strategy, undated: &ALL_DATED }
+    Source {
+        name,
+        catalog: &d.catalog,
+        has_currency: true,
+        rounding: d.info.rounding.strategy,
+        undated: &ALL_DATED,
+        carry: &neodapus_app::carry::NOTHING,
+    }
 }
 
 fn all(s: &Session) -> Vec<Pick> {
@@ -76,7 +84,7 @@ fn send_all(s: &Session, o: &Origin, picks: &[Pick], data: &[Datum]) -> Result<O
     let choice: Choice = rows.map(|r| (r.target, data.iter().copied().collect())).collect();
     let commands = send::commands(&doc, &src, &sent, &choice, &Answers::new(), true, now());
     assert!(!commands.is_empty(), "hay algo que enviar");
-    send::write(&SqliteLibraryStore, &o.path, uid(o), commands).map_err(|e| e.to_string())?;
+    send::write(&SqliteLibraryStore, &o.path, uid(o), commands, &Control::new()).map_err(|e| e.to_string())?;
     Ok(open_library(&o.path))
 }
 
@@ -190,7 +198,7 @@ fn a_library_that_changed_is_not_written() {
     other.execute(Command::SetResource { resource: Box::new(r), at: now(), origin: PriceChange::Captured }).unwrap();
     other.save_library(&SqliteLibraryStore).unwrap();
     let before = std::fs::read(&o.path).unwrap();
-    let e = send::write(&SqliteLibraryStore, &o.path, uid(&o), commands).unwrap_err().to_string();
+    let e = send::write(&SqliteLibraryStore, &o.path, uid(&o), commands, &Control::new()).unwrap_err().to_string();
     assert!(e.contains("cambió mientras"), "{e}");
     assert_eq!(std::fs::read(&o.path).unwrap(), before, "el archivo queda igual");
 }
@@ -211,6 +219,7 @@ fn a_library_that_cannot_be_written_stays_the_same() {
             p,
             uid(&o),
             send::commands(&doc, &src, &sent, &Choice::new(), &Answers::new(), false, now()),
+            &Control::new(),
         )
     };
     let whole = std::fs::read(&o.path).unwrap();
@@ -247,7 +256,7 @@ fn currency_rules_hold_when_sending() {
     assert!(new(2).needs_consent());
     let run = |accepted| {
         let c = send::commands(&doc, &src, &sent, &Choice::new(), &Answers::new(), accepted, now());
-        send::write(&SqliteLibraryStore, &o.path, uid(&o), c)
+        send::write(&SqliteLibraryStore, &o.path, uid(&o), c, &Control::new())
     };
     assert!(run(false).unwrap_err().to_string().contains("importe fijo"));
     assert_eq!(open_library(&o.path).catalog.resources.all().len(), 0);
@@ -279,6 +288,7 @@ fn a_part_the_project_lacks_is_asked_for() {
                 &o.path,
                 uid(&o),
                 send::commands(&doc, &src, &sent, &choice, answers, true, now()),
+                &Control::new(),
             )
         };
         let before = std::fs::read(&o.path).unwrap();
@@ -384,7 +394,8 @@ fn random_sends_match_the_second_calculation() {
         let mut last = before;
         for c in commands {
             let is_update = matches!(c, Command::UpdateResources(_));
-            send::write(&SqliteLibraryStore, &o.path, uid(&o), vec![c]).unwrap_or_else(|e| panic!("{what}: {e}"));
+            send::write(&SqliteLibraryStore, &o.path, uid(&o), vec![c], &Control::new())
+                .unwrap_or_else(|e| panic!("{what}: {e}"));
             let now = Dump::read(&o.path);
             if is_update {
                 verify_update(&src_dump, &last, &now, &asked, &from, &what);

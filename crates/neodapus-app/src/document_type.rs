@@ -165,7 +165,7 @@ pub fn identify(name: &str, bytes: &[u8]) -> Result<Identified, String> {
     ) {
         return check_package(kind, bytes).map(|()| Identified { kind, unconfirmed });
     }
-    match signature(bytes) {
+    match signature(bytes).or_else(|| late_pdf(kind, bytes)) {
         Some(found) if found == kind => Ok(Identified { kind, unconfirmed }),
         Some(found) => Err(format!("Su extensión dice {} y su contenido es {}", kind.label(), found.label())),
         None => Err(format!("Su contenido no es un {}", kind.label())),
@@ -173,6 +173,16 @@ pub fn identify(name: &str, bytes: &[u8]) -> Result<Identified, String> {
 }
 
 // ---------------------------------------------------------------- firmas
+
+/// Un PDF puede traer algo antes de su inicio, como lo que le agrega un servidor de correo.
+/// Los lectores lo buscan en los primeros 1024 bytes (ISO 32000‑1, anexo H, nota 13). Vale
+/// solo si el nombre ya dice que es un PDF y lo de antes no es de otro tipo.
+fn late_pdf(kind: DocumentType, b: &[u8]) -> Option<DocumentType> {
+    const REACH: usize = 1024;
+    let start = &b[..b.len().min(REACH)];
+    let found = kind == DocumentType::Pdf && !start.starts_with(b"MZ") && start.windows(5).any(|w| w == b"%PDF-");
+    found.then_some(kind)
+}
 
 fn signature(b: &[u8]) -> Option<DocumentType> {
     use DocumentType as T;
@@ -453,6 +463,24 @@ pub(crate) mod tests {
             let got = identify(name, &bytes).unwrap_or_else(|e| panic!("{name}: {e}"));
             assert_eq!(Some(got.kind), DocumentType::from_name(name), "{name}");
             assert!(!got.unconfirmed);
+        }
+    }
+
+    /// Con algo antes de su inicio, hasta donde los lectores lo buscan.
+    #[test]
+    fn a_pdf_may_carry_something_before_its_start() {
+        let after = |n: usize| [vec![b'x'; n], b"%PDF-1.7\n".to_vec()].concat();
+        for ok in [b"\xef\xbb\xbf%PDF-1.4".to_vec(), b"X-Aviso: 1\r\n%PDF-1.4".to_vec(), after(1019)] {
+            assert_eq!(identify("a.pdf", &ok).map(|i| i.kind), Ok(DocumentType::Pdf));
+        }
+        let png = [&b"\x89PNG\r\n\x1a\n"[..], b"%PDF-1.4"].concat();
+        for (name, bytes, why) in [
+            ("a.pdf", after(1020), "no es un PDF"),
+            ("a.pdf", b"MZ\x90%PDF-1.4".to_vec(), "no es un PDF"),
+            ("a.pdf", png, "PNG"),
+            ("a.png", after(3), "no es un PNG"),
+        ] {
+            assert!(identify(name, &bytes).unwrap_err().contains(why), "{name}");
         }
     }
 

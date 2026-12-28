@@ -1,6 +1,7 @@
 //! Ventanas de diálogo del armazón: obra nueva, datos de la obra, columnas,
 //! confirmación de cambios sin guardar, atajos y «Acerca de».
 
+mod carry;
 mod currency;
 pub mod library;
 pub mod lists;
@@ -141,6 +142,18 @@ pub fn show(app: &mut NeoApp, ctx: &egui::Context) {
     // Una pregunta de los documentos va sola: la ficha o la ventana que la abrió espera.
     if crate::views::documents::question(app, ctx) {
         return;
+    }
+    // Importar definiciones desde una copia también: al terminar, la vista previa se rehace.
+    if app.dialogs.copy.is_some() || app.dialogs.compare.is_some() {
+        let before = app.dialogs.fields.import.is_some();
+        crate::views::catalog_fields::dialogs(app, ctx);
+        if before {
+            if app.dialogs.fields.import.is_none() {
+                resource_copy::again(app);
+                resource_compare::again(app);
+            }
+            return;
+        }
     }
     new_project(app, ctx);
     if let Some(mut dlg) = app.dialogs.open.take() {

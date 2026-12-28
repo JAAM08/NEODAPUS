@@ -110,3 +110,29 @@ fn settle(path: &Path) -> io::Result<()> {
         Err(_) => Ok(()),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Si el archivo nuevo no se puede poner, el diario del que estaba regresa a su lugar.
+    #[test]
+    fn a_failed_replacement_returns_the_journal() {
+        let dir = tempfile::tempdir().unwrap();
+        let to = dir.path().join("obra.neodapus");
+        std::fs::write(&to, b"").unwrap();
+        for side in SIDES {
+            std::fs::write(beside(&to, side), side).unwrap();
+        }
+        assert!(place(&dir.path().join("no existe"), &to, true).is_err());
+        for side in SIDES {
+            assert_eq!(std::fs::read(beside(&to, side)).unwrap(), side.as_bytes());
+        }
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 4, "sin temporales");
+        let from = dir.path().join("nuevo");
+        std::fs::write(&from, b"nuevo").unwrap();
+        place(&from, &to, true).unwrap();
+        assert_eq!(std::fs::read(&to).unwrap(), b"nuevo");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+}

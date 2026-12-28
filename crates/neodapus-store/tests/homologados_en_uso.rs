@@ -274,6 +274,7 @@ fn sending_to_a_replaced_one_changes_nothing() {
             has_currency: true,
             rounding: RoundingStrategy::default(),
             undated: &ALL_DATED,
+            carry: &neodapus_app::carry::NOTHING,
         };
         let picks: Vec<Pick> = s.doc().catalog.resources.all().iter().map(|r| Pick::new(0, r.id)).collect();
         let sent = send::review(l.doc(), file_uid, &src, &picks);

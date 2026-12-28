@@ -334,16 +334,25 @@ fn a_damaged_file_with_its_journal_is_replaced_by_its_backup() {
 }
 
 /// Mientras otro programa guarda en ese archivo no se sustituye, y su guardado termina bien.
+/// También a la mitad de uno grande, cuando ni siquiera se puede leer.
 #[test]
 fn a_file_that_is_being_saved_is_not_replaced() {
+    use rusqlite::TransactionBehavior as B;
+    [B::Immediate, B::Exclusive].into_iter().for_each(being_saved);
+}
+
+fn being_saved(behavior: rusqlite::TransactionBehavior) {
     let dir = tempfile::tempdir().unwrap();
     let (path, backup) = (dir.path().join("obra.neodapus"), dir.path().join("respaldo.neodapus"));
     SqliteStore.save(&backup, &big_document()).unwrap();
     SqliteStore.save(&path, &demo_document()).unwrap();
     let mut other = crate::testkit::conn(&path);
-    let tx = other.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).unwrap();
+    let tx = other.transaction_with_behavior(behavior).unwrap();
     tx.execute("UPDATE project SET name = 'La otra ventana'", []).unwrap();
     let e = neodapus_app::library::copy_archive(&SqliteStore, &backup, &path, &Control::new()).unwrap_err();
+    assert!(e.contains("otro programa está guardando"), "{e}");
+    let mut own = neodapus_app::Session::from_document(big_document(), None);
+    let e = own.save_as(&SqliteStore, &path).unwrap_err().to_string();
     assert!(e.contains("otro programa está guardando"), "{e}");
     tx.commit().unwrap();
     drop(other);

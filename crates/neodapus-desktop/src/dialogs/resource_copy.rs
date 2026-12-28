@@ -8,14 +8,18 @@ use std::sync::Arc;
 
 use egui::{Align, Key, Layout, RichText, Sense};
 use egui_extras::{Column, TableBuilder};
+use neodapus_app::Command;
+use neodapus_app::carry::{self, Carry, DocumentTotals};
 use neodapus_app::sources::Book;
-use neodapus_app::transfer::{self, Lost, MissingPart, Outcome, Pick, PreviewRow, Source};
+use neodapus_app::transfer::{self, Import, Lost, MissingPart, Outcome, Pick, PreviewRow, Source};
 use neodapus_domain::{CapturedPrice, Catalog, CostPart, CurrencySet, ResourceId, takes_supplier};
 
+use super::carry::Asked;
 use super::resource::{capitalized, modal};
 use crate::app::NeoApp;
 use crate::script::mark;
 use crate::theme::Palette;
+use crate::views::catalog_fields::ImportDialog;
 
 const ROW_H: f32 = 22.0;
 
@@ -28,6 +32,12 @@ pub struct CopyDraft {
     /// En cuáles se aceptó que su fórmula con importe fijo se lea en otra moneda. Si después
     /// se marca otro, se vuelve a preguntar.
     pub accepted: BTreeSet<(usize, ResourceId)>,
+    /// Qué se lleva de cada archivo además de la ficha. Empieza sin nada elegido.
+    carry: Vec<Carry>,
+    /// Se ven los campos en lugar del renglón elegido.
+    show_fields: bool,
+    /// La copia confirmada: falta leer y comprobar sus documentos.
+    import: Option<Box<Import>>,
     /// Se confirmó y se está viendo si los archivos siguen igual.
     checking: bool,
     /// Lo que hay que saber antes de volver a confirmar.
@@ -40,6 +50,9 @@ pub struct CopyDraft {
 impl CopyDraft {
     pub fn new(app: &NeoApp, books: Vec<Arc<Book>>, picks: Vec<Pick>, already: usize) -> Self {
         let mut d = Self {
+            carry: vec![Carry::default(); books.len()],
+            show_fields: false,
+            import: None,
             books,
             picks,
             rows: Vec::new(),
@@ -55,7 +68,29 @@ impl CopyDraft {
     }
 
     fn sources(&self) -> Vec<Source<'_>> {
-        self.books.iter().map(|b| b.source()).collect()
+        self.books.iter().zip(&self.carry).map(|(b, carry)| Source { carry, ..b.source() }).collect()
+    }
+
+    /// Lo que se eligió de los documentos y de los campos.
+    fn asked(&mut self, app: &mut NeoApp, a: Asked) {
+        match a {
+            Asked::Documents(on) => self.carry.iter_mut().for_each(|c| c.documents = on),
+            Asked::ShowFields(on) => self.show_fields = on,
+            Asked::Choose { source, field, kind, to } => self.carry[source].choose(field, kind, to),
+            Asked::Import(source) => {
+                let Some(s) = app.session.as_ref() else { return };
+                let reports = carry::field_report(&s.doc().catalog, &self.sources(), &self.rows);
+                let missing = carry::missing_definitions(&reports, source);
+                app.dialogs.fields.import = Some(ImportDialog::missing(&self.books[source].file.path, missing));
+            }
+        }
+        self.note = None;
+        self.refresh(app);
+    }
+
+    /// Los documentos marcados no caben en el archivo que recibe.
+    fn too_big(&self, here: &Catalog) -> bool {
+        self.carry.iter().any(|c| c.documents) && DocumentTotals::of(here, &self.rows).too_big().is_some()
     }
 
     fn refresh(&mut self, app: &NeoApp) {
@@ -121,20 +156,35 @@ pub fn show(app: &mut NeoApp, ctx: &egui::Context) {
     let pal = app.palette;
     let screen = ctx.content_rect().size();
     let (mut answer, mut change): (Option<bool>, Option<Change>) = (None, None);
+    let mut asked = None;
     let target = app.session.as_ref().map(|s| s.title().to_string()).unwrap_or_default();
     let title = format!("Copiar a «{target}»");
     let esc = modal(ctx, "copiar_recursos", &title, 1000.0_f32.min(screen.x - 40.0), |ui| {
         ui.add_enabled_ui(!d.checking, |ui| {
             let waiting = d.waiting(app);
             // La pregunta para todos ocupa dos renglones.
-            let less = if waiting.is_empty() { 0.0 } else { 24.0 };
+            let here = &app.session.as_ref().expect("verificado").doc().catalog;
+            let reports = carry::field_report(here, &d.sources(), &d.rows);
+            let totals = DocumentTotals::of(here, &d.rows);
+            let too_big = d.too_big(here);
+            let carried = totals.count > 0 || !reports.is_empty();
+            d.show_fields &= !reports.is_empty();
+            let less = [!waiting.is_empty(), carried, too_big].into_iter().filter(|x| *x).count() as f32 * 24.0;
             let height = (screen.y - 440.0 - less).clamp(80.0, 240.0);
             table(ui, app, &mut d, height, &mut change);
             ui.separator();
             detail_area(ui, "copia_detalle", (screen.y - 390.0).clamp(170.0, 230.0), 120.0, |ui| {
-                detail(ui, app, &d, &mut change);
+                if d.show_fields {
+                    let names: Vec<&str> = d.books.iter().map(|b| b.file.doc.info.name.as_str()).collect();
+                    asked = super::carry::fields(ui, &pal, "copia", here, &names, &reports);
+                } else {
+                    detail(ui, app, &d, &mut change);
+                }
             });
             ui.separator();
+            let marked = d.carry.iter().any(|c| c.documents);
+            let line = super::carry::line(ui, &pal, "copia", Some((totals, marked)), &reports, d.show_fields);
+            asked = line.or(asked);
             let fixed = d.needs_consent();
             let codes: Vec<&str> = d.rows.iter().filter(|r| r.needs_consent()).map(|r| r.code.as_str()).collect();
             consent(ui, "copia.acepto", &fixed, &mut d.accepted, &codes, "este archivo");
@@ -150,7 +200,7 @@ pub fn show(app: &mut NeoApp, ctx: &egui::Context) {
                 mark(ui.ctx(), "copia.resumen", r.rect);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let (copy, update, ..) = d.counts();
-                    let ready = copy + update > 0 && d.is_accepted() && d.unanswered() == 0;
+                    let ready = copy + update > 0 && d.is_accepted() && d.unanswered() == 0 && !too_big;
                     let here = if app.in_library() { "la biblioteca" } else { "la obra" };
                     let label = match (copy, update) {
                         (0, 0) => "Copiar".to_string(),
@@ -176,6 +226,9 @@ pub fn show(app: &mut NeoApp, ctx: &egui::Context) {
             });
         });
     });
+    if let Some(a) = asked {
+        d.asked(app, a);
+    }
     match change {
         Some(Change::Include(i, on)) => d.change(app, i, |p| p.include = on),
         Some(Change::Price(i, on)) => d.change(app, i, |p| p.update_price = on),
@@ -198,7 +251,46 @@ pub fn show(app: &mut NeoApp, ctx: &egui::Context) {
             app.books.ask(ctx, &b.file.path);
         }
     }
+    let import = d.import.take();
     app.dialogs.copy = Some(d);
+    if let Some(import) = import {
+        read_documents(app, import);
+    }
+}
+
+/// Rehace la vista previa: el archivo que recibe ganó campos.
+pub fn again(app: &mut NeoApp) {
+    if let Some(mut d) = app.dialogs.copy.take() {
+        d.refresh(app);
+        app.dialogs.copy = Some(d);
+    }
+}
+
+/// Lee completos los documentos que se traen y, si todos están bien, copia. Con uno que no se
+/// puede leer o está alterado no se copia nada.
+fn read_documents(app: &mut NeoApp, mut import: Box<Import>) {
+    app.run_task("Copiando los documentos", import.document_bytes(), move |control| {
+        let read = import.prepare(control);
+        let canceled = control.is_canceled();
+        Box::new(move |app| {
+            let Some(mut d) = app.dialogs.copy.take() else { return };
+            let open = match read {
+                Ok(()) => execute(app, &mut d, Command::ImportResources(import)),
+                Err(_) if canceled => {
+                    d.note = Some("Se canceló: no se copió nada.".into());
+                    true
+                }
+                Err(why) => {
+                    let what = "Desmarque «Traer sus documentos» para copiar sin ellos";
+                    d.note = Some(format!("No se copió nada: {why}. {what}."));
+                    true
+                }
+            };
+            if open {
+                app.dialogs.copy = Some(d);
+            }
+        })
+    });
 }
 
 enum Change {
@@ -225,6 +317,11 @@ fn finish(app: &mut NeoApp, d: &mut CopyDraft) -> bool {
                 changed.push(format!("«{}»", b.file.doc.info.name));
                 // Un recurso que ya no es el mismo no se copia porque tenga el mismo número.
                 d.picks.retain(|p| p.source != i || d.books[i].is_same(p.id, b));
+                if let Some(s) = app.session.as_ref() {
+                    let here = &s.doc().catalog;
+                    let (old, new) = (&d.books[i].file.doc.catalog, &b.file.doc.catalog);
+                    d.carry[i].keep_same((old, here), (new, here));
+                }
                 d.books[i] = b.clone();
             }
             None => {
@@ -256,6 +353,17 @@ fn finish(app: &mut NeoApp, d: &mut CopyDraft) -> bool {
         d.note = Some("No hay nada que copiar.".into());
         return true;
     };
+    match cmd {
+        Command::ImportResources(i) if !i.documents_ready => {
+            d.import = Some(i);
+            true
+        }
+        cmd => execute(app, d, cmd),
+    }
+}
+
+/// Copia. `false` si terminó y la ventana se cierra.
+fn execute(app: &mut NeoApp, d: &mut CopyDraft, cmd: Command) -> bool {
     let label = cmd.label();
     match app.try_execute(cmd) {
         Ok(effect) => {

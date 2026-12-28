@@ -432,7 +432,11 @@ fn what_stays_behind_is_said() {
     let row = one(&b, &o, "BASICO");
     assert_eq!(
         row.notices,
-        [Notice::NoRecord, Notice::WithoutComposition, Notice::LeftBehind { documents: 0, fields: 1 }]
+        [
+            Notice::NoRecord,
+            Notice::WithoutComposition,
+            Notice::ValueStays { name: "Color".into(), why: "ese campo no existe aquí".into() }
+        ]
     );
     let Some(Command::ImportResources(i)) = command(&b, &o, &[o.pick("BASICO")], false) else { panic!() };
     assert!(i.items[0].carried.resource.values.is_empty());
@@ -789,6 +793,7 @@ fn fifty_thousand_are_copied_at_once() {
         has_currency: true,
         rounding: Default::default(),
         undated: &neodapus_app::sources::ALL_DATED,
+        carry: &neodapus_app::carry::NOTHING,
     };
     let picks: Vec<Pick> = catalog.resources.all().iter().map(|r| Pick::new(0, r.id)).collect();
     let start = std::time::Instant::now();

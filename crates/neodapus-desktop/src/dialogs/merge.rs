@@ -642,7 +642,7 @@ fn keep_step(
     detail_area(ui, "homologar_detalle", height, height.min(170.0), |ui| details(ui, pal, s, d, asked));
     ui.separator();
     let text = "Al que se conserva no se le agrega nada de los demás: cada uno guarda su precio, historial, \
-                cotizaciones, proveedor, familia, documentos, fórmulas y liga con la biblioteca, y se puede consultar. \
+                cotizaciones, proveedor, familia, documentos, campos, fórmulas y liga con la biblioteca, y se puede consultar. \
                 La homologación se puede revertir, aun después de guardar.";
     ui.label(RichText::new(text).small().color(pal.text_muted));
     show_note(ui, pal, d);
@@ -853,6 +853,10 @@ fn details(ui: &mut egui::Ui, pal: &Palette, s: &Session, d: &MergeDialog, asked
         };
         let r = ui.label(RichText::new(text).color(pal.warn));
         mark(ui.ctx(), "homologar.cotizaciones", r.rect);
+    }
+    if let Some(text) = merge::left_out(&doc.catalog, &m.resource) {
+        let r = ui.add(egui::Label::new(RichText::new(text).color(pal.warn)).wrap());
+        mark(ui.ctx(), "homologar.se_quedan", r.rect);
     }
     uses(ui, doc, m);
 }
