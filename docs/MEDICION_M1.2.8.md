@@ -44,6 +44,26 @@ El programa completo de los pasos 1 a 4, sin las dos esperas que se explican aba
 
 Procesadores: AMD EPYC 9V74 en Linux y AMD EPYC 9V45 en Windows, con 4 núcleos y 16 GB.
 
+## Medición final, sobre el cierre técnico
+
+Corrida [52396181227](https://github.com/JAAM08/NEODAPUS/actions/runs/52396181227), commit `606a1dd`, con documentos y campos. Cumple los once límites en los dos sistemas.
+
+| Qué se limita | Lo peor en Linux | Lo peor en Windows | Límite |
+|---|---|---|---|
+| Abrir la obra con documentos | 0.12 s | 0.19 s | 2 s |
+| Agregar, abrir o guardar un documento de 25 MB | 0.17 s | 1.27 s | 10 s |
+| Guardar un cambio de texto | 0.02 s | 0.02 s | 0.5 s |
+| «Guardar como», copiar a una biblioteca o restaurar | 2.7 s | 3.4 s | 15 s |
+| Respaldar en .zip | 8.1 s | 8.0 s | 30 s |
+| La pausa más larga de la ventana, con documentos | 0.05 s | 0.07 s | 0.5 s |
+| Detener una tarea | 0.25 s | 0.34 s | 1 s |
+| La memoria más alta | 333 MB | 262 MB | 500 MB |
+| Campos: abrir la obra | 1.57 s | 1.32 s | 3 s |
+| Campos: guardar | 0.79 s | 0.85 s | 2 s |
+| Campos: ordenar, filtrar, agrupar, deslizar, cambiar un valor o deshacerlo | 0.09 s | 0.11 s | 0.5 s |
+
+Procesadores: AMD EPYC 7763 en Linux y AMD EPYC 9V45 en Windows, con 4 núcleos y 16 GB.
+
 ## Los campos personalizados, con 50 000 materiales
 
 Es lo que pide la misma sección 7 para el paso 6. **Antonio decidió los tres límites el 28/12/2026, a las 16:12, hora de México: «Sí, los tres»** (D‑188). Solo él los cambia. La CI de Linux y Windows los exige a lo peor de todas las veces.

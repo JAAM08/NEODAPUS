@@ -68,9 +68,31 @@ Todos son [P] y están en la bitácora, D-178 y D-180 a D-187. Los que más se n
 
 ## 4. Verificación
 
-La corrida completa de GitHub sobre el código final está por anotarse aquí. La anterior,
-[52392199510](https://github.com/JAAM08/NEODAPUS/actions/runs/52392199510), sobre `4887db4` y hasta el paso 6, pasó sus 7
-trabajos en Linux y Windows.
+La corrida [52396181227](https://github.com/JAAM08/NEODAPUS/actions/runs/52396181227), sobre `606a1dd`, terminó con sus 7
+trabajos bien. Lo que se suba después de la revisión final se anota aquí.
+
+| Prueba | Linux | Windows |
+|---|---|---|
+| Suite automática | **990 pasan, 0 fallan** | **990 pasan, 0 fallan** |
+| Prueba de uso, con ratón y teclado | **671 de 671** | **671 de 671** |
+| Recorrido de la interfaz | 87 de 87 | 87 de 87 |
+
+| Lo peor medido | Linux | Windows | Límite de Antonio |
+|---|---|---|---|
+| Abrir una obra con 300 MB de documentos | 0.12 s | 0.19 s | 2 s |
+| Agregar, abrir o guardar un documento de 25 MB | 0.17 s | 1.27 s | 10 s |
+| Guardar un cambio de texto | 0.02 s | 0.02 s | 0.5 s |
+| «Guardar como», copiar a una biblioteca o restaurar | 2.7 s | 3.4 s | 15 s |
+| Respaldar en .zip | 8.1 s | 8.0 s | 30 s |
+| La pausa más larga de la ventana, con documentos | 0.05 s | 0.07 s | 0.5 s |
+| Detener una tarea | 0.25 s | 0.34 s | 1 s |
+| La memoria más alta | 333 MB | 262 MB | 500 MB |
+| Abrir una obra de 50 000 materiales con diez campos | 1.6 s | 1.3 s | 3 s |
+| Guardarla, con los 50 000 cambiados | 0.8 s | 0.9 s | 2 s |
+| Ordenar, filtrar, agrupar, deslizar o cambiar un valor | 0.09 s | 0.11 s | 0.5 s |
+
+Los límites de duplicados de M1.2.7 también se cumplen: 3.0 s la búsqueda, 0.11 s la pausa y 0.15 s detener, lo peor de los
+dos sistemas. No se quitó ninguna prueba anterior.
 
 Los tiempos completos están en `MEDICION_M1.2.8.md`.
 
