@@ -1,8 +1,9 @@
 # Entrega M1.2.8 · Documentos adjuntos y campos personalizados
 
-> **Estado: construida en `revision/m1.2.8`, sin aprobar.** `main` no ha cambiado. Falta la revisión final independiente, la
-> prueba de Antonio en Windows y su autorización para pasar a `main`.
-> Plan: `PLAN_M1.2.8.md`. Diseño: `DISEÑO_M1.2.md`, §5.12. Decisiones: D-177 a D-193.
+> **Estado: APROBADA Y CERRADA por Antonio el 29/12/2026** (bitácora D-194). Commit aprobado: `29d49d2`, que pasó completo en
+> Linux y en Windows. El cierre está en `CIERRE_M1.2.8.md`. **Quedan pendientes sus diez pasos a mano en Windows**
+> (sección 6), y ninguno está hecho; lo que salga se corrige.
+> Plan: `PLAN_M1.2.8.md`. Diseño: `DISEÑO_M1.2.md`, §5.12. Decisiones: D-177 a D-194.
 >
 > [D] lo dice el manual de OPUS, [R] se deduce de él y [P] es regla propia de NEODAPUS. Las 30 decisiones y su
 > clasificación están en la sección 1 del plan.
@@ -73,34 +74,34 @@ Otras dos no las decía el plan y Antonio las confirmó el 29/12/2026: «Sí, d�
 
 ## 4. Verificación
 
-La corrida [52409435848](https://github.com/JAAM08/NEODAPUS/actions/runs/52409435848), sobre `edb5f70`, pasó todas las pruebas en
-los dos sistemas. Solo señaló un tiempo, guardar con el precio de los 50 000 materiales cambiado, que rebasaba los 2 segundos de
-entonces; con eso Antonio decidió su límite de 6 (D-191). Los tiempos de documentos y duplicados son de la corrida
-[52405238178](https://github.com/JAAM08/NEODAPUS/actions/runs/52405238178), sobre `1e40996`. La corrida del último commit, con todos
-los límites exigidos, se da en el informe de entrega.
+Todo es de la corrida [52431284169](https://github.com/JAAM08/NEODAPUS/actions/runs/52431284169), sobre `29d49d2`, con sus 7 trabajos bien y todos los límites
+exigidos. **La medición de Linux se corrió dos veces.** En la primera, tres tiempos rebasaron su límite: guardar un cambio de
+texto y la pausa de la ventana, 0.66 s cada uno, y cancelar un «Guardar como» con 300 MB, 8.9 s. En esa computadora de GitHub
+lo que usa el disco fue de dos a tres veces más lento, también lo que no había cambiado. Se repitió solo esa medición, con el
+mismo commit, y cumplió. La tabla trae la segunda. En un disco así de lento, cancelar puede tardar más de un segundo.
 
 | Prueba | Linux | Windows |
 |---|---|---|
-| Suite automática | **1 010 pasan, 0 fallan** | **1 010 pasan, 0 fallan** |
+| Suite automática | **1 011 pasan, 0 fallan** | **1 011 pasan, 0 fallan** |
 | Prueba de uso, con ratón y teclado | **679 de 679** | **679 de 679** |
 | Recorrido de la interfaz | 87 de 87 | 87 de 87 |
 
 | Lo peor medido | Linux | Windows | Límite de Antonio |
 |---|---|---|---|
-| Abrir una obra con 300 MB de documentos | 0.10 s | 0.26 s | 2 s |
-| Agregar, abrir o guardar un documento de 25 MB | 0.39 s | 2.7 s | 10 s |
-| Guardar un cambio de texto | 0.31 s | 0.02 s | 0.5 s |
-| «Guardar como», copiar a una biblioteca o restaurar | 3.7 s | 4.7 s | 15 s |
-| Respaldar en .zip | 8.7 s | 12.7 s | 30 s |
-| La pausa más larga de la ventana, con documentos | 0.31 s | 0.15 s | 0.5 s |
-| Detener una tarea | 0.53 s | 0.42 s | 1 s |
-| La memoria más alta | 333 MB | 260 MB | 500 MB |
-| Abrir una obra de 50 000 materiales con diez campos | 1.1 s | 2.0 s | 3 s |
-| Guardarla la primera vez, con 50 000 precios que pasan al historial | 0.8 s | 1.2 s | 2 s |
-| Guardarla con los 50 000 materiales cambiados de golpe | 1.5 s | 4.5 s | 6 s |
-| Ordenar, filtrar, agrupar, deslizar o cambiar un valor | 0.08 s | 0.14 s | 0.5 s |
+| Abrir una obra con 300 MB de documentos | 0.08 s | 0.35 s | 2 s |
+| Agregar, abrir o guardar un documento de 25 MB | 0.26 s | 1.5 s | 10 s |
+| Guardar un cambio de texto | 0.06 s | 0.02 s | 0.5 s |
+| «Guardar como», copiar a una biblioteca o restaurar | 3.4 s | 5.2 s | 15 s |
+| Respaldar en .zip | 7.8 s | 13.1 s | 30 s |
+| La pausa más larga de la ventana, con documentos | 0.06 s | 0.06 s | 0.5 s |
+| Detener una tarea | 0.36 s | 0.45 s | 1 s |
+| La memoria más alta | 348 MB | 259 MB | 500 MB |
+| Abrir una obra de 50 000 materiales con diez campos | 0.9 s | 2.4 s | 3 s |
+| Guardarla la primera vez, con 50 000 precios que pasan al historial | 0.6 s | 1.3 s | 2 s |
+| Guardarla con los 50 000 materiales cambiados de golpe | 1.4 s | 3.3 s | 6 s |
+| Ordenar, filtrar, agrupar, deslizar o cambiar un valor | 0.07 s | 0.21 s | 0.5 s |
 
-Los límites de duplicados de M1.2.7 también se cumplen: 2.5 s la búsqueda, 0.09 s la pausa y 0.15 s detener, lo peor de los
+Los límites de duplicados de M1.2.7 también se cumplen: 3.1 s la búsqueda, 0.11 s la pausa y 0.17 s detener, lo peor de los
 dos sistemas.
 
 **Catorce pruebas de M1.2.7 se habían quitado por error** al construir el paso 2 (`2f74d62`), y ni las dos revisiones ni las
@@ -122,6 +123,8 @@ La revisión final, sobre `606a1dd`, no encontró fallas graves. Encontró dos m
 moneda que la hoja dice fuera de la celda, y «(1,250.00 MXN)», un negativo de Excel, entraba como positivo. También tres
 menores y un dato mal explicado, el tiempo de guardar con los 50 000 materiales cambiados. Todo está corregido (D-190).
 
+La confirmación, sobre `29d49d2`, dio por corregidas las cinco, por aclarado ese dato, y no dejó ninguna falla abierta.
+
 ## 5. Riesgos y límites que quedan
 
 - **El archivo lleva todos sus documentos.** Antes de mandar una obra a un cliente, revisa y quita los que no deban ir, usa
@@ -129,8 +132,8 @@ menores y un dato mal explicado, el tiempo de guardar con los 50 000 materiales 
 - **Una obra guardada con M1.2.8 no se abre en M1.2.7.**
 - **En un disco lento, una memoria USB u OneDrive tardará más.** No se ha medido ahí.
 - **La marca de archivo de internet** depende del disco y del programa. No es un antivirus.
-- **Guardar con 50 000 materiales cambiados de golpe** detiene la ventana: hasta 1.5 s en Linux y 4.5 s en Windows, con tu
-  límite de 6 s. Un guardado normal en esa misma obra tarda 0.2 s.
+- **Guardar con 50 000 materiales cambiados de golpe** detiene la ventana: hasta 1.5 s en Linux y 4.5 s en Windows en todas las corridas
+  desde que se hizo más rápido, con tu límite de 6 s. Un guardado normal en esa misma obra tarda 0.2 s.
 - **«Fecha» y «Fecha del precio»** se siguen leyendo día/mes/año, sin preguntar, como en OPUS (21F).
 
 Queda fuera, como dice el plan: importar y exportar archivos de Excel completos (M1.9), Liga Office, buscar por campos o
@@ -138,7 +141,7 @@ documentos con F5 y los campos de la hoja del presupuesto, que no cambian.
 
 ## 6. Prueba manual
 
-Con el `.exe` de la rama y **una copia** de una obra tuya, porque cambia de formato.
+Con el `.exe` de la última corrida de `main` y **una copia** de una obra tuya, porque cambia de formato.
 
 | # | Qué hacer | Qué debe pasar |
 |---|---|---|

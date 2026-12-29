@@ -9,7 +9,7 @@ cuando M1 se cierre.
 |-------|--------|--------|
 | M1.0 | Aplicación base | Aprobada (19/12/2026) |
 | M1.1 | Obra y hoja de presupuesto | **APROBADA Y CERRADA** (21/12/2026) |
-| M1.2 | Catálogos de recursos | En curso: M1.2.1 y M1.2.2 cerradas (23/12/2026); M1.2.3 cerrada (24/12/2026); M1.2.4 y M1.2.5 cerradas (25/12/2026); M1.2.6 cerrada (26/12/2026); M1.2.7 cerrada (27/12/2026); M1.2.8 autorizada el 28/12/2026 y en construcción en su rama |
+| M1.2 | Catálogos de recursos | En curso: M1.2.1 y M1.2.2 cerradas (23/12/2026); M1.2.3 cerrada (24/12/2026); M1.2.4 y M1.2.5 cerradas (25/12/2026); M1.2.6 cerrada (26/12/2026); M1.2.7 cerrada (27/12/2026); M1.2.8 cerrada (29/12/2026) |
 | M1.3 | Matrices y análisis de precios unitarios | — |
 | M1.4 | Mano de obra: salario real y cuadrillas | — |
 | M1.5 | Maquinaria: costo horario | — |
@@ -86,7 +86,7 @@ orden, cada una con la revisión de Antonio antes de la siguiente:
 | M1.2.5 Historial de precios, proveedores y cotizaciones | **APROBADA Y CERRADA** (25/12/2026), `1dc018e` (`ENTREGA_M1.2.5.md`, `AUDITORIA_M1.2.5.md`, `CIERRE_M1.2.5.md`). Quedan pendientes los diez pasos a mano en Windows |
 | M1.2.6 Biblioteca y F5 | **APROBADA Y CERRADA** (26/12/2026), `a129b06` (`PLAN_M1.2.6.md`, `ENTREGA_M1.2.6.md`, `CIERRE_M1.2.6.md`). Quedan pendientes los once pasos a mano en Windows |
 | M1.2.7 Duplicados y homologación | **APROBADA Y CERRADA** (27/12/2026), `2d63194` (`PLAN_M1.2.7.md`, `ENTREGA_M1.2.7.md`, `CIERRE_M1.2.7.md`). Quedan pendientes los diez pasos a mano en Windows |
-| M1.2.8 Adjuntos y campos personalizados | **Construida en `revision/m1.2.8`, sin aprobar** (`PLAN_M1.2.8.md`, `ENTREGA_M1.2.8.md`, `MEDICION_M1.2.8.md`). Antonio autorizó las 30 decisiones y la construcción el 28/12/2026 (D-177) y fijó los límites de los documentos (D-179) y de los campos (D-188). Faltan la revisión final independiente y su prueba en Windows. Pasar a `main` pide otra autorización |
+| M1.2.8 Adjuntos y campos personalizados | **APROBADA Y CERRADA** (29/12/2026), `29d49d2` (`PLAN_M1.2.8.md`, `ENTREGA_M1.2.8.md`, `MEDICION_M1.2.8.md`, `CIERRE_M1.2.8.md`). Quedan pendientes los diez pasos a mano en Windows |
 | M1.2.9 | Sin iniciar |
 
 El catálogo de **proveedores** ya se captura en Insumos › Proveedores y desde la ficha del recurso.
@@ -130,6 +130,16 @@ corrige. La lista y las limitaciones vigentes están en `CIERRE_M1.2.7.md`, §4 
 |---|---|
 | Los diez pasos a mano en Windows, con una copia de una obra | Antonio |
 | «THWN / 2», con espacios, se lee como THWN y descarta a THWN-2: tratarla como ambigua | Construido en M1.2.8, decisión 9 (D-177) |
+
+### Qué queda pendiente de M1.2.8
+
+Antonio la cerró sin hacer todavía los diez pasos a mano en Windows; ninguno está hecho. Lo que salga de ellos se
+corrige. La lista y las limitaciones vigentes están en `CIERRE_M1.2.8.md`, §4 y §6.
+
+| Qué | Quién |
+|---|---|
+| Los diez pasos a mano en Windows, con una copia de una obra | Antonio |
+| Tiempos en una memoria USB, OneDrive o un disco lento: no se han medido | Por decidir |
 
 ### Lo que se dejó para otra etapa
 

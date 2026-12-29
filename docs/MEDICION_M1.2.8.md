@@ -44,7 +44,31 @@ El programa completo de los pasos 1 a 4, sin las dos esperas que se explican aba
 
 Procesadores: AMD EPYC 9V74 en Linux y AMD EPYC 9V45 en Windows, con 4 núcleos y 16 GB.
 
-## Medición final, sobre el cierre técnico
+## Medición del código aprobado
+
+Corrida [52431284169](https://github.com/JAAM08/NEODAPUS/actions/runs/52431284169), commit `29d49d2`. Cumple todos los límites en los dos sistemas.
+
+| Qué se limita | Lo peor en Linux | Lo peor en Windows | Límite |
+|---|---|---|---|
+| Abrir la obra con documentos | 0.08 s | 0.35 s | 2 s |
+| Agregar, abrir o guardar un documento de 25 MB | 0.26 s | 1.47 s | 10 s |
+| Guardar un cambio de texto | 0.06 s | 0.02 s | 0.5 s |
+| «Guardar como», copiar a una biblioteca o restaurar | 3.4 s | 5.2 s | 15 s |
+| Respaldar en .zip | 7.8 s | 13.1 s | 30 s |
+| La pausa más larga de la ventana, con documentos | 0.06 s | 0.06 s | 0.5 s |
+| Detener una tarea | 0.36 s | 0.45 s | 1 s |
+| La memoria más alta | 348 MB | 259 MB | 500 MB |
+| Abrir la obra con campos | 0.94 s | 2.35 s | 3 s |
+| Guardar un cambio | 0.63 s | 1.29 s | 2 s |
+| Guardar con un campo cambiado en los 50 000 | 0.85 s | 1.55 s | 6 s |
+| Guardar con el precio cambiado en los 50 000 | 1.38 s | 3.28 s | 6 s |
+| Ordenar, filtrar, agrupar, deslizar, cambiar un valor o deshacerlo | 0.07 s | 0.21 s | 0.5 s |
+
+**La de Linux es la segunda vez.** En la primera, en otra computadora, guardar un cambio de texto y la pausa de la ventana llegaron a 0.66 s, y cancelar un «Guardar como» con 300 MB, a 8.9 s. Ahí lo que usa el disco fue de dos a tres veces más lento, también lo que no había cambiado. Los límites no se tocaron. En un disco así de lento, cancelar puede tardar más de un segundo.
+
+Procesadores: Intel Xeon 6973P-C en Linux e Intel Xeon Platinum 8573C en Windows.
+
+## Medición sobre el cierre técnico
 
 Corrida [52396181227](https://github.com/JAAM08/NEODAPUS/actions/runs/52396181227), commit `606a1dd`, con documentos y campos. Cumple los once límites en los dos sistemas.
 

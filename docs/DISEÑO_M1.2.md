@@ -2,8 +2,8 @@
 
 > Documento de análisis funcional y especificación técnica. **No es una entrega
 > de código.** Aprobado el 22/12/2026 (revisión 2.4), antes de programar M1.2.1. M1.2 está en
-> curso: M1.2.1 a M1.2.7 cerradas (`ROADMAP_M1.md`). Esquema vigente: obra 8 y
-> biblioteca 3 (§8.5); en la rama de M1.2.8, obra 9 y biblioteca 4.
+> curso: M1.2.1 a M1.2.8 cerradas (`ROADMAP_M1.md`). Esquema vigente: obra 9 y
+> biblioteca 4 (§8.5).
 >
 > Revisión 2.29 (las reglas de M1.2.8 quedan aprobadas, §5.12) · 28/12/2026. La 2.28 fue la del cierre documental de esas propuestas, el mismo día. La 2.27 separó esas propuestas de sus reglas base, el mismo día. La 2.26 fue la de las correcciones de la auditoría a esas propuestas, del mismo día. La 2.25 fue la que agregó esas propuestas, del 27/12/2026. La 2.24 fue la de los cuatro detalles del plan de M1.2.7, con su clasificación, del 26/12/2026. La 2.23 fue la de la selección vacía en Depurar y el aislamiento y la pared en los parecidos. La 2.22 fue la de las decisiones sobre M1.2.6 después de sus revisiones. La 2.20 fue la de las decisiones del plan de M1.2.6. La 2.19 fue la de los proveedores inactivos en el comparativo. La 2.18 fue la de la auditoría final de M1.2.5. La 2.17 fue la de lo que se precisó al terminar M1.2.5. La 2.16 fue la de la corrección de su revisión aparte. La 2.15 fue la de las decisiones de su plan. La 2.14 fue la de las correcciones de la auditoría de M1.2.4 y la 2.13, la de lo que se precisó al construirla. La 2.12 asignó dos detalles a su entrega. La 2.11 corrigió la cita de la clave única. La 2.10 fue de coherencia del documento. Ninguna
 > de esas tres cambia una regla. La 2.9 es la
@@ -3315,7 +3315,7 @@ siguiente.
 
 ### M1.2.8 · Adjuntos y campos personalizados del catálogo
 
-- **Estado:** construida en `revision/m1.2.8`, sin aprobar (`ENTREGA_M1.2.8.md`).
+- **Estado:** aprobada y cerrada el 29/12/2026 (`CIERRE_M1.2.8.md`).
 - **Objetivo:** documentar recursos y extender su ficha.
 - **Incluye:** adjuntos con RN‑56 a RN‑63 (hash SHA‑256, DP‑17); campos del
   catálogo con RN‑64 a RN‑68; importar campos de otra obra o de la biblioteca.
