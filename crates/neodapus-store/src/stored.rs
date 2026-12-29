@@ -38,8 +38,8 @@ impl StoredContent for InFile {
         let gone = |what: String| io::Error::new(io::ErrorKind::NotFound, what);
         if !self.path.is_file() {
             return Err(gone(format!(
-                "ya no está el archivo {}, donde se guarda. Regréselo a su lugar y vuelva a intentarlo. Si ya no existe, \
-                 quite sus documentos y use «Guardar como»: lo demás sí se guarda",
+                "ya no está el archivo {}, donde se guarda. Regréselo a su lugar y vuelva a intentarlo o, si lo movió, \
+                 elíjalo en «Guardar como». Si ya no existe, quite sus documentos y use «Guardar como»: lo demás sí se guarda",
                 self.path.display()
             )));
         }

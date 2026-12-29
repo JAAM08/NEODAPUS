@@ -2,7 +2,7 @@
 
 > **Estado: commit candidato. No está aprobada ni cerrada.** Faltan la revisión de Antonio, con su recorrido en Windows, y su aprobación
 > por escrito (criterios 1 y 13). `main` sigue en `2cdd725`, con M1.2.8 cerrada.
-> Junta las nueve entregas. Plan de la última: `PLAN_M1.2.9.md`. Reglas: `DISEÑO_M1.2.md`. Decisiones: D‑050 a D‑215.
+> Junta las nueve entregas. Plan de la última: `PLAN_M1.2.9.md`. Reglas: `DISEÑO_M1.2.md`. Decisiones: D‑050 a D‑216.
 >
 > [D] lo dice el manual de OPUS, [R] se deduce de él y [P] es regla propia de NEODAPUS.
 
@@ -41,7 +41,7 @@ que se anota en los archivos es `0.1.0-m1.2.9`.
 |---|---|---|
 | Claves que Excel cambia | «00125» llegaba como «125» sin decir nada | La vista previa avisa y no cambia ninguna |
 | Errores de Excel al pegar | «#¡REF!» o «#####» podían entrar como dato | El renglón se rechaza y dice cuál y en qué columna |
-| Guardar una obra que ya no está en su lugar | Creaba otra | Se detiene, no crea nada y conserva los cambios |
+| Guardar una obra que ya no está en su lugar | Creaba otra | Se detiene, no crea nada y conserva los cambios. En «Guardar como», la movida se guarda solo si nadie más la cambió |
 | Buscar en 50 000 recursos, lo peor en Windows | 1 229 ms | 138 ms |
 | «Deshacer» con dos familias del mismo nombre | Podía atorarse | Sigue, y avisa que quedaron juntas |
 | Renombrar un campo de la hoja escrito `[ Peso ]` | No dejaba | Se puede |
@@ -120,6 +120,7 @@ de M1.2.4 a M1.2.8.
 - Dos errores de Excel no están en la lista: «#EXTERNAL!», que no se encontró en la ayuda de Microsoft, y «#OCUPADO» sin signo final.
 - Los filtros no tienen «No está entre», «Y no» ni «O no», que OPUS sí tiene (págs. 69 y 70) [D]. Se ven en la revisión de pantallas, antes de
   cerrar M1.
+- «Guardar como» sobre una copia de la obra, con la original en su lugar, la sustituye después de que Windows lo pregunta, como siempre.
 - En un disco lento, los documentos grandes tardan más (`ENTREGA_M1.2.8.md`, §5).
 
 M1.3 no se inicia hasta que Antonio cierre M1.2.

@@ -728,7 +728,8 @@ impl SqliteStore {
         if !path.is_file() {
             return Err(StoreFailure(format!(
                 "{CONTEXT}: el archivo ya no está en {}; pudo moverse, cambiar de nombre o eliminarse. No se creó otro, y \
-                 sus cambios siguen aquí sin guardar. Regréselo a su lugar y guarde otra vez, o use «Guardar como»",
+                 sus cambios siguen aquí sin guardar. Regréselo a su lugar y guarde otra vez, o use «Guardar como» con un \
+                 nombre nuevo o, si lo movió, con el archivo donde esté ahora",
                 path.display()
             )));
         }
@@ -774,7 +775,8 @@ impl SqliteStore {
         // Ya está guardado: desde aquí nada es un error del guardado.
         fault::check(32).map_err(fail(CONTEXT))?;
         compare_marks(&conn, &doc.catalog);
-        now_in(path, doc.catalog.attachments.all().iter().filter(|a| w.has(a.id)));
+        // Todos: si la obra se movió, los que ya tenía también se leen de aquí.
+        now_in(path, doc.catalog.attachments.all().iter());
         let incremental = mode == WriteMode::Changes;
         Ok(SaveReport { incremental, rows_written: rows, token, notices: w.notices() })
     }

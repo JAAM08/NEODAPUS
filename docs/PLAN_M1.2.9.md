@@ -628,6 +628,7 @@ El plan aprobado no cambia. Esto dice qué salió de los pasos 1 a 4 y cómo que
 | Excel quita ceros a las claves o las vuelve fechas | Auditoría, M‑1; autorizado por Antonio (D‑196) | La vista previa avisa y no cambia ninguna clave (RN‑07f) | `excel_al_pegar.rs`, `app/excel.rs` y la prueba de uso u340 y u342 |
 | Un error de Excel entraba como dato | Auditoría, M‑2; autorizado y ampliado por Antonio (D‑196) | Se rechaza el renglón completo y se dice cuál error (RN‑07g) | Las mismas y u341 |
 | Al guardar una obra que ya no estaba en su lugar se creaba otra | Auditoría, m‑5; autorizado por Antonio (D‑196) | El guardado se detiene, no crea nada y conserva los cambios (RN‑72a) | `obra_movida.rs` y u343 |
+| «Guardar como» sobre la obra movida borraba lo que otra sesión guardó | Revisión aparte de `ac7fd85` (D‑216) | Se reconoce por su identidad y se detiene si alguien la cambió; otra obra no se sustituye (RN‑72a) | `obra_movida.rs`, seis pruebas |
 | Faltan «No está entre», «Y no» y «O no» en los filtros | Auditoría, m‑4 | No se construyó. Anotado en el diseño, §7.2, y en el roadmap | No lleva |
 | «Deshacer» se atoraba con dos familias del mismo nombre | Paso 2, obras al azar | Regresa y se juntan (RN‑32a, D‑197) | `familia_que_regresa.rs`, `todo_m12.rs` y 600 obras al azar corridas aparte |
 | Renombrar un campo de la hoja con `[ Peso ]` | Decisión 5 | Ya se puede | `renombrar_campo_de_la_hoja.rs`, los siete casos |

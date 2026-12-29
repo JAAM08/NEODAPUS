@@ -1478,10 +1478,14 @@ Todas [P] salvo marca distinta. Las que vienen de un dictamen llevan [A].
   lotes son un solo comando.
 - **RN‑72** Guardar es una transacción de SQLite (incremental, D‑033); un corte
   a mitad deja el archivo como estaba (D‑037).
-- **RN‑72a** **La obra que ya no está en su lugar [P, D‑196].** Si al guardar el archivo que se abrió ya
+- **RN‑72a** **La obra que ya no está en su lugar [P, D‑196, D‑216].** Si al guardar el archivo que se abrió ya
   no está, porque se movió, cambió de nombre o se eliminó, no se crea otro. Se dice qué pasó, los cambios
   siguen en el programa y sin guardar, y se puede regresar el archivo y guardar otra vez o usar «Guardar
-  como», también en el mismo lugar. Si no se comprobó, el programa no afirma cuál de las tres cosas pasó.
+  como». Si no se comprobó, el programa no afirma cuál de las tres cosas pasó. En «Guardar como»:
+  un nombre nuevo escribe la obra completa, también en el lugar de antes; el archivo movido se reconoce por su
+  identidad y se guarda con las comprobaciones de siempre, así que si otra sesión lo cambió no se escribe nada;
+  y otro archivo que ya exista no se sustituye. Si la obra tiene documentos guardados en el archivo movido, en uno
+  nuevo no se puede guardar sin ellos: se regresa el archivo o se elige el movido.
 - **RN‑73** Escribir en la biblioteca usa su propia transacción; si falla, la
   obra no cambia; no se promete atomicidad entre dos archivos y se informa con
   claridad.

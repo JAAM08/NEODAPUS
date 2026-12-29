@@ -166,6 +166,7 @@ impl Session {
         let same = same && (self.library.is_some() || path.is_none() || target.exists());
         Ok(SaveJob {
             path: target,
+            own: self.path.clone(),
             same,
             base: self.base.clone(),
             library: self.library.clone().map(|l| (l, self.library_document())),
@@ -383,6 +384,8 @@ impl Session {
 #[derive(Debug)]
 pub struct SaveJob {
     path: PathBuf,
+    /// Dónde estaba lo que se abrió.
+    own: Option<PathBuf>,
     /// Va en el archivo que se abrió.
     same: bool,
     base: Option<Arc<SavedBase>>,
@@ -440,10 +443,43 @@ impl SaveJob {
         lost.map(|n| format!("No se pudo conservar «{n}» para deshacer: Ctrl+Z ya no lo podrá regresar.")).collect()
     }
 
+    /// Lo que se conoce del archivo donde se va a escribir, para que el almacén compruebe que
+    /// nadie más lo cambió. `None`: se escribe completo.
+    ///
+    /// Si la obra ya no está donde se abrió, lo que se elige en «Guardar como» puede ser ella
+    /// misma: se guarda con las comprobaciones de siempre. Otro archivo no se sustituye (RN‑72a).
+    fn known_there(&self, store: &dyn ProjectStore) -> Result<Option<&SavedBase>, AppError> {
+        let base = self.base.as_deref();
+        let (Some(known), Some(own), false) = (base, &self.own, self.same) else {
+            return Ok(base.filter(|_| self.same));
+        };
+        if !self.path.exists() {
+            return Ok(None);
+        }
+        let mark = |p: &Path| p.is_file().then(|| store.save_token(p).unwrap_or_default());
+        let (here, chosen) = (mark(own), mark(&self.path));
+        let is_ours = |m: &Option<String>| m.as_deref().is_some_and(|m| same_identity(m, &known.token));
+        // Con la abierta en su lugar y como se conoce, lo elegido es una copia. Si no, puede ser
+        // la movida, con lo que otra sesión le haya guardado.
+        let untouched = is_ours(&here) && same_save(here.as_deref().unwrap_or_default(), &known.token);
+        if is_ours(&chosen) && !untouched {
+            return Ok(Some(known));
+        }
+        if is_ours(&here) {
+            return Ok(None);
+        }
+        Err(AppError::Invalid(format!(
+            "la obra ya no está en {} y en {} hay otro archivo, que no se sustituye. No se escribió nada y sus cambios \
+             siguen aquí, sin guardar. Elija un nombre nuevo o, si la movió, su archivo donde esté ahora",
+            own.display(),
+            self.path.display()
+        )))
+    }
+
     pub fn run_project(self, store: &dyn ProjectStore, control: &Control) -> Result<SaveDone, AppError> {
         control.expect(self.document_bytes());
         let mut notices = self.keep_removed(control);
-        let base = self.base.as_deref().filter(|_| self.same);
+        let base = self.known_there(store)?;
         let report = store.save_watched(&self.path, base, &self.doc, control)?;
         notices.extend(report.notices.iter().cloned());
         let (path, revision) = (self.path, self.revision);
@@ -463,6 +499,19 @@ impl SaveJob {
         let (path, revision) = (self.path, self.revision);
         Ok(SaveDone { path, revision, notices, kind: DoneKind::Library(Arc::new(saved)) })
     }
+}
+
+/// Si la marca de un archivo (`file_uid/save_token`) es de la obra que se conoce con `known`.
+/// Una de esquema anterior no trae `file_uid`: cuenta su último guardado, y si tampoco lo
+/// tiene decide el almacén, que compara el contenido.
+fn same_identity(on_disk: &str, known: &str) -> bool {
+    let file = |t: &str| t.split_once('/').map_or(String::new(), |(f, _)| f.to_string());
+    if file(on_disk).is_empty() { same_save(on_disk, known) } else { file(on_disk) == file(known) }
+}
+
+/// Si las dos marcas son del mismo guardado.
+fn same_save(on_disk: &str, known: &str) -> bool {
+    on_disk.rsplit('/').next() == known.rsplit('/').next()
 }
 
 fn already_there(path: &Path) -> AppError {
