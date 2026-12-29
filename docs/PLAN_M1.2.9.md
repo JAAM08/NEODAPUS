@@ -1,6 +1,6 @@
 # M1.2.9: integración y aceptación con tu catálogo real
 
-> **Estado: revisado el 29/12/2026, sin aprobar.** Es solo el plan. No se ha programado nada y `main` sigue en `2cdd725` con M1.2.8 cerrada. En la rama `revision/m1.2.9` solo está este documento. Las reglas RN, DP y § están en `docs/DISEÑO_M1.2.md` y las D en `docs/BITACORA.md`; «sección» y «anexo» sin más son de este plan. Lo que cambió en esta revisión está en el anexo E.
+> **Estado: aprobado por Antonio el 29/12/2026, con las seis decisiones como se recomiendan (D‑195).** Se construye en la rama `revision/m1.2.9`; `main` sigue en `2cdd725` con M1.2.8 cerrada y se le pregunta al final. El texto que sigue es el del plan que aprobó, en `a0517b8`: donde dice «pendiente» habla de ese momento. Las reglas RN, DP y § están en `docs/DISEÑO_M1.2.md` y las D en `docs/BITACORA.md`; «sección» y «anexo» sin más son de este plan. Lo que cambió en esta revisión está en el anexo E.
 
 M1.2.9 es la última entrega de M1.2. **No agrega funciones.** Comprueba que todo lo construido funciona junto, lo prueba con una lista de precios tuya y deja M1.2 lista para que decidas si la cierras. El formato de los archivos no cambia: obra 9 y biblioteca 4.
 

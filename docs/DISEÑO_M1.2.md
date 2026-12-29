@@ -2,10 +2,10 @@
 
 > Documento de análisis funcional y especificación técnica. **No es una entrega
 > de código.** Aprobado el 22/12/2026 (revisión 2.4), antes de programar M1.2.1. M1.2 está en
-> curso: M1.2.1 a M1.2.8 cerradas (`ROADMAP_M1.md`). Esquema vigente: obra 9 y
+> curso: M1.2.1 a M1.2.8 cerradas y M1.2.9 en construcción (`ROADMAP_M1.md`). Esquema vigente: obra 9 y
 > biblioteca 4 (§8.5).
 >
-> Revisión 2.29 (las reglas de M1.2.8 quedan aprobadas, §5.12) · 28/12/2026. La 2.28 fue la del cierre documental de esas propuestas, el mismo día. La 2.27 separó esas propuestas de sus reglas base, el mismo día. La 2.26 fue la de las correcciones de la auditoría a esas propuestas, del mismo día. La 2.25 fue la que agregó esas propuestas, del 27/12/2026. La 2.24 fue la de los cuatro detalles del plan de M1.2.7, con su clasificación, del 26/12/2026. La 2.23 fue la de la selección vacía en Depurar y el aislamiento y la pared en los parecidos. La 2.22 fue la de las decisiones sobre M1.2.6 después de sus revisiones. La 2.20 fue la de las decisiones del plan de M1.2.6. La 2.19 fue la de los proveedores inactivos en el comparativo. La 2.18 fue la de la auditoría final de M1.2.5. La 2.17 fue la de lo que se precisó al terminar M1.2.5. La 2.16 fue la de la corrección de su revisión aparte. La 2.15 fue la de las decisiones de su plan. La 2.14 fue la de las correcciones de la auditoría de M1.2.4 y la 2.13, la de lo que se precisó al construirla. La 2.12 asignó dos detalles a su entrega. La 2.11 corrigió la cita de la clave única. La 2.10 fue de coherencia del documento. Ninguna
+> Revisión 2.31 (las decisiones del plan de M1.2.9) · 29/12/2026. La 2.30 fue la del formato de M1.2.8 y la 2.29 (las reglas de M1.2.8 quedan aprobadas, §5.12), las dos del 28/12/2026. La 2.28 fue la del cierre documental de esas propuestas, el mismo día. La 2.27 separó esas propuestas de sus reglas base, el mismo día. La 2.26 fue la de las correcciones de la auditoría a esas propuestas, del mismo día. La 2.25 fue la que agregó esas propuestas, del 27/12/2026. La 2.24 fue la de los cuatro detalles del plan de M1.2.7, con su clasificación, del 26/12/2026. La 2.23 fue la de la selección vacía en Depurar y el aislamiento y la pared en los parecidos. La 2.22 fue la de las decisiones sobre M1.2.6 después de sus revisiones. La 2.20 fue la de las decisiones del plan de M1.2.6. La 2.19 fue la de los proveedores inactivos en el comparativo. La 2.18 fue la de la auditoría final de M1.2.5. La 2.17 fue la de lo que se precisó al terminar M1.2.5. La 2.16 fue la de la corrección de su revisión aparte. La 2.15 fue la de las decisiones de su plan. La 2.14 fue la de las correcciones de la auditoría de M1.2.4 y la 2.13, la de lo que se precisó al construirla. La 2.12 asignó dos detalles a su entrega. La 2.11 corrigió la cita de la clave única. La 2.10 fue de coherencia del documento. Ninguna
 > de esas tres cambia una regla. La 2.9 es la
 > de la protección del historial con todos los decimales y los pendientes con su etapa. La 2.8 definió los costos en 0.00 heredados de M1.1, Año y Ubicación actual, y
 > la ficha de matriz hasta M1.3. La 2.7 precisó que el mismo importe con otra fecha es
@@ -51,6 +51,7 @@
 | 2.28 | 28/12/2026 | **Propuesta, sin aprobar.** Con la auditoría final de ChatGPT sobre `11ba4b4` (D‑176), §5.12 separa una definición de campo mal formada de un texto antiguo más largo que su límite, que se conserva y se lee; precisa los mensajes y las restricciones de un adjunto de otro tamaño o alterado, los porcentajes en columnas mixtas y la decisión 7; y clasifica como función nueva el aviso de repetidos, que no modifica RN‑57. 18B (b) y 21F (a) quedan como vigentes por instrucción de Antonio. Ninguna regla aprobada cambia. M1.2.8 no se ha autorizado ni construido |
 | 2.29 | 28/12/2026 | **Aprobada.** Antonio autorizó las 30 decisiones de M1.2.8 y su construcción en `revision/m1.2.8` (D‑177). §5.12 pasa de propuestas a reglas, sin cambiar su contenido. `main` no cambia |
 | 2.30 | 28/12/2026 | Construcción de M1.2.8, paso 2 (D‑178): §8.3 trae las columnas nuevas de `resource_field`, §8.4.7 los dos casos de adjuntos y §8.5 la migración 8 a 9 y 3 a 4. Ninguna regla cambia |
+| 2.31 | 29/12/2026 | Decisiones de Antonio sobre el plan de M1.2.9 (D‑195). §15, criterio 8, dice en qué casos se exigen los 200 ms; el límite no cambia. §9.3 dice que no se ha probado con archivos en carpetas sincronizadas, de red o memorias. Ninguna otra regla cambia |
 
 ## Índice
 
@@ -2979,6 +2980,12 @@ historial (RN‑16).
 - Registro de bibliotecas y la activa: en `Prefs`, guardando ruta y
   `file_uid`; si el archivo se mueve, se vuelve a ubicar por su `file_uid`.
 
+- **Límite de lo probado [P, D‑195]:** no se ha probado trabajar directamente sobre
+  una obra o una biblioteca guardada en una carpeta sincronizada, de red o en una
+  memoria. Mientras no se pruebe no se garantiza; no se afirma que falle. Se
+  recomienda tener en el disco de la computadora los archivos en uso; los respaldos
+  pueden ir a otro lado.
+
 ### 9.4 Consulta de utilización: contrato en M1.2, datos reales en M1.3
 
 ```rust
@@ -3567,7 +3574,8 @@ M1.2 se aprueba cuando se cumplen **todos**:
    comparaciones son sin IVA.
 8. Una obra funciona igual sin biblioteca; una biblioteca no se abre como obra
    ni al revés; una biblioteca de 50 000 recursos responde una búsqueda en menos
-   de 200 ms en la CI.
+   de 200 ms en la CI. Desde D‑195 se exige con 3 570, 10 712 y 50 000 resultados,
+   ordenados por cualquier columna, en Linux y en Windows [P].
 9. «Matrices donde se usa» cumple su contrato con la fuente simulada y queda
    registrada como dependencia de M1.3; no se declara integrada con matrices.
 10. Toda operación de §9.2 se deshace y rehace, con las reglas de §9.2

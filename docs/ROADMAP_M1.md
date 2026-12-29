@@ -87,7 +87,7 @@ orden, cada una con la revisión de Antonio antes de la siguiente:
 | M1.2.6 Biblioteca y F5 | **APROBADA Y CERRADA** (26/12/2026), `a129b06` (`PLAN_M1.2.6.md`, `ENTREGA_M1.2.6.md`, `CIERRE_M1.2.6.md`). Quedan pendientes los once pasos a mano en Windows |
 | M1.2.7 Duplicados y homologación | **APROBADA Y CERRADA** (27/12/2026), `2d63194` (`PLAN_M1.2.7.md`, `ENTREGA_M1.2.7.md`, `CIERRE_M1.2.7.md`). Quedan pendientes los diez pasos a mano en Windows |
 | M1.2.8 Adjuntos y campos personalizados | **APROBADA Y CERRADA** (29/12/2026), `29d49d2` (`PLAN_M1.2.8.md`, `ENTREGA_M1.2.8.md`, `MEDICION_M1.2.8.md`, `CIERRE_M1.2.8.md`). Quedan pendientes los diez pasos a mano en Windows |
-| M1.2.9 | Sin iniciar |
+| M1.2.9 Integración y aceptación | **En construcción** en `revision/m1.2.9` desde el 29/12/2026 (D‑195; `PLAN_M1.2.9.md`) |
 
 El catálogo de **proveedores** ya se captura en Insumos › Proveedores y desde la ficha del recurso.
 
@@ -99,7 +99,8 @@ riesgos conocidos del pegado están en `CIERRE_M1.2.4.md`, §5.
 | Qué | Quién |
 |---|---|
 | Copiar y pegar con Excel abierto en Windows, sobre una copia de una obra | Antonio |
-| Tres mejoras del pegado, sin etapa (`CIERRE_M1.2.4.md`, §6) | Por decidir |
+| Dos mejoras del pegado (`CIERRE_M1.2.4.md`, §6): «perfil euro» en una descripción y «45 USD = 780 MXN» junto a un importe | M1.9 (D‑195) |
+| La tercera, avisar la moneda al pegar números sueltos | Cerrada: la vista previa ya la dice en cada renglón (D‑195) |
 
 ### Qué queda pendiente de M1.2.5
 
@@ -109,7 +110,7 @@ corrige. La lista y las limitaciones vigentes están en `CIERRE_M1.2.5.md`, §4 
 | Qué | Quién |
 |---|---|
 | Los diez pasos a mano en Windows, con la obra de demostración | Antonio |
-| Pegar desde Excel los renglones de una cotización, sin etapa | Por decidir |
+| Pegar desde Excel los renglones de una cotización | M1.9 (D‑195) |
 
 ### Qué queda pendiente de M1.2.6
 
@@ -119,7 +120,7 @@ corrige. La lista y las limitaciones vigentes están en `CIERRE_M1.2.6.md`, §4 
 | Qué | Quién |
 |---|---|
 | Los once pasos a mano en Windows, con copias de dos obras | Antonio |
-| Una biblioteca guardada en OneDrive o en una carpeta de red: no se ha probado | Por decidir |
+| Una biblioteca guardada en OneDrive o en una carpeta de red: no se ha probado | Queda escrito como límite de lo probado (D‑195) |
 
 ### Qué queda pendiente de M1.2.7
 
@@ -139,7 +140,7 @@ corrige. La lista y las limitaciones vigentes están en `CIERRE_M1.2.8.md`, §4 
 | Qué | Quién |
 |---|---|
 | Los diez pasos a mano en Windows, con una copia de una obra | Antonio |
-| Tiempos en una memoria USB, OneDrive o un disco lento: no se han medido | Por decidir |
+| Tiempos en una memoria USB, OneDrive o un disco lento: no se han medido | Queda escrito como límite de lo probado (D‑195) |
 
 ### Lo que se dejó para otra etapa
 
@@ -158,19 +159,23 @@ Ninguno es de M1.2.4. Los de la segunda tabla solo tienen etapa propuesta.
 | S-02 | «Factor de demanda» y «Salario tabulado» en mano de obra (pág. 10) | M1.4 (D-137) |
 | S-03 | Editar en la lista de equipo las variables del costo horario (pág. 10) | M1.5 (D-137) |
 | S-06 | Vínculo vivo con una celda de Excel (págs. 122 a 125) | Fuera de alcance (D-137) |
-| Excel por archivo | Importar y exportar un archivo de Excel; al importar: renglón de inicio y de fin, una celda por columna y «confirmar actualización» (págs. 127 y 128). **Sigue en el roadmap.** El manual lo pone dentro de Liga Office, pero no es el vínculo vivo de S-06, que es lo único que excluye D-137. El pegado puntual (M1.2.4 para los datos del recurso y aprobado en M1.2.8 para los campos) no lo sustituye | M1.9 (`DISEÑO_M1.2.md`, §2) |
+| Excel por archivo | Importar y exportar un archivo de Excel; al importar: renglón de inicio y de fin, una celda por columna y «confirmar actualización» (exportar, págs. 125 y 126; importar, págs. 127 y 128). **Sigue en el roadmap.** El manual lo pone dentro de Liga Office, pero no es el vínculo vivo de S-06, que es lo único que excluye D-137. El pegado puntual (M1.2.4 para los datos del recurso y aprobado en M1.2.8 para los campos) no lo sustituye | M1.9 (`DISEÑO_M1.2.md`, §2) |
 
-| Id | Qué es | Etapa propuesta; decide Antonio |
+Antonio les puso etapa el 29/12/2026 (D‑195). La etapa es planeación de NEODAPUS [P], no del manual, y no aprueba la
+función: cada una se revisa en el plan de su etapa.
+
+| Id | Qué es | Etapa |
 |---|---|---|
-| S-04 y S-05 | El resto del formato de columnas y los grupos de condiciones (D‑114) | Revisión de la interfaz |
-| F-22 y O-1 | Orden de los botones; un doble clic lento al cerrar | Revisión de la interfaz |
-| Sin id | Actualizar precios desde un archivo de Excel, por clave y unidad (págs. 243 y 244). No tenía renglón aquí | Sin etapa; cerca de lo que ya está en M1.9 |
-| Sin id | Fórmulas con comparaciones, condiciones, texto y fechas (págs. 35 a 38), a la vez en la hoja y en los catálogos | Sin etapa |
-| Sin id | Descripción, comentario, longitud y formato en los campos de la hoja (págs. 35 y 38) | Sin etapa. La decisión 1b de M1.2.8 es solo de los campos de catálogo |
-| Sin id | Renombrar un campo de la **hoja** corrige sus fórmulas con reemplazo de texto (`app/fields.rs`). Leído en el código, sin probarlo: `[ Peso ]`, con espacios adentro, no se corregiría y la fórmula daría error; no daría un número equivocado | Sin etapa; mejora no bloqueante, fuera de M1.2.8 |
+| S-04 y S-05 | El resto del formato de columnas y los grupos de condiciones (D‑114) | Revisión de pantallas, antes de cerrar M1 |
+| F-22 y O-1 | Orden de los botones; un doble clic lento al cerrar | Revisión de pantallas, antes de cerrar M1 |
+| Sin id | Actualizar precios desde un archivo de Excel, por clave y unidad (págs. 243 y 244) [D]. No es lo mismo que pegar: se elige el archivo, la hoja, la celda de cada columna y el rango | M1.9 |
+| Sin id | Fórmulas con comparaciones, condiciones, texto y fechas (págs. 35 a 38), a la vez en la hoja y en los catálogos [D]. Hoy el motor solo tiene aritmética, paréntesis, referencias y `redondear`, `abs`, `min` y `max` | M1.9 |
+| Sin id | Que «Subcontrato» en la columna Tipo se entienda como Trabajo al pegar [P] | M1.9 |
+| Sin id | Descripción, comentario, longitud y formato en los campos de la hoja (págs. 35 y 38) [D]. Los de los catálogos ya los tienen desde M1.2.8 | M1.9 |
+| Sin id | Renombrar un campo de la **hoja** corrige sus fórmulas con reemplazo de texto (`app/fields.rs`). Comprobado: con `[ Peso ]`, con espacios adentro, no deja renombrar y dice que el campo no existe; no daña datos | M1.2.9 (D‑195) |
 | F-13 | La versión que se anota en los archivos | Construido en M1.2.5: `0.1.0-m1.2.5` (D‑137) |
-| Q-21 | Una nota del historial escrita a mano con la frase del programa y otra unidad hace que una cotización buena deje de contar | Sin etapa |
-| Sin id | Cancelar en Parámetros descarta lo capturado sin preguntar | Sin etapa |
+| Q-21 | Una nota del historial escrita a mano con la frase del programa y otra unidad hacía que una cotización buena dejara de contar | Corregido en M1.2.5 (D‑147) |
+| Sin id | Cancelar en Parámetros descarta lo capturado sin preguntar | Revisión de pantallas, antes de cerrar M1 |
 
 ### Pendientes registrados en M1.2.3
 
@@ -339,6 +344,10 @@ pág. 82 (diseño de M1.2, §3.3; D‑095). Incluye la cantidad por expresión e
 materiales (manual, pág. 72; H-17, D‑096) y el tratamiento del peso en mano de obra y fletes
 (H-13). Criterios en «Pendientes registrados en M1.2.3».
 
+«Matrices donde se usa» recibe aquí sus **usos reales**, que dependen de este motor: cantidades, rendimientos y totales,
+ir a la matriz y editar desde el panel. M1.2 deja la consulta y su contrato probados con usos inventados (diseño de
+M1.2, §9.4). También es de aquí F5 desde la hoja y desde los desgloses, para buscar e insertar matrices.
+
 ## M1.4 · Mano de obra
 Motor `calc::labor`: FSR con días pagados y laborados, IMSS por clase de
 riesgo, INFONAVIT, SAR, CEAV, tablas anuales (salario mínimo, UMA);
@@ -386,7 +395,13 @@ formatos por definir con Antonio.
 ## M1.9 · Productividad
 Generadores, medición sobre planos, dos monedas, actualización de precios
 y fechas, matrices paramétricas, análisis gráfico y de rendimientos,
-importación/exportación (`calamine`).
+importación/exportación (`calamine`). También lo que D‑195 mandó aquí: actualizar precios desde un archivo de Excel,
+fórmulas con condiciones, texto y fechas, las propiedades de los campos de la hoja, pegar los renglones de una
+cotización y tres mejoras del pegado.
+
+## Revisión de pantallas
+Antes de cerrar M1, con todas sus ventanas ya construidas: S-04, S-05, F-22, O-1 y que Cancelar en Parámetros pregunte
+(D‑195).
 
 ## Cierre de M1
 Presupuesto real completo del Mini Súper (47 conceptos) al centavo, con
