@@ -23,7 +23,15 @@ const WRITE_CACHE: i64 = 64 * 1024;
 
 /// Abre (o crea) un archivo para escribir.
 pub(crate) fn open_rw(path: &Path) -> Result<Connection, StoreFailure> {
-    let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE;
+    open_writing(path, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE)
+}
+
+/// Como [`open_rw`], pero si no está no lo crea.
+pub(crate) fn open_rw_existing(path: &Path) -> Result<Connection, StoreFailure> {
+    open_writing(path, OpenFlags::SQLITE_OPEN_READ_WRITE)
+}
+
+fn open_writing(path: &Path, flags: OpenFlags) -> Result<Connection, StoreFailure> {
     let conn = Connection::open_with_flags(path, flags).map_err(fail("no se pudo abrir el archivo"))?;
     // Antes que los ajustes de las pruebas, que piden la mínima para interrumpir a medias.
     conn.pragma_update(None, "cache_size", -WRITE_CACHE).map_err(fail("configuración"))?;

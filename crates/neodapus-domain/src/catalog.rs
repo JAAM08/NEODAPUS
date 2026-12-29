@@ -257,6 +257,14 @@ pub struct ResourceFamily {
     pub updated: Option<DateTime<Utc>>,
 }
 
+/// Las familias de un catálogo y la de esos recursos: con esto se deshace un cambio que toca
+/// varias a la vez.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FamilyState {
+    families: FamilyTree,
+    resources: Vec<ResourceFamily>,
+}
+
 /// Cómo estaba un recurso antes de un cambio: con esto se deshace.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ResourceState {
@@ -511,6 +519,54 @@ impl Catalog {
             self.resources.set_family(x.id, x.family, x.updated.map(whole_second));
         }
         Ok(old)
+    }
+
+    /// Regresa una familia cuyo lugar ocupa otra que al deshacer se quedó, porque la usa un
+    /// recurso ya guardado (RN‑20): quedan en una sola, la que regresa, con los recursos de las
+    /// dos. Sin esto, deshacer se detendría ahí para siempre. Devuelve cómo volver.
+    pub fn return_family_over(&mut self, f: Family) -> Result<FamilyState, DomainError> {
+        let mut items: Vec<Family> = self.families.all().iter().filter(|x| x.id != f.id).cloned().collect();
+        // A cuál pasan los recursos de cada una que deja de estar.
+        let mut into: BTreeMap<u64, u64> = BTreeMap::new();
+        let norm = f.name_norm();
+        if let Some(i) = items.iter().position(|x| x.parent == f.parent && x.name_norm() == norm) {
+            into.insert(items.remove(i).id, f.id);
+        }
+        // Lo que tenía dentro esa otra, y lo que quedaría en un tercer nivel.
+        let inside = |x: &Family| x.parent.is_some_and(|p| p == f.id || into.contains_key(&p));
+        let (mut children, mut items): (Vec<Family>, Vec<Family>) = items.into_iter().partition(inside);
+        children.sort_by_key(|x| (x.parent != Some(f.id), x.id));
+        for x in children {
+            let same = |y: &&Family| y.parent == Some(f.id) && y.name_norm() == x.name_norm();
+            let same = items.iter().find(same).map(|y| y.id);
+            match if f.parent.is_some() { Some(f.id) } else { same } {
+                Some(to) => _ = into.insert(x.id, to),
+                None => items.push(Family { parent: Some(f.id), ..x }),
+            }
+        }
+        items.push(f);
+        let mut families = FamilyTree::from_stored(items)?;
+        families.set_next_id(self.families.next_id())?;
+        let moves = |r: &Resource| {
+            let to = into.get(&r.family?)?;
+            Some(ResourceFamily { id: r.id, family: Some(*to), updated: r.updated })
+        };
+        let resources = self.resources.all().iter().filter_map(moves).collect();
+        Ok(self.swap_families(FamilyState { families, resources }))
+    }
+
+    /// Pone esas familias y la de esos recursos, y devuelve las que había.
+    pub fn swap_families(&mut self, new: FamilyState) -> FamilyState {
+        let now = |x: &ResourceFamily| {
+            let r = self.resources.get(x.id)?;
+            Some(ResourceFamily { id: r.id, family: r.family, updated: r.updated })
+        };
+        let resources = new.resources.iter().filter_map(now).collect();
+        let families = std::mem::replace(&mut self.families, new.families);
+        for x in new.resources {
+            self.resources.set_family(x.id, x.family, x.updated);
+        }
+        FamilyState { families, resources }
     }
 
     /// Elimina una familia sin subfamilias ni recursos (RN‑32: antes se mueven).

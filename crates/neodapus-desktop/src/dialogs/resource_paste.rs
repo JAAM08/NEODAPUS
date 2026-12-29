@@ -240,6 +240,21 @@ fn options(ui: &mut egui::Ui, pal: &crate::theme::Palette, d: &mut PasteDraft) {
             r.on_hover_text(notes.join("\n"));
         }
     }
+    let odd = d.plan.odd_codes();
+    if !odd.is_empty() {
+        let what = if odd.len() == 1 {
+            "Una clave pudo cambiar en Excel".to_string()
+        } else {
+            format!("{} claves pudieron cambiar en Excel", odd.len())
+        };
+        let more = if odd.len() > 2 { " Las demás, en su renglón." } else { "" };
+        let text = format!("{what}. {}.{more}", odd.iter().take(2).cloned().collect::<Vec<_>>().join(". "));
+        let r = ui.add(egui::Label::new(RichText::new(text).strong().color(pal.warn)).wrap());
+        mark(ui.ctx(), "pegar.claves_dudosas", r.rect);
+        if odd.len() > 2 {
+            r.on_hover_text(odd.iter().take(20).cloned().collect::<Vec<_>>().join("\n"));
+        }
+    }
     let lost = d.plan.losing_cost();
     if lost > 0 {
         let what = if lost == 1 { "1 recurso pierde su costo" } else { &format!("{lost} recursos pierden su costo") };

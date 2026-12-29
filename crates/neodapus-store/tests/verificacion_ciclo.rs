@@ -20,15 +20,22 @@ fn ciclo() {
         }
         let s = arma(&d, &t, None, None, None);
         println!("obra en EUR: {eur}");
-        println!("aplicó {}", pega(&mut d, &s));
+        // Con el año de dos cifras no se sabe si el primer renglón es título: se pregunta y no pega nada.
+        let before = d.clone();
+        assert!(!pega(&mut d, &s) && d == before);
+        let doubt = s.check().unwrap_err();
+        assert!(doubt.contains("puede ser un título o un dato"), "{doubt}");
         let s = arma(&d, &t.replace("/26", "/2026"), None, None, None);
         let p = plan(&d.catalog, &s, Utc::now(), hoy());
-        println!(
-            "con año de cuatro: iguales {} cambios {} rechazos {} impide {:?}",
-            p.same(),
-            p.updated(),
-            p.rejected(),
-            s.check().err()
-        );
+        // Con el de cuatro, la copia regresa igual. En la obra en euros la columna en dólares no se
+        // adivina: falta decir qué es.
+        let (same, stop) = if eur { (0, Some("Falta decir qué es una columna")) } else { (9, None) };
+        assert_eq!((p.same(), p.updated(), p.rejected(), p.created()), (same, 0, 0, 0), "euros: {eur}");
+        assert_eq!(p.command.is_some(), false);
+        match (s.check().err(), stop) {
+            (None, None) => {}
+            (Some(said), Some(stop)) if said.contains(stop) => {}
+            other => panic!("{other:?}"),
+        }
     }
 }

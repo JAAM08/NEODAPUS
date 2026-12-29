@@ -357,7 +357,7 @@ fn undo(s: &mut Session, recoded: &mut BTreeSet<ResourceId>, what: &str) -> (Str
 fn run(seeds: std::ops::Range<u64>, steps: usize) {
     let mut done = BTreeMap::new();
     let (mut total, mut stayed) = (0, 0);
-    for seed in seeds {
+    for seed in seeds.clone() {
         let mut r = Run { w: World::new(), rng: Rng(seed * 7919 + 1), done: std::mem::take(&mut done), steps: 0 };
         let d = r.w.s.doc();
         let fixed = ((d.budget.clone(), d.versions.clone(), d.sheet.clone()), r.w.s.totals().direct_cost);
@@ -430,6 +430,9 @@ fn run(seeds: std::ops::Range<u64>, steps: usize) {
         total += r.steps;
         done = r.done;
     }
+    if seeds.end - seeds.start == 1 {
+        return;
+    }
     println!("{total} pasos, {stayed} protegidos: {done:?}");
     assert!(done.len() >= 20 && done.values().all(|n| *n >= 3), "faltó mezclar: {done:?}");
 }
@@ -441,6 +444,13 @@ fn everything_mixed_1() {
 #[test]
 fn everything_mixed_2() {
     run(500..512, 60);
+}
+/// Las que encontraron que deshacer se atoraba con dos familias del mismo nombre (D‑196).
+#[test]
+fn everything_mixed_with_families_that_stay() {
+    for seed in [2034, 3015] {
+        run(seed..seed + 1, 60);
+    }
 }
 #[test]
 fn everything_mixed_3() {

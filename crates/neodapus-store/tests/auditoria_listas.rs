@@ -4,6 +4,8 @@
 //! Filtros, orden, grupos, buscador, sesiones, referencias dañadas y costos, contra cálculos propios.
 #![allow(clippy::all)]
 
+#[path = "revision_base/mod.rs"]
+mod base;
 use chrono::*;
 use neodapus_app::document::ProjectDocument;
 use neodapus_app::filters::*;
@@ -413,11 +415,12 @@ fn familia_inexistente_en_el_archivo() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("f.neodapus");
     SqliteStore.save(&p, &demo::demo_document()).unwrap();
-    let c = rusqlite::Connection::open(&p).unwrap();
-    let r = c.execute_batch("PRAGMA foreign_keys=OFF; UPDATE resource SET family_id=999 WHERE code='MAT-003';");
-    drop(c);
-    match r {
-        Err(e) => println!("SQLite lo impide: {e}"),
-        Ok(()) => println!("al abrir: {:?}", SqliteStore.load(&p).map(|_| "ABRE").map_err(|e| e.0)),
-    };
+    let sql = "PRAGMA foreign_keys=OFF; UPDATE resource SET family_id=999 WHERE code='MAT-003';";
+    // Sin las funciones del programa, SQLite no deja cambiar el recurso.
+    let e = rusqlite::Connection::open(&p).unwrap().execute_batch(sql).unwrap_err().to_string();
+    assert!(e.contains("neodapus_norm"), "{e}");
+    SqliteStore.load(&p).unwrap();
+    // Con ellas sí, y entonces la obra dañada no se abre.
+    base::outside(&p).execute_batch(sql).unwrap();
+    assert!(SqliteStore.load(&p).is_err());
 }

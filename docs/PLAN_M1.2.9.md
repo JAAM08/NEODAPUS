@@ -2,7 +2,7 @@
 
 > **Estado: aprobado por Antonio el 29/12/2026, con las seis decisiones como se recomiendan (D‑195).** Se construye en la rama `revision/m1.2.9`; `main` sigue en `2cdd725` con M1.2.8 cerrada y se le pregunta al final. El texto que sigue es el del plan que aprobó, en `a0517b8`: donde dice «pendiente» habla de ese momento. Las reglas RN, DP y § están en `docs/DISEÑO_M1.2.md` y las D en `docs/BITACORA.md`; «sección» y «anexo» sin más son de este plan. Lo que cambió en esta revisión está en el anexo E.
 
-M1.2.9 es la última entrega de M1.2. **No agrega funciones.** Comprueba que todo lo construido funciona junto, lo prueba con una lista de precios tuya y deja M1.2 lista para que decidas si la cierras. El formato de los archivos no cambia: obra 9 y biblioteca 4.
+M1.2.9 es la última entrega de M1.2. **No agrega funciones**, salvo las tres protecciones que Antonio autorizó después para el paso 5 (D‑196). Comprueba que todo lo construido funciona junto, lo prueba con una lista de precios tuya y deja M1.2 lista para que decidas si la cierras. El formato de los archivos no cambia: obra 9 y biblioteca 4.
 
 La referencia funcional es el manual original de OPUS, Módulo 1. Las páginas son las impresas (en el PDF, súmale 2). Cada punto lleva su marca:
 
@@ -118,7 +118,7 @@ Los comprobé en `2cdd725` leyendo lo que cada prueba compara, no su nombre. **C
 **Lo que no pude comprobar:**
 
 - **Windows y Excel de verdad.** Aquí solo hay Linux. En Windows solo tengo lo que corre GitHub.
-- **Regla por regla.** El diseño tiene 86 reglas RN y no existe una tabla que diga qué prueba cubre cada una. Hacerla es el paso 1.
+- **Regla por regla.** El diseño tenía 88 reglas RN (este plan contó 86; lo corrigió la auditoría) y no existía una tabla que diga qué prueba cubre cada una. Hacerla es el paso 1.
 - **OPUS.** No lo tengo funcionando; lo que digo de él sale del manual.
 
 ## 3. Pasos para construir
@@ -132,7 +132,7 @@ Hay dos fases. La primera termina en un commit candidato, sin tu firma. La segun
 | Paso | Qué se hace | Se da por bueno cuando |
 |---|---|---|
 | **0. Decisiones** | Anotar en la bitácora, el diseño y el roadmap lo que hayas decidido | Los documentos dicen lo mismo |
-| **1. Auditoría general** | La hace una sesión que no construyó. Cuatro tablas: las 86 reglas RN, los 56 renglones de trazabilidad (§12), los casos límite (§11.2) y las páginas de catálogos del manual, contra lo construido | Cada renglón tiene su prueba o dice qué falta. Nada se corrige hasta tener la lista completa |
+| **1. Auditoría general** | La hace una sesión que no construyó. Cuatro tablas: las 88 reglas RN, los 56 renglones de trazabilidad (§12), los casos límite (§11.2) y las páginas de catálogos del manual, contra lo construido | Cada renglón tiene su prueba o dice qué falta. Nada se corrige hasta tener la lista completa |
 | **2. Pruebas que faltan** | Las seis de abajo | Coinciden con un segundo cálculo. Los errores puestos a propósito se detectan |
 | **3. Medir la búsqueda** | La medición corta de la sección 4, en Linux y Windows, sin tocar todavía el programa | Están los tiempos de cada caso, uno por uno, y se sabe cuáles pasan de 200 ms |
 | **4. Tu catálogo real** | La prueba de la sección 5, en privado, y lo que falte con datos inventados | Cada dato pegado es igual al de tu archivo, leído por otro camino |
@@ -618,3 +618,21 @@ Leí las páginas en el PDF original, con sus imágenes. **El diseño coincide c
 11. **Documentos.** Rutas exactas; `docs/ENTREGA_M1.2.md` se crea; seis correcciones al roadmap, con la página de exportar a Excel.
 
 **Lo que esta revisión no pudo resolver:** los tiempos en Windows, por qué una corrida dio 257 ms, cómo se comporta con Excel y Windows de verdad, tu lista, que no he recibido, y comparar contra OPUS funcionando.
+
+## Anexo F. Qué se corrigió en el paso 5
+
+El plan aprobado no cambia. Esto dice qué salió de los pasos 1 a 4 y cómo quedó. Las reglas nuevas están en el diseño, revisión 2.32.
+
+| Qué salió | De dónde | Cómo quedó | Prueba |
+|---|---|---|---|
+| Excel quita ceros a las claves o las vuelve fechas | Auditoría, M‑1; autorizado por Antonio (D‑196) | La vista previa avisa y no cambia ninguna clave (RN‑07f) | `excel_al_pegar.rs`, `app/excel.rs` y la prueba de uso u340 y u342 |
+| Un error de Excel entraba como dato | Auditoría, M‑2; autorizado y ampliado por Antonio (D‑196) | Se rechaza el renglón completo y se dice cuál error (RN‑07g) | Las mismas y u341 |
+| Al guardar una obra que ya no estaba en su lugar se creaba otra | Auditoría, m‑5; autorizado por Antonio (D‑196) | El guardado se detiene, no crea nada y conserva los cambios (RN‑72a) | `obra_movida.rs` y u343 |
+| Faltan «No está entre», «Y no» y «O no» en los filtros | Auditoría, m‑4 | No se construyó. Anotado en el diseño, §7.2, y en el roadmap | No lleva |
+| «Deshacer» se atoraba con dos familias del mismo nombre | Paso 2, obras al azar | Regresa y se juntan (RN‑32a, D‑197) | `familia_que_regresa.rs`, `todo_m12.rs` y 600 obras al azar corridas aparte |
+| Renombrar un campo de la hoja con `[ Peso ]` | Decisión 5 | Ya se puede | `renombrar_campo_de_la_hoja.rs`, los siete casos |
+| La búsqueda pasaba de 200 ms | Paso 3 | Las claves de orden se calculan una sola vez (D‑197) | `searching_with_keys_gives_the_same_order_as_before` y la medición de GitHub |
+| Cinco pruebas escribían sin comparar | Auditoría, m‑1 | Ahora comparan contra un resultado escrito | `verificacion_ciclo.rs`, `auditoria_copias.rs` (dos), `auditoria_listas.rs` y `verificacion_resto.rs` |
+| Casos que solo probó la auditoría | Auditoría, m‑2 | Ya son pruebas del proyecto | `auditoria_general.rs`, `versiones_congeladas.rs`, `tests_format9.rs` y u344 |
+| El origen «edición masiva» no lo usa ninguna función de M1.2 | Auditoría, m‑3 | No cambia: el archivo lo admite y se queda sin uso | No lleva |
+| El plan contó 86 reglas y son 88 | Auditoría, m‑6 | Corregido arriba | No lleva |

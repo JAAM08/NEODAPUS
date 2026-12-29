@@ -27,6 +27,7 @@ macro_rules! drawn_midway {
 
 mod alerts;
 mod carry;
+mod closing;
 mod compare;
 mod documents;
 mod fields;
@@ -301,6 +302,7 @@ pub fn steps() -> (Vec<Step>, Vec<Option<Setup>>) {
     list.extend(documents::STEPS);
     list.extend(fields::STEPS);
     list.extend(carry::STEPS);
+    list.extend(closing::STEPS);
     // Para trabajar en un paso sin esperar los demás: el primero prepara las rutas. La CI no lo usa.
     if let Ok(from) = std::env::var("NEODAPUS_PASOS_DESDE") {
         let from = list.iter().position(|(n, ..)| n.starts_with(&from)).expect("paso de la prueba");

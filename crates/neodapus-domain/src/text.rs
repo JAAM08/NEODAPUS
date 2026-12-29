@@ -30,7 +30,10 @@ pub fn fold_char(c: char) -> char {
 
 /// Pliega un texto completo.
 pub fn fold(s: &str) -> String {
-    s.chars().map(fold_char).collect()
+    // El tamaño se sabe casi exacto: pedirlo de una vez evita crecer varias veces.
+    let mut out = String::with_capacity(s.len());
+    s.chars().for_each(|c| out.push(fold_char(c)));
+    out
 }
 
 /// Compara como leería una persona: sin mayúsculas ni acentos, y MAT-2 antes que MAT-10
@@ -42,21 +45,25 @@ pub fn natural_cmp(a: &str, b: &str) -> Ordering {
 /// Un texto que ordena igual que [`natural_reading`], para ordenar muchos sin leerlos en
 /// cada comparación.
 pub fn natural_key(text: &str) -> String {
-    let folded = fold(text.trim());
-    let mut chars = folded.chars().peekable();
-    let mut out = String::with_capacity(folded.len() + 4);
+    let text = text.trim();
+    let mut chars = text.chars().map(fold_char).peekable();
+    let mut out = String::with_capacity(text.len() + 8);
     while let Some(c) = chars.next() {
         match c {
             // Un número va después de su largo; frente a una letra cuenta como cifra.
             '0'..='9' => {
-                let mut run = String::from(c);
-                while let Some(d) = chars.next_if(char::is_ascii_digit) {
-                    run.push(d);
-                }
-                let run = run.trim_start_matches('0');
                 out.push('0');
-                out.push(char::from_u32(run.len() as u32 + 1).unwrap_or(char::MAX));
-                out.push_str(run);
+                let (start, mut digits) = (out.len(), 0);
+                let mut digit = Some(c);
+                while let Some(d) = digit {
+                    // Los ceros de la izquierda no cuentan.
+                    if digits > 0 || d != '0' {
+                        out.push(d);
+                        digits += 1;
+                    }
+                    digit = chars.next_if(char::is_ascii_digit);
+                }
+                out.insert(start, char::from_u32(digits + 1).unwrap_or(char::MAX));
             }
             'n' => out.push_str("n\u{0}"),
             'ñ' => out.push_str("n\u{1}"),

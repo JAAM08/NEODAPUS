@@ -20,6 +20,7 @@ use neodapus_domain::{
 
 use crate::clipboard::{clean, is_blank, split_rows};
 use crate::command::Command;
+use crate::excel::{CodeHints, error_in};
 use crate::field_values::{self, Ambiguity, CellReading, is_foreign_number, read_pasted};
 use crate::filters::CellValue;
 use crate::paste_columns::{
@@ -1026,6 +1027,8 @@ pub struct PlanRow {
     pub notes: Vec<String>,
     /// Pierde su costo porque su unidad pasa a ser porcentual (H‑12).
     pub loses_cost: bool,
+    /// Su clave pudo cambiarla Excel: lo que se avisa, que también está en `notes` (RN‑07f).
+    pub odd_code: Option<String>,
 }
 
 /// Vista previa completa: lo que se ve es lo que se aplica.
@@ -1082,6 +1085,11 @@ impl Plan {
     /// Cuántos valores faltan de elegir: mientras haya uno no se pega nada.
     pub fn pending(&self) -> usize {
         self.choices.iter().filter(|c| c.answer.is_none()).count()
+    }
+    /// Los avisos de las claves que Excel pudo cambiar, con su renglón.
+    pub fn odd_codes(&self) -> Vec<String> {
+        let one = |r: &PlanRow| Some(format!("Renglón {}: {}", r.line, r.odd_code.as_ref()?));
+        self.rows.iter().filter(|r| !matches!(r.outcome, Outcome::Reject(_))).filter_map(one).collect()
     }
     /// Cuántos pierden su costo al volverse porcentuales.
     pub fn losing_cost(&self) -> usize {
@@ -1205,6 +1213,7 @@ fn attempt(
     }
     let c = with_families.as_ref().unwrap_or(catalog);
     let mut seen: BTreeMap<(ResourceKind, String), usize> = BTreeMap::new();
+    let hints = if s.by_position() { CodeHints::default() } else { CodeHints::of(catalog) };
     for (slot, (line, cells)) in slots(s).into_iter().zip(s.body()) {
         let mut row = PlanRow {
             line: *line,
@@ -1216,6 +1225,7 @@ fn attempt(
             detail: Vec::new(),
             notes: Vec::new(),
             loses_cost: false,
+            odd_code: None,
         };
         let Some(i) = slot else {
             row.outcome = Outcome::Skip;
@@ -1224,7 +1234,12 @@ fn attempt(
         };
         // Solo la descripción lleva varios renglones; en lo demás son un espacio.
         let cells: Vec<String> = s.columns.iter().zip(cells).map(|(t, x)| one_line(*t, x)).collect();
-        match read_row(c, s, &cells, i, &mut row, &seen, &mut out, now, today) {
+        let read = match excel_error(s, &cells) {
+            // Antes de leer nada: el renglón no entra ni a medias (RN‑07g).
+            Some(why) => Err(why),
+            None => read_row(c, s, &cells, i, &mut row, &seen, &mut out, now, today),
+        };
+        match read {
             Ok(cmd) => {
                 // La clave se aparta solo si el renglón entra: uno con errores no deja
                 // fuera al que sí viene bien (D‑127).
@@ -1233,6 +1248,8 @@ fn attempt(
                     && let Some(kind) = row.kind
                 {
                     seen.insert((kind, norm_v1(&row.label)), row.line);
+                    row.odd_code = hints.notice(kind, &row.label);
+                    row.notes.splice(0..0, row.odd_code.clone());
                 }
                 commands.extend(cmd);
             }
@@ -1256,6 +1273,15 @@ fn attempt(
         out.command = Some(Command::Batch { label, commands });
     }
     out
+}
+
+/// La primera celda que se va a usar y trae un error de Excel, con su columna y lo que llegó.
+fn excel_error(s: &Setup, cells: &[String]) -> Option<String> {
+    let used = s.columns.iter().zip(cells).filter(|(t, _)| **t != Target::Ignore);
+    used.into_iter().find_map(|(t, text)| {
+        let why = error_in(text)?;
+        Some(format!("en «{}» llegó «{}», {why}; no se pega nada de este renglón", s.words.label(*t), text.trim()))
+    })
 }
 
 fn one_line(t: Target, text: &str) -> String {

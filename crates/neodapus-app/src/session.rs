@@ -162,6 +162,8 @@ impl Session {
         if self.library.is_some() && path.is_some() && target.exists() {
             return Err(already_there(&target));
         }
+        // «Guardar como» en la ruta de una obra que ya no está ahí: se eligió escribirla completa.
+        let same = same && (self.library.is_some() || path.is_none() || target.exists());
         Ok(SaveJob {
             path: target,
             same,
@@ -581,6 +583,7 @@ fn check_library_command(cmd: &Command, doc: &ProjectDocument) -> Result<(), App
         | Command::SetFamily(_)
         | Command::RemoveFamily { .. }
         | Command::ReturnFamily(_)
+        | Command::ReturnFamilies(_)
         | Command::UndoFamily { .. }
         | Command::RedoFamily(_)
         | Command::SetFamilies { .. }

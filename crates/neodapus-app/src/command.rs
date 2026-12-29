@@ -8,9 +8,9 @@ use std::collections::BTreeMap;
 use chrono::{DateTime, NaiveDate, Utc};
 use neodapus_domain::{
     Attachment, Budget, BudgetNode, BudgetVersion, CapturedPrice, ColumnSpec, CostPart, CurrencySet, CustomField,
-    DomainError, Family, FieldEntry, FieldId, FieldState, FieldValue, MergeRequest, MergeState, NodeField, NodeId,
-    NodeValue, PriceChange, PriceMeta, ProjectInfo, Quote, QuoteLine, QuoteState, ReadAs, RemovedSubtree, Resource,
-    ResourceColumnSpec, ResourceFamily, ResourceField, ResourceId, ResourceKind, ResourceList, ResourceState,
+    DomainError, Family, FamilyState, FieldEntry, FieldId, FieldState, FieldValue, MergeRequest, MergeState, NodeField,
+    NodeId, NodeValue, PriceChange, PriceMeta, ProjectInfo, Quote, QuoteLine, QuoteState, ReadAs, RemovedSubtree,
+    Resource, ResourceColumnSpec, ResourceFamily, ResourceField, ResourceId, ResourceKind, ResourceList, ResourceState,
     ResourceStatus, ResourceSubkind, Returned, SheetSettings, Supplier, VersionId,
 };
 use rust_decimal::Decimal;
@@ -130,6 +130,8 @@ pub enum Command {
     RemoveFamily { id: u64 },
     /// Inverso de los tres anteriores: deja la familia como estaba, con su identificador.
     ReturnFamily(Box<Family>),
+    /// Regresar varias familias a la vez, ver [`neodapus_domain::Catalog::return_family_over`].
+    ReturnFamilies(Box<FamilyState>),
     /// Inverso de `AddFamily`: la quita si nadie la usa. Si un recurso protegido se quedó
     /// con ella (RN‑20), la familia también se queda y deshacer sigue adelante.
     UndoFamily { id: u64 },
@@ -324,7 +326,9 @@ impl Command {
             }
             Command::SetFamily(f) => format!("Cambiar familia «{}»", f.name),
             Command::RemoveFamily { .. } => "Eliminar familia".into(),
-            Command::ReturnFamily(_) | Command::RedoFamily(_) => "Restaurar familia".into(),
+            Command::ReturnFamily(_) | Command::ReturnFamilies(_) | Command::RedoFamily(_) => {
+                "Restaurar familia".into()
+            }
             Command::UndoFamily { .. } => "Quitar familia".into(),
             Command::SetPriceNote { .. } | Command::ReturnPriceNote { .. } => "Cambiar una nota del historial".into(),
             Command::AddSupplier(s) => format!("Agregar proveedor «{}»", s.name),
@@ -669,11 +673,23 @@ impl Command {
             }
             Command::ReturnFamily(f) => {
                 let id = f.id;
-                let inverse = match doc.catalog.families.put_back(*f)? {
-                    Some(old) => Command::ReturnFamily(Box::new(old)),
-                    None => Command::RemoveFamily { id },
-                };
-                (inverse, Effect::default())
+                match doc.catalog.families.put_back((*f).clone()) {
+                    Ok(Some(old)) => (Command::ReturnFamily(Box::new(old)), Effect::default()),
+                    Ok(None) => (Command::RemoveFamily { id }, Effect::default()),
+                    // Su lugar lo ocupa una que se quedó al deshacer (D‑196).
+                    Err(e) => {
+                        let state = doc.catalog.return_family_over(*f).map_err(|_| e)?;
+                        let name = doc.catalog.families.label(Some(id));
+                        let notices = vec![format!(
+                            "La familia «{name}» regresó y se quedó con los recursos ya guardados que ocupaban su \
+                             lugar."
+                        )];
+                        (Command::ReturnFamilies(Box::new(state)), Effect { notices, ..Effect::default() })
+                    }
+                }
+            }
+            Command::ReturnFamilies(state) => {
+                (Command::ReturnFamilies(Box::new(doc.catalog.swap_families(*state))), Effect::default())
             }
             Command::UndoFamily { id } => {
                 let f = doc.catalog.families.get(id).cloned();

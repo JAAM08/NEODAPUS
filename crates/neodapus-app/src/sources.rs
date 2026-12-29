@@ -11,13 +11,13 @@ use std::path::{Path, PathBuf};
 
 use chrono::NaiveDate;
 use neodapus_calc::CostTable;
-use neodapus_domain::text::natural_cmp;
+use neodapus_domain::text::{natural_cmp, natural_key};
 use neodapus_domain::{Catalog, Resource, ResourceColumn, ResourceId, norm_v1};
 
 use crate::document::{LibraryDocument, ProjectDocument};
 use crate::filters::{CellValue, ListFilter};
 use crate::ports::{Peek, StoreFailure};
-use crate::resource_list::{FamilyFilter, OldPrices, Placed, cell_value, compare, tie};
+use crate::resource_list::{FamilyFilter, Keys, OldPrices, SortKey, cell_value};
 use crate::resource_search::{ResourceQuery, matching, words};
 use crate::transfer::{Source, SourceName};
 
@@ -246,29 +246,70 @@ pub fn search(shelves: &[Shelf<'_>], q: &SourceQuery, sort: &[(SortBy, bool)]) -
         };
         found.extend(matching(shelf.catalog, &base, &words).filter(|r| passes(r)).map(|r| (n, r)));
     }
-    let place = |(n, resource): (usize, _)| Placed { catalog: shelves[n].catalog, costs: shelves[n].costs, resource };
-    found.sort_by(|x, y| {
-        // Los que no tienen precio, o no dicen su fecha, aparte: no se sabe de cuándo son.
-        let missing = |x: &(usize, &Resource)| q.old_prices.is_some() && shelves[x.0].price_date(x.1).is_none();
-        let mut o = missing(x).cmp(&missing(y));
-        for (by, ascending) in sort {
+    // Lo que se compara se lee una vez por recurso y no en cada comparación.
+    let keys: Vec<Keys<'_>> = shelves
+        .iter()
+        .map(|s| {
+            let columns = sort.iter().filter_map(|(by, _)| if let SortBy::Column(c) = by { Some(*c) } else { None });
+            Keys::new(s.catalog, s.costs, columns)
+        })
+        .collect();
+    let currencies: Vec<Vec<Option<String>>> = shelves
+        .iter()
+        .map(|s| {
+            let of = |(by, _): &(SortBy, bool)| if let SortBy::Column(c) = by { currency(s, *c) } else { None };
+            sort.iter().map(of).collect()
+        })
+        .collect();
+    let mut rows: Vec<Row<'_>> = Vec::with_capacity(found.len());
+    for (n, r) in found {
+        let key = |(by, _): &(SortBy, bool)| match by {
+            SortBy::Source => SearchKey::Source(n),
+            SortBy::Column(ResourceColumn::PriceDate) => SearchKey::Date(shelves[n].price_date(r)),
+            SortBy::Column(c) => SearchKey::Column(keys[n].of(r, *c)),
+        };
+        rows.push(Row {
+            // Los que no tienen precio, o no dicen su fecha, aparte: no se sabe de cuándo son.
+            missing: q.old_prices.is_some() && shelves[n].price_date(r).is_none(),
+            keys: sort.iter().map(key).collect(),
+            code: natural_key(&r.code),
+            source: n,
+            resource: r,
+        });
+    }
+    rows.sort_by(|x, y| {
+        let mut o = x.missing.cmp(&y.missing);
+        for (i, (_, ascending)) in sort.iter().enumerate() {
             if o != Ordering::Equal {
                 return o;
             }
-            o = match by {
-                SortBy::Source => x.0.cmp(&y.0),
-                SortBy::Column(ResourceColumn::PriceDate) => {
-                    shelves[x.0].price_date(x.1).cmp(&shelves[y.0].price_date(y.1))
-                }
-                SortBy::Column(c) => currency(&shelves[x.0], *c)
-                    .cmp(&currency(&shelves[y.0], *c))
-                    .then_with(|| compare(place(*x), place(*y), *c)),
-            };
+            o = currencies[x.source][i].cmp(&currencies[y.source][i]).then_with(|| x.keys[i].cmp(&y.keys[i]));
             o = if *ascending { o } else { o.reverse() };
         }
-        o.then_with(|| tie(x.1, y.1)).then(x.0.cmp(&y.0))
+        let (a, b) = (x.resource, y.resource);
+        o.then_with(|| x.code.cmp(&y.code))
+            .then_with(|| a.code.cmp(&b.code))
+            .then_with(|| (a.kind, a.id, x.source).cmp(&(b.kind, b.id, y.source)))
     });
-    found.into_iter().map(|(source, r)| Hit { source, id: r.id }).collect()
+    rows.into_iter().map(|r| Hit { source: r.source, id: r.resource.id }).collect()
+}
+
+/// Un resultado con lo que se compara al ordenarlo.
+struct Row<'a> {
+    missing: bool,
+    /// Uno por cada criterio de orden.
+    keys: Vec<SearchKey>,
+    /// Su clave, para los empates.
+    code: String,
+    source: usize,
+    resource: &'a Resource,
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum SearchKey {
+    Source(usize),
+    Date(Option<NaiveDate>),
+    Column(SortKey),
 }
 
 /// Los importes de monedas distintas no se comparan entre sí: primero van los de una y
@@ -311,4 +352,146 @@ pub fn without_price(shelves: &[Shelf<'_>], hits: &[Hit]) -> (usize, usize) {
 pub fn distinct(paths: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf> {
     let mut seen = BTreeSet::new();
     paths.into_iter().filter(|p| seen.insert(p.canonicalize().unwrap_or_else(|_| p.clone()))).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use neodapus_domain::{
+        CapturedPrice, Currency, CurrencySet, Money, ResourceKind, ResourceStatus, RoundingStrategy, Supplier,
+    };
+    use rust_decimal::Decimal;
+
+    use super::*;
+    use crate::resource_list::{Placed, compare, tie};
+
+    /// El orden como estaba escrito hasta M1.2.8: dos a dos y leyendo cada dato en cada
+    /// comparación. Era correcto y lento; aquí queda como la segunda cuenta.
+    fn before(shelves: &[Shelf<'_>], q: &SourceQuery, sort: &[(SortBy, bool)], found: &mut [Hit]) {
+        let get = |h: &Hit| shelves[h.source].catalog.resources.get(h.id).unwrap();
+        let place =
+            |h: &Hit| Placed { catalog: shelves[h.source].catalog, costs: shelves[h.source].costs, resource: get(h) };
+        found.sort_by(|x, y| {
+            let date = |h: &Hit| shelves[h.source].price_date(get(h));
+            let missing = |h: &Hit| q.old_prices.is_some() && date(h).is_none();
+            let mut o = missing(x).cmp(&missing(y));
+            for (by, ascending) in sort {
+                if o != Ordering::Equal {
+                    return o;
+                }
+                o = match by {
+                    SortBy::Source => x.source.cmp(&y.source),
+                    SortBy::Column(ResourceColumn::PriceDate) => date(x).cmp(&date(y)),
+                    SortBy::Column(c) => currency(&shelves[x.source], *c)
+                        .cmp(&currency(&shelves[y.source], *c))
+                        .then_with(|| compare(place(x), place(y), *c)),
+                };
+                o = if *ascending { o } else { o.reverse() };
+            }
+            o.then_with(|| tie(get(x), get(y))).then(x.source.cmp(&y.source))
+        });
+    }
+
+    struct Random(u64);
+    impl Random {
+        fn pick(&mut self, n: usize) -> usize {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            (self.0 % n as u64) as usize
+        }
+        fn one<T: Clone>(&mut self, of: &[T]) -> T {
+            of[self.pick(of.len())].clone()
+        }
+    }
+
+    /// Un archivo con muchos empates y muchas escrituras parecidas.
+    fn file(rng: &mut Random, currency: &str) -> (Catalog, BTreeSet<ResourceId>) {
+        let own = Currency::described(currency, Decimal::ONE);
+        let foreign = (rng.pick(2) == 0).then(|| Currency::described("EUR", Decimal::new(5, 2)));
+        let currencies = CurrencySet { project: own.clone(), national: own, foreign };
+        let mut c = Catalog { currencies, ..Catalog::default() };
+        let mut families = vec![None];
+        for name in ["Eléctrico", "electricidad", "Ñoño", "Nopal 2", "nopal 10"] {
+            let top = c.families.add(None, name).unwrap();
+            families.extend([Some(top), Some(c.families.add(Some(top), "Cable").unwrap())]);
+        }
+        for name in ["Aceros", "ácidos"] {
+            c.suppliers.add(Supplier::new(name)).unwrap();
+        }
+        let mut undated = BTreeSet::new();
+        for i in 0..220 {
+            let text = |rng: &mut Random| {
+                rng.one(&["Tubo 2", "tubo 10", "TUBO 02", "Ñu", "nu", "núm. 7", " norte", "7b", "07B", "tubo 2"])
+            };
+            let kind = rng.one(&[ResourceKind::Material, ResourceKind::Labor, ResourceKind::Equipment]);
+            let code = format!("{}{}{i}", rng.one(&["a", "A-", "Ñ", "n", "0"]), rng.one(&["", "0", "00"]));
+            let (d, unit) = (text(rng), rng.one(&["m", "M", "pza", "m²"]));
+            let mut r = Resource::new(crate::ids::new_uid(), kind, code, d, unit);
+            r.user_code = text(rng).into();
+            r.family = rng.one(&families);
+            r.supplier = rng.one(&[None, Some(1), Some(2)]);
+            r.status = rng.one(&[ResourceStatus::Active, ResourceStatus::Inactive]);
+            r.is_compound = rng.pick(4) == 0;
+            r.date = rng.one(&[None, NaiveDate::from_ymd_opt(2026, 3, 1), NaiveDate::from_ymd_opt(2025, 3, 1)]);
+            r.indices[0] = rng.one(&[None, Some(Decimal::ONE), Some(Decimal::new(10, 1)), Some(Decimal::new(3, 0))]);
+            // Una fórmula que falla no tiene costo final.
+            r.formula_national = rng.one(&["", "", "costo_base * 2", "costo_base / 0"]).into();
+            if rng.pick(5) > 0 {
+                let national = Some(Money(Decimal::new(rng.pick(12) as i64 * 25, rng.pick(3) as u32)));
+                let date = NaiveDate::from_ymd_opt(2026, 1 + rng.pick(4) as u32, 5).unwrap();
+                r.price = Some(CapturedPrice { national, foreign: None, date });
+            }
+            let id = c.resources.add(r).unwrap();
+            if rng.pick(6) == 0 {
+                undated.insert(id);
+            }
+        }
+        (c, undated)
+    }
+
+    /// Leer cada dato una vez da exactamente el mismo orden que compararlos de dos en dos: en
+    /// cada columna, de a una y de a dos, hacia los dos lados, con uno y con tres archivos.
+    #[test]
+    fn searching_with_keys_gives_the_same_order_as_before() {
+        let mut rng = Random(20_261_229);
+        let columns: Vec<SortBy> =
+            ResourceColumn::ALL.into_iter().map(SortBy::Column).chain([SortBy::Source]).collect();
+        let mut done = 0;
+        for round in 0..6 {
+            let files: Vec<_> = ["MXN", "mxn", "USD"].map(|c| file(&mut rng, c)).into_iter().collect();
+            let costs: Vec<_> = files.iter().map(|(c, _)| CostTable::compute(c, RoundingStrategy::default())).collect();
+            let shelf = |i: usize| Shelf {
+                catalog: &files[i].0,
+                costs: &costs[i],
+                has_currency: !(i + round).is_multiple_of(3),
+                undated: &files[i].1,
+            };
+            let all = [shelf(0), shelf(1), shelf(2)];
+            for by in &columns {
+                for ascending in [true, false] {
+                    for sort in [vec![(*by, ascending)], vec![(*by, ascending), (rng.one(&columns), !ascending)]] {
+                        let old_prices = rng.one(&[
+                            None,
+                            Some(OldPrices { days: 30, today: NaiveDate::from_ymd_opt(2026, 4, 1).unwrap() }),
+                        ]);
+                        let base = ResourceQuery {
+                            text: rng.one(&["", "tubo", "n"]).into(),
+                            inactive: true,
+                            ..Default::default()
+                        };
+                        let q = SourceQuery { base, old_prices, ..Default::default() };
+                        let shelves = if rng.pick(3) == 0 { &all[..1] } else { &all[..] };
+                        let found = search(shelves, &q, &sort);
+                        // Se parte de otro orden, para que no salga igual por no moverse.
+                        let mut again = found.clone();
+                        again.sort();
+                        before(shelves, &q, &sort, &mut again);
+                        assert!(found == again, "vuelta {round}: {sort:?}, {q:?}");
+                        done += found.len();
+                    }
+                }
+            }
+        }
+        assert!(done > 100_000, "{done}");
+    }
 }

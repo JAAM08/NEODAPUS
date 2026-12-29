@@ -43,8 +43,8 @@ pub use budget::{
     Budget, BudgetNode, MAX_ID, NodeField, NodeId, NodeKind, NodeValue, PriceOrigin, RemovedSubtree, check_id,
 };
 pub use catalog::{
-    Catalog, FileKind, LibraryInfo, PriceBook, PriceMeta, RelatedInfo, ResourceFamily, ResourceState, Returned,
-    whole_second,
+    Catalog, FamilyState, FileKind, LibraryInfo, PriceBook, PriceMeta, RelatedInfo, ResourceFamily, ResourceState,
+    Returned, whole_second,
 };
 pub use columns::{
     MIN_RESOURCE_COLUMN, ResourceColumn, ResourceColumnSpec, ResourceColumns, ResourceList, check_columns,

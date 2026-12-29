@@ -8,7 +8,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use chrono::{Datelike, NaiveDate};
 use neodapus_calc::{CostTable, FieldOutcome};
-use neodapus_domain::text::{fold, natural_cmp, natural_key, natural_reading};
+#[cfg(test)]
+use neodapus_domain::text::natural_reading;
+use neodapus_domain::text::{fold, natural_cmp, natural_key};
 use neodapus_domain::{
     AttachmentOwner, Catalog, Resource, ResourceColumn, ResourceField, ResourceFieldKind, ResourceId, ResourceKind,
     ResourceList, ResourceStatus, ResourceValue, compound_sign,
@@ -430,6 +432,7 @@ fn search_accepts(catalog: &Catalog, costs: &CostTable, list: ResourceList, r: &
 }
 
 /// Un recurso con el catálogo y los costos de su archivo.
+#[cfg(test)]
 #[derive(Clone, Copy)]
 pub(crate) struct Placed<'a> {
     pub catalog: &'a Catalog,
@@ -438,6 +441,7 @@ pub(crate) struct Placed<'a> {
 }
 
 /// Un dato que falta va antes que cualquiera; uno que falla, antes que todos.
+#[cfg(test)]
 pub(crate) fn compare(x: Placed<'_>, y: Placed<'_>, column: ResourceColumn) -> Ordering {
     use ResourceColumn as C;
     let (a, b) = (x.resource, y.resource);
@@ -467,6 +471,7 @@ pub(crate) fn compare(x: Placed<'_>, y: Placed<'_>, column: ResourceColumn) -> O
 }
 
 /// El orden entre dos que empatan: por clave.
+#[cfg(test)]
 pub(crate) fn tie(a: &Resource, b: &Resource) -> Ordering {
     natural_cmp(&a.code, &b.code).then(a.kind.cmp(&b.kind)).then(a.id.0.cmp(&b.id.0))
 }
@@ -474,7 +479,7 @@ pub(crate) fn tie(a: &Resource, b: &Resource) -> Ordering {
 /// Lo que compara una columna, leído una vez por recurso y no en cada comparación. Ordena
 /// igual que [`compare`]: sin dato, antes.
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
-enum SortKey {
+pub(crate) enum SortKey {
     None,
     Kind(ResourceKind),
     Word(&'static str),
@@ -485,34 +490,59 @@ enum SortKey {
     Text(String),
 }
 
+/// Lee la llave de orden de los recursos de un archivo.
+pub(crate) struct Keys<'a> {
+    catalog: &'a Catalog,
+    costs: &'a CostTable,
+    /// Cuántos documentos tiene cada uno, si se ordena por eso.
+    documents: Option<HashMap<ResourceId, usize>>,
+}
+
+impl<'a> Keys<'a> {
+    pub fn new(catalog: &'a Catalog, costs: &'a CostTable, columns: impl IntoIterator<Item = ResourceColumn>) -> Self {
+        let counts = columns.into_iter().any(|c| c == ResourceColumn::Documents);
+        Self { catalog, costs, documents: counts.then(|| document_counts(catalog)) }
+    }
+
+    pub fn of(&self, r: &Resource, column: ResourceColumn) -> SortKey {
+        use ResourceColumn as C;
+        let (catalog, costs) = (self.catalog, self.costs);
+        let calculated = |id| catalog.fields.get(id).is_some_and(|f| f.kind == ResourceFieldKind::Formula);
+        match column {
+            C::Kind => SortKey::Kind(r.kind),
+            C::Status => SortKey::Word(r.status.key()),
+            // Los textos largos, sin copiarlos antes.
+            C::Code => SortKey::Text(natural_key(&r.code)),
+            C::Description => SortKey::Text(natural_key(&r.description)),
+            C::Unit => SortKey::Text(natural_key(&r.unit)),
+            C::Documents => {
+                SortKey::Count(self.documents.as_ref().and_then(|d| d.get(&r.id)).copied().unwrap_or_default())
+            }
+            C::BaseCost | C::FinalCost => costs.get(r.id).map_or(SortKey::Rank(1, None), |c| {
+                let v = if column == C::FinalCost { &c.final_cost } else { &c.base };
+                v.as_ref().map_or(SortKey::Rank(0, None), |m| SortKey::Rank(2, Some(m.0)))
+            }),
+            C::Field(id) if calculated(id) => match costs.field(catalog, r, id) {
+                Some(FieldOutcome::Error(_)) => SortKey::Rank(0, None),
+                Some(FieldOutcome::Value(n)) => SortKey::Rank(2, Some(n)),
+                Some(FieldOutcome::Missing(_)) | None => SortKey::Rank(1, None),
+            },
+            _ => match cell_value(catalog, costs, r, column) {
+                CellValue::None => SortKey::None,
+                CellValue::Number(n) => SortKey::Number(n),
+                CellValue::Date(d) => SortKey::Date(d),
+                // Dos escrituras de lo mismo empatan: deciden los demás criterios.
+                CellValue::Text(t) => SortKey::Text(natural_key(&t)),
+            },
+        }
+    }
+}
+
 /// Ordena por varias columnas; los empates, por clave.
 pub fn sort(catalog: &Catalog, costs: &CostTable, v: &mut [&Resource], by: &[(ResourceColumn, bool)]) {
-    use ResourceColumn as C;
-    let documents = by.iter().any(|(c, _)| *c == C::Documents).then(|| document_counts(catalog));
-    let calculated = |id| catalog.fields.get(id).is_some_and(|f| f.kind == ResourceFieldKind::Formula);
-    let key = |r: &Resource, column: ResourceColumn| match column {
-        C::Kind => SortKey::Kind(r.kind),
-        C::Status => SortKey::Word(r.status.key()),
-        C::Documents => SortKey::Count(documents.as_ref().and_then(|d| d.get(&r.id)).copied().unwrap_or_default()),
-        C::BaseCost | C::FinalCost => costs.get(r.id).map_or(SortKey::Rank(1, None), |c| {
-            let v = if column == C::FinalCost { &c.final_cost } else { &c.base };
-            v.as_ref().map_or(SortKey::Rank(0, None), |m| SortKey::Rank(2, Some(m.0)))
-        }),
-        C::Field(id) if calculated(id) => match costs.field(catalog, r, id) {
-            Some(FieldOutcome::Error(_)) => SortKey::Rank(0, None),
-            Some(FieldOutcome::Value(n)) => SortKey::Rank(2, Some(n)),
-            Some(FieldOutcome::Missing(_)) | None => SortKey::Rank(1, None),
-        },
-        _ => match cell_value(catalog, costs, r, column) {
-            CellValue::None => SortKey::None,
-            CellValue::Number(n) => SortKey::Number(n),
-            CellValue::Date(d) => SortKey::Date(d),
-            // Dos escrituras de lo mismo empatan: deciden los demás criterios.
-            CellValue::Text(t) => SortKey::Text(natural_key(&t)),
-        },
-    };
+    let keys = Keys::new(catalog, costs, by.iter().map(|(c, _)| *c));
     let mut keyed: Vec<(Vec<SortKey>, String, &Resource)> =
-        v.iter().map(|r| (by.iter().map(|(c, _)| key(r, *c)).collect(), natural_key(&r.code), *r)).collect();
+        v.iter().map(|r| (by.iter().map(|(c, _)| keys.of(r, *c)).collect(), natural_key(&r.code), *r)).collect();
     keyed.sort_by(|(a, code_a, x), (b, code_b, y)| {
         for (i, (_, ascending)) in by.iter().enumerate() {
             let o = a[i].cmp(&b[i]);

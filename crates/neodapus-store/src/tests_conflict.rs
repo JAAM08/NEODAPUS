@@ -687,9 +687,12 @@ fn a_file_replaced_by_another_project_is_not_overwritten() {
     let e = SqliteStore.save_changes(&path, Some(&a), &doc).unwrap_err().0;
     assert!(e.contains(FOREIGN) && e.contains("datos generales"), "{e}");
     check_file(&path, &other);
-    // Si el archivo se borró, no hay nada que perder: se vuelve a crear.
+    // Si el archivo ya no está, pudo moverse: no se crea otro (RN‑72a, D‑196). Hasta M1.2.8 sí.
     std::fs::remove_file(&path).unwrap();
-    SqliteStore.save_changes(&path, Some(&a), &doc).unwrap();
+    let e = SqliteStore.save_changes(&path, Some(&a), &doc).unwrap_err().0;
+    assert!(e.contains("ya no está en") && !path.exists(), "{e}");
+    // «Guardar como» ahí mismo sí lo escribe: alguien lo eligió.
+    SqliteStore.save_changes(&path, None, &doc).unwrap();
     check_file(&path, &doc);
 }
 

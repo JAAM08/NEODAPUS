@@ -40,16 +40,29 @@ pub fn update_field(
     };
     // Las fórmulas que usaban el nombre anterior se actualizan.
     if fold(old_name.trim()) != fold(name.trim()) {
-        let from = format!("[{}]", old_name.trim());
-        let to = format!("[{}]", name.trim());
         for f in &mut s.fields {
             if let CustomFieldKind::Formula { expression, .. } = &mut f.kind {
-                let (new, _) = neodapus_domain::text::replace_all(expression, &from, &to, Default::default());
-                *expression = new;
+                *expression = with_new_name(expression, &old_name, name);
             }
         }
     }
     Ok(Command::SetSheet(Box::new(s)))
+}
+
+/// La fórmula con el nombre nuevo donde decía el anterior. Lee los corchetes como el lector de
+/// fórmulas: los espacios junto a ellos no son parte del nombre (D‑195, decisión 5).
+fn with_new_name(expression: &str, old: &str, new: &str) -> String {
+    let old = fold(old.trim());
+    let mut out = String::with_capacity(expression.len());
+    let mut rest = expression;
+    while let Some((before, (inside, after))) =
+        rest.split_once('[').and_then(|(before, from)| Some((before, from.split_once(']')?)))
+    {
+        let name = if fold(inside.trim()) == old { new.trim() } else { inside };
+        out.extend([before, "[", name, "]"]);
+        rest = after;
+    }
+    out + rest
 }
 
 /// Interpreta lo que se captura en la celda de un campo. Vacío quita el valor.

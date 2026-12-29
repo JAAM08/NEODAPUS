@@ -485,12 +485,9 @@ fn p22_acomodar_y_guardar() {
         let mut s = Session::open(&SqliteStore, &p).unwrap();
         s.execute(Command::SetResourceColumns { list: MAT, columns: c }).unwrap();
         let r = s.save(&SqliteStore).map(|_| ()).map_err(|e| e.to_string());
-        println!("{sql}: guardar tras acomodar {r:?}, intacto si falla {}", std::fs::read(&p).unwrap() == b);
-        if r.is_ok() {
-            println!(
-                "   reabre avisos {:?}",
-                Session::open(&SqliteStore, &p).map(|s| s.notices().len()).map_err(|e| e.to_string())
-            )
-        }
+        // Se repara al guardar: reabre sin avisos y con las columnas como se acomodaron.
+        assert_eq!((&r, std::fs::read(&p).unwrap() == b), (&Ok(()), false), "{sql}");
+        let again = Session::open(&SqliteStore, &p).unwrap();
+        assert_eq!((again.notices().len(), again.doc() == s.doc()), (0, true), "{sql}");
     }
 }

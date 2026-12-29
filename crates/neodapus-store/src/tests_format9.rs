@@ -369,7 +369,8 @@ fn killing_it_while_a_large_document_is_written_leaves_a_whole_file() {
                 let folder = to.parent().unwrap().to_path_buf();
                 let written = || -> u64 {
                     let all = std::fs::read_dir(&folder).unwrap().flatten();
-                    all.filter_map(|e| e.metadata().ok()).map(|m| m.len()).sum()
+                    // Por su ruta: en Windows, lo que dice la carpeta no se actualiza mientras se escribe.
+                    all.filter_map(|e| std::fs::metadata(e.path()).ok()).map(|m| m.len()).sum()
                 };
                 let limit = if elsewhere { 0 } else { bytes.len() } as u64 + (LARGE.2 / 10 * tenth) as u64;
                 let started = std::time::Instant::now();

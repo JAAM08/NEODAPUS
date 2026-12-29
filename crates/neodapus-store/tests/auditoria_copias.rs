@@ -284,18 +284,20 @@ fn inactivos_y_homologados() {
     let a = rec(&d, "MAT-003");
     pega(&mut d, "Clave\tCosto\nMAT-003\t10");
     let b = rec(&d, "MAT-003");
-    println!("inactivo: antes {:?} después {:?} {:?}", a.price.unwrap().national, b.price.unwrap().national, b.status);
+    // El inactivo recibe el precio y así se queda.
+    assert_eq!((a.price.unwrap().national, a.status), (Some(Money(465.into())), ResourceStatus::Inactive));
+    assert_eq!((b.price.unwrap().national, b.status), (Some(Money(10.into())), ResourceStatus::Inactive));
     let id = rec(&d, "MAT-001").id;
     let mut r = rec(&d, "MAT-002");
     r.status = ResourceStatus::Merged;
     r.merged_into = Some(id);
-    match d.catalog.replace_resource(r) {
-        Ok(_) => {
-            pega(&mut d, "Clave\tCosto\nMAT-002\t10");
-            println!("homologado: {:?} {:?}", rec(&d, "MAT-002").price.unwrap().national, rec(&d, "MAT-002").status);
-        }
-        Err(e) => println!("homologar no se puede aún: {e}"),
-    }
+    d.catalog.replace_resource(r).unwrap();
+    // El homologado se rechaza, dice cuál es el vigente y no cambia nada.
+    let before = d.clone();
+    let p = pega(&mut d, "Clave\tCosto\nMAT-002\t10");
+    assert_eq!((p.updated(), p.rejected(), d == before), (0, 1, true));
+    let said = format!("{:?}", p.rows[0].outcome);
+    assert!(said.contains("está homologado; el vigente es «MAT-001"), "{said}");
 }
 /// Compuesto y Subtipo junto con otros datos, en altas y en existentes.
 #[test]
@@ -334,23 +336,23 @@ fn negaciones_y_vacios() {
         .len()
     };
     let n = d.catalog.resources.len();
-    for (c, v) in [
-        (C::UserCode, "zz"),
-        (C::Family, "zz"),
-        (C::Subfamily, "zz"),
-        (C::NationalCost, "999999"),
-        (C::ForeignCost, "999999"),
-        (C::BaseCost, "999999"),
-        (C::PriceDate, "01/01/2001"),
-        (C::Date, "01/01/2001"),
-        (C::Index(1), "999"),
+    let count = |f: &dyn Fn(&Resource) -> bool| d.catalog.resources.all().iter().filter(|r| f(r)).count();
+    let no_price = count(&|r| r.price.is_none());
+    let no_foreign = count(&|r| r.price.as_ref().is_none_or(|p| p.foreign.is_none()));
+    // Lo que no es texto solo ofrece «no contiene» sobre lo vacío: ahí quedan los que no tienen el dato.
+    for (c, v, empty, without) in [
+        (C::UserCode, "zz", n, n),
+        (C::Family, "zz", 0, n),
+        (C::Subfamily, "zz", n, n),
+        (C::NationalCost, "999999", no_price, no_price),
+        (C::ForeignCost, "999999", no_foreign, no_foreign),
+        (C::BaseCost, "999999", no_price, no_price),
+        (C::PriceDate, "01/01/2001", no_price, no_price),
+        (C::Date, "01/01/2001", 0, 0),
+        (C::Index(1), "999", n, n),
     ] {
-        println!(
-            "{:20} vacíos {:2} distinto {:2} no contiene {:2} de {n}",
-            c.label(),
-            ver(c, FilterOp::Empty, ""),
-            ver(c, FilterOp::NotEquals, v),
-            ver(c, FilterOp::NotContains, "zz")
-        );
+        let seen = (ver(c, FilterOp::Empty, ""), ver(c, FilterOp::NotEquals, v), ver(c, FilterOp::NotContains, "zz"));
+        // «Distinto de» muestra también los que no tienen el dato (P‑11).
+        assert_eq!(seen, (empty, n, without), "{}", c.label());
     }
 }

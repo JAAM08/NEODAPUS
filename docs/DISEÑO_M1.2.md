@@ -5,7 +5,7 @@
 > curso: M1.2.1 a M1.2.8 cerradas y M1.2.9 en construcción (`ROADMAP_M1.md`). Esquema vigente: obra 9 y
 > biblioteca 4 (§8.5).
 >
-> Revisión 2.31 (las decisiones del plan de M1.2.9) · 29/12/2026. La 2.30 fue la del formato de M1.2.8 y la 2.29 (las reglas de M1.2.8 quedan aprobadas, §5.12), las dos del 28/12/2026. La 2.28 fue la del cierre documental de esas propuestas, el mismo día. La 2.27 separó esas propuestas de sus reglas base, el mismo día. La 2.26 fue la de las correcciones de la auditoría a esas propuestas, del mismo día. La 2.25 fue la que agregó esas propuestas, del 27/12/2026. La 2.24 fue la de los cuatro detalles del plan de M1.2.7, con su clasificación, del 26/12/2026. La 2.23 fue la de la selección vacía en Depurar y el aislamiento y la pared en los parecidos. La 2.22 fue la de las decisiones sobre M1.2.6 después de sus revisiones. La 2.20 fue la de las decisiones del plan de M1.2.6. La 2.19 fue la de los proveedores inactivos en el comparativo. La 2.18 fue la de la auditoría final de M1.2.5. La 2.17 fue la de lo que se precisó al terminar M1.2.5. La 2.16 fue la de la corrección de su revisión aparte. La 2.15 fue la de las decisiones de su plan. La 2.14 fue la de las correcciones de la auditoría de M1.2.4 y la 2.13, la de lo que se precisó al construirla. La 2.12 asignó dos detalles a su entrega. La 2.11 corrigió la cita de la clave única. La 2.10 fue de coherencia del documento. Ninguna
+> Revisión 2.32 (lo corregido en el paso 5 de M1.2.9) · 29/12/2026. La 2.31 fue la de las decisiones del plan de M1.2.9, el mismo día. La 2.30 fue la del formato de M1.2.8 y la 2.29 (las reglas de M1.2.8 quedan aprobadas, §5.12), las dos del 28/12/2026. La 2.28 fue la del cierre documental de esas propuestas, el mismo día. La 2.27 separó esas propuestas de sus reglas base, el mismo día. La 2.26 fue la de las correcciones de la auditoría a esas propuestas, del mismo día. La 2.25 fue la que agregó esas propuestas, del 27/12/2026. La 2.24 fue la de los cuatro detalles del plan de M1.2.7, con su clasificación, del 26/12/2026. La 2.23 fue la de la selección vacía en Depurar y el aislamiento y la pared en los parecidos. La 2.22 fue la de las decisiones sobre M1.2.6 después de sus revisiones. La 2.20 fue la de las decisiones del plan de M1.2.6. La 2.19 fue la de los proveedores inactivos en el comparativo. La 2.18 fue la de la auditoría final de M1.2.5. La 2.17 fue la de lo que se precisó al terminar M1.2.5. La 2.16 fue la de la corrección de su revisión aparte. La 2.15 fue la de las decisiones de su plan. La 2.14 fue la de las correcciones de la auditoría de M1.2.4 y la 2.13, la de lo que se precisó al construirla. La 2.12 asignó dos detalles a su entrega. La 2.11 corrigió la cita de la clave única. La 2.10 fue de coherencia del documento. Ninguna
 > de esas tres cambia una regla. La 2.9 es la
 > de la protección del historial con todos los decimales y los pendientes con su etapa. La 2.8 definió los costos en 0.00 heredados de M1.1, Año y Ubicación actual, y
 > la ficha de matriz hasta M1.3. La 2.7 precisó que el mismo importe con otra fecha es
@@ -52,6 +52,7 @@
 | 2.29 | 28/12/2026 | **Aprobada.** Antonio autorizó las 30 decisiones de M1.2.8 y su construcción en `revision/m1.2.8` (D‑177). §5.12 pasa de propuestas a reglas, sin cambiar su contenido. `main` no cambia |
 | 2.30 | 28/12/2026 | Construcción de M1.2.8, paso 2 (D‑178): §8.3 trae las columnas nuevas de `resource_field`, §8.4.7 los dos casos de adjuntos y §8.5 la migración 8 a 9 y 3 a 4. Ninguna regla cambia |
 | 2.31 | 29/12/2026 | Decisiones de Antonio sobre el plan de M1.2.9 (D‑195). §15, criterio 8, dice en qué casos se exigen los 200 ms; el límite no cambia. §9.3 dice que no se ha probado con archivos en carpetas sincronizadas, de red o memorias. Ninguna otra regla cambia |
+| 2.32 | 29/12/2026 | Paso 5 de M1.2.9 (D‑196 y D‑197). Entran RN‑07f y RN‑07g (lo que Excel cambia o deja mal al pegar) y RN‑72a (la obra que ya no está en su lugar), las tres autorizadas por Antonio. RN‑32a dice qué pasa al deshacer con dos familias del mismo nombre. §7.2 anota tres diferencias de los filtros con el manual. Ninguna regla de costos cambia |
 
 ## Índice
 
@@ -982,6 +983,19 @@ Todas [P] salvo marca distinta. Las que vienen de un dictamen llevan [A].
   siguientes se rechazan; uno rechazado no la aparta. Una clave que en la obra tienen dos recursos
   de la misma naturaleza, heredada de M1.1, se rechaza. De unidad normal a porcentual el costo se
   quita, se avisa antes y queda en el historial; al revés, el renglón debe traer el costo.
+- **RN‑07f** **Claves que Excel pudo cambiar [P, D‑196].** La vista previa avisa en dos casos: la clave
+  que llega es la de otro recurso de la misma naturaleza sin sus ceros de la izquierda («125» y ya
+  existe «00125»), o claramente parece una fecha («01/03/2026», «3-ago»); si ya hay una clave que Excel
+  leería como esa fecha, también se dice. El aviso sale arriba y en su renglón, con la clave que llegó y
+  la que se parece. Solo avisa: no corrige, no agrega ceros, no relaciona ni junta claves, y se puede
+  pegar. Ante la duda no dice nada: «MAR-26» y «01-02-03» son claves comunes. Una fecha que Excel ya
+  convirtió en número no se puede reconocer. No reemplaza a RN‑01: «1» y «001» siguen siendo distintas.
+- **RN‑07g** **Errores de Excel al pegar [P, D‑196].** Si una celda de una columna que se va a pegar trae
+  completo, sin contar los espacios de afuera, un valor de error de Excel, en español o en inglés, o
+  cuatro o más «#» seguidos, se rechaza su renglón y se dice en qué columna y qué llegó. Los demás
+  renglones entran. No se toma por vacío ni por cero y no se corrige. Un texto que además trae otra cosa,
+  como «Ver #REF! del plano», no es un error. La lista de errores es cerrada: solo los que Microsoft
+  escribe así en su ayuda (D‑196).
 
 ### 5.2 Ficha
 
@@ -1181,6 +1195,9 @@ Todas [P] salvo marca distinta. Las que vienen de un dictamen llevan [A].
 - **RN‑32** Eliminar una familia con recursos pide destino (otra familia o
   «Sin familia»); nunca se borran recursos. Renombrar cambia la de todos sus
   recursos; fusionar mueve los recursos y elimina la vacía. Todo se deshace.
+- **RN‑32a** **Deshacer con dos familias del mismo nombre [P, D‑197].** Una familia usada por un recurso ya
+  guardado se queda al deshacer (RN‑20). Si después debe regresar otra que llevaba ese nombre, quedan en una
+  sola, la que regresa, con los recursos y las subfamilias de las dos, y se avisa. Ctrl+Y vuelve a separarlas.
 - **RN‑33** Al copiar de la biblioteca, la familia se busca por nombre en la
   obra y se crea si no existe.
 
@@ -1461,6 +1478,10 @@ Todas [P] salvo marca distinta. Las que vienen de un dictamen llevan [A].
   lotes son un solo comando.
 - **RN‑72** Guardar es una transacción de SQLite (incremental, D‑033); un corte
   a mitad deja el archivo como estaba (D‑037).
+- **RN‑72a** **La obra que ya no está en su lugar [P, D‑196].** Si al guardar el archivo que se abrió ya
+  no está, porque se movió, cambió de nombre o se eliminó, no se crea otro. Se dice qué pasó, los cambios
+  siguen en el programa y sin guardar, y se puede regresar el archivo y guardar otra vez o usar «Guardar
+  como», también en el mismo lugar. Si no se comprobó, el programa no afirma cuál de las tres cosas pasó.
 - **RN‑73** Escribir en la biblioteca usa su propia transacción; si falla, la
   obra no cambia; no se promete atomicidad entre dos archivos y se informa con
   claridad.
@@ -1830,6 +1851,9 @@ flowchart LR
   oculta. Pegar no cambia el proveedor (D‑142).
 - «Distinto de» y «no contiene» enseñan también los recursos que no tienen el dato, en todas las
   columnas (decisión de Antonio, D‑128). «Está vacío» es sin capturar: un costo en cero no lo es.
+- **Diferencia con OPUS sin resolver.** El manual trae el operador «No está entre» y las uniones «Y no» y
+  «O no» [D págs. 69 y 70]. NEODAPUS no los tiene (D‑196). No se consideran equivalentes a lo que hay, aunque
+  algunos casos se puedan escribir con dos condiciones. Se ven en la revisión de pantallas, antes de cerrar M1.
 
 ### 7.3 Ficha (alta y modificación)
 

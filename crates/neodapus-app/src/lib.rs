@@ -27,6 +27,7 @@ pub mod document_type;
 pub mod duplicates;
 pub mod edit_ops;
 pub mod error;
+pub mod excel;
 pub mod families;
 pub mod field_values;
 pub mod fields;

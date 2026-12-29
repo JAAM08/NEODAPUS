@@ -20,7 +20,7 @@ use crate::catalog_read::read_catalog;
 use crate::catalog_schema::{create_triggers, damaged, drop_triggers, tables_of, verify_data, verify_schema};
 use crate::catalog_write::{SaveError, compare_marks, write_all};
 use crate::conflict;
-use crate::connection::{copy, open_for_reading, open_rw, open_scratch};
+use crate::connection::{copy, open_for_reading, open_rw, open_rw_existing, open_scratch};
 use crate::fault;
 use crate::migrations::{Unstated, Upgrade, catalog_since, current_version, latest_version, migrate};
 use crate::new_file::{NewFile, last_moment};
@@ -703,7 +703,7 @@ pub(crate) fn write_mode(on_disk: Option<&str>, base: &str, migrated: bool) -> W
 }
 
 impl SqliteStore {
-    /// Sin `base`, o si ya no está el archivo, escribe uno completo con [`NewFile`]. Con ella
+    /// Sin `base` escribe uno completo con [`NewFile`]. Con ella
     /// guarda en su lugar: solo los cambios si corresponde al archivo; si no, ver
     /// [`WriteMode`]. Todo en una transacción: si algo falla, el archivo queda como estaba.
     fn save_impl(
@@ -716,14 +716,23 @@ impl SqliteStore {
         const CONTEXT: &str = "no se pudo guardar la obra";
         let kind = FileKind::Project;
         doc.catalog.check().map_err(|e| StoreFailure(format!("{CONTEXT}: {e}")))?;
-        let Some(base) = base.filter(|_| path.exists()) else {
+        let Some(base) = base else {
             let new = NewFile { path, kind, replace: true, context: CONTEXT, control };
             let w = new.write(&doc.catalog, |tx, token, w| {
                 Self::write(tx, doc, token, w).map_err(|e| e.into_failure(CONTEXT))
             })?;
             return Ok(SaveReport { incremental: false, rows_written: w.rows, token: w.token, notices: w.notices });
         };
-        let mut conn = open_rw(path)?;
+        // La obra que se abrió ya no está: no se crea otra en su lugar, porque quedarían dos y
+        // la movida sería la vieja (RN‑72a).
+        if !path.is_file() {
+            return Err(StoreFailure(format!(
+                "{CONTEXT}: el archivo ya no está en {}; pudo moverse, cambiar de nombre o eliminarse. No se creó otro, y \
+                 sus cambios siguen aquí sin guardar. Regréselo a su lugar y guarde otra vez, o use «Guardar como»",
+                path.display()
+            )));
+        }
+        let mut conn = open_rw_existing(path)?;
         check_identity(&conn, kind)?;
         let tx = conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
