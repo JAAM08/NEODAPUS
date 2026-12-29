@@ -73,6 +73,57 @@ fn assert_marks(s: &Session) {
     assert_eq!(r.find_code(Equipment, "001"), Some(id(28)));
 }
 
+/// Lo que esas tablas dicen en el archivo, solo con las columnas que ya tenía `old`: se lee
+/// con SQL, sin el programa.
+fn rows_as_in(old: &Path, new: &Path, tables: &[&str]) -> Vec<(String, Vec<String>)> {
+    let (old, new) = (external(old), external(new));
+    let columns = |t: &str| -> Vec<String> {
+        let mut q = old.prepare(&format!("SELECT name FROM pragma_table_info('{t}')")).unwrap();
+        q.query_map([], |r| r.get(0)).unwrap().collect::<Result<_, _>>().unwrap()
+    };
+    let one = |t: &&str| {
+        let columns = columns(t);
+        assert!(!columns.is_empty(), "«{t}» no existía");
+        let parts: Vec<String> = columns.iter().map(|c| format!("'{c}=' || quote({c})")).collect();
+        let sql = format!("SELECT {} FROM {t} ORDER BY 1", parts.join(" || ' ' || "));
+        let mut q = new.prepare(&sql).unwrap();
+        let rows = q.query_map([], |r| r.get(0)).unwrap().collect::<Result<Vec<String>, _>>().unwrap();
+        (t.to_string(), rows)
+    };
+    tables.iter().map(one).collect()
+}
+
+/// La hoja que se ve en pantalla es la que tenía el archivo, renglón por renglón.
+fn assert_same_sheet(s: &Session, old: &Path) {
+    let db = external(old);
+    let mut q = db
+        .prepare(
+            "SELECT id, parent_id, sibling_index, kind, code, description, unit, quantity, unit_price, notes
+             FROM budget_node",
+        )
+        .unwrap();
+    let mut rows = q.query([]).unwrap();
+    let (b, mut seen, mut concepts) = (&s.doc().budget, 0, 0);
+    while let Some(r) = rows.next().unwrap() {
+        let node = |id: i64| neodapus_domain::NodeId(id as u64);
+        let id = node(r.get(0).unwrap());
+        let n = b.get(id).unwrap_or_else(|| panic!("falta el renglón {id:?}"));
+        let parent = r.get::<_, Option<i64>>(1).unwrap().map(node);
+        let place = b.children_of(parent).iter().position(|x| *x == id).map(|i| i as i64);
+        assert_eq!(place, Some(r.get(2).unwrap()), "{}: dentro de cuál está y en qué lugar", n.code);
+        let text = |i: usize| r.get::<_, String>(i).unwrap();
+        assert_eq!((n.code.clone(), n.description.clone(), n.unit.clone()), (text(4), text(5), text(6)));
+        assert_eq!(n.notes, text(9), "{}: sus notas", n.code);
+        if text(3) == "concepto" {
+            concepts += 1;
+            assert_eq!((n.quantity.0.to_string(), n.unit_price.0.to_string()), (text(7), text(8)), "{}", n.code);
+        }
+        seen += 1;
+    }
+    assert_eq!((seen, b.len()), (28, 28), "los 28 renglones, y ninguno de más");
+    assert!(concepts > 15, "{concepts}");
+}
+
 #[test]
 fn files_of_every_previous_schema_open_with_the_same_content() {
     for version in 1..=4 {
@@ -81,8 +132,11 @@ fn files_of_every_previous_schema_open_with_the_same_content() {
         let original = std::fs::read(&path).unwrap();
         let mut s = Session::open(&SqliteStore, &path).unwrap_or_else(|e| panic!("esquema {version}: {e}"));
         assert_same_as_written(&s, &expected);
+        assert_same_sheet(&s, &path);
         assert_marks(&s);
         assert_eq!(std::fs::read(&path).unwrap(), original, "abrir no cambia el archivo");
+        let old = dir.path().join("original.neodapus");
+        std::fs::copy(&path, &old).unwrap();
 
         // Avisos: tipo de cambio, costos sin fecha y un aviso por grupo repetido.
         let warnings: Vec<_> = s.issues().iter().map(|i| i.message.clone()).collect();
@@ -102,8 +156,72 @@ fn files_of_every_previous_schema_open_with_the_same_content() {
         let back = Session::open(&SqliteStore, &path).unwrap();
         assert_eq!(back.doc(), &doc, "esquema {version}: ida y vuelta");
         assert_same_as_written(&back, &expected);
+        assert_same_sheet(&back, &old);
+        assert_eq!(rows_as_in(&old, &path, &["budget_node"]), rows_as_in(&old, &old, &["budget_node"]));
         assert_marks(&back);
         assert!(back.notices().is_empty(), "ya migrada no repite los avisos de la migración");
+    }
+}
+
+/// Las obras de muestra no traen versiones ni campos de la hoja. Aquí se escriben con el
+/// esquema de cada versión que ya los tenía, con dos versiones congeladas y campos con valor.
+#[test]
+fn versions_and_sheet_fields_of_every_previous_schema_are_kept() {
+    use neodapus_app::{fields, versions};
+    use neodapus_domain::{CustomFieldKind, VersionKind};
+    let mut s = Session::from_document(neodapus_app::demo::demo_document(), None);
+    let ids: Vec<_> = s.doc().budget.roots().to_vec();
+    let formula = CustomFieldKind::Formula { expression: "importe * 0.1".into(), decimals: 2, sum_in_groups: true };
+    for (name, kind) in [("Zona", CustomFieldKind::Text), ("Décimo", formula)] {
+        let (add, field) = fields::add_field(&s.doc().sheet, name, kind).unwrap();
+        s.execute(add).unwrap();
+        if name == "Zona" {
+            let value = fields::set_value(&s.doc().sheet, ids[0], field, "Ñandú, planta alta").unwrap();
+            s.execute(value).unwrap();
+        }
+    }
+    for (kind, name) in [(VersionKind::Tender, "Concurso"), (VersionKind::Contract, "Contrato")] {
+        let v = versions::snapshot(s.doc(), kind, name, "Notas", at(1).naive_utc()).unwrap();
+        s.execute(v).unwrap();
+        let id = s.doc().versions.all().last().unwrap().id;
+        s.execute(neodapus_app::Command::FreezeVersion { id, frozen: true }).unwrap();
+        // Después de congelar la primera, la obra sigue cambiando.
+        s.execute(neodapus_app::Command::Remove { id: *s.doc().budget.roots().last().unwrap() }).unwrap();
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let new = dir.path().join("hoy.neodapus");
+    s.save_as(&SqliteStore, &new).unwrap();
+    let direct = |s: &Session| -> Vec<_> {
+        let all = s.doc().versions.all().iter().map(|v| versions::totals(v).direct_cost);
+        all.chain([s.totals().direct_cost]).collect()
+    };
+    assert_eq!(direct(&s).len(), 3);
+    assert!(direct(&s)[0] != direct(&s)[1] && direct(&s)[1] != direct(&s)[2], "cada una con su costo");
+    let tables = [
+        "budget_node",
+        "custom_field",
+        "sheet_column",
+        "level_style",
+        "node_value",
+        "budget_version",
+        "version_node",
+        "version_node_value",
+    ];
+    // Desde el 5 el catálogo tiene otra forma: esos esquemas los cubren sus propias pruebas.
+    for version in 2..=4 {
+        let old = dir.path().join(format!("esquema-{version}.neodapus"));
+        write_as_schema(&new, &old, version);
+        let path = dir.path().join(format!("abierta-{version}.neodapus"));
+        std::fs::copy(&old, &path).unwrap();
+        let mut back = Session::open(&SqliteStore, &path).unwrap_or_else(|e| panic!("esquema {version}: {e}"));
+        assert_eq!(back.doc().versions, s.doc().versions, "esquema {version}: versiones");
+        assert_eq!(back.doc().sheet, s.doc().sheet, "esquema {version}: campos y columnas de la hoja");
+        assert_eq!(back.doc().budget, s.doc().budget, "esquema {version}: la hoja, con sus valores");
+        assert_eq!(direct(&back), direct(&s), "esquema {version}: costo directo de la obra y de cada versión");
+        back.save(&SqliteStore).unwrap();
+        assert_eq!(user_version(&path), latest_version(FileKind::Project));
+        assert_eq!(rows_as_in(&old, &path, &tables), rows_as_in(&old, &old, &tables), "esquema {version}");
+        assert_eq!(Session::open(&SqliteStore, &path).unwrap().doc(), back.doc());
     }
 }
 

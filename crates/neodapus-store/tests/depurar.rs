@@ -297,13 +297,22 @@ fn each_use_says_where_it_is() {
     let cmd = neodapus_app::budget_ops::insert_concept(&s.doc().budget, None);
     let node = s.execute(cmd).unwrap().created[0];
     let n = s.doc().budget.get(node).unwrap().clone();
-    let one = |site| ResourceUse { quantity: Some(Quantity(dec!(2))), ..ResourceUse::at(site) };
+    // Cada lugar con sus números, distintos entre sí; el de la versión no los sabe todos.
+    let one = |site, quantity, yield_, amount| ResourceUse {
+        quantity: Some(Quantity(quantity)),
+        yield_: Some(yield_),
+        amount: Some(Money(amount)),
+        ..ResourceUse::at(site)
+    };
     let uses = vec![
-        one(UseSite::Version { version: VersionId(9) }),
-        one(UseSite::MatrixComponent { matrix: m10 }),
-        one(UseSite::MatrixComponent { matrix: m9 }),
-        one(UseSite::MatrixComponent { matrix: compound }),
-        one(UseSite::ConceptMatrix { node }),
+        ResourceUse {
+            quantity: Some(Quantity(dec!(9))),
+            ..ResourceUse::at(UseSite::Version { version: VersionId(9) })
+        },
+        one(UseSite::MatrixComponent { matrix: m10 }, dec!(4), dec!(0.25), dec!(40)),
+        one(UseSite::MatrixComponent { matrix: m9 }, dec!(0.125), dec!(8), dec!(1.25)),
+        one(UseSite::MatrixComponent { matrix: compound }, dec!(3), dec!(0.333333333333), dec!(30)),
+        one(UseSite::ConceptMatrix { node }, dec!(1), dec!(1), dec!(10.01)),
     ];
     s.set_usage(Arc::new(SimulatedUsage([(id, uses)].into())));
     let all = rows(s.doc(), s.usage(), id);
@@ -323,7 +332,19 @@ fn each_use_says_where_it_is() {
     assert_eq!(seen, expected);
     // La versión 9 no existe: lo dice en lugar de quedarse en blanco.
     assert_eq!(all.last().unwrap().description, "Ya no está en la obra");
-    assert!(all.iter().all(|r| r.what.quantity == Some(Quantity(dec!(2)))));
+    // La cantidad, el rendimiento y el total son los de cada lugar (pág. 120 del manual).
+    let numbers = |place: UseSite| {
+        let u = &all.iter().find(|r| r.what.site == place).unwrap().what;
+        (u.quantity.map(|q| q.0), u.yield_, u.amount.map(|m| m.0))
+    };
+    let numbered = |q, y, a| (Some(q), Some(y), Some(a));
+    let of = |matrix| numbers(UseSite::MatrixComponent { matrix });
+    assert_eq!(of(m9), numbered(dec!(0.125), dec!(8), dec!(1.25)));
+    assert_eq!(of(m10), numbered(dec!(4), dec!(0.25), dec!(40)));
+    assert_eq!(of(compound), numbered(dec!(3), dec!(0.333333333333), dec!(30)));
+    assert_eq!(numbers(UseSite::ConceptMatrix { node }), numbered(dec!(1), dec!(1), dec!(10.01)));
+    let version = numbers(UseSite::Version { version: VersionId(9) });
+    assert_eq!(version, (Some(dec!(9)), None, None), "lo que no se sabe no se inventa");
     // Lo que sí hay aunque no se use.
     assert_eq!(also_has(s.doc(), id), ["1 registro en su historial de precios"]);
     quote(&mut s, id);

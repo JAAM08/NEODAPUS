@@ -15,6 +15,7 @@ use rusqlite::Connection;
 use crate::fault::testing::{Fault, READY, arm, settings};
 use crate::testkit::*;
 use crate::tests_catalog2::sample;
+use crate::tests_documents::{attach, pdf};
 use crate::tests_migration::user_version;
 use crate::{SqliteLibraryStore, SqliteStore};
 
@@ -208,6 +209,10 @@ fn a_failure_at_any_step_leaves_the_previous_format_whole() {
 const ENV_FILE: &str = "NEODAPUS_FORMAT_FILE";
 const ENV_STEP: &str = "NEODAPUS_FORMAT_STEP";
 const ENV_WAIT: &str = "NEODAPUS_FORMAT_WAIT";
+const ENV_LARGE: &str = "NEODAPUS_FORMAT_LARGE";
+/// El documento con que se corta un guardado a la mitad, y a qué recurso se agrega.
+const LARGE: (&str, u64, usize) = ("grande.pdf", 41, 24 * 1024 * 1024);
+const OWNER: &str = "R-Ácero 3/8\" (ñ)";
 
 fn kind_of(path: &Path) -> FileKind {
     crate::file_kind(path).unwrap().unwrap()
@@ -215,9 +220,21 @@ fn kind_of(path: &Path) -> FileKind {
 
 /// Lo que hace el proceso aparte de CM‑04: abre, edita y guarda, y se detiene o se termina
 /// de golpe en el paso que le dicen.
+///
+/// Con [`ENV_LARGE`] guarda un documento grande, encima o en otro archivo, sin detenerse: lo
+/// termina quien lo lanzó.
 #[test]
-#[ignore = "lo lanza an_interruption_leaves_one_format_or_the_other en un proceso aparte"]
+#[ignore = "lo lanzan las pruebas de interrupción en un proceso aparte"]
 fn interrupted_helper() {
+    if let (Ok(file), Ok(to)) = (std::env::var(ENV_FILE), std::env::var(ENV_LARGE)) {
+        let kind = kind_of(Path::new(&file));
+        let mut s = open(kind, Path::new(&file));
+        attach(&mut s, OWNER, LARGE.0, &pdf(LARGE.1, LARGE.2));
+        std::fs::write(std::env::var(READY).unwrap(), b"").unwrap();
+        let done = if to == file { save(kind, &mut s) } else { save_as(kind, &mut s, Path::new(&to)) };
+        done.unwrap();
+        return;
+    }
     let (Ok(file), Ok(step)) = (std::env::var(ENV_FILE), std::env::var(ENV_STEP)) else { return };
     let (path, step) = (Path::new(&file), step.parse().unwrap());
     let kind = kind_of(path);
@@ -313,6 +330,89 @@ fn an_interruption_leaves_one_format_or_the_other() {
                 assert!(read(&found) == edited(before), "{at}");
                 drop((dir, other));
             }
+        }
+    }
+}
+
+/// Terminar el programa a la mitad de escribir un documento de 24 MB, al guardar y con
+/// «Guardar como», deja el archivo de antes o el nuevo, completo (`docs/PLAN_M1.2.9.md`,
+/// paso 2; `DISEÑO_M1.2.md` §15, criterio 10). Se termina cuando lo escrito llega a una
+/// parte del documento, así el corte cae de verdad a la mitad.
+#[test]
+fn killing_it_while_a_large_document_is_written_leaves_a_whole_file() {
+    let large = pdf(LARGE.1, LARGE.2);
+    for kind in KINDS {
+        for elsewhere in [false, true] {
+            let mut cut = 0;
+            for tenth in [1, 4, 7, 9] {
+                let at = format!("{kind:?}, {}, a {tenth} décimas", if elsewhere { "guardar como" } else { "guardar" });
+                let (dir, path, _) = previous(kind);
+                // Se parte de un archivo ya en el formato de hoy.
+                let mut s = open(kind, &path);
+                save(kind, &mut s).unwrap();
+                drop(s);
+                let other = tempfile::tempdir().unwrap();
+                let to = if elsewhere { other.path().join(name(&path)) } else { path.clone() };
+                let (bytes, before, docs) = (std::fs::read(&path).unwrap(), read(&path), documents(&path));
+                // La carpeta privada del proceso también es de la prueba.
+                let private = tempfile::tempdir().unwrap();
+                let ready = private.path().join("listo");
+                let mut child = Process::new(std::env::current_exe().unwrap())
+                    .args(["--ignored", "--exact", "tests_format9::interrupted_helper", "--test-threads=1"])
+                    .envs([(ENV_FILE, path.as_os_str()), (ENV_LARGE, to.as_os_str()), (READY, ready.as_os_str())])
+                    .envs(["TMPDIR", "TMP", "TEMP"].map(|k| (k, private.path())))
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .spawn()
+                    .unwrap();
+                // Lo que ya se escribió en la carpeta de destino, con su diario o su temporal.
+                let folder = to.parent().unwrap().to_path_buf();
+                let written = || -> u64 {
+                    let all = std::fs::read_dir(&folder).unwrap().flatten();
+                    all.filter_map(|e| e.metadata().ok()).map(|m| m.len()).sum()
+                };
+                let limit = if elsewhere { 0 } else { bytes.len() } as u64 + (LARGE.2 / 10 * tenth) as u64;
+                let started = std::time::Instant::now();
+                while child.try_wait().unwrap().is_none() && !(ready.exists() && written() > limit) {
+                    assert!(started.elapsed().as_secs() < 120, "{at}: no avanza");
+                }
+                let _ = child.kill();
+                child.wait().unwrap();
+
+                if elsewhere {
+                    assert!(std::fs::read(&path).unwrap() == bytes, "{at}: el original no se toca");
+                }
+                if elsewhere && !to.exists() {
+                    // El destino nunca aparece a medias. El temporal que quedó se borra solo la
+                    // próxima vez que se abre el programa.
+                    cut += 1;
+                    let left = files_in(&folder);
+                    assert!(left.iter().all(|n| n.starts_with(".neodapus-tmp-")), "{at}: {left:?}");
+                    neodapus_app::attachments::Workspace::clean_leftovers(private.path());
+                    assert_eq!(files_in(&folder), Vec::<String>::new(), "{at}: al volver a iniciar");
+                    continue;
+                }
+                let found = open(kind, &to);
+                let all = found.doc().catalog.attachments.all();
+                for a in all {
+                    neodapus_app::attachments::verify(a, &Control::new()).unwrap_or_else(|e| panic!("{at}: {e:?}"));
+                }
+                if all.len() == docs.len() {
+                    cut += 1;
+                    assert!(read(&to) == before && documents(&to) == docs, "{at}: es el de antes");
+                } else {
+                    let last = documents(&to).pop().unwrap();
+                    assert!(all.len() == docs.len() + 1 && last.2 == large, "{at}: el nuevo, completo");
+                }
+                // Se sigue trabajando desde ahí.
+                let mut s = found;
+                edit(&mut s);
+                save(kind, &mut s).unwrap();
+                assert!(files_in(&folder).iter().all(|n| !n.ends_with("-journal")), "{at}: no queda el diario");
+                drop(dir);
+            }
+            assert!(cut > 0, "{kind:?}: ningún corte cayó a la mitad");
+            println!("{kind:?}, otro archivo {elsewhere}: {cut} de 4 a la mitad");
         }
     }
 }

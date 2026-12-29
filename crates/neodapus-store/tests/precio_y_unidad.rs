@@ -157,6 +157,27 @@ fn comparing_updates_only_those_with_the_same_unit() {
     assert_eq!(again[1].at_once().collect::<Vec<_>>(), [Datum::Price]);
 }
 
+/// «Marcar todo» sí marca la unidad si el precio ya es el mismo; si es otro, no (T‑21 de la revisión
+/// aparte de M1.2.6).
+#[test]
+fn marking_all_takes_a_unit_that_can_pass() {
+    let d = dir();
+    let of_here = [("IGUAL", both(dec!(100), dec!(5), 10)), ("OTRO", both(dec!(90), dec!(5), 10))];
+    let mut lib = mxn("L");
+    of_here.iter().for_each(|(c, _)| _ = add(&mut lib, material(c, "m", both(dec!(100), dec!(5), 10))));
+    let o = as_library(&lib, &d.path().join("l.neodapuslib"), "L");
+    let mut b = mxn("Obra");
+    let picks: Vec<Pick> = of_here.iter().map(|(c, _)| o.pick(c)).collect();
+    b.execute(command(b.doc(), true, &[o.source()], &picks, false, now()).unwrap()).unwrap();
+    for (code, p) in of_here {
+        let r = Resource { unit: "rollo".into(), price: p, ..get(b.doc(), code) };
+        b.execute(Command::SetResource { resource: Box::new(r), at: now(), origin: PriceChange::Captured }).unwrap();
+    }
+    let rows = compare::linked(b.doc(), &o.source());
+    let marks: Vec<bool> = rows.iter().map(|r| r.at_once().any(|x| x == Datum::Unit)).collect();
+    assert_eq!(marks, [true, false]);
+}
+
 /// Enviar a la biblioteca: los que ya tiene, igual.
 #[test]
 fn sending_updates_only_those_with_the_same_unit() {

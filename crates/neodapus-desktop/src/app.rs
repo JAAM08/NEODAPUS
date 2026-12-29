@@ -36,6 +36,7 @@ pub struct StartupOptions {
     /// Medir documentos en vez de duplicados.
     pub measure_documents: bool,
     pub measure_fields: bool,
+    pub measure_search: bool,
     pub reset_layout: bool,
 }
 
@@ -62,6 +63,7 @@ pub struct NeoApp {
     measure: Option<crate::measure::Measure>,
     measure_documents: Option<crate::measure_documents::Measure>,
     measure_fields: Option<crate::measure_fields::Measure>,
+    measure_search: Option<crate::measure_search::Measure>,
     /// Vista con foco en el área central durante este cuadro.
     pub focused_view: Option<ViewId>,
     /// Eventos de teclado que la prueba de uso entrega a egui, uno por
@@ -144,10 +146,15 @@ impl NeoApp {
                 .clone()
                 .filter(|_| opts.measure_fields)
                 .map(crate::measure_fields::Measure::new),
+            measure_search: opts
+                .measure_dir
+                .clone()
+                .filter(|_| opts.measure_search)
+                .map(crate::measure_search::Measure::new),
             measure: opts
                 .measure_dir
                 .clone()
-                .filter(|_| !opts.measure_documents && !opts.measure_fields)
+                .filter(|_| !opts.measure_documents && !opts.measure_fields && !opts.measure_search)
                 .map(crate::measure::Measure::new),
             measure_documents: opts
                 .measure_dir
@@ -1710,6 +1717,10 @@ impl eframe::App for NeoApp {
             m.tick(self, &ctx);
             self.measure_fields = Some(m);
         }
+        if let Some(mut m) = self.measure_search.take() {
+            m.tick(self, &ctx);
+            self.measure_search = Some(m);
+        }
         if let Some(mut m) = self.measure_documents.take() {
             m.tick(self, &ctx);
             self.measure_documents = Some(m);
@@ -1788,6 +1799,7 @@ impl eframe::App for NeoApp {
             || self.measure.is_some()
             || self.measure_documents.is_some()
             || self.measure_fields.is_some()
+            || self.measure_search.is_some()
         {
             return; // la corrida de capturas no altera las preferencias del usuario
         }

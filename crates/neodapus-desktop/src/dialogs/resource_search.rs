@@ -30,7 +30,7 @@ use crate::views::budget::{Nav, nav_target};
 use crate::views::catalog::{CostCell, cost_cell, cost_ui, status_ui};
 
 const ROW_H: f32 = 22.0;
-const COLUMNS: [(SortBy, f32); 9] = [
+pub const COLUMNS: [(SortBy, f32); 9] = [
     (SortBy::Column(C::Status), 40.0),
     (SortBy::Column(C::Code), 96.0),
     (SortBy::Column(C::Description), 0.0),
@@ -153,7 +153,8 @@ impl ResourceSearchDraft {
         Self::new(None, Target::Quote, vec![own])
     }
 
-    fn run(&mut self, app: &NeoApp) {
+    /// Busca y deja los resultados listos para dibujarse. Es lo que mide `--medir-busqueda`.
+    pub fn run(&mut self, app: &NeoApp) {
         let Some(own) = own_shelf(app) else { return };
         let (at, shelves): (Vec<usize>, Vec<Shelf<'_>>) = self
             .places
