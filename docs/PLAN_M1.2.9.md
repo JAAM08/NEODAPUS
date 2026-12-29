@@ -39,7 +39,7 @@ No sirven los insumos peruanos que trae IngePresupuestos ni una base comprada: n
 | Encuentra 10 712 y ordena por costo | 43 ms | 81 ms |
 | Encuentra los 50 000 y ordena por costo | 139 ms | 146 ms |
 
-Esa última, en una corrida suelta, llegó a 257 ms. En Windows no lo he medido.
+Esa última, en una corrida suelta, llegó a 257 ms. En Windows no lo he medido, y la corrida de GitHub no enseña ese tiempo.
 
 - **a) Exigirlo en todas, también en la que encuentra los 50 000. Es lo que recomiendo.** Es lo que dice el diseño. Puede pedir que la haga más rápida. Si aun así no cumple en Windows, te enseño las medidas y tú decides; no cambio el límite.
 - **b) Exigirlo solo en búsquedas normales** y anotar la más pesada sin límite. Menos trabajo, y cambia el criterio que aprobaste.
@@ -76,7 +76,7 @@ Los comprobé en el código y en las pruebas de `2cdd725`, no solo en los docume
 | Criterio del diseño, §15 | Cómo está | Con qué se comprueba | Qué falta |
 |---|---|---|---|
 | 1. Las nueve entregas cumplieron y las revisaste | **A medias** | Ocho cerradas por ti. De M1.2.4 a M1.2.8, cada criterio está ligado a su prueba en su entrega | M1.2.9, y tu recorrido en Windows |
-| 2. Formato, revisión de código y pruebas limpias en Linux y Windows | **Se cumple** en `2cdd725`, según su cierre | El código tiene 1 015 pruebas, y 4 no corren solas: son las 1 011 que reporta el cierre | Repetirlo en el commit final |
+| 2. Formato, revisión de código y pruebas limpias en Linux y Windows | **Se cumple** en `2cdd725` | Corrida 52540761229 de GitHub: 7 de 7 trabajos bien. Pasan 1 011 pruebas en Linux y las mismas en Windows; otras 4 no corren solas | Repetirlo en el commit final |
 | 3. El recorrido y la prueba de uso cubren todas las áreas | **Se cumple** | Hay pasos para cada área que pide: recursos (u48 a u79), familias (u143 a u148), monedas y fórmulas (u30 a u47), IVA (u194 a u201), biblioteca y F5 (u221 a u250), homologar y revertir (u277 a u283), depurar (u289 a u292), documentos y campos (u300 en adelante) | Repetirlo en el commit final |
 | 4. Las obras de esquema 1 a 4 abren sin pérdida y el Mini Súper cuadra | **Se cumple** | `files_of_every_previous_schema_open_with_the_same_content`; `schema_3_files_keep_their_direct_cost`; `presupuesto_real_cuadra_al_centavo`. Las corrí hoy y pasan | Nada |
 | 5. Sin claves repetidas, sin perder historia y sin tocar versiones congeladas | **A medias** | Claves e historia: `tests_integrity.rs`, `tests_history_delete.rs`, `nothing_related_to_a_merge_is_ever_deleted` | Ninguna prueba compara las versiones congeladas después de usar los catálogos. Lo probé aparte con cinco operaciones y quedaron idénticas; falta dejar la prueba |
@@ -91,7 +91,6 @@ Los comprobé en el código y en las pruebas de `2cdd725`, no solo en los docume
 
 **Lo que no pude comprobar:**
 
-- **Los resultados de GitHub.** No tengo permiso para leer sus registros desde aquí. «7 de 7» y los tiempos de Windows salen del cierre de M1.2.8.
 - **Windows y Excel de verdad.** Aquí solo hay Linux.
 - **Regla por regla.** El diseño tiene 86 reglas RN y no existe una tabla que diga qué prueba cubre cada una. Hacerla es el paso 1.
 - **OPUS.** No lo tengo funcionando; lo que digo de él sale del manual.
