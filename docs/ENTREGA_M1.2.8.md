@@ -2,7 +2,7 @@
 
 > **Estado: construida en `revision/m1.2.8`, sin aprobar.** `main` no ha cambiado. Falta la revisión final independiente, la
 > prueba de Antonio en Windows y su autorización para pasar a `main`.
-> Plan: `PLAN_M1.2.8.md`. Diseño: `DISEÑO_M1.2.md`, §5.12. Decisiones: D-177 a D-191.
+> Plan: `PLAN_M1.2.8.md`. Diseño: `DISEÑO_M1.2.md`, §5.12. Decisiones: D-177 a D-192.
 >
 > [D] lo dice el manual de OPUS, [R] se deduce de él y [P] es regla propia de NEODAPUS. Las 30 decisiones y su
 > clasificación están en la sección 1 del plan.

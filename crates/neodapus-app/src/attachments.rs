@@ -399,6 +399,15 @@ pub fn read_new(path: &Path, control: &Control) -> Result<NewDocument, String> {
     read_named(&name, path, control)
 }
 
+/// Escribe por partes: si el disco está ocupado, cancelar no espera a los 25 MB (D‑192).
+fn write_pieces(out: &mut dyn Write, bytes: &[u8], control: &Control) -> io::Result<()> {
+    for piece in bytes.chunks(PIECE) {
+        control.check().map_err(|_| io::Error::other(CANCELED_TEXT))?;
+        out.write_all(piece)?;
+    }
+    Ok(())
+}
+
 /// Como [`read_new`], con el nombre aparte. Del nombre se toma solo la última parte.
 pub fn read_named(name: &str, path: &Path, control: &Control) -> Result<NewDocument, String> {
     let name = last_component(name);
@@ -436,7 +445,7 @@ pub fn read_named(name: &str, path: &Path, control: &Control) -> Result<NewDocum
     let id = document_type::identify(name, &bytes).map_err(no)?;
     let len = bytes.len() as u64;
     let kept = workspace()
-        .and_then(|w| w.keep(len, |f| f.write_all(&bytes)))
+        .and_then(|w| w.keep(len, |f| write_pieces(f, &bytes, control)))
         .map_err(|e| no(format!("No se pudo copiar a la carpeta temporal: {e}")))?;
     let hash = sha256_hex(&bytes);
     let data = AttachmentBlob::stored(len, len, kept);
@@ -1248,6 +1257,32 @@ mod tests {
         let p = open.path().to_path_buf();
         drop(open);
         assert!(!p.exists());
+    }
+
+    /// Cancelar mientras se copia a la carpeta temporal se atiende en la siguiente parte.
+    #[test]
+    fn canceling_does_not_wait_for_the_whole_temporary_copy() {
+        struct Slow<'a>(Vec<u8>, &'a Control);
+        impl Write for Slow<'_> {
+            fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+                self.0.extend_from_slice(buf);
+                if self.0.len() == 2 * PIECE {
+                    self.1.cancel();
+                }
+                Ok(buf.len())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        let bytes: Vec<u8> = (0..4 * PIECE + 7).map(|i| i as u8).collect();
+        let (control, whole) = (Control::new(), Control::new());
+        let mut slow = Slow(Vec::new(), &control);
+        assert!(write_pieces(&mut slow, &bytes, &control).is_err());
+        assert_eq!(slow.0.len(), 2 * PIECE);
+        let mut all = Vec::new();
+        write_pieces(&mut all, &bytes, &whole).unwrap();
+        assert_eq!(all, bytes);
     }
 
     #[test]
