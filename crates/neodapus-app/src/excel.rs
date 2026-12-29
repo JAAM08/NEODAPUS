@@ -9,7 +9,7 @@ use neodapus_domain::{Catalog, ResourceKind, norm_v1};
 /// Los valores de error que se reconocen, en español y en inglés. Cada uno está escrito así
 /// en la ayuda de Microsoft, leída el 29/12/2026 (las páginas, en la bitácora D‑196). Uno
 /// nuevo se agrega solo si se comprueba ahí.
-pub const ERRORS: [&str; 33] = [
+pub const ERRORS: [&str; 35] = [
     // Función TIPO.DE.ERROR / ERROR.TYPE.
     "#N/D",
     "#N/A",
@@ -27,7 +27,7 @@ pub const ERRORS: [&str; 33] = [
     "#DIV/0!",
     "#OBTENIENDO_DATOS",
     "#GETTING_DATA",
-    // Los de Excel moderno, cada uno en su página. Microsoft escribe tres de dos maneras.
+    // Los de Excel moderno, cada uno en su página. Microsoft escribe algunos de varias maneras.
     "#¡DESBORDAMIENTO!",
     "#DESBORDAMIENTO!",
     "#SPILL!",
@@ -42,6 +42,8 @@ pub const ERRORS: [&str; 33] = [
     "#¡BLOQUEADO!",
     "#BLOCKED!",
     "#¡OCUPADO!",
+    "#OCUPADO!",
+    "#OCUPADO",
     "#BUSY!",
     "#PYTHON!",
     "#TIMEOUT!",

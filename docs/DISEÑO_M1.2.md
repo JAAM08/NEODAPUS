@@ -989,13 +989,13 @@ Todas [P] salvo marca distinta. Las que vienen de un dictamen llevan [A].
   leería como esa fecha, también se dice. El aviso sale arriba y en su renglón, con la clave que llegó y
   la que se parece. Solo avisa: no corrige, no agrega ceros, no relaciona ni junta claves, y se puede
   pegar. Ante la duda no dice nada: «MAR-26» y «01-02-03» son claves comunes. Una fecha que Excel ya
-  convirtió en número no se puede reconocer. No reemplaza a RN‑01: «1» y «001» siguen siendo distintas.
+  convirtió en número no se puede reconocer. No reemplaza a RN‑03: «1» y «001» siguen siendo distintas.
 - **RN‑07g** **Errores de Excel al pegar [P, D‑196].** Si una celda de una columna que se va a pegar trae
   completo, sin contar los espacios de afuera, un valor de error de Excel, en español o en inglés, o
   cuatro o más «#» seguidos, se rechaza su renglón y se dice en qué columna y qué llegó. Los demás
   renglones entran. No se toma por vacío ni por cero y no se corrige. Un texto que además trae otra cosa,
   como «Ver #REF! del plano», no es un error. La lista de errores es cerrada: solo los que Microsoft
-  escribe así en su ayuda (D‑196).
+  escribe así en su ayuda (D‑196). Vale al pegar en los catálogos; en la hoja del presupuesto no se revisa.
 
 ### 5.2 Ficha
 
@@ -1485,7 +1485,8 @@ Todas [P] salvo marca distinta. Las que vienen de un dictamen llevan [A].
   un nombre nuevo escribe la obra completa, también en el lugar de antes; el archivo movido se reconoce por su
   identidad y se guarda con las comprobaciones de siempre, así que si otra sesión lo cambió no se escribe nada;
   y otro archivo que ya exista no se sustituye. Si la obra tiene documentos guardados en el archivo movido, en uno
-  nuevo no se puede guardar sin ellos: se regresa el archivo o se elige el movido.
+  nuevo no se puede guardar, y el mensaje no lo ofrece: se regresa el archivo a su lugar o se elige el movido.
+  Un archivo vacío que aparezca en el lugar de la obra tampoco se sobrescribe.
 - **RN‑73** Escribir en la biblioteca usa su propia transacción; si falla, la
   obra no cambia; no se promete atomicidad entre dos archivos y se informa con
   claridad.
@@ -1856,8 +1857,10 @@ flowchart LR
 - «Distinto de» y «no contiene» enseñan también los recursos que no tienen el dato, en todas las
   columnas (decisión de Antonio, D‑128). «Está vacío» es sin capturar: un costo en cero no lo es.
 - **Diferencia con OPUS sin resolver.** El manual trae el operador «No está entre» y las uniones «Y no» y
-  «O no» [D págs. 69 y 70]. NEODAPUS no los tiene (D‑196). No se consideran equivalentes a lo que hay, aunque
-  algunos casos se puedan escribir con dos condiciones. Se ven en la revisión de pantallas, antes de cerrar M1.
+  «O no» [D págs. 69 y 70], y también «Es como», «No es como», «Es cualquier» y «No es ninguno» [D pág. 70].
+  NEODAPUS no los tiene (D‑196). «Es como» y «No es como» parecen quedar cubiertos por «Contiene» y «No
+  contiene», que tampoco distinguen mayúsculas [R]. No se consideran equivalentes a lo que hay, aunque algunos
+  casos se puedan escribir con dos condiciones. Se ven en la revisión de pantallas, antes de cerrar M1.
 
 ### 7.3 Ficha (alta y modificación)
 

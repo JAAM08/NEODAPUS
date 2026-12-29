@@ -117,8 +117,11 @@ de M1.2.4 a M1.2.8.
 - No se ha probado trabajar sobre archivos en OneDrive, en una carpeta de red o en una memoria. No se afirma que fallen (D‑195).
 - El aviso de claves no reconoce los ceros que Excel quita a la derecha («1.10»), ni las claves que vuelve notación científica («1E5»). Tampoco
   una fecha que Excel ya convirtió en número. Vale al pegar recursos, no en la hoja del presupuesto.
-- Dos errores de Excel no están en la lista: «#EXTERNAL!», que no se encontró en la ayuda de Microsoft, y «#OCUPADO» sin signo final.
-- Los filtros no tienen «No está entre», «Y no» ni «O no», que OPUS sí tiene (págs. 69 y 70) [D]. Se ven en la revisión de pantallas, antes de
+- «#EXTERNAL!» no está en la lista de errores de Excel, porque no se encontró escrito así en la ayuda de Microsoft.
+- En la hoja del presupuesto no se rechazan errores de Excel: un concepto con «#N/D» entra como texto. Ampliarlo lo decide Antonio.
+- Una obra con documentos que se movió no se puede guardar con otro nombre: se regresa a su lugar o se elige donde esté ahora.
+- Los filtros no tienen «No está entre», «Y no», «O no» (págs. 69 y 70), «Es como», «No es como», «Es cualquier» ni «No es ninguno» (pág. 70),
+  que OPUS sí tiene [D]. Se ven en la revisión de pantallas, antes de
   cerrar M1.
 - «Guardar como» sobre una copia de la obra, con la original en su lugar, la sustituye después de que Windows lo pregunta, como siempre.
 - En un disco lento, los documentos grandes tardan más (`ENTREGA_M1.2.8.md`, §5).

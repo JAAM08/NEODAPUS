@@ -46,12 +46,27 @@ fn why(p: &Plan, i: usize) -> &str {
     }
 }
 
+/// Los errores escritos aparte del programa, copiados de la ayuda de Microsoft (D‑196): si en el
+/// programa falta uno, sobra o cambia una letra, la prueba falla.
+const WRITTEN: &str = "
+    #N/D #N/A #¿NOMBRE? #NAME? #¡NULO! #NULL! #¡NUM! #NUM! #¡REF! #REF! #¡VALOR! #VALUE! #¡DIV/0! #DIV/0!
+    #OBTENIENDO_DATOS #GETTING_DATA #¡DESBORDAMIENTO! #DESBORDAMIENTO! #SPILL! #CALC! #¡CAMPO! #CAMPO! #FIELD!
+    #CONECTAR! #CONNECT! #DESCONOCIDO! #UNKNOWN! #¡BLOQUEADO! #BLOCKED! #¡OCUPADO! #OCUPADO! #OCUPADO #BUSY!
+    #PYTHON! #TIMEOUT!";
+
+#[test]
+fn the_list_of_errors_is_the_one_microsoft_writes() {
+    let written: std::collections::BTreeSet<_> = WRITTEN.split_whitespace().collect();
+    assert_eq!(ERRORS.into_iter().collect::<std::collections::BTreeSet<_>>(), written);
+    assert_eq!((ERRORS.len(), written.len()), (35, 35));
+}
+
 /// Cada error que se reconoce, y las columnas angostas, en la descripción, la unidad y la clave:
 /// el renglón completo queda fuera, se dice cuál, y los demás entran.
 #[test]
 fn a_row_with_an_excel_error_changes_nothing_and_the_others_go_in() {
     let hashes: Vec<String> = [4, 5, 8, 10, 25].map(|n| "#".repeat(n)).into();
-    let all = ERRORS.iter().map(|e| e.to_string()).chain(hashes);
+    let all = WRITTEN.split_whitespace().map(str::to_string).chain(hashes);
     for bad in all.flat_map(|e| [e.clone(), format!(" {e} "), e.to_lowercase()]) {
         for (column, row) in [
             ("Descripción", format!("A\t{bad}\tkg\t99")),

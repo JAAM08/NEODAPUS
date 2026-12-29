@@ -303,6 +303,8 @@ fn send(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
     type_cell(app, SHELF);
     enter(app);
     idle(app, 5);
+    // Solo la primera queda activa: si ya había otra, se elige esta.
+    click(app, &format!("bibliotecas.activa.{}", app.prefs.libraries.entries().len()));
     app.injected.push_back(Injected::Call(|app, ctx| {
         app.dispatch(ctx, Action::OpenView(ListPlace::Catalog(M).view()));
         let ids: Vec<_> =

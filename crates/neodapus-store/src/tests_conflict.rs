@@ -948,11 +948,13 @@ fn a_file_is_blank_only_when_no_table_has_rows() {
             c.execute_batch("ROLLBACK").unwrap();
         }
     }
-    // Un archivo de cero bytes, como el que deja una copia que falló, sí lo está.
+    // Uno de cero bytes, como el que deja una copia que falló, no es la obra que se abrió: tampoco
+    // se escribe en él (RN‑72a, D‑216).
     let (dir, path) = shared_file();
     let a = open(&path);
     let zero = dir.path().join("cero.neodapus");
     std::fs::write(&zero, b"").unwrap();
-    SqliteStore.save_changes(&zero, Some(&a), &a.doc).unwrap();
-    check_file(&zero, &a.doc);
+    let why = SqliteStore.save_changes(&zero, Some(&a), &a.doc).unwrap_err().0;
+    assert!(why.contains("ya no está en"), "{why}");
+    assert_eq!(std::fs::metadata(&zero).unwrap().len(), 0);
 }

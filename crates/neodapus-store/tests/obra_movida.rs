@@ -82,7 +82,10 @@ fn a_project_that_was_moved_renamed_or_deleted_is_not_created_again() {
         for _ in 0..2 {
             let why = refuses(&mut o);
             assert!(why.contains("ya no está en") && why.contains("Obra.neodapus"), "{case}: {why}");
-            assert!(why.contains("pudo moverse") && why.contains("Guardar como"), "{case}: {why}");
+            assert!(
+                why.contains("pudo moverse") && why.contains("«Guardar como» con un nombre nuevo"),
+                "{case}: {why}"
+            );
         }
         assert!(!o.path.is_file(), "{case}");
         assert_eq!(std::fs::read(&to).unwrap(), o.bytes, "{case}: la movida no se toca");
@@ -125,12 +128,15 @@ fn another_file_in_its_place_is_not_written_over() {
     add(&mut other.s, labor("OTRA"));
     other.s.save(&SqliteStore).unwrap();
     let another = std::fs::read(&other.path).unwrap();
-    for content in [another.as_slice(), b"esto no es una obra de NEODAPUS, son notas de alguien"] {
+    let empty: &[u8] = b"";
+    for content in [another.as_slice(), b"esto no es una obra de NEODAPUS, son notas de alguien", empty] {
         let mut o = opened();
         let moved = o.dir.path().join("movida.neodapus");
         std::fs::rename(&o.path, &moved).unwrap();
         std::fs::write(&o.path, content).unwrap();
         refuses(&mut o);
+        let own = o.path.clone();
+        refuses_as(&mut o, &own);
         assert_eq!(std::fs::read(&o.path).unwrap(), content, "la que apareció queda igual");
         assert_eq!(std::fs::read(&moved).unwrap(), o.bytes);
     }
@@ -261,6 +267,9 @@ fn choosing_the_moved_one_keeps_its_documents() {
     let before: Vec<_> = w.c().attachments.all().iter().map(|a| a.data.read_all().unwrap()).collect();
     assert!(!before.is_empty());
     std::fs::rename(&path, &moved).unwrap();
+    // El mensaje no ofrece un nombre nuevo, porque no serviría.
+    let why = w.s.save(&SqliteStore).unwrap_err().to_string();
+    assert!(why.contains("Con un nombre nuevo no se puede") && why.contains("elíjalo en «Guardar como»"), "{why}");
     // En uno nuevo no se puede: los documentos están en el que se movió, y se dice.
     let why = w.s.save_as(&SqliteStore, &path.with_file_name("nueva.neodapus")).unwrap_err().to_string();
     assert!(why.contains("ya no está el archivo") && why.contains("si lo movió"), "{why}");

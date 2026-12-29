@@ -167,7 +167,7 @@ función: cada una se revisa en el plan de su etapa.
 | Id | Qué es | Etapa |
 |---|---|---|
 | S-04 y S-05 | El resto del formato de columnas y los grupos de condiciones (D‑114) | Revisión de pantallas, antes de cerrar M1 |
-| Sin id | El operador «No está entre» y las uniones «Y no» y «O no» de los filtros (págs. 69 y 70) [D]. Es una diferencia con OPUS: faltan y no se dan por equivalentes. Lo decidió Antonio el 29/12/2026 (D‑196) | Revisión de pantallas, antes de cerrar M1 |
+| Sin id | El operador «No está entre» y las uniones «Y no» y «O no» de los filtros (págs. 69 y 70) [D], y «Es como», «No es como», «Es cualquier» y «No es ninguno» (pág. 70) [D]. Es una diferencia con OPUS: faltan y no se dan por equivalentes. Lo decidió Antonio el 29/12/2026 (D‑196) | Revisión de pantallas, antes de cerrar M1 |
 | F-22 y O-1 | Orden de los botones; un doble clic lento al cerrar | Revisión de pantallas, antes de cerrar M1 |
 | Sin id | Actualizar precios desde un archivo de Excel, por clave y unidad (págs. 243 y 244) [D]. No es lo mismo que pegar: se elige el archivo, la hoja, la celda de cada columna y el rango | M1.9 |
 | Sin id | Fórmulas con comparaciones, condiciones, texto y fechas (págs. 35 a 38), a la vez en la hoja y en los catálogos [D]. Hoy el motor solo tiene aritmética, paréntesis, referencias y `redondear`, `abs`, `min` y `max` | M1.9 |

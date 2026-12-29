@@ -31,6 +31,7 @@ mod closing;
 mod compare;
 mod documents;
 mod fields;
+mod guide;
 mod library;
 mod lists;
 mod merges;
@@ -305,6 +306,7 @@ pub fn steps() -> (Vec<Step>, Vec<Option<Setup>>) {
     list.extend(carry::STEPS);
     list.extend(closing::STEPS);
     list.extend(story::STEPS);
+    list.extend(guide::STEPS);
     // Para trabajar en un paso sin esperar los demás: el primero prepara las rutas. La CI no lo usa.
     if let Ok(from) = std::env::var("NEODAPUS_PASOS_DESDE") {
         let from = list.iter().position(|(n, ..)| n.starts_with(&from)).expect("paso de la prueba");
@@ -314,7 +316,8 @@ pub fn steps() -> (Vec<Step>, Vec<Option<Setup>>) {
     let mut verifies = Vec::new();
     for (name, setup, verify) in list {
         // La historia completa va en la pantalla más común de una portátil.
-        let size = if name.contains("_historia_") { [1366.0, 768.0] } else { [1440.0, 860.0] };
+        let size =
+            if name.contains("_historia_") || name.contains("_guia_") { [1366.0, 768.0] } else { [1440.0, 860.0] };
         steps.push(Step { name, size: Some(size), setup });
         verifies.push(Some(verify));
     }

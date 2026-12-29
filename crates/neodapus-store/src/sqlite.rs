@@ -725,11 +725,21 @@ impl SqliteStore {
         };
         // La obra que se abrió ya no está: no se crea otra en su lugar, porque quedarían dos y
         // la movida sería la vieja (RN‑72a).
-        if !path.is_file() {
+        // Uno vacío que apareció ahí tampoco es ella.
+        let here = std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() > 0);
+        if !here {
+            // Los documentos que ya tenía se leen de ese archivo: con otro nombre no se podría.
+            let stays = |a: &neodapus_domain::Attachment| base.doc.catalog.attachments.get(a.id).is_some();
+            let way = if doc.catalog.attachments.all().iter().any(stays) {
+                "Regréselo a su lugar y guarde otra vez o, si lo movió, elíjalo en «Guardar como» donde esté ahora. Con un \
+                 nombre nuevo no se puede: sus documentos están en ese archivo"
+            } else {
+                "Regréselo a su lugar y guarde otra vez, o use «Guardar como» con un nombre nuevo o, si lo movió, con el \
+                 archivo donde esté ahora"
+            };
             return Err(StoreFailure(format!(
                 "{CONTEXT}: el archivo ya no está en {}; pudo moverse, cambiar de nombre o eliminarse. No se creó otro, y \
-                 sus cambios siguen aquí sin guardar. Regréselo a su lugar y guarde otra vez, o use «Guardar como» con un \
-                 nombre nuevo o, si lo movió, con el archivo donde esté ahora",
+                 sus cambios siguen aquí sin guardar. {way}",
                 path.display()
             )));
         }
