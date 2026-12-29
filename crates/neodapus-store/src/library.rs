@@ -111,7 +111,7 @@ impl SqliteLibraryStore {
             conflict::OnDisk { token: full_token(&tx)?, blank, migrated: applied.contains(&catalog_since(KIND)) };
         // Igual que en la obra: nada que otra sesión haya cambiado se pierde.
         let known = conflict::Known::Library(&base.doc.info, &base.doc.catalog);
-        conflict::check(&tx, path, &disk, &base.token, known, CONTEXT)?;
+        conflict::check(&tx, path, &disk, &base.token, known, conflict::Chosen::No, CONTEXT)?;
         let mode = write_mode(disk.token.as_deref(), &base.token, disk.migrated);
         let token = new_token();
         let mut w = Writing::new(control, &doc.catalog);

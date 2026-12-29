@@ -72,6 +72,7 @@ pub(crate) fn check(
     disk: &OnDisk,
     token: &str,
     known: Known<'_>,
+    chosen: Chosen,
     context: &str,
 ) -> Result<(), StoreFailure> {
     if disk.blank {
@@ -94,7 +95,7 @@ pub(crate) fn check(
              sus cambios siguen aquí, sin guardar; guárdelos con otro nombre"
         ))
     })?;
-    if changes.is_empty() { Ok(()) } else { Err(conflict(context, &changes)) }
+    if changes.is_empty() { Ok(()) } else { Err(conflict(context, path, chosen, &changes)) }
 }
 
 /// Lo que cambió entre lo que conoce la sesión y lo que hay en el archivo.
@@ -122,8 +123,30 @@ fn compare(tx: &Transaction<'_>, path: &Path, known: Known<'_>, migrated: bool) 
     })
 }
 
-/// Mensaje de conflicto.
-fn conflict(context: &str, changes: &[String]) -> StoreFailure {
+/// Si el archivo es el que se abrió o uno de la misma obra que se eligió en «Guardar como».
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Chosen {
+    No,
+    /// `true`: la obra tiene documentos guardados en el archivo que se abrió.
+    Yes {
+        documents: bool,
+    },
+}
+
+/// Mensaje de conflicto. En uno elegido no se sabe si lo cambió otra sesión o es una copia
+/// anterior, y no se afirma.
+fn conflict(context: &str, path: &Path, chosen: Chosen, changes: &[String]) -> StoreFailure {
+    if let Chosen::Yes { documents } = chosen {
+        let documents =
+            if documents { ". Si movió la obra, antes regrésela a su lugar: ahí están sus documentos" } else { "" };
+        return StoreFailure(format!(
+            "{context}: {} es de esta misma obra y tiene un contenido que esta sesión no conoce ({}): pudo guardarlo \
+             otra sesión o ser una copia anterior. No se escribió nada y sus cambios siguen aquí, sin guardar. Guárdelos \
+             con un nombre nuevo{documents}",
+            path.display(),
+            changes.join("; ")
+        ));
+    }
     StoreFailure(format!(
         "{context}: otra sesión modificó este archivo y esta sesión no conoce esos cambios ({}). \
          No se escribió nada y sus cambios siguen aquí, sin guardar. Abra nuevamente el archivo para resolver el \

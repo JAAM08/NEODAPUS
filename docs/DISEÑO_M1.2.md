@@ -1478,15 +1478,20 @@ Todas [P] salvo marca distinta. Las que vienen de un dictamen llevan [A].
   lotes son un solo comando.
 - **RN‑72** Guardar es una transacción de SQLite (incremental, D‑033); un corte
   a mitad deja el archivo como estaba (D‑037).
-- **RN‑72a** **La obra que ya no está en su lugar [P, D‑196, D‑216].** Si al guardar el archivo que se abrió ya
+- **RN‑72a** **La obra que ya no está en su lugar [P, D‑196, D‑216, D‑217].** Si al guardar el archivo que se abrió ya
   no está, porque se movió, cambió de nombre o se eliminó, no se crea otro. Se dice qué pasó, los cambios
   siguen en el programa y sin guardar, y se puede regresar el archivo y guardar otra vez o usar «Guardar
   como». Si no se comprobó, el programa no afirma cuál de las tres cosas pasó. En «Guardar como»:
   un nombre nuevo escribe la obra completa, también en el lugar de antes; el archivo movido se reconoce por su
   identidad y se guarda con las comprobaciones de siempre, así que si otra sesión lo cambió no se escribe nada;
-  y otro archivo que ya exista no se sustituye. Si la obra tiene documentos guardados en el archivo movido, en uno
+  y otro archivo que ya exista no se sustituye. La excepción es que en el lugar de antes haya quedado una copia
+  vieja de ella: el programa la toma por la obra, y otra obra que se elija sí se sustituye, después de que Windows
+  lo pregunta. Con la obra en su lugar, «Guardar como» sustituye al archivo elegido como siempre, salvo un
+  respaldo de esa misma obra cuando otra sesión ya la cambió: entonces pide un nombre nuevo (D‑217). Una obra de
+  esquema 1 a 4 que otra sesión ya guardó en el formato de hoy no se puede reconocer: tampoco se sustituye nada. Si la obra tiene documentos guardados en el archivo movido, en uno
   nuevo no se puede guardar, y el mensaje no lo ofrece: se regresa el archivo a su lugar o se elige el movido.
-  Un archivo vacío que aparezca en el lugar de la obra tampoco se sobrescribe.
+  Un archivo vacío que aparezca en el lugar de la obra tampoco se sobrescribe. Un documento que se quitó se puede
+  regresar con Ctrl+Z también después de guardar en la movida.
 - **RN‑73** Escribir en la biblioteca usa su propia transacción; si falla, la
   obra no cambia; no se promete atomicidad entre dos archivos y se informa con
   claridad.

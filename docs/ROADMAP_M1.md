@@ -87,7 +87,7 @@ orden, cada una con la revisión de Antonio antes de la siguiente:
 | M1.2.6 Biblioteca y F5 | **APROBADA Y CERRADA** (26/12/2026), `a129b06` (`PLAN_M1.2.6.md`, `ENTREGA_M1.2.6.md`, `CIERRE_M1.2.6.md`). Quedan pendientes los once pasos a mano en Windows |
 | M1.2.7 Duplicados y homologación | **APROBADA Y CERRADA** (27/12/2026), `2d63194` (`PLAN_M1.2.7.md`, `ENTREGA_M1.2.7.md`, `CIERRE_M1.2.7.md`). Quedan pendientes los diez pasos a mano en Windows |
 | M1.2.8 Adjuntos y campos personalizados | **APROBADA Y CERRADA** (29/12/2026), `29d49d2` (`PLAN_M1.2.8.md`, `ENTREGA_M1.2.8.md`, `MEDICION_M1.2.8.md`, `CIERRE_M1.2.8.md`). Quedan pendientes los diez pasos a mano en Windows |
-| M1.2.9 Integración y aceptación | **En construcción** en `revision/m1.2.9` desde el 29/12/2026 (D‑195; `PLAN_M1.2.9.md`) |
+| M1.2.9 Integración y aceptación | **Construida, sin aprobar ni cerrar,** en `revision/m1.2.9` (29/12/2026; `PLAN_M1.2.9.md`, `MEDICION_M1.2.9.md`, `ENTREGA_M1.2.md`). Falta el recorrido de Antonio en Windows (`RECORRIDO_M1.2.md`), que junta los pasos a mano pendientes de M1.2.4 a M1.2.8 |
 
 El catálogo de **proveedores** ya se captura en Insumos › Proveedores y desde la ficha del recurso.
 

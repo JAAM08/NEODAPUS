@@ -2,6 +2,7 @@
 
 use std::path::Path;
 use std::str::FromStr;
+use std::sync::Arc;
 
 use chrono::NaiveDate;
 use neodapus_app::attachments::{check_all, opening_notices};
@@ -10,8 +11,8 @@ use neodapus_app::{
     ArchiveStore, Opened, Opening, Peek, ProjectDocument, ProjectStore, SaveReport, SavedBase, StoreFailure,
 };
 use neodapus_domain::{
-    ContractInfo, CustomFieldKind, FileKind, FinancialSettings, MAX_ID, Party, Percent, ProjectInfo, ResourceColumns,
-    Responsible, RoundingPolicy, RoundingStrategy, TenderInfo, TenderKind, WorkType,
+    Attachment, ContractInfo, CustomFieldKind, FileKind, FinancialSettings, MAX_ID, Party, Percent, ProjectInfo,
+    ResourceColumns, Responsible, RoundingPolicy, RoundingStrategy, StoredContent, TenderInfo, TenderKind, WorkType,
 };
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior, params};
 use rust_decimal::Decimal;
@@ -19,7 +20,7 @@ use rust_decimal::Decimal;
 use crate::catalog_read::read_catalog;
 use crate::catalog_schema::{create_triggers, damaged, drop_triggers, tables_of, verify_data, verify_schema};
 use crate::catalog_write::{SaveError, compare_marks, write_all};
-use crate::conflict;
+use crate::conflict::{self, Chosen};
 use crate::connection::{copy, open_for_reading, open_rw, open_rw_existing, open_scratch};
 use crate::fault;
 use crate::migrations::{Unstated, Upgrade, catalog_since, current_version, latest_version, migrate};
@@ -29,7 +30,7 @@ use crate::settings::{
     read_info_extra, read_resource_columns, read_sheet, read_versions, write_info_extra, write_resource_columns,
     write_sheet, write_version,
 };
-use crate::stored::{Writing, now_in};
+use crate::stored::{InFile, Writing, now_in};
 
 /// Tablas propias de la obra (sin las del catálogo ni `app_meta`), en el orden en
 /// que se vacían respetando llaves foráneas.
@@ -711,6 +712,7 @@ impl SqliteStore {
         path: &Path,
         base: Option<&SavedBase>,
         doc: &ProjectDocument,
+        chosen: Chosen,
         control: &Control,
     ) -> Result<SaveReport, StoreFailure> {
         const CONTEXT: &str = "no se pudo guardar la obra";
@@ -761,7 +763,7 @@ impl SqliteStore {
             conflict::OnDisk { token: full_token(&tx)?, blank, migrated: applied.contains(&catalog_since(kind)) };
         // Antes de escribir nada: lo que otra sesión haya cambiado no se borra ni
         // se sobrescribe.
-        conflict::check(&tx, path, &disk, &base.token, conflict::Known::Project(&base.doc), CONTEXT)?;
+        conflict::check(&tx, path, &disk, &base.token, conflict::Known::Project(&base.doc), chosen, CONTEXT)?;
         let mode = write_mode(disk.token.as_deref(), &base.token, disk.migrated);
         let token = new_token();
         let mut w = Writing::new(control, &doc.catalog);
@@ -794,7 +796,7 @@ impl SqliteStore {
 
 impl ProjectStore for SqliteStore {
     fn save(&self, path: &Path, doc: &ProjectDocument) -> Result<(), StoreFailure> {
-        self.save_impl(path, None, doc, &Control::new()).map(|_| ())
+        self.save_impl(path, None, doc, Chosen::No, &Control::new()).map(|_| ())
     }
 
     fn save_changes(
@@ -803,7 +805,7 @@ impl ProjectStore for SqliteStore {
         base: Option<&SavedBase>,
         doc: &ProjectDocument,
     ) -> Result<SaveReport, StoreFailure> {
-        self.save_impl(path, base, doc, &Control::new())
+        self.save_impl(path, base, doc, Chosen::No, &Control::new())
     }
 
     fn save_watched(
@@ -813,7 +815,23 @@ impl ProjectStore for SqliteStore {
         doc: &ProjectDocument,
         control: &Control,
     ) -> Result<SaveReport, StoreFailure> {
-        self.save_impl(path, base, doc, control)
+        self.save_impl(path, base, doc, Chosen::No, control)
+    }
+
+    fn save_chosen(
+        &self,
+        path: &Path,
+        base: &SavedBase,
+        doc: &ProjectDocument,
+        control: &Control,
+    ) -> Result<SaveReport, StoreFailure> {
+        let now = &doc.catalog.attachments;
+        let documents = base.doc.catalog.attachments.all().iter().any(|a| now.get(a.id).is_some());
+        self.save_impl(path, Some(base), doc, Chosen::Yes { documents }, control)
+    }
+
+    fn document_in(&self, path: &Path, document: &Attachment) -> Option<Arc<dyn StoredContent>> {
+        Some(Arc::new(InFile::new(path, id_to_sql(document.id).ok()?, &document.hash)))
     }
 
     fn save_token(&self, path: &Path) -> Option<String> {

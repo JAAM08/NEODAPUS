@@ -3,10 +3,11 @@
 
 use std::collections::BTreeSet;
 use std::path::Path;
+use std::sync::Arc;
 
 use neodapus_domain::{
-    Budget, Catalog, CostFormulaSet, CurrencySet, FileKind, LibraryInfo, ProjectInfo, ResourceId, SheetSettings,
-    VersionList,
+    Attachment, Budget, Catalog, CostFormulaSet, CurrencySet, FileKind, LibraryInfo, ProjectInfo, ResourceId,
+    SheetSettings, StoredContent, VersionList,
 };
 use rust_decimal::Decimal;
 
@@ -168,6 +169,24 @@ pub trait ProjectStore {
         let _ = base;
         self.save(path, doc)?;
         Ok(SaveReport { incremental: false, rows_written: 0, token: String::new(), notices: Vec::new() })
+    }
+
+    /// Como [`Self::save_watched`], sobre un archivo que se eligió en «Guardar como» y que es de
+    /// la obra de `base`: la que se movió o una copia de ella (RN‑72a).
+    fn save_chosen(
+        &self,
+        path: &Path,
+        base: &SavedBase,
+        doc: &ProjectDocument,
+        control: &Control,
+    ) -> Result<SaveReport, StoreFailure> {
+        self.save_watched(path, Some(base), doc, control)
+    }
+
+    /// Ese documento, leído de la obra de `path`. Leerlo falla si no está ahí.
+    fn document_in(&self, path: &Path, document: &Attachment) -> Option<Arc<dyn StoredContent>> {
+        let _ = (path, document);
+        None
     }
 
     /// Como [`Self::save_changes`], con avance y cancelación. Desde que devuelve el control

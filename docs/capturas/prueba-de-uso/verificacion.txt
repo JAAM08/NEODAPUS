@@ -196,5 +196,540 @@ Prueba de uso de NEODAPUS
 [OK] Cambiar solo la fecha del precio en la ficha agrega un registro; quitarlo y reponerlo igual, dos
 [OK] Eliminar con el mismo importe y otra fecha: se desactiva y conserva sus dos registros, también al reabrir
 [OK] Eliminar con el mismo importe y la misma fecha: se elimina de verdad
+[OK] F-01: Ctrl+Z en la celda de un recurso no trae el texto de otro
+[OK] F-01: Ctrl+Z en la ficha de un recurso no trae el texto de otra
+[OK] F-01: Ctrl+Z en la celda de un concepto no trae el texto de otro
+[OK] F-02: Ctrl+S con una celda de la hoja abierta guarda lo escrito
+[OK] F-02: Ctrl+S con una celda del catálogo abierta guarda lo escrito
+[OK] F-02: con un costo mal escrito no se guarda nada y la celda queda abierta
+[OK] F-02: el mensaje dice que no se guardó
+[OK] F-02: al cancelar la celda ya se puede guardar
+[OK] F-02: cerrar la ventana con una celda abierta pregunta y no pierde lo escrito
+[OK] F-02: cerrar la ventana con la ficha a medias hace la pregunta de la ficha
+[OK] F-03: desactivar, eliminar, abrir la ficha y editar no alcanzan un recurso que el filtro oculta
+[OK] F-03: con uno oculto y otro a la vista solo cambia el que se ve
+[OK] F-03: un alta que el filtro oculta se avisa
+[OK] F-03: en «Todos los recursos» tampoco se alcanza lo que está en un grupo contraído
+[OK] F-04: F1 abre la lista de atajos
+[OK] F-04: Esc la cierra
+[OK] F-04: F1 otra vez también la cierra
+[OK] F-24: el doble clic en «Materiales» abre ese catálogo y ningún otro
+[OK] F-24: el doble clic en «Mano de obra» abre ese catálogo y ningún otro
+[OK] F-24: el doble clic en «Herramienta» abre ese catálogo y ningún otro
+[OK] F-24: el doble clic en «Equipo» abre ese catálogo y ningún otro
+[OK] F-24: el doble clic en «Auxiliares» abre ese catálogo y ningún otro
+[OK] F-24: el doble clic en «Matrices» abre ese catálogo y ningún otro
+[OK] F-24: el doble clic en «Fletes» abre ese catálogo y ningún otro
+[OK] F-24: el doble clic en «Trabajos» abre ese catálogo y ningún otro
+[OK] F-24: de regreso, el doble clic en la hoja la abre y no contrae su grupo
+[OK] F-25: en un catálogo, Vista › Columnas abre las del catálogo y no las de la hoja
+[OK] F-25: en la hoja, Vista › Columnas sigue funcionando
+[OK] Notas: la nota del primer concepto se aplica
+[OK] F-01: Ctrl+Z en la nota de un renglón no trae la de otro
+[OK] F-01: Ctrl+Z en una fórmula general no trae la de otra
+[OK] Panel inferior: la ventana mide 1366 × 768
+[OK] N-03: a 1366 × 768 las seis pestañas del panel se ven completas
+[OK] N-03: a 1366 × 768 cada pestaña se abre con un clic
+[OK] N-03: a 1366 × 768 se abre Notas, se escribe y se aplica con el ratón
+[OK] N-03: con el panel al mínimo las seis pestañas del panel se ven completas
+[OK] N-03: con el panel al mínimo cada pestaña se abre con un clic
+[OK] N-02: ver una nota, una fórmula y Parámetros sin cambiarlos no cuenta como pendiente
+[OK] N-02: cerrar NEODAPUS con «Nota de «Primero, sin Enter»» sin aplicar pregunta y dice qué es
+[OK] N-02: «Nota de «Primero, sin Enter»»: Cancelar deja todo abierto y lo escrito en su lugar
+[OK] N-02: «Nota de «Primero, sin Enter»»: Aplicar y Guardar lo dejan en el archivo
+[OK] N-02: «Nota de «Primero, sin Enter»»: Descartar cierra y el archivo queda como estaba
+[OK] N-02: cerrar NEODAPUS con «Fórmula nacional de Materiales» sin aplicar pregunta y dice qué es
+[OK] N-02: «Fórmula nacional de Materiales»: Cancelar deja todo abierto y lo escrito en su lugar
+[OK] N-02: «Fórmula nacional de Materiales»: Aplicar y Guardar lo dejan en el archivo
+[OK] N-02: «Fórmula nacional de Materiales»: Descartar cierra y el archivo queda como estaba
+[OK] N-02: cerrar NEODAPUS con «Parámetros del proyecto» sin aplicar pregunta y dice qué es
+[OK] N-02: «Parámetros del proyecto»: Cancelar deja todo abierto y lo escrito en su lugar
+[OK] N-02: «Parámetros del proyecto»: Aplicar y Guardar lo dejan en el archivo
+[OK] N-02: «Parámetros del proyecto»: Descartar cierra y el archivo queda como estaba
+[OK] N-02: Ctrl+S con cambios sin aplicar empieza por lo que falta y nombra los tres
+[OK] N-02: después de guardar los tres siguen escritos y la barra dice «Cambios sin aplicar»
+[OK] N-02: con un dato inválido en Parámetros no se cierra, no se aplica nada y dice cuál es
+[OK] N-02: con una fórmula inválida no se cierra, no se aplica nada y dice cuál es
+[OK] N-02: Aplicar deja los tres en la obra y después pregunta si se guarda
+[OK] N-02: descartar y luego cancelar el cierre conserva lo escrito
+[OK] N-11: doble clic en «Descartar» no contesta también la pregunta de guardar
+[OK] N-11: después de «Descartar» se puede cancelar y no se perdió nada
+[OK] N-11: doble clic en «Aplicar» no contesta también la pregunta de guardar
+[OK] N-11: después de «Aplicar» se puede cancelar y no se perdió nada
+[OK] Panel inferior: la obra de esta prueba no tiene observaciones
+[OK] N-10: el panel conserva su alto al recorrer las seis pestañas en seis órdenes
+[OK] N-10: después de cada recorrido Notas muestra su botón y la nota se aplica con el ratón
+[OK] N-06: con una nota sin aplicar, el clic en otro renglón pregunta y no la sustituye
+[OK] N-06: «Seguir escribiendo» regresa a su renglón con lo escrito
+[OK] N-06: «Aplicar» la deja en su renglón y muestra la del otro
+[OK] N-06: con el teclado también pregunta, y Esc se queda en su renglón
+[OK] N-06: «Descartar» conserva la nota que tenía y muestra la del otro renglón
+[OK] N-06: sin nada escrito, pasar a otro renglón no pregunta
+[OK] N-06: con una fórmula sin guardar, abrir otra pregunta, y se puede seguir escribiendo
+[OK] N-06: «Aplicar» guarda la fórmula y abre la otra
+[OK] N-06: una fórmula inválida no se aplica, no se pierde y dice por qué
+[OK] N-06: «Descartar» conserva la fórmula que tenía y abre la otra
+[OK] N-06: «Cerrar» con una fórmula escrita también pregunta
+[OK] F-08: a 1366 × 768 un aviso largo ocupa varios renglones y se lee completo
+[OK] Orden: clic y Mayús+clic ordenan por unidad y, dentro, por costo final de mayor a menor
+[OK] Orden: los nueve materiales salen en ese orden
+[OK] Filtro por columna: dos condiciones unidas con «alguna» enseñan los que cumplen una u otra
+[OK] Filtro: la lista ofrece quitarlo
+[OK] Filtro: un número mal escrito no se aplica y dice por qué
+[OK] Filtro «está entre»: 14.20 y 500, con los extremos
+[OK] Buscar en la vista: «electrico», sin acento, encuentra la familia Eléctrico
+[OK] Filtrar y ordenar no cambian la obra
+[OK] Columnas: se muestra Índice 1, se oculta Fecha y el cambio va con la obra
+[OK] Columnas: arrastrar el título de Unidad sobre Descripción la pone antes
+[OK] Columnas: arrastrar el borde de Familia la hace 40 puntos más ancha, y solo a ella
+[OK] Columnas: Ctrl+Z regresa el ancho y Ctrl+Y lo repone
+[OK] Columnas: guardar, cerrar y abrir las conserva con su orden y su ancho
+[OK] Agrupar: arrastrar el título de Familia arma un grupo por familia, con sus nueve materiales
+[OK] Agrupar: contraer un grupo esconde solo los suyos
+[OK] Familias: se agrega una familia y una subfamilia dentro de ella
+[OK] Familias: un nombre repetido, aun con otras mayúsculas, se rechaza y dice por qué
+[OK] Familias: renombrar cambia el nombre en todos sus recursos
+[OK] Familias: arrastrar un recurso a una subfamilia lo clasifica ahí
+[OK] Familias: Ctrl+Z regresa la familia anterior
+[OK] Ctrl+Mayús+F cambia la familia de los tres seleccionados
+[OK] Familias: fusionar Acero con Acabados pasa su varilla y quita Acero
+[OK] Familias: eliminar una con recursos los deja sin familia y no elimina ninguno
+[OK] Familias: Ctrl+Z regresa la familia, su subfamilia y sus recursos
+[OK] Las familias no mueven el costo directo
+[OK] S-01: soltar un material sobre otro de la misma vista lo copia con la clave que sigue
+[OK] S-01: Ctrl+Z quita la copia
+[OK] «Todos los recursos» se edita en la celda
+[OK] H-12: una unidad porcentual en la celda no quita el costo: ofrece la ficha
+[OK] H-12: la ficha se abre con la unidad ya escrita
+[OK] Buscador: con todas las palabras no sale nada, porque ningún recurso las tiene juntas
+[OK] Buscador: con «al menos una» salen los que tienen cualquiera, de varias naturalezas
+[OK] Buscador: Alt+2 busca en la clave y sin pedirlo no salen los inactivos
+[OK] Buscador: «Incluir inactivos» los suma; las flechas y Espacio marcan el segundo y el tercero
+[OK] Buscador: Intro lleva a Materiales con los marcados seleccionados
+[OK] Copiar con encabezados: van las columnas de la vista en su orden, con su moneda, y los nueve renglones
+[OK] Pegar lo mismo que se copió: los nueve quedan «sin cambio»
+[OK] Pegar desde Excel: la vista previa cuenta 1 nuevo, 1 con cambios, 1 sin cambio y 2 rechazados
+[OK] Pegar: entra lo que decía la vista previa, con su familia nueva
+[OK] Pegar: una celda vacía no borra
+[OK] Pegar: Mensajes dice los dos renglones que no entraron y por qué
+[OK] Pegar: un solo Ctrl+Z regresa todo, también la familia
+[OK] Pegar en «Todos»: sin naturaleza no se aplica ningún renglón
+[OK] Pegar en «Todos»: al elegirla ya se pueden pegar los dos
+[OK] Pegar sin clave: tres costos van al elegido y a los dos que siguen
+[OK] Pegar: el historial dice «pegado»
+[OK] Pegar en catálogos no mueve el costo directo
+[OK] H-19: la unidad habitual solo se sugiere; el campo empieza vacío
+[OK] H-19: al aceptarla queda «jor» y deja de sugerirse
+[OK] Pegar, guardar, cerrar y abrir: recursos, familias e historial vuelven iguales
+[OK] H-12: de (%)mo a pza, la ficha pide el costo y guarda los dos datos juntos
+[OK] H-12: Ctrl+Z regresa la unidad y la deja sin costo
+[OK] H-12: el costo directo no cambia
+[OK] Columnas: «Ajustar al contenido» les pone un ancho a la medida
+[OK] Columnas: «Restablecer» las deja como al principio
+[OK] A 1366 × 768 la lista enseña su buscador, sus filtros y sus grupos
+[OK] Nada de esto movió el costo directo
+[OK] Agrupar: dos títulos arrastrados arman grupos dentro de grupos
+[OK] Agrupar: arrastrar uno sobre el otro cambia su orden
+[OK] A 1366 × 768 los dos grupos y sus botones se ven completos
+[OK] Agrupar: los dos grupos se quitan con su botón
+[OK] A 1366 × 768 la ventana de columnas enseña todos sus botones
+[OK] A 1366 × 768 las familias y sus recursos caben juntos, con sus botones
+[OK] A 1366 × 768 la vista previa de 300 renglones y 40 familias nuevas enseña sus botones
+[OK] A 1366 × 768 el buscador enseña sus opciones y sus botones
+[OK] Con 5 000 materiales la lista se calcula una vez y no en cada cuadro
+[OK] Buscar y ordenar la vuelven a calcular solo cuando cambian
+[OK] Pegar 1 000 renglones: 500 nuevos y 500 con cambios, contados
+[OK] Pegar 1 000 renglones es un solo cambio: un Ctrl+Z los regresa
+[OK] H-16: sin familias en la obra, la ficha dice cómo agregar la primera
+[OK] P-01 y V-01: la vista previa dice a qué recurso va cada renglón, y el vacío guarda su lugar
+[OK] P-01: 30.00 llega a MAT-005 y MAT-004 no cambia
+[OK] P-01: Ctrl+Z regresa recursos e historial iguales
+[OK] P-04: dos columnas sobre Descripción van a Descripción y Unidad
+[OK] P-06: un encabezado dudoso se pregunta y no deja pegar hasta contestar
+[OK] P-06: «son datos» conserva el primer renglón
+[OK] P-05: claves que son números sobre un costo: se pregunta y no se puede pegar
+[OK] P-02: «Costo EUR» no es de la obra y no deja pegar
+[OK] P-02: elegir «Costo nacional» a mano tampoco lo cambia de moneda, y dice por qué
+[OK] H-12 al pegar: la vista previa avisa que se quita el costo, y cancelar no cambia nada
+[OK] H-12 al pegar: queda sin costo y el historial guarda el que tenía
+[OK] H-12 al pegar: Ctrl+Z regresa el costo y su historial
+[OK] Con dos recursos elegidos van a esos dos y lo que sobra se rechaza
+[OK] P-03: 42 dólares copiados sin encabezados no entran como euros en otra obra
+[OK] P-15: ordenar 200 textos casi iguales no cierra el programa y enseña todos
+[OK] V-02: el segundo valor de «está entre» se ve completo
+[OK] V-03: «Quitar todas» va junto a «Agregar condición»
+[OK] V-05: Renombrar, Fusionar y Eliminar van en el mismo renglón
+[OK] P-16: copiar doce claves de treinta letras termina y no cierra el programa
+[OK] Copiar, cambiar de familia, eliminar y arrastrar solo toman lo que se ve, no lo que oculta el filtro
+[OK] D-131: «Costo» sin moneda no deja pegar hasta elegirla, tampoco con Intro
+[OK] D-131: al elegir la extranjera, los 7 van a ese costo y el nacional no cambia
+[OK] R-01: un título en dólares sobre el costo nacional no deja pegar; los títulos no se pegan
+[OK] R-01: con el encabezado en dos renglones, 45 dólares van al costo extranjero
+[OK] R-01: con una columna «Moneda» no se pega hasta decir qué costo es
+[OK] R-01: el renglón en USD no entra al costo nacional, y dice por qué
+[OK] R-02: con clave y sin encabezado, los números no se acomodan solos
+[OK] R-02: dicho que 12.5 no se usa y 480 es el nacional, ya se puede pegar
+[OK] R-02: 480 queda en el costo nacional de MAT-003, y nada más cambia de precio
+[OK] R-03: un título que no se reconoce se pregunta y no deja pegar
+[OK] R-03: el título no ocupa el lugar de MAT-003: 45 va a él y 46 al que sigue
+[OK] R-06: claves con un total, o un grupo entre los datos, no se pegan sin preguntar
+[OK] R-06: dicho que el grupo se salta, los dos datos van a los dos recursos
+[OK] Proveedores: Insert, escribir e Intro agregan dos sin usar el ratón
+[OK] Proveedores: el diálogo se cierra y no hay pregunta pendiente
+[OK] Proveedores: un nombre repetido y un RFC mal escrito no se guardan
+[OK] Proveedores: dice los dos motivos y conserva lo escrito
+[OK] Cotización: proveedor, moneda e IVA empiezan sin marcar
+[OK] Cotización: no se guarda y dice los tres datos que faltan
+[OK] Cotización: nada entró a la obra
+[OK] Cotización: una tasa de 0.16 se pregunta y propone 16
+[OK] Cotización: queda guardada con la tasa de la obra, 16 %
+[OK] Cotización: al aceptarla se abre el buscador para sus renglones
+[OK] Renglones: se capturan con Tab e Intro y abajo dice cómo se entendió
+[OK] Renglones: Ctrl+Intro los guarda
+[OK] Renglones: tramo de 3 m a $69.60 con IVA = $20.00 por m
+[OK] Renglones: caja de 100 m a $1,160 con IVA = $10.00 por m
+[OK] Renglones: la misma unidad a $1,044 con IVA = $900.00
+[OK] Renglones: capturarlos no cambia ningún precio del catálogo
+[OK] Aplicar: solo pregunta por la otra moneda en el que ya la tiene
+[OK] Aplicar: mientras no se conteste, no se aplica nada
+[OK] Aplicar: MAT-009 queda en $900 y sin parte en dólares, no en cero
+[OK] Aplicar: el historial dice que vino de esa cotización
+[OK] Aplicar: un solo Ctrl+Z regresa los tres precios
+[OK] Candado: una cotización aplicada no deja cambiar su IVA
+[OK] Candado: el folio sí se corrige
+[OK] Candado: la unidad de un recurso cotizado no cambia
+[OK] Copiar: la de otro proveedor lleva los tres renglones y el precio corregido
+[OK] Copiar: caja de 100 m a $928 con IVA = $8.00 por m
+[OK] Copiar: la original no cambia
+[OK] Comparativo: un renglón por recurso y una columna por proveedor
+[OK] Comparativo: ver no elige nada
+[OK] Comparativo: «Elegir los más bajos» no decide los empates
+[OK] Comparativo: aplica $8.00 a MAT-007
+[OK] Comparativo: los demás conservan su precio
+[OK] Eliminar: una cotización aplicada no se elimina
+[OK] Anular: queda anulada
+[OK] Anular: el recurso conserva su precio de $8.00
+[OK] Q-28: un proveedor con solo cotizaciones anuladas dice que hay una oculta
+[OK] Proveedores: uno con cotizaciones se desactiva, no se elimina
+[OK] Proveedores: deja de salir en la lista hasta marcar «Ver inactivos»
+[OK] Ficha: agregar un proveedor desde ella no pierde lo escrito y lo deja elegido
+[OK] Ficha: el recurso queda con ese proveedor
+[OK] Cotización: el proveedor se elige con el teclado y Esc solo cierra la lista
+[OK] Cotización: Ctrl+Intro sobre una lista cerrada acepta en lugar de abrirla
+[OK] Esc y la X de la ventana preguntan antes de perder una cotización a medias
+[OK] Guardar y abrir: proveedores, cotizaciones y precios quedan idénticos
+[OK] Historial: la nota de un registro viejo se cambia desde el panel
+[OK] Historial: cambiar la nota no mueve el precio
+[OK] Historial: el panel enseña cada registro
+[OK] Historial: Ctrl+Z regresa la nota anterior
+[OK] Historial: el registro dice de qué cotización salió, su tipo de cambio, su fórmula y su costo
+[OK] Historial: con esos datos la cuenta vuelve a dar lo mismo
+[OK] Historial: verlo desde la ficha no pierde lo escrito en ella
+[OK] Panel: desde Cotizaciones se aplica un precio con su vista previa
+[OK] Panel: el historial suma el precio aplicado
+[OK] Panel: una cotización anulada no sale
+[OK] Materiales: agrupados por proveedor, cada uno bajo el suyo y al final los que no tienen
+[OK] Materiales: el filtro deja solo los de ese proveedor
+[OK] Materiales: la columna Proveedor se ve al encenderla
+[OK] Precio reciente: un texto que no es un número no filtra
+[OK] Precio reciente: se ven los de más de 30 días y, aparte, los que no tienen
+[OK] Precio reciente: Intro cierra el cuadro y la barra dice el filtro
+[OK] Comparativo: «Elegir los más bajos» suelta el que ahora tiene otra del mismo día, y lo dice
+[OK] Comparativo: a mano se elige la que el usuario diga
+[OK] Aplicar: un precio con otra cotización del mismo día avisa y espera a que se acepte
+[OK] Q-24: el aviso se lee completo, con su motivo, en 7 pantallas y escalas 
+[OK] Q-29: al desactivar un proveedor se suelta lo elegido suyo y el botón ya no lo toma
+[OK] Q-29: incluir una cotización suya pregunta antes y dice de quién es
+[OK] Q-29: aplicarla vuelve a avisar y sin aceptarlo no pasa
+[OK] Q-29: incluida cuenta, y el proveedor se sigue viendo inactivo
+[OK] Q-29: la inclusión se olvida al cerrar el comparativo o ver más recursos, y con «No incluir»
+[OK] Q-29: reactivado, su precio cuenta sin incluir nada
+[OK] Q-29: si se desactiva otra vez, la inclusión de antes ya no vale
+[OK] A 1366 × 768 los proveedores y el comparativo y la lista enseñan sus botones y sus datos
+[OK] A 1366 × 768 la captura de renglones cabe con sus botones
+[OK] Con 10 000 renglones las flechas recorren las tres listas
+[OK] Con 10 000 renglones el comparativo se calcula una vez y no en cada cuadro
+[OK] Deshacer: si un precio guardado se queda, la barra de estado lo dice
+[OK] Crear biblioteca: queda registrada, es la activa y lleva las monedas de la obra
+[OK] Crear biblioteca: la obra sigue abierta y sin cambios
+[OK] Abrir para editar: se abre en lugar de la obra y al frente quedan sus catálogos
+[OK] Una biblioteca no enseña la hoja de presupuesto, sus versiones ni sus pestañas
+[OK] Las bibliotecas no se mezclan con las obras recientes
+[OK] En la biblioteca: alta con la ficha, Ctrl+Z, Ctrl+Y y Ctrl+S dejan el recurso en su archivo
+[OK] En la biblioteca no se puede agregar un concepto ni abrir la hoja
+[OK] Datos de la biblioteca: el nombre nuevo queda en el archivo y en la lista
+[OK] Copiar el archivo fuera del programa
+[OK] Dos archivos con la misma identidad: se enseñan los dos y cancelar no cambia nada
+[OK] La ventana dice la ruta, el nombre, la fecha y cuántos recursos tiene cada uno
+[OK] Usar la que elegí: cambia el archivo registrado y ninguno se modifica
+[OK] Mover el archivo fuera del programa
+[OK] Una biblioteca que se movió se avisa, y no cambia hasta confirmar cuál es
+[OK] Al confirmarla, se puede abrir otra vez y sigue siendo la activa
+[OK] Abrir una obra con la biblioteca sin guardar pregunta primero
+[OK] Y al guardar, el cambio queda en la biblioteca
+[OK] A 960 × 600 se alcanzan los botones de la vista Biblioteca
+[OK] Preparar la biblioteca y la otra obra
+[OK] F5 en Materiales abre el buscador en esa naturaleza y en la biblioteca activa
+[OK] Salen los de la biblioteca con su fuente; el inactivo no, porque no se pidió
+[OK] F5 no hace nada dentro del buscador, en un texto, en una celda ni en la ficha
+[OK] F5 en la hoja sigue llevando a la búsqueda de la obra, como Ctrl+F
+[OK] Se busca a la vez en la biblioteca, en otra obra y en la obra, y se ordena por fuente
+[OK] La misma clave sale una vez por cada fuente que la tiene
+[OK] «Precio de más de 365 días» deja solo el viejo, y un número mal escrito no cambia nada
+[OK] Por columna: con costo final mayor que 30 quedan uno de la biblioteca y uno de la otra obra
+[OK] Antes de copiar se enseña qué pasaría: dos se copian y uno ya existe y se conserva
+[OK] El proveedor de la biblioteca solo se enseña; aquí queda sin proveedor
+[OK] Nada cambió todavía en la obra
+[OK] Cancelar la vista previa regresa al buscador con lo marcado y sin cambiar la obra
+[OK] El recurso llega con su precio, su familia por nombre, la liga y el proveedor elegido
+[OK] El buscador se cierra y lo copiado queda seleccionado en Materiales
+[OK] El que ya existía se conserva
+[OK] Un solo Ctrl+Z quita todo lo que se copió
+[OK] Doble clic en uno que ya existe: se comparan los dos y viene elegido conservarlo
+[OK] Sin nada que hacer, Intro no hace nada
+[OK] «Actualizar solo su precio» cambia el precio y nada más; no aparece otro con esa clave
+[OK] El historial dice que ese precio vino de la biblioteca
+[OK] La biblioteca cambió mientras se revisaba: no copia y enseña el precio nuevo
+[OK] Arrastrar un resultado a la lista enseña la misma vista previa
+[OK] De otra obra llega sin liga, y su historial dice de cuál vino
+[OK] En el alta, «Catálogo» abre el mismo buscador en esa naturaleza
+[OK] Al cancelarlo, el alta sigue como estaba
+[OK] «Agregar recurso» lo pasa a la vista y cierra el alta, sin crear el que estaba a medias
+[OK] Desde «Todos», «Catálogo» busca en todas las naturalezas
+[OK] Al escribir una clave que tiene la biblioteca se ofrece copiarla, y se copia ligada
+[OK] Preparar una obra en dólares con una fórmula de importe fijo
+[OK] Una fórmula con importe fijo en otra moneda no se copia hasta aceptarlo
+[OK] Aceptado, llega con la fórmula tal cual y sin convertir su costo
+[OK] Con una obra que no dice su moneda entre las fuentes, se aclara que los costos no se convierten
+[OK] Un archivo dañado dice su motivo, no se toca y las demás fuentes siguen saliendo
+[OK] Una obra que no dice su moneda se puede buscar, pero para copiar pide abrirla y configurarla
+[OK] Editando la biblioteca, ella misma no sale como otra fuente
+[OK] Y desde ahí también se puede copiar de una obra, sin liga
+[OK] A 960 × 600 el buscador enseña sus opciones y sus botones
+[OK] A 960 × 600 la vista previa enseña el detalle y sus botones
+[OK] Preparar otra biblioteca
+[OK] Si otra biblioteca ocupa el archivo de la registrada, no se copia nada y se dice cuál es
+[OK] Y lo que estaba marcado no pasa a ser otro recurso con el mismo número
+[OK] F5 tampoco la usa: dice que en su lugar hay otra
+[OK] Aceptada una fórmula con importe fijo, marcar otra vuelve a pedir que se acepte
+[OK] Aceptadas las dos, se copian
+[OK] Actualizar un precio con dólares por uno que no los trae pregunta qué pasa con ellos, sin nada elegido
+[OK] Y mientras no se contesta no cambia nada, ni con Intro
+[OK] Conservar: quedan los pesos nuevos y los mismos dólares, sin convertir
+[OK] Un Ctrl+Z regresa el precio completo
+[OK] «Actualizar desde ella» enseña lo que cambió en los que vinieron de la biblioteca, sin nada marcado
+[OK] A 1366 × 768 se ven la lista, el detalle y los botones
+[OK] Se actualiza solo lo marcado: el precio sí y la descripción no
+[OK] La liga recuerda el precio nuevo
+[OK] Al comparar uno solo también pregunta por los dólares, y un Ctrl+Z regresó lo anterior
+[OK] Quitar: los pesos nuevos y los dólares en cero
+[OK] «Marcar todo» marca lo que se puede pasar
+[OK] Esc cierra la comparación sin cambiar nada
+[OK] Si la biblioteca cambió mientras se comparaba, no se pasa nada, se enseña lo nuevo y se quitan las marcas
+[OK] «Enviar a ella»: el nuevo viene marcado y el que ya está se compara sin nada marcado
+[OK] Llega a la biblioteca con su ficha y su precio, y sin liga
+[OK] Lo que no se marcó no cambió allá, y la obra tampoco
+[OK] Al enviar también pregunta por los dólares de la biblioteca antes de escribir
+[OK] Conservar deja los dólares que tenía la biblioteca con los pesos de la obra
+[OK] Si no se puede guardar en la biblioteca, se dice y queda como estaba
+[OK] «Proponer enviar cada recurso nuevo» viene apagada
+[OK] Encendida, un alta en la obra abre la ventana para enviarlo, y nada se envía sin confirmar
+[OK] Sin bibliotecas registradas, comparar lleva a donde se registran
+[OK] A 960 × 600 la comparación enseña la lista, los datos y los botones
+[OK] La obra se guarda
+[OK] Con otra unidad el precio no se puede marcar, ni con «Marcar los precios», y se dicen las dos unidades
+[OK] «Marcar todo» marca lo demás y no cambia la unidad; junto a ella se dice en qué quedaría el precio
+[OK] Y el recurso de la obra conserva sus pesos y sus dólares
+[OK] A 960 × 600 la pregunta por los dólares y sus dos respuestas se ven junto al precio, sin bajar
+[OK] Se ven también los importes que faltan, cómo contestarlos juntos y los botones
+[OK] Aceptar la fórmula nacional vale solo para ella
+[OK] Marcar después la extranjera vuelve a pedirlo, y mientras tanto no cambia nada
+[OK] A 960 × 600, al copiar se leen completos el motivo de la unidad y los botones
+[OK] Homologado: no sale en la lista normal
+[OK] Homologado: sale solo con su filtro
+[OK] Homologado: la columna dice cuál lo sustituye
+[OK] Homologado: su ficha se consulta y dice cuál lo sustituye
+[OK] De un homologado se llega al que lo sustituye, y su ficha dice a quién sustituye
+[OK] Alta: con la clave de un homologado se ofrece ir al que lo sustituye
+[OK] Duplicados: al abrir busca con 80 % y encuentra los dos grupos
+[OK] Duplicados: los calibres distintos salen con la medida resaltada
+[OK] Duplicados: buscar no cambia la obra
+[OK] Duplicados: las flechas cambian de grupo, y 69 y 101 no se admiten
+[OK] Duplicados: al 70 % sale también el tubo que no dice su pared
+[OK] Duplicados: al volver a abrir regresa a 80 %
+[OK] Duplicados: los de otra unidad salen aparte
+[OK] Duplicados: de un grupo se llega al recurso en su catálogo
+[OK] Homologar: se propone el de precio más reciente, y con otra unidad no deja terminar
+[OK] Homologar: al elegir otro se comparan los dos, con sus usos
+[OK] Homologar: Atrás regresa a la lista con las marcas, y Esc cierra
+[OK] Homologar: cancelar en cualquier punto no cambia nada ni deja qué deshacer
+[OK] Homologar: con uno solo se marca el otro en la lista, filtrando sin acentos
+[OK] Homologar: queda a la vista el que se eligió, y un Ctrl+Z lo deshace
+[OK] Homologar: sin aceptar el costo que se pierde no termina
+[OK] Homologar: aceptado, se juntan los tres; con la misma fecha no se propone ninguno
+[OK] Homologar: si la obra cambia con la ventana abierta, avisa y enseña el dato nuevo
+[OK] Revertir: se pide desde la ficha, y Esc lo deja como estaba
+[OK] Revertir: después de guardar regresa el recurso y se conserva el registro
+[OK] Duplicados: al homologar un grupo ninguno empieza marcado
+[OK] Duplicados: homologado el grupo, se sigue en esa vista y ya no se ofrece otra vez
+[OK] Eliminar uno en uso (simulado): se reemplaza por otro y dice cuánto cambia el costo
+[OK] Reemplazado: su uso pasa al que se conserva; a 960 × 600 caben la lista y sus botones
+[OK] A 960 × 600 la vista previa enseña el detalle y sus botones
+[OK] Donde se usa: sin usos lo dice, y dice lo que sí hay del recurso
+[OK] Donde se usa (simulado): lista la matriz, el concepto y la versión
+[OK] Donde se usa (simulado): primero lo de la obra y al final la versión
+[OK] Donde se usa (simulado): se sube a la matriz que la contiene y se baja de regreso
+[OK] Donde se usa (simulado): con doble clic se llega a la matriz en su catálogo
+[OK] Donde se usa: a 1366 × 768, con el panel de abajo abierto, se ven la lista y todos sus usos
+[OK] Donde se usa: a 960 × 600, con el panel de abajo abierto, se llega a sus usos con la rueda
+[OK] Donde se usa: a 960 × 600 se llega a las columnas Total y De
+[OK] Depurar: sin marcar no continúa, marca todos los que se eliminan y Esc no cambia nada
+[OK] Depurar: cada vez empieza sin nada marcado, y no lista los que se usan
+[OK] Depurar: con filtro marca solo los que se ven, y con la barra se desmarca uno
+[OK] Depurar: pide confirmar que se revisaron antes de quitar algo
+[OK] Depurar: elimina lo marcado, desactiva el que tiene historial y deja lo demás
+[OK] Depurar: después de guardar, un Ctrl+Z regresa todo
+[OK] A 960 × 600 Depurar enseña sus dos listas, la confirmación y sus botones
+[OK] Depurar: abrirlo y marcar no cambia la obra
+[OK] Homologar: el costo en cero se avisa en cada renglón, sin elegirlo
+[OK] Homologar: el calibre distinto se dice en su renglón
+[OK] Homologar: si hay un precio más nuevo sin comprobar, la propuesta lo dice y su renglón también
+[OK] Homologar: el que no se acepta no se sustituye, los demás sí
+[OK] Homologar: al terminar dice cuál quedó fuera
+[OK] Duplicados: Esc detiene la búsqueda, y «Detener» también, sin dejar grupos
+[OK] Documentos: Ctrl+Mayús+J agrega los dos elegidos al recurso
+[OK] Documentos: la columna empieza oculta y se filtra por con y sin documentos
+[OK] Documentos: doble clic en su columna abre la lista con los dos
+[OK] Documentos: el repetido, el que no es PDF y el vacío no entran, y se dice por qué
+[OK] Documentos: dos iguales elegidos juntos: solo entra el primero
+[OK] Documentos: el mismo nombre con otro contenido entra, con aviso
+[OK] Documentos: la descripción se guarda con Intro; 257 caracteres o dos renglones se rechazan completos
+[OK] Documentos: Esc en la descripción regresa la anterior sin cerrar la ventana
+[OK] Documentos: doble clic abre una copia de solo lectura, igual byte por byte y con su nombre
+[OK] Documentos: abrir uno no cambia la obra
+[OK] Documentos: si no hay con qué abrirlo se dice, y ofrece guardar una copia
+[OK] Documentos: la copia guardada es idéntica y no quedan temporales
+[OK] Documentos: si ya hay un archivo pregunta antes, y al decir que no queda igual
+[OK] Documentos: al aceptar, el archivo es idéntico al documento
+[OK] Documentos: quitar pide confirmación y cancelar no quita nada
+[OK] Documentos: Ctrl+Z regresa el documento quitado, con su contenido
+[OK] Documentos en la ficha: quitar uno no pierde lo escrito, y una descripción que no cabe detiene Aceptar
+[OK] Documentos en la ficha: se agregan ahí mismo y Aceptar guarda lo demás
+[OK] Documentos de un homologado: se abren, pero no se agregan ni se quitan, y se dice quién lo sustituye
+[OK] Documento de una cotización aplicada: antes de quitarlo enseña los precios que respalda
+[OK] Documento de una cotización: Ctrl+Z lo regresa y nada más cambia
+[OK] Documentos de un proveedor: se agregan desde su lista
+[OK] Documentos: después de guardar, cerrar y abrir están los cinco, byte por byte
+[OK] Respaldo de una biblioteca: al restaurarla se pregunta cuál usar y dejar la registrada no cambia nada
+[OK] Respaldo de una biblioteca: la segunda vez queda como «(2)», y al elegirla es la registrada
+[OK] Respaldo de una biblioteca: la original y las dos restauradas traen su documento, byte por byte
+[OK] A 960 × 600 el panel de documentos se ve junto con la lista
+[OK] A 960 × 600 la ventana de documentos enseña la lista, la descripción y todos sus botones
+[OK] Guardar con documentos grandes: lo que se pega, borra o deshace mientras tanto no entra en la obra
+[OK] Guardar con documentos grandes: el archivo tiene lo mismo que la pantalla y no quedan cambios
+[OK] Una tarea en curso: Intro no acepta la ficha de abajo y Esc solo cancela la tarea
+[OK] Descripción de un documento: se aplica al elegir otro, al agregar, al cambiar de pestaña y al aceptar
+[OK] Campos: un nombre reservado no se acepta y la ventana queda abierta
+[OK] Campos: el de texto se crea con su alcance, su longitud y su descripción
+[OK] Campos: «Insertar…» pone el nombre donde está el cursor, y una fórmula sin cerrar no se acepta
+[OK] Campos: la ventana de un calculado con todo lo suyo cabe en 1366 × 768
+[OK] Campos en la ficha: un porcentaje que no se entiende no deja aceptar ni guarda nada
+[OK] Campos en la ficha: quedan los cuatro capturados y el vacío sigue vacío
+[OK] Campos en la ficha: caben en 1366 × 768 con sus botones
+[OK] Campos: el calculado da 95 más 10%, 104.50
+[OK] Campos en la lista: F2 captura en la celda, y 5 en un porcentaje es 5%
+[OK] Campos en la lista: cada campo tiene su columna
+[OK] Campos: la merma menor de 8% deja solo el que la tiene, y el vacío no cuenta como cero
+[OK] Campos: ordena de mayor a menor dentro de cada grupo de «Aprobado»
+[OK] Campos: un valor en cinco recursos es un solo cambio, y Ctrl+Z regresa el que ya tenía
+[OK] Pegar campos: con un valor sin elegir Pegar está apagado, y todo cabe en 1366 × 768
+[OK] Pegar campos: elegido todo quedan 2 de 3, y el renglón malo dice por qué
+[OK] Pegar campos: entra lo que se eligió, el renglón rechazado no cambia nada
+[OK] Campos: al renombrar se corrige la fórmula que lo usa y sus valores siguen
+[OK] Campos: el que usa una fórmula no se elimina y se dice cuál; el otro dice cuántos valores tiene
+[OK] Campos: Ctrl+Z regresa el campo eliminado con todos sus valores
+[OK] Importar definiciones: la que ya existe no se puede elegir
+[OK] Importar definiciones: entra la otra, sin valores
+[OK] Campos: al guardar y abrir siguen los campos, los valores y las columnas
+[OK] A 960 × 600 la ventana de un campo enseña lo suyo y sus botones
+[OK] A 960 × 600 al pegar campos se alcanzan las preguntas y los botones
+[OK] Copiar: se ven los documentos, sin marcar, y cuántos valores no pasan
+[OK] Copiar: campo por campo dice cuál no pasa, por qué, y deja elegir a dónde va
+[OK] Importar desde la copia: solo salen las que faltan, sin marcar
+[OK] Importar desde la copia: crea el campo y regresa a la vista previa, ya con ese valor
+[OK] Copiar con campos y documentos: llega lo elegido, y un solo Ctrl+Z quita la copia y no el campo
+[OK] Copiar con documentos: los contenidos son los mismos y se guardan
+[OK] Enviar: importa a la biblioteca la definición que falta, y la vista previa se rehace
+[OK] Enviar con documentos: llegan los valores que caben y los dos documentos
+[OK] Comparar: la diferencia del campo se ve sin marcar
+[OK] Comparar: se ven los documentos de cada lado y se aclara que no se comparan
+[OK] Comparar: pasa solo el valor del campo que se marcó
+[OK] Homologar: dice qué valores y documentos se quedan en el sustituido
+[OK] A 960 × 600 la copia enseña los campos, la casilla de los documentos y sus botones
+[OK] Solo con el teclado se crea un campo: Tab, espacio y escribir
+[OK] Solo con el teclado se captura en la lista: F2, Tab, escribir e Intro
+[OK] Solo con el teclado: Ctrl+Mayús+J agrega documentos y en la lista las flechas los eligen
+[OK] Solo con el teclado: Intro abre el elegido y su descripción se escribe
+[OK] Solo con el teclado: Supr pregunta antes de quitar
+[OK] Esc cierra la pregunta y deja la ficha abierta
+[OK] Clic en un documento de la ficha y Supr pregunta por ese documento
+[OK] Clic en un documento del panel y Supr pregunta por el documento, no por el recurso
+[OK] Clic en el recurso y Supr pregunta por el recurso, no por el documento
+[OK] Aceptar otra vez con una descripción que no cabe no cierra la ficha
+[OK] El aviso de la descripción que no cabe sigue a la vista
+[OK] El documento conserva la descripción que tenía
+[OK] «Cerrar» no pierde una descripción que no cabe y Esc sí cierra la ventana
+[OK] Pegar: avisa de la clave que perdió ceros y de la que parece fecha
+[OK] Pegar: es solo un aviso, las claves entran como venían y no se juntan
+[OK] Pegar: rechaza el renglón completo que trae un error de Excel y deja los demás
+[OK] Pegar: entran los buenos, ninguno con error, y Mensajes dice cuál error traían
+[OK] A 960 × 600 se ven el aviso de las claves y los botones
+[OK] Obra movida: Ctrl+S dice que ya no está, no crea otra y conserva los cambios
+[OK] Obra movida: al regresarla a su lugar se guarda ahí
+[OK] En una biblioteca Depurar no se abre y dice por qué
+[OK] Historia: la hoja recibe sus conceptos y la lista pregunta la moneda de «Precio»
+[OK] Historia: la vista previa cuenta 14 nuevos y 3 rechazados
+[OK] Historia: los 14 llegan con su clave, texto, unidad, precio, familia y fecha
+[OK] Historia: no entra ninguno de los tres rechazados y todo queda guardado
+[OK] Historia: la caja de 100 m a $1,160 con IVA queda en $10.00 por metro
+[OK] Historia: cotizar no cambia el precio
+[OK] Historia: aplicarla cambia el precio, Ctrl+Z lo regresa y Ctrl+Y lo repite
+[OK] Historia: el costo directo de la hoja no se mueve
+[OK] Historia: el documento queda en el cable y la merma de 12.5 en los dos elegidos
+[OK] Historia: los tres llegan a la biblioteca con su precio, su clave y el documento
+[OK] Historia: enviar no cambia la obra
+[OK] Historia: el cable repetido queda homologado y el que se conserva sigue en $10.00
+[OK] Historia: Depurar quita solo el que nadie usa
+[OK] Historia: Ctrl+Z regresa hasta la lista recién pegada, con el archivo guardado
+[OK] Historia: Ctrl+Y deja otra vez todo como estaba
+[OK] Historia: guardada, cerrada y abierta, la obra es idéntica
+[OK] Historia: F5 lo trae de la biblioteca con su precio y su familia, sin el documento
+[OK] Historia: del .zip sale la obra completa, idéntica a la guardada
+[OK] Historia: el documento restaurado pasa su huella
+[OK] Guía 4: el proveedor repetido no entra y su ventana sigue abierta
+[OK] Guía 5: $1,160 por caja de 100 m con IVA queda en $10.00 por metro y MAT-007 sigue en $9.10
+[OK] Guía 5: la cotización lleva su documento
+[OK] Guía 6: la vista previa espera y todavía no cambia el precio
+[OK] Guía 6: se aplica la de B, Ctrl+Z regresa $9.10 y Ctrl+Y repite $9.80
+[OK] Guía 7: «Elegir los más bajos» no toma la dudosa, y a mano sí se puede elegir
+[OK] Guía 7: al aplicarla avisa y no pasa sin aceptarlo
+[OK] Guía 8: el precio de una cotización aplicada no cambia
+[OK] Guía 8: no se elimina, sí se anula, y MAT-007 sigue en $9.80
+[OK] Guía 9: cambia solo la nota del registro
+[OK] Guía 9: con Precio reciente de 10 días, MAT-007 no sale y otros sí
+[OK] Guía 15: la primera biblioteca nace activa
+[OK] Guía 15: entran los cinco con el documento, y la obra no cambia
+[OK] Guía 16: F5 enseña los cinco de la biblioteca
+[OK] Guía 16 y 17: llegan con su precio y sin documento; Ctrl+Z, Ctrl+Y; y uno repetido se pregunta
+[OK] Guía 18: Esc no cambia nada, salen solo los tres y pregunta por los dólares antes de cambiar
+[OK] Guía 18: pasa el precio del primero; del segundo, ni su precio ni su unidad
+[OK] Guía 18: el tercero queda con los pesos nuevos y conserva sus dólares
+[OK] Guía 20: salen los repetidos, y al abrirla otra vez regresa a 80 %
+[OK] Guía 21: une REP-2, no une REP-3 y con REP-4 pide aceptar el dólar
+[OK] Guía 21: en la lista solo queda el que se conserva
+[OK] Guía 22: el que ya sustituye a otros no se homologa sin revertir
+[OK] Guía 23: la clave del sustituido se rechaza y dice cuál es el vigente
+[OK] Guía 24: guardada, cerrada y abierta, revertir deja a los dos como antes
+[OK] Guía 25: cancelar no cambia nada, quita uno, desactiva otro y Ctrl+Z regresa los dos
 
-196 de 196 comprobaciones correctas.
+731 de 731 comprobaciones correctas.

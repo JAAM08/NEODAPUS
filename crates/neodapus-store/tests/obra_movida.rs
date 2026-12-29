@@ -221,7 +221,8 @@ fn choosing_the_moved_one_respects_what_another_session_saved() {
             std::fs::write(&o.path, bytes).unwrap();
         }
         let why = refuses_as(&mut o, &moved);
-        assert!(why.contains("otra sesión modificó este archivo") && why.contains("recursos: 1 alta"), "{why}");
+        assert!(why.contains("es de esta misma obra") && why.contains("pudo guardarlo otra sesión"), "{why}");
+        assert!(why.contains("recursos: 1 alta") && why.contains("con un nombre nuevo"), "{why}");
         assert_eq!(codes(&moved), ["A", "B", "AJENO"]);
     }
     // Lo suyo se conserva con otro nombre.
@@ -254,6 +255,116 @@ fn with_the_project_in_its_place_saving_as_is_the_same() {
     std::fs::write(&to, &another.bytes).unwrap();
     o.s.save_as(&SqliteStore, &to).unwrap();
     assert_eq!((codes(&to), codes(&o.path)), (vec!["A".to_string(), "B".into()], vec!["A".into()]));
+}
+
+/// La obra como estaba antes de su último guardado: un respaldo.
+fn with_backup() -> (Opened, PathBuf) {
+    let mut o = opened();
+    let backup = o.dir.path().join("Obra-respaldo.neodapus");
+    SqliteStore.backup(&o.path, &backup).unwrap();
+    o.s.save(&SqliteStore).unwrap();
+    add(&mut o.s, labor("MÍO"));
+    (o, backup)
+}
+
+/// Tampoco cambia sobre un respaldo de la misma obra, si nadie más la ha guardado.
+#[test]
+fn with_the_project_in_its_place_its_backup_is_replaced() {
+    let (mut o, backup) = with_backup();
+    o.s.save_as(&SqliteStore, &backup).unwrap();
+    assert_eq!((codes(&backup).join(" "), codes(&o.path).join(" ")), ("A B MÍO".into(), "A B".into()));
+}
+
+/// Si otra sesión ya la cambió, un respaldo suyo no se sustituye y se pide un nombre nuevo
+/// (Antonio, 29/12/2026: «Sí, déjalo», D‑217). Otra obra sí, como siempre.
+#[test]
+fn with_the_project_changed_by_another_session_its_backup_is_kept() {
+    for own_backup in [true, false] {
+        let (mut o, backup) = with_backup();
+        let mut other = Session::open(&SqliteStore, &o.path).unwrap();
+        add(&mut other, labor("AJENO"));
+        other.save(&SqliteStore).unwrap();
+        let own = o.path.clone();
+        let mut to = o.dir.path().join("nueva.neodapus");
+        if own_backup {
+            let why = refuses_as(&mut o, &backup);
+            assert!(why.contains("ser una copia anterior") && why.contains("Guárdelos con un nombre nuevo"), "{why}");
+        } else {
+            to = o.dir.path().join("Ajena.neodapus");
+            std::fs::write(&to, &opened().bytes).unwrap();
+        }
+        o.s.save_as(&SqliteStore, &to).unwrap();
+        assert_eq!((codes(&to).join(" "), codes(&own).join(" ")), ("A B MÍO".into(), "A B AJENO".into()));
+        assert_eq!(codes(&backup), ["A"]);
+    }
+}
+
+/// Movida, y se elige un respaldo viejo: no se sustituye, y no se afirma que otra sesión lo cambió.
+#[test]
+fn choosing_an_old_backup_of_the_moved_one_says_what_it_is() {
+    let (mut o, backup) = with_backup();
+    std::fs::rename(&o.path, o.dir.path().join("movida.neodapus")).unwrap();
+    let why = refuses_as(&mut o, &backup);
+    assert!(why.contains("ser una copia anterior") && !why.contains("otra sesión modificó"), "{why}");
+    assert_eq!(codes(&backup), ["A"]);
+}
+
+/// Si en el lugar de la movida quedó una copia vieja de ella, el programa la toma por la obra:
+/// otra obra que se elija se sustituye, como cuando está en su lugar (RN‑72a).
+#[test]
+fn with_an_old_copy_in_its_place_another_project_is_replaced() {
+    let (mut o, backup) = with_backup();
+    std::fs::rename(&o.path, o.dir.path().join("movida.neodapus")).unwrap();
+    std::fs::rename(&backup, &o.path).unwrap();
+    let to = o.dir.path().join("Ajena.neodapus");
+    std::fs::write(&to, &opened().bytes).unwrap();
+    o.s.save_as(&SqliteStore, &to).unwrap();
+    assert_eq!(codes(&to).join(" "), "A B MÍO");
+}
+
+/// De un esquema sin identidad, en su lugar y ya guardada por otra sesión: no se reconoce, y el
+/// mensaje no dice que ya no está.
+#[test]
+fn an_older_project_another_session_saved_is_not_called_missing() {
+    for k in 1..=4 {
+        let mut o = opened();
+        std::fs::copy(format!("tests/datos/esquema-{k}.neodapus"), &o.path).unwrap();
+        o.s = Session::open(&SqliteStore, &o.path).unwrap();
+        add(&mut o.s, labor("MÍO"));
+        let mut other = Session::open(&SqliteStore, &o.path).unwrap();
+        add(&mut other, labor("AJENO"));
+        other.save(&SqliteStore).unwrap();
+        let to = o.dir.path().join("Ajena.neodapus");
+        std::fs::write(&to, &o.bytes).unwrap();
+        let why = refuses_as(&mut o, &to);
+        assert!(why.contains("ya no se puede reconocer") && !why.contains("ya no está en"), "esquema {k}: {why}");
+    }
+}
+
+/// Un documento que se quitó regresa con Ctrl+Z después de guardar, también en la movida.
+#[test]
+fn a_removed_document_comes_back_after_saving_in_the_moved_one() {
+    for moved in [false, true] {
+        let mut w = World::new();
+        let a = w.c().attachments.all()[0].clone();
+        let bytes = a.data.read_all().unwrap();
+        w.s.execute(Command::RemoveAttachments { ids: vec![a.id] }).unwrap();
+        let mut path = w.path().to_path_buf();
+        if moved {
+            let to = path.with_file_name("movida.neodapus");
+            std::fs::rename(&path, &to).unwrap();
+            w.s.save_as(&SqliteStore, &to).unwrap();
+            path = to;
+        } else {
+            w.s.save(&SqliteStore).unwrap();
+        }
+        assert!(w.s.save_notices().is_empty(), "movida {moved}: {:?}", w.s.save_notices());
+        w.s.undo().unwrap();
+        let back = w.c().attachments.get(a.id).unwrap().data.read_all().unwrap();
+        assert_eq!(back, bytes, "movida {moved}");
+        save_and_check(&mut w.s, "con el documento de regreso");
+        assert_eq!(w.path(), path);
+    }
 }
 
 /// Con documentos que siguen en el archivo: se guarda en la movida y se leen de ahí.

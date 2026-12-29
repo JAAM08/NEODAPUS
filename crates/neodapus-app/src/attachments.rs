@@ -363,10 +363,15 @@ pub fn close_workspace() {
 /// quitado que se guarda, para que Ctrl+Z lo pueda regresar. Lo lleva con los bytes que
 /// tiene, también si está alterado.
 pub fn keep_aside(data: &AttachmentBlob, control: &Control) -> Result<(), CopyError> {
+    keep_aside_from(data, data, control)
+}
+
+/// Como [`keep_aside`], leyendo los mismos bytes de `from`.
+fn keep_aside_from(data: &AttachmentBlob, from: &AttachmentBlob, control: &Control) -> Result<(), CopyError> {
     let folder = workspace().map_err(CopyError::Write)?;
     let mut failed = None;
     let kept = folder.keep(data.len(), |file| {
-        copy_watched(control, file, |w| data.copy_to(w)).map_err(|e| {
+        copy_watched(control, file, |w| from.copy_to(w)).map_err(|e| {
             failed = Some(e);
             io::Error::other("copia detenida")
         })
@@ -510,9 +515,23 @@ pub fn check_all(c: &Catalog, place: FileKind, control: &Control) -> Result<Vec<
 /// Aparta el contenido de los documentos que están en `base` y ya no en `now`, antes de
 /// guardar: así Ctrl+Z los puede regresar (RN‑62). Los que no se puedan leer o copiar no
 /// detienen el guardado: devuelve cuáles ya no regresarían.
-pub fn keep_removed(base: &Catalog, now: &Catalog, control: &Control) -> Vec<String> {
+///
+/// `elsewhere` dice en qué otro lugar puede estar ese documento, si donde se leía ya no se puede:
+/// en la obra que se movió. Lo que no se pudo conservar se sigue leyendo de donde estaba.
+pub fn keep_removed(
+    base: &Catalog,
+    now: &Catalog,
+    elsewhere: &dyn Fn(&Attachment) -> Option<Arc<dyn StoredContent>>,
+    control: &Control,
+) -> Vec<String> {
+    let there = |a: &Attachment| {
+        elsewhere(a).is_some_and(|place| {
+            let from = AttachmentBlob::stored(a.data.size(), a.data.len(), place);
+            keep_aside_from(&a.data, &from, control).is_ok()
+        })
+    };
     let removed = base.attachments.all().iter().filter(|a| now.attachments.get(a.id).is_none());
-    let lost = removed.filter(|a| keep_aside(&a.data, control).is_err()).map(|a| a.file_name.clone());
+    let lost = removed.filter(|a| keep_aside(&a.data, control).is_err() && !there(a)).map(|a| a.file_name.clone());
     lost.collect()
 }
 

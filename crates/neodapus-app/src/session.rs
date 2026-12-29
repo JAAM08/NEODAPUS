@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use neodapus_calc::{BudgetTotals, CostTable, CustomValues, costing};
-use neodapus_domain::{Catalog, LibraryInfo, ProjectInfo, ResourceId};
+use neodapus_domain::{Attachment, Catalog, LibraryInfo, ProjectInfo, ResourceId, StoredContent};
 
 use crate::command::{Command, Effect};
 use crate::document::{LibraryDocument, ProjectDocument};
@@ -437,8 +437,13 @@ impl SaveJob {
 
     /// Antes de guardar, lo que se quitó pasa a la carpeta privada para que Ctrl+Z lo pueda
     /// regresar (RN‑62). Que no se pueda no detiene el guardado.
-    fn keep_removed(&self, control: &Control) -> Vec<String> {
-        let lost = self.known().map(|k| crate::attachments::keep_removed(k, &self.doc.catalog, control));
+    fn keep_removed(
+        &self,
+        elsewhere: &dyn Fn(&Attachment) -> Option<Arc<dyn StoredContent>>,
+        control: &Control,
+    ) -> Vec<String> {
+        let kept = |k| crate::attachments::keep_removed(k, &self.doc.catalog, elsewhere, control);
+        let lost = self.known().map(kept);
         let lost = lost.unwrap_or_default().into_iter();
         lost.map(|n| format!("No se pudo conservar «{n}» para deshacer: Ctrl+Z ya no lo podrá regresar.")).collect()
     }
@@ -460,7 +465,9 @@ impl SaveJob {
         let (here, chosen) = (mark(own), mark(&self.path));
         let is_ours = |m: &Option<String>| m.as_deref().is_some_and(|m| same_identity(m, &known.token));
         // Con la abierta en su lugar y como se conoce, lo elegido es una copia. Si no, puede ser
-        // la movida, con lo que otra sesión le haya guardado.
+        // la movida, con lo que otra sesión le haya guardado. Una obra en su lugar que otra sesión
+        // cambió se ve igual que una copia vieja que quedó ahí: también se comprueba, y un
+        // respaldo distinto no se sustituye (D‑217).
         let untouched = is_ours(&here) && same_save(here.as_deref().unwrap_or_default(), &known.token);
         if is_ours(&chosen) && !untouched {
             return Ok(Some(known));
@@ -468,19 +475,29 @@ impl SaveJob {
         if is_ours(&here) {
             return Ok(None);
         }
+        // Una de esquema anterior no trae identidad: si otra sesión ya la guardó, no se reconoce.
+        let gone = if here.is_some() {
+            format!("el archivo que hay en {} no es la obra que se abrió o ya no se puede reconocer", own.display())
+        } else {
+            format!("la obra ya no está en {}", own.display())
+        };
         Err(AppError::Invalid(format!(
-            "la obra ya no está en {} y en {} hay otro archivo, que no se sustituye. No se escribió nada y sus cambios \
+            "{gone}, y en {} hay otro archivo, que no se sustituye. No se escribió nada y sus cambios \
              siguen aquí, sin guardar. Elija un nombre nuevo o, si la movió, su archivo donde esté ahora",
-            own.display(),
             self.path.display()
         )))
     }
 
     pub fn run_project(self, store: &dyn ProjectStore, control: &Control) -> Result<SaveDone, AppError> {
         control.expect(self.document_bytes());
-        let mut notices = self.keep_removed(control);
         let base = self.known_there(store)?;
-        let report = store.save_watched(&self.path, base, &self.doc, control)?;
+        // Si es la movida, lo que se quitó todavía está en ella.
+        let chosen = base.filter(|_| !self.same);
+        let mut notices = self.keep_removed(&|a| chosen.and_then(|_| store.document_in(&self.path, a)), control);
+        let report = match chosen {
+            Some(base) => store.save_chosen(&self.path, base, &self.doc, control)?,
+            None => store.save_watched(&self.path, base, &self.doc, control)?,
+        };
         notices.extend(report.notices.iter().cloned());
         let (path, revision) = (self.path, self.revision);
         Ok(SaveDone { path, revision, notices, kind: DoneKind::Project(report, Box::new(self.doc)) })
@@ -488,7 +505,7 @@ impl SaveJob {
 
     pub fn run_library(self, store: &dyn LibraryStore, control: &Control) -> Result<SaveDone, AppError> {
         control.expect(self.document_bytes());
-        let mut notices = self.keep_removed(control);
+        let mut notices = self.keep_removed(&|_| None, control);
         let (base, doc) = self.library.as_ref().ok_or(AppError::NoFilePath)?;
         let mut saved = if self.same {
             store.save_watched(&self.path, base, doc, control)?
