@@ -37,6 +37,7 @@ mod merges;
 mod purchases;
 mod purge;
 mod search;
+mod story;
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -303,6 +304,7 @@ pub fn steps() -> (Vec<Step>, Vec<Option<Setup>>) {
     list.extend(fields::STEPS);
     list.extend(carry::STEPS);
     list.extend(closing::STEPS);
+    list.extend(story::STEPS);
     // Para trabajar en un paso sin esperar los demás: el primero prepara las rutas. La CI no lo usa.
     if let Ok(from) = std::env::var("NEODAPUS_PASOS_DESDE") {
         let from = list.iter().position(|(n, ..)| n.starts_with(&from)).expect("paso de la prueba");
@@ -311,7 +313,9 @@ pub fn steps() -> (Vec<Step>, Vec<Option<Setup>>) {
     let mut steps = Vec::new();
     let mut verifies = Vec::new();
     for (name, setup, verify) in list {
-        steps.push(Step { name, size: Some([1440.0, 860.0]), setup });
+        // La historia completa va en la pantalla más común de una portátil.
+        let size = if name.contains("_historia_") { [1366.0, 768.0] } else { [1440.0, 860.0] };
+        steps.push(Step { name, size: Some(size), setup });
         verifies.push(Some(verify));
     }
     (steps, verifies)
