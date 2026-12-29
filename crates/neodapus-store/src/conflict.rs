@@ -15,6 +15,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use neodapus_app::attachments::shown_name;
 use neodapus_app::{ProjectDocument, StoreFailure};
 use neodapus_domain::{Budget, BudgetNode, Catalog, Entity, FileKind, LibraryInfo, norm_v1};
 use rusqlite::{Connection, Transaction};
@@ -89,17 +90,27 @@ pub(crate) fn check(
     if same {
         return Ok(());
     }
-    let changes = compare(tx, path, known, disk.migrated).map_err(|e| {
+    let (changes, removed) = compare(tx, path, known, disk.migrated).map_err(|e| {
         StoreFailure(format!(
             "{context}: otra sesión modificó este archivo y su contenido no se puede leer: {e}. No se escribió nada y \
              sus cambios siguen aquí, sin guardar; guárdelos con otro nombre"
         ))
     })?;
-    if changes.is_empty() { Ok(()) } else { Err(conflict(context, path, chosen, &changes)) }
+    if changes.is_empty() { Ok(()) } else { Err(conflict(context, path, chosen, &changes, &removed)) }
 }
 
-/// Lo que cambió entre lo que conoce la sesión y lo que hay en el archivo.
-fn compare(tx: &Transaction<'_>, path: &Path, known: Known<'_>, migrated: bool) -> Result<Vec<String>, StoreFailure> {
+/// Lo que cambió entre lo que conoce la sesión y lo que hay en el archivo, y los documentos que
+/// ya no están en él.
+fn compare(
+    tx: &Transaction<'_>,
+    path: &Path,
+    known: Known<'_>,
+    migrated: bool,
+) -> Result<(Vec<String>, Vec<String>), StoreFailure> {
+    let removed = |base: &Catalog, now: &Catalog| {
+        let gone = base.attachments.all().iter().filter(|a| now.attachments.get(a.id).is_none());
+        gone.map(|a| shown_name(&a.file_name)).collect()
+    };
     let kind = match known {
         Known::Project(_) => FileKind::Project,
         Known::Library(..) => FileKind::Library,
@@ -111,14 +122,15 @@ fn compare(tx: &Transaction<'_>, path: &Path, known: Known<'_>, migrated: bool) 
             let now = SqliteStore::read(tx, path)?;
             let mut out = catalog_changes(&base.catalog, &now.catalog, migrated);
             out.extend(project_changes(base, &now));
-            out
+            (out, removed(&base.catalog, &now.catalog))
         }
         Known::Library(info, catalog) => {
-            let mut out = catalog_changes(catalog, &read_catalog(tx, kind, path)?, migrated);
+            let now = read_catalog(tx, kind, path)?;
+            let mut out = catalog_changes(catalog, &now, migrated);
             if read_info(tx)? != *info {
                 out.push("nombre o descripción de la biblioteca".into());
             }
-            out
+            (out, removed(catalog, &now))
         }
     })
 }
@@ -135,14 +147,23 @@ pub(crate) enum Chosen {
 
 /// Mensaje de conflicto. En uno elegido no se sabe si lo cambió otra sesión o es una copia
 /// anterior, y no se afirma.
-fn conflict(context: &str, path: &Path, chosen: Chosen, changes: &[String]) -> StoreFailure {
+fn conflict(context: &str, path: &Path, chosen: Chosen, changes: &[String], removed: &[String]) -> StoreFailure {
+    // Con otro nombre se escriben todos los documentos, y esos ya no están en el archivo.
+    let removed = if removed.is_empty() {
+        String::new()
+    } else {
+        format!(
+            ". Los documentos que ya no están en el archivo ({}) no se pueden guardar con otro nombre: si siguen aquí, antes quítelos",
+            removed.join(", ")
+        )
+    };
     if let Chosen::Yes { documents } = chosen {
         let documents =
             if documents { ". Si movió la obra, antes regrésela a su lugar: ahí están sus documentos" } else { "" };
         return StoreFailure(format!(
             "{context}: {} es de esta misma obra y tiene un contenido que esta sesión no conoce ({}): pudo guardarlo \
              otra sesión o ser una copia anterior. No se escribió nada y sus cambios siguen aquí, sin guardar. Guárdelos \
-             con un nombre nuevo{documents}",
+             con un nombre nuevo{documents}{removed}",
             path.display(),
             changes.join("; ")
         ));
@@ -150,7 +171,7 @@ fn conflict(context: &str, path: &Path, chosen: Chosen, changes: &[String]) -> S
     StoreFailure(format!(
         "{context}: otra sesión modificó este archivo y esta sesión no conoce esos cambios ({}). \
          No se escribió nada y sus cambios siguen aquí, sin guardar. Abra nuevamente el archivo para resolver el \
-         conflicto; si no quiere perder lo suyo, antes guárdelo con otro nombre",
+         conflicto; si no quiere perder lo suyo, antes guárdelo con otro nombre{removed}",
         changes.join("; ")
     ))
 }

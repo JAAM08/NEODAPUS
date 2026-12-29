@@ -651,6 +651,7 @@ El plan aprobado no cambia. Esto dice qué salió de los pasos 1 a 4 y cómo que
 | Un respaldo de la misma obra, si otra sesión ya la cambió | Revisión aparte de `fbbdf04`, M‑2; aprobado por Antonio (D‑217) | No se sustituye y pide un nombre nuevo | `obra_movida.rs` |
 | Un documento quitado no regresaba al guardar en la movida | Revisión aparte de `fbbdf04`, m‑7 | Se conserva antes de escribir, leyéndolo de ella | `a_removed_document_comes_back_after_saving_in_the_moved_one` |
 | Un respaldo idéntico a lo último que guardó la sesión sí se sustituía, aunque otra ya hubiera cambiado la obra | Auditoría final de ChatGPT sobre `3dc6977`, enviada por Antonio | Manda que la obra cambió, no en qué se distingue la copia (D‑218) | `a_backup_equal_to_the_last_save_is_kept_if_another_session_changed_the_project` |
+| Cinco detalles de «Guardar como»: mensajes sin salida, una obra que no abre y una prueba | Revisión aparte de `e5064b8`; autorizados por Antonio (D‑220) | Corregidos | `obra_movida.rs`, `tests_documents.rs` y `new_file.rs` |
 | Faltan «No está entre», «Y no» y «O no» en los filtros | Auditoría, m‑4 | No se construyó. Anotado en el diseño, §7.2, y en el roadmap | No lleva |
 | «Deshacer» se atoraba con dos familias del mismo nombre | Paso 2, obras al azar | Regresa y se juntan (RN‑32a, D‑197) | `familia_que_regresa.rs`, `todo_m12.rs` y 600 obras al azar corridas aparte |
 | Renombrar un campo de la hoja con `[ Peso ]` | Decisión 5 | Ya se puede | `renombrar_campo_de_la_hoja.rs`, los siete casos |

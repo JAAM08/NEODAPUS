@@ -84,6 +84,7 @@ impl NewFile<'_> {
         // Mientras viva, nadie más puede guardar en ese archivo.
         let _held = self.unchanged.map(|(p, token)| self.hold(p, token)).transpose()?;
         self.control.commit().map_err(|_| StoreFailure(CANCELED_TEXT.into()))?;
+        fault::check(33).map_err(fail(self.context))?;
         place(staged.path(), &target, self.replace).map_err(|e| match e.kind() {
             std::io::ErrorKind::AlreadyExists => self.no(format!("ya hay un archivo en {}", self.path.display())),
             std::io::ErrorKind::ResourceBusy => self.no(e),
@@ -257,5 +258,29 @@ mod tests {
         drop(held);
         assert_eq!(change().unwrap(), 1);
         assert!(new.hold(&own, &token).is_err(), "ya es otro guardado");
+    }
+
+    /// Lo mismo en el guardado completo: la obra sigue sujeta en el último paso, justo antes de poner
+    /// el archivo en su lugar, y se suelta al terminar.
+    #[test]
+    fn the_project_is_held_until_the_copy_is_in_its_place() {
+        let (_dir, own, copy, doc) = project_and_copy();
+        let token = SqliteStore.save_token(&own).unwrap();
+        let (own2, copy2, kept) = (own.clone(), copy.clone(), std::fs::read(&copy).unwrap());
+        let seen = std::rc::Rc::new(std::cell::Cell::new(false));
+        let done = seen.clone();
+        fault::testing::at(33, move || {
+            assert!(std::fs::read(&copy2).unwrap() == kept, "todavía no toma su lugar");
+            let other = conn(&own2);
+            other.busy_timeout(Duration::from_millis(50)).unwrap();
+            let e = other.execute("UPDATE app_meta SET value = 'x' WHERE key = 'save_token'", []).unwrap_err();
+            assert!(e.to_string().contains("locked"), "{e}");
+            done.set(true);
+        });
+        SqliteStore.save_over_copy(&copy, &own, &token, &doc, &Control::new()).unwrap();
+        assert!(seen.get(), "pasó por ese paso");
+        let other = conn(&own);
+        other.busy_timeout(Duration::from_millis(50)).unwrap();
+        other.execute("UPDATE app_meta SET value = 'x' WHERE key = 'save_token'", []).unwrap();
     }
 }

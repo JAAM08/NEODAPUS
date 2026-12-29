@@ -176,7 +176,7 @@ son las de `43ce64d` y `ac7fd85`, y se quedan como historia.
 
 Leer la biblioteca la primera vez, sin límite: 0.45 y 0.49 s en Linux; 0.59 y 0.65 s en Windows.
 
-**El commit que corrige D‑218 es posterior a esta corrida.** No toca la búsqueda. Sus tiempos se anotan cuando termine su propia corrida.
+**Los commits que corrigen D‑218 y D‑220 son posteriores a esta corrida.** No tocan la búsqueda. Los tiempos del último se anotan cuando termine su propia corrida.
 
 ## Lo que no se midió
 

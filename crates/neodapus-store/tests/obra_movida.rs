@@ -216,9 +216,11 @@ fn choosing_the_moved_one_respects_what_another_session_saved() {
     add(&mut other, labor("AJENO"));
     other.save(&SqliteStore).unwrap();
     // También si donde estaba apareció otro archivo, o una copia vieja de la misma obra.
-    for (appeared, says) in
-        [(None, "recursos: 1 alta"), (Some(b"notas".to_vec()), "recursos: 1 alta"), (Some(older), "quite esa copia")]
-    {
+    for (appeared, says) in [
+        (None, "recursos: 1 alta"),
+        (Some(b"notas".to_vec()), "recursos: 1 alta"),
+        (Some(older), "cambie esa copia de nombre"),
+    ] {
         if let Some(bytes) = appeared {
             std::fs::write(&o.path, bytes).unwrap();
         }
@@ -354,10 +356,107 @@ fn with_an_old_copy_in_its_place_the_moved_one_waits_until_the_copy_is_gone() {
     std::fs::rename(&o.path, &moved).unwrap();
     std::fs::rename(&backup, &o.path).unwrap();
     let why = refuses_as(&mut o, &moved);
-    assert!(why.contains("quite esa copia y vuelva a elegir la que movió"), "{why}");
-    std::fs::remove_file(&o.path).unwrap();
+    assert!(why.contains("cambie esa copia de nombre o de carpeta y vuelva a elegir la que movió"), "{why}");
+    std::fs::rename(&o.path, &backup).unwrap();
     o.s.save_as(&SqliteStore, &moved).unwrap();
     assert_eq!((codes(&moved).join(" "), o.s.is_dirty()), ("A B MÍO".into(), false));
+}
+
+/// Otra sesión quitó los documentos y guardó. El respaldo idéntico, que los tiene, no se sustituye, y
+/// con un nombre nuevo no se pueden leer: cada mensaje dice qué hacer, y haciéndolo se guarda.
+#[test]
+fn documents_removed_by_another_session_leave_a_way_out() {
+    let mut w = World::new();
+    w.s.save(&SqliteStore).unwrap();
+    let path = w.path().to_path_buf();
+    let (backup, new) = (path.with_file_name("respaldo.neodapus"), path.with_file_name("nueva.neodapus"));
+    SqliteStore.backup(&path, &backup).unwrap();
+    let kept = std::fs::read(&backup).unwrap();
+    let all = |s: &Session| s.doc().catalog.attachments.all().iter().map(|a| a.id).collect::<Vec<_>>();
+    let mut other = Session::open(&SqliteStore, &path).unwrap();
+    other.execute(Command::RemoveAttachments { ids: all(&other) }).unwrap();
+    other.save(&SqliteStore).unwrap();
+    add(&mut w.s, labor("MÍO"));
+    let save = |s: &mut Session, to: Option<&Path>| match to {
+        None => s.save(&SqliteStore).map(drop),
+        Some(to) => s.save_as(&SqliteStore, to),
+    };
+    for to in [None, Some(backup.as_path()), Some(new.as_path())] {
+        let why = save(&mut w.s, to).unwrap_err().to_string();
+        assert!(why.to_lowercase().contains("quít") || why.contains("Quite aquí"), "{to:?}: {why}");
+        assert!(w.s.is_dirty() && !new.exists() && std::fs::read(&backup).unwrap() == kept);
+    }
+    // El último nombra todos los que faltan, no solo el primero.
+    let why = save(&mut w.s, Some(&new)).unwrap_err().to_string();
+    for a in w.s.doc().catalog.attachments.all() {
+        assert!(why.contains(&a.file_name), "falta «{}» en: {why}", a.file_name);
+    }
+    w.s.execute(Command::RemoveAttachments { ids: all(&w.s) }).unwrap();
+    w.s.save_as(&SqliteStore, &new).unwrap();
+    assert!(codes(&new).contains(&"MÍO".to_string()) && !w.s.is_dirty());
+}
+
+/// La obra sigue ahí, otra sesión la cambió, y el sistema no la deja abrir: no se toma por movida.
+#[test]
+fn a_project_the_system_does_not_open_is_not_taken_as_moved() {
+    let mut o = opened();
+    o.s.save(&SqliteStore).unwrap();
+    let backup = o.dir.path().join("Obra-respaldo.neodapus");
+    SqliteStore.backup(&o.path, &backup).unwrap();
+    let mut other = Session::open(&SqliteStore, &o.path).unwrap();
+    add(&mut other, labor("AJENO"));
+    other.save(&SqliteStore).unwrap();
+    add(&mut o.s, labor("MÍO"));
+    let blocked = block(&o.path);
+    if std::fs::File::open(&o.path).is_ok() {
+        // El administrador de Linux abre todo: aquí no hay cómo impedirlo.
+        return;
+    }
+    let why = refuses_as(&mut o, &backup);
+    assert!(why.contains("no se pudo leer") && why.contains("misma obra"), "{why}");
+    unblock(&o.path, blocked);
+    assert_eq!((codes(&backup).join(" "), codes(&o.path).join(" ")), ("A B".into(), "A B AJENO".into()));
+}
+
+/// Otro programa la tiene tomada solo para él, hasta que se suelte lo que devuelve.
+#[cfg(windows)]
+fn block(path: &Path) -> Option<std::fs::File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    Some(std::fs::OpenOptions::new().read(true).share_mode(0).open(path).unwrap())
+}
+
+/// Sin permiso de leerla.
+#[cfg(unix)]
+fn block(path: &Path) -> Option<std::fs::File> {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o000)).unwrap();
+    None
+}
+
+/// Lo suelta y, donde se quitó el permiso, lo regresa.
+fn unblock(path: &Path, held: Option<std::fs::File>) {
+    drop(held);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o644)).unwrap();
+    }
+    #[cfg(windows)]
+    let _ = path;
+}
+
+/// Ni siquiera se puede saber qué hay en su lugar: tampoco se toma por movida.
+#[cfg(unix)]
+#[test]
+fn a_project_whose_place_cannot_be_checked_is_not_taken_as_moved() {
+    let mut o = opened();
+    let backup = o.dir.path().join("Obra-respaldo.neodapus");
+    SqliteStore.backup(&o.path, &backup).unwrap();
+    std::fs::remove_file(&o.path).unwrap();
+    // Un acceso directo a sí mismo: el sistema da un error que no es «no existe».
+    std::os::unix::fs::symlink(&o.path, &o.path).unwrap();
+    let why = refuses_as(&mut o, &backup);
+    assert!(why.contains("no se pudo leer"), "{why}");
 }
 
 /// Movida, y se elige un respaldo viejo: no se sustituye, y no se afirma que otra sesión lo cambió.

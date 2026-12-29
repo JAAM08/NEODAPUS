@@ -101,6 +101,15 @@ pub(crate) mod testing {
         CANCEL.set(Some((step, control.clone())));
     }
 
+    type Hook = Box<dyn FnOnce()>;
+
+    thread_local!(static HOOK: RefCell<Option<(u8, Hook)>> = const { RefCell::new(None) });
+
+    /// Justo en ese paso, una vez, pasa otra cosa.
+    pub(crate) fn at(step: u8, what: impl FnOnce() + 'static) {
+        HOOK.set(Some((step, Box::new(what))));
+    }
+
     /// Prepara una sola falla en este hilo.
     pub(crate) fn arm(f: Fault) {
         NEXT.set(Some(f));
@@ -114,6 +123,9 @@ pub(crate) mod testing {
     pub(crate) fn check(step: u8) -> rusqlite::Result<()> {
         if let Some((_, c)) = CANCEL.with_borrow_mut(|x| x.take_if(|(s, _)| *s == step)) {
             c.cancel();
+        }
+        if let Some((_, what)) = HOOK.with_borrow_mut(|x| x.take_if(|(s, _)| *s == step)) {
+            what();
         }
         match NEXT.get() {
             Some(Fault::Error(s)) if s == step => {

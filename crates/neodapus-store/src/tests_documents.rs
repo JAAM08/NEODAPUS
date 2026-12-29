@@ -500,10 +500,11 @@ fn a_document_removed_by_another_session_is_noticed() {
         check(&mine, 1, &bytes[0]);
         mine.execute(Command::AddSupplier(Box::new(Supplier::new("Nuevo")))).unwrap();
         let e = save(kind, &mut mine).unwrap_err();
-        assert!(e.contains("otra sesión"), "{e}");
+        assert!(e.contains("otra sesión") && e.contains("(dos.pdf)") && e.contains("quítelos"), "{e}");
         let fresh = dir.path().join(format!("aparte.{}", extension(kind)));
         let e = save_as(kind, &mut mine, &fresh).unwrap_err();
         assert!(e.contains("dos.pdf") && e.contains("otra sesión"), "{e}");
+        assert!(e.contains("Quite aquí (dos.pdf) y guarde otra vez"), "el mensaje dice la salida: {e}");
         assert!(!fresh.exists() && mine.is_dirty() && std::fs::read(&path).unwrap() == file);
         // Sin ese documento, lo demás se salva en otro archivo.
         mine.execute(Command::RemoveAttachments { ids: vec![2] }).unwrap();

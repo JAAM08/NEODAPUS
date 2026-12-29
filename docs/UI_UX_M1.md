@@ -1332,7 +1332,7 @@ Las ventanas nuevas se comprueban a 1366 × 768 y a 960 × 600, con sus botones 
 
 ## 24. Lo que cambia en M1.2.9
 
-Es la entrega que comprueba todo junto. En pantalla cambian cuatro cosas, todas protecciones propias de NEODAPUS [P] (D‑196 y D‑216 a D‑219):
+Es la entrega que comprueba todo junto. En pantalla cambian cuatro cosas, todas protecciones propias de NEODAPUS [P] (D‑196 y D‑216 a D‑220):
 
 - **Claves que Excel pudo cambiar.** Al pegar, arriba de la vista previa y en su renglón se dice cuál clave llegó sin sus
   ceros o parece una fecha, y a cuál se parece. No impide pegar.
@@ -1342,6 +1342,7 @@ Es la entrega que comprueba todo junto. En pantalla cambian cuatro cosas, todas 
 - **«Guardar como» sobre un archivo de la misma obra.** Si otra sesión ya la cambió, no lo sustituye: lo dice en Mensajes y pide un
   nombre nuevo. Con la obra movida se puede elegir la movida, y se guarda en ella si nadie más la cambió. En los demás casos sigue
   igual: Windows pregunta y el archivo elegido se sustituye.
+- **Un documento que otra sesión quitó.** El mensaje dice cuál es y que se quite también aquí para poder guardar lo demás.
 
 ![Aviso de claves](capturas/prueba-de-uso/u340_pegar_claves_que_cambio_excel.png)
 

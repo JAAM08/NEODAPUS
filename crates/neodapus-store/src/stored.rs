@@ -16,6 +16,9 @@ use crate::connection::open_for_reading;
 use crate::fault;
 use crate::sqlite::id_to_sql;
 
+/// El archivo está y el documento ya no.
+const GONE: &str = "ya no está en el archivo; quizá otra sesión lo quitó";
+
 /// Un contenido en una obra o biblioteca. Cada lectura abre el archivo y lo cierra.
 #[derive(Debug)]
 pub(crate) struct InFile {
@@ -48,7 +51,7 @@ impl StoredContent for InFile {
         let sql = "SELECT a.hash FROM attachment a JOIN attachment_blob b ON b.attachment_id = a.id WHERE a.id = ?1";
         let hash: Option<String> = conn.query_row(sql, [self.id], |r| r.get(0)).optional().map_err(failed)?;
         if hash.as_ref() != Some(&self.hash) {
-            return Err(gone("ya no está en el archivo; quizá otra sesión lo quitó".into()));
+            return Err(gone(GONE.into()));
         }
         let blob = conn.blob_open(MAIN_DB, "attachment_blob", "data", self.id, true).map_err(failed)?;
         let (len, mut at) = (blob.len(), 0);
@@ -86,6 +89,22 @@ impl<'a> Writing<'a> {
         format!("{} ({})", shown_name(&a.file_name), owner_label(self.catalog, a.owner))
     }
 
+    /// Qué hacer cuando otra sesión quitó documentos: sin ellos, lo demás sí se guarda. Los nombra
+    /// todos, para no descubrirlos de uno en uno.
+    fn way_out(&self, e: &io::Error) -> String {
+        if e.to_string() != GONE {
+            return String::new();
+        }
+        let gone = |a: &&Attachment| a.data.copy_to(&mut Closed).is_err_and(|e| e.to_string() == GONE);
+        let names: Vec<_> =
+            self.catalog.attachments.all().iter().filter(gone).map(|a| shown_name(&a.file_name)).collect();
+        format!(
+            ". Quite aquí ({}) y guarde otra vez: lo demás sí se guarda. Si lo necesita, búsquelo en \
+             un respaldo",
+            names.join(", ")
+        )
+    }
+
     /// Escribe el contenido de un documento cuya ficha ya está. Lo lleva con los bytes que
     /// tiene, también si está alterado; si no se puede leer, no se escribe nada de nada.
     pub fn put(&mut self, tx: &Transaction<'_>, a: &Attachment) -> Result<usize, SaveError> {
@@ -93,7 +112,7 @@ impl<'a> Writing<'a> {
         copy_watched(self.control, &mut bytes, |w| a.data.copy_to(w)).map_err(|e| match e {
             CopyError::Canceled => SaveError::Rule(CANCELED_TEXT.into()),
             CopyError::Read(e) | CopyError::Write(e) => {
-                SaveError::Rule(format!("no se pudo leer el documento {}: {e}", self.label(a)))
+                SaveError::Rule(format!("no se pudo leer el documento {}: {e}{}", self.label(a), self.way_out(&e)))
             }
         })?;
         let mut hash = Hasher::default();
@@ -121,6 +140,19 @@ impl<'a> Writing<'a> {
             .iter()
             .map(|x| format!("El documento {x} está alterado: se guardó con los bytes que tiene."))
             .collect()
+    }
+}
+
+/// No recibe nada: con él, leer un documento solo dice si se puede empezar.
+struct Closed;
+
+impl Write for Closed {
+    fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+        Err(io::ErrorKind::BrokenPipe.into())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
     }
 }
 

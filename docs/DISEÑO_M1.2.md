@@ -1478,7 +1478,7 @@ Todas [P] salvo marca distinta. Las que vienen de un dictamen llevan [A].
   lotes son un solo comando.
 - **RN‑72** Guardar es una transacción de SQLite (incremental, D‑033); un corte
   a mitad deja el archivo como estaba (D‑037).
-- **RN‑72a** **La obra que ya no está en su lugar [P, D‑196, D‑216 a D‑219].** Si al guardar el archivo que se abrió ya
+- **RN‑72a** **La obra que ya no está en su lugar [P, D‑196, D‑216 a D‑220].** Si al guardar el archivo que se abrió ya
   no está, porque se movió, cambió de nombre o se eliminó, no se crea otro. Se dice qué pasó, los cambios
   siguen en el programa y sin guardar, y se puede regresar el archivo y guardar otra vez o usar «Guardar
   como». Si no se comprobó, el programa no afirma cuál de las tres cosas pasó. En «Guardar como»:
@@ -1487,10 +1487,13 @@ Todas [P] salvo marca distinta. Las que vienen de un dictamen llevan [A].
   y otro archivo que ya exista no se sustituye. Con la obra en su lugar, «Guardar como» sustituye al archivo
   elegido como siempre, salvo un caso: si otra sesión ya la cambió, ningún archivo de esa misma obra se sustituye,
   tampoco un respaldo idéntico a lo último que esta sesión guardó, y se pide un nombre nuevo (D‑217, D‑218). Lo
-  mismo si cambia mientras se está escribiendo, o si en ese momento no se puede leer. Una copia vieja que quede en
-  el lugar de una obra movida se ve igual que una obra cambiada: la movida no se sustituye hasta quitar esa copia,
-  y el mensaje lo dice; otra obra que se elija sí, después de que Windows lo pregunta. Una obra de esquema 1 a 4
-  que otra sesión ya guardó en el formato de hoy no se puede reconocer: tampoco se sustituye nada (D‑219). Si la obra tiene documentos guardados en el archivo movido, en uno
+  mismo si cambia mientras se está escribiendo, o si está ahí y el sistema no la deja leer o abrir. Una copia vieja
+  que quede en el lugar de una obra movida se ve igual que una obra cambiada: la movida no se sustituye hasta
+  cambiar esa copia de nombre o de carpeta, y el mensaje lo dice; otra obra que se elija sí, después de que Windows
+  lo pregunta. Así lo aprobó Antonio el 29/12/2026 (D‑218). Una obra de esquema 1 a 4 no trae identidad: si otra
+  sesión ya la guardó en el formato de hoy, o si se movió y en su lugar hay otra obra, tampoco se sustituye nada
+  (D‑219). Si otra sesión quitó un documento que aquí sigue, no se puede guardar con otro nombre, porque ya no está
+  en el archivo (decisión 19 de M1.2.8): el mensaje dice cuáles son y que, quitándolos aquí, lo demás sí se guarda. Si la obra tiene documentos guardados en el archivo movido, en uno
   nuevo no se puede guardar, y el mensaje no lo ofrece: se regresa el archivo a su lugar o se elige el movido.
   Un archivo vacío que aparezca en el lugar de la obra tampoco se sobrescribe. Un documento que se quitó se puede
   regresar con Ctrl+Z también después de guardar en la movida.

@@ -5,6 +5,7 @@
 //! (D‑150). Su documento lleva el catálogo y nada más: ni hoja, ni versiones, ni ligas.
 
 use std::collections::BTreeMap;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -474,7 +475,9 @@ impl SaveJob {
         if !self.path.exists() {
             return Ok(Way::Whole);
         }
-        let mark = |p: &Path| p.is_file().then(|| store.save_token(p).unwrap_or_default());
+        // Que no se pueda saber si está no es que no esté.
+        let there = |p: &Path| p.is_file() || std::fs::metadata(p).is_err_and(|e| e.kind() != io::ErrorKind::NotFound);
+        let mark = |p: &Path| there(p).then(|| store.save_token(p).unwrap_or_default());
         let (here, chosen) = (mark(own), mark(&self.path));
         let is_ours = |m: &Option<String>| m.as_deref().is_some_and(|m| same_identity(m, &known.token));
         if is_ours(&chosen) {
@@ -485,16 +488,24 @@ impl SaveJob {
                 }
                 // Lo que manda es que la obra cambió, no en qué se distingue la copia. Una copia
                 // vieja que quedó en el lugar de una obra movida se ve igual, y también se detiene.
-                Some(here) if same_identity(&here, &known.token) => Err(AppError::Invalid(format!(
-                    "la obra que hay en {} cambió desde que se abrió, y {} es un archivo de esa misma obra, que no \
+                Some(here) if same_identity(&here, &known.token) => {
+                    let documents = if self.doc.catalog.attachments.all().is_empty() {
+                        ""
+                    } else {
+                        ". Si la otra sesión quitó un documento que aquí sigue, antes quítelo también aquí"
+                    };
+                    Err(AppError::Invalid(format!(
+                        "la obra que hay en {} cambió desde que se abrió, y {} es un archivo de esa misma obra, que no \
                          se sustituye. No se escribió nada y sus cambios siguen aquí, sin guardar. Guárdelos con un \
-                         nombre nuevo. Si movió la obra y en su lugar quedó una copia anterior, quite esa copia y \
-                         vuelva a elegir la que movió",
-                    own.display(),
-                    self.path.display()
-                ))),
-                // Una que ahora no se deja leer, porque otra sesión la está guardando, puede haber cambiado.
-                Some(here) if here.is_empty() && is_database(own) => Err(AppError::Invalid(format!(
+                         nombre nuevo{documents}. Si movió la obra y en su lugar quedó una copia anterior, cambie esa \
+                         copia de nombre o de carpeta y vuelva a elegir la que movió",
+                        own.display(),
+                        self.path.display()
+                    )))
+                }
+                // Está ahí y ahora no se deja leer: otra sesión la está guardando, otro programa la tiene
+                // tomada o falta permiso. Puede haber cambiado.
+                Some(here) if here.is_empty() && may_be_database(own) => Err(AppError::Invalid(format!(
                     "no se pudo leer {} para comprobar que la obra no cambió, y {} es un archivo de esa misma obra. No \
                      se escribió nada y sus cambios siguen aquí, sin guardar. Vuelva a intentarlo o guárdelos con un \
                      nombre nuevo",
@@ -577,12 +588,15 @@ fn identity(token: &str) -> &str {
     token.split_once('/').map_or("", |(file, _)| file)
 }
 
-/// `true` si es un archivo de SQLite, aunque ahora no se pueda leer su contenido.
-fn is_database(path: &Path) -> bool {
-    use std::io::Read;
+/// `true` si es un archivo de SQLite, aunque ahora no se pueda leer su contenido, o si no se deja
+/// ni abrir para saberlo.
+fn may_be_database(path: &Path) -> bool {
     let mut head = [0; 16];
-    let read = std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut head));
-    read.is_ok() && head == *b"SQLite format 3\0"
+    match std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut head)) {
+        Ok(()) => head == *b"SQLite format 3\0",
+        // Más corto que eso no es una obra.
+        Err(e) => e.kind() != io::ErrorKind::UnexpectedEof,
+    }
 }
 
 /// Si las dos marcas son del mismo guardado.

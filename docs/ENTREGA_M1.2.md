@@ -1,8 +1,8 @@
 # Entrega M1.2 · Catálogos de recursos
 
 > **Estado: commit candidato. No está aprobada ni cerrada.** Faltan la revisión de Antonio, con su recorrido en Windows, y su aprobación
-> por escrito (criterios 1 y 13), y la corrida de GitHub del commit que corrige D‑218. `main` sigue en `2cdd725`, con M1.2.8 cerrada.
-> Junta las nueve entregas. Plan de la última: `PLAN_M1.2.9.md`. Reglas: `DISEÑO_M1.2.md`. Decisiones: D‑050 a D‑219.
+> por escrito (criterios 1 y 13), y la corrida de GitHub del commit nuevo (D‑220). `main` sigue en `2cdd725`, con M1.2.8 cerrada.
+> Junta las nueve entregas. Plan de la última: `PLAN_M1.2.9.md`. Reglas: `DISEÑO_M1.2.md`. Decisiones: D‑050 a D‑220.
 >
 > [D] lo dice el manual de OPUS, [R] se deduce de él y [P] es regla propia de NEODAPUS.
 
@@ -86,14 +86,16 @@ Son los de `DISEÑO_M1.2.md`, §15. Las `u` son pasos de la prueba de uso, con r
 | Buscar en 50 000 recursos, el peor de los seis escenarios | 64.1 ms | 75.9 ms | 200 ms |
 | Los demás límites aprobados, de M1.2.7 y M1.2.8 | Todos cumplen | Todos cumplen | `MEDICION_M1.2.7.md` y `MEDICION_M1.2.8.md` |
 
-**Commit nuevo, el que corrige D‑218.** Es posterior a esa corrida:
+**Commit nuevo.** Es posterior a esa corrida. Trae D‑218, que entró en `e5064b8`, y D‑220:
 
 | Qué | En el equipo de trabajo, en Linux | En GitHub |
 |---|---|---|
 | Formato y Clippy sin advertencias | Bien | **Pendiente** |
-| Pruebas | 1 065 bien, 0 fallas, 5 aparte | **Pendiente**, en Linux y en Windows |
+| Pruebas | 1 069 bien, 0 fallas, 5 aparte | **Pendiente**, en Linux y en Windows |
 | Prueba de uso con ratón y teclado | 731 de 731 (`capturas/prueba-de-uso/verificacion.txt`) | **Pendiente**, en Linux y con el `.exe` |
 | Recorrido por las pantallas y mediciones | No se repitieron aquí | **Pendiente** |
+
+Una de las pruebas del commit nuevo solo existe en Linux, así que en Windows deben ser 1 068.
 
 Las 5 pruebas aparte no corren solas. Dos de ellas, la del Mini Súper y la del catálogo real, se corrieron en privado sobre este mismo código, y
 pasan.
@@ -138,9 +140,9 @@ del recorrido.
 |---|---|
 | `UI_UX_M1.md` | §7 dice lo que hay hoy, y no el plan de M1.0; §24 es nueva |
 | `ARCHITECTURE.md` | §7 explica cada esquema del 5 al 9, y cómo es la biblioteca |
-| `DISEÑO_M1.2.md` | Revisión 2.32: cuatro reglas nuevas, RN‑72a con D‑216 a D‑219, y cómo se llama cada comando en el código |
+| `DISEÑO_M1.2.md` | Revisión 2.32: cuatro reglas nuevas, RN‑72a con D‑216 a D‑220, y cómo se llama cada comando en el código |
 | `ROADMAP_M1.md` | Todo pendiente tiene etapa |
-| `BITACORA.md` | D‑195 a D‑197, D‑216 a D‑219, y una entrada por cada una de las 18 decisiones del diseño, D‑198 a D‑215 |
+| `BITACORA.md` | D‑195 a D‑197, D‑216 a D‑220, y una entrada por cada una de las 18 decisiones del diseño, D‑198 a D‑215 |
 | `MEDICION_M1.2.9.md` | Nuevo, con los peores tiempos de tres corridas |
 
 ## 8. Lo que queda
@@ -161,9 +163,10 @@ de M1.2.4 a M1.2.8.
   cerrar M1.
 - «Guardar como» sobre una copia de la obra, con la original en su lugar y sin cambios de otra sesión, la sustituye después de que Windows
   lo pregunta, como siempre.
-- Si la obra se movió y en su lugar quedó una copia vieja, «Guardar como» no deja elegir la movida hasta quitar esa copia, y el mensaje lo dice
-  (D‑218). El programa no puede distinguirla de una obra que otra sesión cambió.
-- Una obra de esquema 1 a 4 que otra sesión ya guardó en el formato de hoy no se puede reconocer: con «Guardar como» no se sustituye ningún
+- Si la obra se movió y en su lugar quedó una copia vieja, «Guardar como» no deja elegir la movida hasta cambiar esa copia de nombre o de
+  carpeta, y el mensaje lo dice (D‑218, aprobado por Antonio). El programa no puede distinguirla de una obra que otra sesión cambió.
+- Si otra sesión quitó un documento que aquí sigue, no se puede guardar hasta quitarlo también aquí. El mensaje dice cuál es (D‑220).
+- Una obra de esquema 1 a 4 que otra sesión ya guardó en el formato de hoy, o que se movió y en su lugar hay otra, no se puede reconocer: con «Guardar como» no se sustituye ningún
   archivo que ya exista, y se elige un nombre nuevo.
 - En un disco lento, los documentos grandes tardan más (`ENTREGA_M1.2.8.md`, §5).
 
