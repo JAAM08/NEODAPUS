@@ -1,4 +1,4 @@
-# Arquitectura de NEODAPUS (M1.0)
+# Arquitectura de NEODAPUS (hasta M1.2)
 
 > Nombre del producto: **NEODAPUS** (decidido por Antonio el 19/12/2026). El nombre visible está en
 > `neodapus_app::APP_DISPLAY_NAME`; el técnico (`neodapus`) en los nombres de
@@ -271,6 +271,23 @@ La UI **lee** la sesión para dibujar y **escribe** solo mediante comandos.
   sin obra.
 
 ## 7. Persistencia: obra, esquema 9; biblioteca, esquema 4
+
+El diseño original de M1.2 preveía un solo cambio, la obra en esquema 5 con la biblioteca. Al construirla hicieron falta
+cuatro más. Cada uno tiene su apartado abajo:
+
+| Obra | Biblioteca | Etapa | Qué agregó |
+|---|---|---|---|
+| 1 a 4 | No existía | M1.0 y M1.1 | La hoja, sus campos, las versiones y las cantidades de agrupador |
+| 5 | 1 | M1.2.1 | El catálogo completo, igual en los dos archivos |
+| 6 | 2 | M1.2.3 | Fecha del recurso, y registros del historial sin precio |
+| 7 | 3 | M1.2.3 | Nada nuevo: la protección del historial compara con todos los decimales |
+| 8 | 3 | M1.2.4 | Las columnas de las listas, solo en la obra |
+| 9 | 4 | M1.2.8 | Descripción, comentario, longitud, formato y moneda de los campos |
+
+**La biblioteca** (`.neodapuslib`) tiene las mismas tablas de catálogo que la obra y ninguna de la hoja: ni conceptos, ni
+versiones, ni datos de la obra. Su `file_kind` dice `library`; el de la obra, `project`.
+M1.2.9 no cambia ningún esquema.
+
 
 | Tabla | Contenido |
 |-------|-----------|

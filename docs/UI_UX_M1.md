@@ -459,47 +459,55 @@ entre conceptos semejantes.
 
 ## 7. Catálogos
 
-> El plan original de esta sección, de M1.0. **Lo construido hasta hoy está en §18 y §19.** Donde
-> difieren, vale lo construido y `DISEÑO_M1.2.md`.
+> Lo que hay al terminar M1.2, en una vista. El detalle de cada parte está en §18 a §23, y las reglas en
+> `DISEÑO_M1.2.md`. El plan original de esta sección, de M1.0, listaba columnas que no se construyeron porque son de otra
+> etapa: desperdicio, salario real, valor de adquisición, vida económica, origen, destino y distancia (M1.3 a M1.5).
 
-### 7.1 Vista de catálogo (los 8 tipos) [M1.0 a M1.2.4 ✓; precios y proveedores, M1.2.5 ✓]
-```
-┌ Materiales [M1.2] [Filtrar por clave, descripción, unidad o familia] ─── Consulta… ┐
-│ Clave (asc.) │ Descripción                      │Unidad│ Familia     │    Costo │ Fecha     │
-│ MAT-001      │ Cemento gris CPC 30R en saco…    │ ton  │ Cementantes │$3,950.00 │01/12/2026 │
-└───────────────────────────────────────────────────────────────────────────────────────────┘
-```
-M1.0: filtro, orden por cualquier columna (clic en el encabezado alterna
-asc./desc.), selección simple y múltiple (Ctrl), desplazamiento horizontal.
-Estado vacío: «El catálogo … está vacío. La captura llega en M1.2».
+### 7.1 Vistas [M1.2 ✓]
 
-Columnas por tipo en M1.2:
+En el explorador, dentro de **Insumos**:
 
-| Catálogo | Columnas adicionales |
-|----------|----------------------|
-| Materiales | Proveedor, fecha de cotización, precio en moneda 2, desperdicio usual |
-| Mano de obra | Salario base, FSR, salario real (calculado), categoría IMSS |
-| Herramienta | Tipo (pieza o % de MO) |
-| Equipo | Tipo (propio, rentado), valor de adquisición, vida económica, costo horario (calculado) |
-| Auxiliares | Unidad, costo (calculado de su matriz) |
-| Matrices | Unidad, costo directo, conceptos que la usan |
-| Fletes | Origen/destino, capacidad, distancia |
-| Trabajos (subcontratos) | Proveedor, alcance |
+| Vista | Para qué sirve | Detalle |
+|---|---|---|
+| Todos los recursos | Las ocho naturalezas en una lista, en grupos | §19.2 |
+| Materiales, Mano de obra, Herramienta, Equipo, Auxiliares, Matrices, Fletes y Trabajos | Una lista por naturaleza | §19.1 |
+| Familias y subfamilias | Dos niveles; se arrastran los recursos para cambiarlos | §19.5 |
+| Duplicados posibles | Los que se parecen en su descripción | §22.2 |
+| Fórmulas de costo | Una por naturaleza y moneda | §17 |
+| Campos personalizados | Los de la hoja y los de los catálogos | §23.2 |
+| Proveedores, Cotizaciones y Comparativo | De la cotización al precio | §20 |
+| Biblioteca | Los archivos con recursos para otras obras | §21.1 |
 
-Operaciones M1.2: insertar (ventana de inserción por tipo), editar en celda,
-eliminar (sólo si no se usa, o con confirmación que lista dónde se usa),
-familias y subfamilias (§7.2), «Matrices donde se usa», historial de precios
-y cotizaciones por recurso (proveedor, fecha, precio sin IVA, documento),
-depurar (quitar no usados), homologar claves repetidas, adjuntar archivos,
-campos personalizados.
+### 7.2 La lista
 
-### 7.2 Familias y subfamilias [M1.2.4 ✓]
-Árbol editable a la izquierda; recursos de la familia a la derecha; arrastrar
-recursos para cambiar su familia.
+Las columnas son las mismas en las nueve listas, con tres diferencias: Naturaleza solo sale en Todos; Compuesto no está en
+Herramienta; Proveedor está en Todos, Materiales, Equipo y Trabajos.
 
-### 7.3 Búsqueda e inserción de recursos (F5) [buscar en la obra: M1.2.4 ✓; F5 y otras fuentes: M1.2.6, §21; en matrices: M1.3]
-Diálogo con: texto, tipo, familia, sólo usados/no usados; resultados con
-costo y unidad; insertar uno o varios en la matriz activa.
+| Columnas | Al empezar |
+|---|---|
+| Estado, Compuesto, Clave, Descripción, Unidad, Naturaleza, Familia y Subfamilia | A la vista |
+| Costo nacional, Costo extranjero, Costo base, Costo final, Fecha del precio y Fecha | A la vista |
+| Clave de usuario, Proveedor, Índices 1 a 6 y Documentos adjuntos | Ocultas |
+| Una por cada campo personalizado de esa naturaleza | Oculta |
+| Lo sustituye | Solo con el filtro Homologados |
+
+Se eligen, se mueven y se ajustan, y así se guardan con la obra (§19.4). Se ordena por una o varias, se filtra por cualquiera
+(§19.3) y se agrupa por naturaleza, familia, subfamilia, proveedor o un campo.
+
+### 7.3 Lo que se puede hacer
+
+| Qué | Dónde |
+|---|---|
+| Agregar, modificar, activar, desactivar, convertir y eliminar; editar en la celda | §18 y §19 |
+| Copiar y pegar con Excel, con vista previa | §19.7. Desde M1.2.9 avisa de las claves que Excel pudo cambiar y rechaza sus errores (§24) |
+| Buscar con F5 en la obra, en la biblioteca y en otras obras, y copiar | §21.2 y §21.3 |
+| Actualizar desde la biblioteca y enviar a ella | §21.4 |
+| Historial de precios y su nota | §20.5 |
+| Homologar claves, revertir y depurar | §22.1 y §22.4 |
+| Matrices donde se usa | §22.3. Sus usos reales llegan en M1.3 |
+| Documentos y campos personalizados | §23 |
+
+Insertar recursos en una matriz es de M1.3.
 
 ## 8. Mano de obra y maquinaria
 
@@ -1321,3 +1329,17 @@ Las ventanas nuevas se comprueban a 1366 × 768 y a 960 × 600, con sus botones 
 ![Documentos a 960 × 600](capturas/prueba-de-uso/u314_documentos_a_960x600.png)
 
 ![Campos a 960 × 600](capturas/prueba-de-uso/u333_los_campos_al_copiar_a_960x600.png)
+
+## 24. Lo que cambia en M1.2.9
+
+Es la entrega que comprueba todo junto. En pantalla cambian tres cosas, todas protecciones propias de NEODAPUS [P] (D‑196):
+
+- **Claves que Excel pudo cambiar.** Al pegar, arriba de la vista previa y en su renglón se dice cuál clave llegó sin sus
+  ceros o parece una fecha, y a cuál se parece. No impide pegar.
+- **Errores de Excel.** El renglón con «#N/D», «#¡REF!» u otro, o con la columna llena de «#», sale rechazado y dice en qué
+  columna.
+- **Una obra que ya no está en su lugar.** Ctrl+S lo dice en Mensajes, no crea otra y conserva los cambios.
+
+![Aviso de claves](capturas/prueba-de-uso/u340_pegar_claves_que_cambio_excel.png)
+
+![Errores de Excel](capturas/prueba-de-uso/u341_pegar_errores_de_excel.png)

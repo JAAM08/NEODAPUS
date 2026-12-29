@@ -2983,6 +2983,24 @@ acción de Depurar: solo recursos marcados, sin usos ni información relacionada
 `RemoveAttachment`, `ImportResources` (copiar de biblioteca u obra),
 `UpdateFromLibrary`. En lote, dentro de `Batch`.
 
+En el código, algunos se llaman distinto o se juntaron (`app::command::Command`):
+
+| Aquí | En el código |
+|---|---|
+| `UpdateResource`, `SetResourcePrice` | `SetResource` |
+| `RemoveResources`, `PurgeResources` | `Batch` de `RemoveResource` y `SetResourceStatus` |
+| `RestoreResources` | `ReturnResource` |
+| `ConvertResourceKind` | `ConvertResource` |
+| `SetResourcesFamily` | `SetFamilies` |
+| `RenameFamily`, `MergeFamilies`, `RestoreFamily` | `SetFamily`; `Batch` de `SetFamilies` y `RemoveFamily`; `ReturnFamily` y `ReturnFamilies` |
+| `UpdateSupplier`, `SetSupplierActive` | `SetSupplier` |
+| `UpdateQuote`, `RestoreQuote` | `SetQuote` y `PutQuoteLines`; `ReturnQuote` |
+| `ApplyQuoteLines` | `ApplyQuotes` |
+| `AddResourceField`, `UpdateResourceField`, `RemoveResourceField`, `RestoreResourceField` | `AddCatalogField`, `SetCatalogField`, `RemoveCatalogField`, `ReturnCatalogFields` |
+| `SetResourceValue` | `SetCatalogValues` |
+| `AddAttachment`, `RemoveAttachment` | `AddAttachments`, `RemoveAttachments`, `DescribeAttachment` |
+| `UpdateFromLibrary` | `UpdateResources` |
+
 Deshacer y rehacer funcionan igual antes de guardar. Después de guardar, como
 el archivo protege lo histórico: deshacer un cambio de precio agrega un
 registro `deshacer` (RN‑20); deshacer una homologación la revierte y conserva
@@ -3609,7 +3627,7 @@ M1.2 se aprueba cuando se cumplen **todos**:
 11. Aceptación con el catálogo real de JADA (§11.3), con los datos fuera del
     repositorio público.
 12. Documentación al día: `ENTREGA_M1.2.md`, `UI_UX_M1.md` §7, `ARCHITECTURE.md`
-    §7 (esquema 5 y biblioteca), `ROADMAP_M1.md` y bitácora con una entrada por
+    §7 (esquema 5 y biblioteca; hoy obra 9 y biblioteca 4), `ROADMAP_M1.md` y bitácora con una entrada por
     cada decisión de §14.
 13. Antonio aprueba por escrito el cierre.
 
