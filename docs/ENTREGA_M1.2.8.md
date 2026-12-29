@@ -2,7 +2,7 @@
 
 > **Estado: construida en `revision/m1.2.8`, sin aprobar.** `main` no ha cambiado. Falta la revisión final independiente, la
 > prueba de Antonio en Windows y su autorización para pasar a `main`.
-> Plan: `PLAN_M1.2.8.md`. Diseño: `DISEÑO_M1.2.md`, §5.12. Decisiones: D-177 a D-192.
+> Plan: `PLAN_M1.2.8.md`. Diseño: `DISEÑO_M1.2.md`, §5.12. Decisiones: D-177 a D-193.
 >
 > [D] lo dice el manual de OPUS, [R] se deduce de él y [P] es regla propia de NEODAPUS. Las 30 decisiones y su
 > clasificación están en la sección 1 del plan.
@@ -65,6 +65,11 @@ Todos son [P] y están en la bitácora, D-178, D-180 a D-187 y D-190. Los que m�
 - **En la lista de documentos** las flechas eligen, Intro abre y Supr pregunta antes de quitar.
 - **Un PDF con algo antes de su inicio** entra si su marca está en los primeros 1 024 bytes, como lo admiten los programas que
   los abren, y nunca si empieza como un programa de Windows.
+
+Otras dos no las decía el plan y Antonio las confirmó el 29/12/2026: «Sí, déjalas» (D-193). También son [P]:
+
+- **Si el otro archivo trae dos campos con el mismo nombre,** al copiar se pregunta a cuál va cada uno.
+- **«Ajuste (USD)» junto a costos en MXN** entra en USD, como dice su encabezado, y la vista previa lo muestra.
 
 ## 4. Verificación
 
