@@ -1,5 +1,5 @@
 //! El recorrido de Antonio en Windows (`docs/RECORRIDO_M1.2.md`), en el orden de la hoja y con sus
-//! mismos datos, en lo que no pide Excel ni ventanas del sistema: partes B y D. Las demás están
+//! mismos datos, en lo que no pide Excel ni ventanas del sistema: partes B, D y E. Las demás están
 //! una por una en los pasos anteriores.
 
 use neodapus_domain::{AttachmentOwner, Resource};
@@ -8,7 +8,7 @@ use super::lists::undo_once;
 use super::search::{day, found_codes, press, put, resource, settle};
 use super::*;
 
-pub(super) const STEPS: [(&str, Setup, Setup); 8] = [
+pub(super) const STEPS: [(&str, Setup, Setup); 13] = [
     ("u356_guia_proveedores_y_cotizar", quote, quote_check),
     ("u357_guia_comparar_y_aplicar", compare, compare_check),
     ("u358_guia_precio_dudoso", doubtful, doubtful_check),
@@ -17,6 +17,11 @@ pub(super) const STEPS: [(&str, Setup, Setup); 8] = [
     ("u361_guia_enviar_cinco_con_documento", send, send_check),
     ("u362_guia_traer_los_cinco", bring, bring_check),
     ("u363_guia_actualizar_tres_distintos", update, update_check),
+    ("u364_guia_repetidos", repeated, repeated_check),
+    ("u365_guia_homologar", unite, unite_check),
+    ("u366_guia_el_sustituido_y_su_clave", replaced, replaced_check),
+    ("u367_guia_revertir", restore, restore_check),
+    ("u368_guia_depurar", purge, purge_check),
 ];
 
 const M: ResourceKind = ResourceKind::Material;
@@ -448,5 +453,170 @@ fn update_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
     let third = find(app, M, "R-3").and_then(|r| r.price);
     check(c, "Guía 18: el tercero queda con los pesos nuevos y conserva sus dólares", {
         third.is_some_and(|p| (p.national, p.foreign) == (Some(Money(dec!(33))), Some(Money(dec!(2)))))
+    });
+}
+
+// ------------------------------------------------------------------ Parte E
+
+fn repeated(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
+    app.dispatch(ctx, Action::Save);
+    app.dispatch(ctx, Action::CloseProject);
+    let mut s = new_project("Repetidos", &[("TUB-9", dec!(95))]);
+    for (code, unit, cost) in
+        [("REP-1", "m", dec!(10)), ("REP-2", "m", dec!(12)), ("REP-3", "rollo", dec!(900)), ("REP-4", "m", dec!(11))]
+    {
+        let mut r = Resource { unit: unit.into(), ..resource(code, "Cable de prueba 12 AWG", cost, day(2026, 12, 1)) };
+        if code == "REP-4" {
+            r.price.as_mut().expect("precio").foreign = Some(Money(dec!(1)));
+        }
+        put(&mut s, r);
+    }
+    // Uno con dos precios, que solo se desactiva.
+    change(&mut s, "TUB-9", |r| national(r, dec!(99)));
+    s.save_as(&app.store, &own_path("Repetidos")).expect("obra de repetidos");
+    app.dispatch(ctx, Action::OpenPath(own_path("Repetidos")));
+    view(app, ctx, ViewId::Duplicates);
+    idle(app, 20);
+    app.injected.push_back(Injected::Call(|_, ctx| {
+        MIDWAY.lock().expect("estado de la prueba").push(crate::script::was_drawn(ctx, "duplicados.grupo.REP-1"));
+    }));
+    for text in ["70", "90"] {
+        click(app, "duplicados.parecido");
+        type_cell(app, text);
+        enter(app);
+        idle(app, 20);
+    }
+    app.injected.push_back(Injected::Call(|app, _| {
+        let dock = app.dock.as_mut().expect("vistas");
+        let tab = dock.find_tab(&ViewId::Duplicates).expect("abierta");
+        dock.remove_tab(tab);
+    }));
+    idle(app, 5);
+    view_next(app, ViewId::Duplicates);
+    idle(app, 20);
+}
+
+fn repeated_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "Guía 20: salen los repetidos, y al abrirla otra vez regresa a 80 %", {
+        midway() && app.views.duplicates.percent == "80"
+    });
+}
+
+fn chosen(app: &mut NeoApp, codes: [&str; 2]) {
+    click(app, &format!("celda.{}.Code", codes[0]));
+    super::lists::ctrl_click(app, &format!("celda.{}.Code", codes[1]));
+    click(app, "cinta.Homologar\nclaves");
+    idle(app, 8);
+}
+
+fn by(app: &NeoApp, code: &str) -> Option<String> {
+    let id = find(app, M, code)?.merged_into?;
+    catalog(app).resources.get(id).map(|r| r.code.clone())
+}
+
+fn unite(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    view_next(app, ListPlace::Catalog(M).view());
+    chosen(app, ["REP-1", "REP-2"]);
+    click(app, "homologar.conserva.REP-1");
+    click(app, "homologar.terminar");
+    idle(app, 8);
+    note_midway(app, |app| by(app, "REP-2").as_deref() == Some("REP-1"));
+    chosen(app, ["REP-1", "REP-3"]);
+    click(app, "homologar.conserva.REP-1");
+    click(app, "homologar.terminar");
+    note_midway(app, |app| app.dialogs.merge.is_some() && by(app, "REP-3").is_none());
+    press(app, Key::Escape);
+    chosen(app, ["REP-1", "REP-4"]);
+    click(app, "homologar.conserva.REP-1");
+    click(app, "homologar.terminar");
+    idle(app, 5);
+    note_midway(app, |app| app.dialogs.merge.is_some() && by(app, "REP-4").is_none());
+}
+
+fn unite_check(app: &mut NeoApp, ctx: &egui::Context, c: &mut C) {
+    check(c, "Guía 21: une REP-2, no une REP-3 y con REP-4 pide aceptar el dólar", {
+        midway() && crate::script::was_drawn(ctx, "homologar.acepto")
+    });
+    click(app, "homologar.acepto");
+    click(app, "homologar.terminar");
+    idle(app, 8);
+    note_midway(app, |app| by(app, "REP-4").as_deref() == Some("REP-1") && listed(app) == ["REP-1", "REP-3", "TUB-9"]);
+}
+
+fn replaced(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "Guía 21: en la lista solo queda el que se conserva", midway());
+    chosen(app, ["REP-1", "TUB-9"]);
+    click(app, "homologar.conserva.TUB-9");
+    click(app, "homologar.terminar");
+    idle(app, 5);
+    note_midway(app, |app| by(app, "REP-1").is_none());
+    press(app, Key::Escape);
+    push(app, [Some(Event::Paste("Clave\tCosto nacional MXN\r\nREP-2\t50\r\n".into())), None]);
+    idle(app, 8);
+}
+
+fn replaced_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "Guía 22: el que ya sustituye a otros no se homologa sin revertir", midway());
+    let p = app.dialogs.paste.as_ref().map(|d| (d.plan.rejected(), format!("{:?}", d.plan.rows[0].outcome)));
+    check(c, "Guía 23: la clave del sustituido se rechaza y dice cuál es el vigente", {
+        p.is_some_and(|(n, why)| n == 1 && why.contains("REP-1"))
+    });
+}
+
+fn restore(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    press(app, Key::Escape);
+    app.injected.push_back(Injected::Call(|app, ctx| {
+        app.dispatch(ctx, Action::Save);
+        app.dispatch(ctx, Action::CloseProject);
+        app.dispatch(ctx, Action::OpenPath(own_path("Repetidos")));
+    }));
+    idle(app, 8);
+    view_next(app, ListPlace::Catalog(M).view());
+    click(app, "lista.estado");
+    click(app, "lista.estado.3");
+    idle(app, 5);
+    note_midway(app, |app| listed(app) == ["REP-2", "REP-4"]);
+    double_click(app, "celda.REP-2.Code");
+    click(app, "ficha.revertir");
+    click(app, "revertir_homologacion.aceptar");
+    idle(app, 8);
+    note_midway(app, |app| {
+        by(app, "REP-2").is_none() && (cost(app, "REP-1"), cost(app, "REP-2")) == (Some(dec!(10)), Some(dec!(12)))
+    });
+}
+
+fn restore_check(_app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "Guía 24: guardada, cerrada y abierta, revertir deja a los dos como antes", midway());
+}
+
+fn purge(app: &mut NeoApp, _ctx: &egui::Context, _c: &mut C) {
+    app.views.list(ListPlace::Catalog(M)).query.clear_filters();
+    click(app, "cinta.Depurar");
+    idle(app, 5);
+    click(app, "depurar.todos");
+    click(app, "depurar.cancelar");
+    note_midway(app, |app| app.dialogs.purge.is_none() && find(app, M, "REP-3").is_some());
+    click(app, "cinta.Depurar");
+    idle(app, 5);
+    click(app, "depurar.lista.desactivar");
+    click(app, "depurar.marca.TUB-9");
+    click(app, "depurar.lista.eliminar");
+    click(app, "depurar.marca.REP-3");
+    click(app, "depurar.continuar");
+    click(app, "depurar.seguro");
+    click(app, "depurar.aceptar");
+    idle(app, 5);
+    app.injected.push_back(Injected::Call(|app, _| {
+        let off = neodapus_domain::ResourceStatus::Inactive;
+        let done = find(app, M, "REP-3").is_none() && find(app, M, "TUB-9").is_some_and(|r| r.status == off);
+        MIDWAY.lock().expect("estado de la prueba").push(done);
+    }));
+    undo_once(app);
+}
+
+fn purge_check(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
+    check(c, "Guía 25: cancelar no cambia nada, quita uno, desactiva otro y Ctrl+Z regresa los dos", {
+        let on = |r: Resource| r.status == neodapus_domain::ResourceStatus::Active;
+        midway() && find(app, M, "REP-3").is_some_and(on) && find(app, M, "TUB-9").is_some_and(on)
     });
 }
