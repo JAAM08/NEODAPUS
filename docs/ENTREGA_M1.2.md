@@ -74,7 +74,7 @@ Son los de `DISEÑO_M1.2.md`, §15. Las `u` son pasos de la prueba de uso, con r
 
 ## 5. Verificación
 
-{{VERIFICACION}}
+Se llena con el commit candidato. El avance `ac7fd85` pasó completo en GitHub, en Linux y Windows (corrida 52577806398).
 
 ## 6. El catálogo real
 
