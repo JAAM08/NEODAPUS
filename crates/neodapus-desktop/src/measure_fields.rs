@@ -109,12 +109,13 @@ struct Line {
     pause: f64,
 }
 
-/// Los límites que decidió Antonio, en milisegundos (D‑188). Solo él los cambia. El de guardar
-/// vale también con los 50 000 cambiados. Cambiarlos todos de una vez no tiene límite suyo.
+/// Los límites que decidió Antonio, en milisegundos (D‑188 y D‑191). Solo él los cambia. El de
+/// guardar con los 50 000 cambiados de una vez es aparte. Cambiarlos no tiene límite suyo.
 fn limit(op: Op) -> Option<f64> {
     match op {
         Op::Open => Some(3_000.0),
-        Op::Save | Op::SaveAll | Op::SavePrices => Some(2_000.0),
+        Op::Save => Some(2_000.0),
+        Op::SaveAll | Op::SavePrices => Some(6_000.0),
         Op::ChangeAll | Op::PriceAll => None,
         _ => Some(500.0),
     }
@@ -538,7 +539,7 @@ mod tests {
         let mut lines: Vec<Line> = Op::ALL.into_iter().map(|op| at(op, limit(op).unwrap_or(9_000.0), 1.0)).collect();
         assert_eq!(judge(&lines).1, Vec::<String>::new(), "justo en el límite cumple");
         lines.extend([at(Op::Open, 3_000.6, 1.0), at(Op::Save, 1.0, 2_001.0), at(Op::Slide, 501.0, 1.0)]);
-        lines.push(at(Op::SavePrices, 2_000.6, 1.0));
+        lines.push(at(Op::SavePrices, 6_000.6, 1.0));
         let over = judge(&lines).1;
         assert_eq!(over.len(), 4, "{over:?}");
         lines.retain(|l| l.op != Op::Group);

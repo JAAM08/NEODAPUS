@@ -797,7 +797,7 @@ Te presento todos los tiempos con una propuesta para cada límite, y me detengo 
 | Detener una tarea | 1 s |
 | La memoria más alta | 500 MB |
 
-**Los campos se midieron en el paso 6,** con 50 000 materiales. Aprobaste tres límites (D‑188): 3 s para abrir la obra, 2 s para guardar y 0.5 s para ordenar, filtrar, agrupar, deslizar o cambiar un valor.
+**Los campos se midieron en el paso 6,** con 50 000 materiales. Aprobaste tres límites (D‑188): 3 s para abrir la obra, 2 s para guardar y 0.5 s para ordenar, filtrar, agrupar, deslizar o cambiar un valor. Después agregaste 6 s para guardar cuando cambian los 50 000 materiales de golpe (D‑191).
 
 ## 8. Casos que intentan romperlo
 

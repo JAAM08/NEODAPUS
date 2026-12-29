@@ -100,7 +100,25 @@ Es lo que pide la misma sección 7 para el paso 6. **Antonio decidió los tres l
 
 **Por qué la primera vez guarda más lento.** La obra de la prueba trae 50 000 precios sin su registro en el historial. Al abrirla el programa los registra, como a cualquier obra así, y el primer guardado escribe los 50 000 registros. Después solo escribe lo que cambió: 0.15 s en Linux y 0.22 s en Windows.
 
-**Corrección del 28/12/2026 (D‑190).** Aquí decía que ese primer guardado es lo que tarda guardar un cambio en todos los materiales a la vez. No es el mismo caso, y tarda más: hay que actualizar los 50 000 y, si cambió su precio, agregar además su registro al historial. Lo señaló la revisión final. Desde entonces se mide aparte, abajo.
+**Corrección del 28/12/2026 (D‑190).** Aquí decía que ese primer guardado es lo que tarda guardar un cambio en todos los materiales a la vez. No es el mismo caso, y tarda más: hay que actualizar los 50 000 y, si cambió su precio, agregar además su registro al historial. Lo señaló la revisión final. Desde entonces se mide aparte, en la sección que sigue.
+
+### Guardar con los 50 000 materiales cambiados
+
+**Antonio decidió su límite el 28/12/2026, a las 17:43, hora de México: «6 s en ese caso»** (D‑191). Los demás guardados siguen en 2 s.
+
+Se cambia un campo en los 50 000 y se guarda; luego se cambia el precio de los 50 000 y se guarda. Son cinco vueltas seguidas sobre la misma obra. Cada precio nuevo agrega 50 000 registros al historial, así que cada vuelta tarda un poco más: la última lleva 300 000. Tiempos de guardar, en milisegundos:
+
+| Qué cambió en los 50 000 | Sistema | Antes, `1e40996` | Después, `edb5f70` |
+|---|---|---|---|
+| Un campo | Linux | 1 031 · 1 074 · 1 159 · 1 146 · 1 275 | 820 · 781 · 854 · 874 · 924 |
+| Un campo | Windows | 1 701 · 1 821 · 1 942 · 1 831 · 1 952 | 1 362 · 1 386 · 1 580 · 1 754 · 1 995 |
+| El precio | Linux | 1 437 · 1 510 · 1 535 · 1 655 · 2 012 | 1 164 · 1 321 · 1 408 · 1 479 · 1 546 |
+| El precio | Windows | 2 326 · 2 618 · 2 909 · 3 383 · 4 116 | 2 331 · 2 742 · 3 129 · 3 407 · 4 549 |
+
+- **Corridas:** [52405238178](https://github.com/JAAM08/NEODAPUS/actions/runs/52405238178), la de antes, y [52409435848](https://github.com/JAAM08/NEODAPUS/actions/runs/52409435848), la de después.
+- **Las computadoras no fueron las mismas,** y en Windows la segunda fue más lenta: cambiar los 50 000, que no se tocó, pasó de 0.67 a 0.93 s. Por eso en Windows no se puede decir cuánto mejoró. En un mismo equipo con Linux, guardar con el precio cambiado bajó de 1.7 s a 1.4 s, y con un campo, de 1.4 s a 0.8 s.
+- **Procesadores:** AMD EPYC 9V74 en los dos sistemas la primera vez; Intel Xeon 6973P-C en Linux y AMD EPYC 7763 en Windows la segunda.
+- **Mientras guarda, la ventana se detiene.** Cambiar los 50 000 tarda hasta 0.9 s y solo se anota, sin límite.
 
 **Ordenar por un texto se corrigió antes de proponer los límites.** Tardaba cerca de 0.4 s y ahora 0.05 s en Linux (D‑185). Una medición anterior, la corrida 52390410024, no sirve para la lista: medía cuadros en que la lista no estaba a la vista. Ahora la medición exige que se haya calculado y dibujado.
 

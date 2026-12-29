@@ -2,7 +2,7 @@
 
 > **Estado: construida en `revision/m1.2.8`, sin aprobar.** `main` no ha cambiado. Falta la revisión final independiente, la
 > prueba de Antonio en Windows y su autorización para pasar a `main`.
-> Plan: `PLAN_M1.2.8.md`. Diseño: `DISEÑO_M1.2.md`, §5.12. Decisiones: D-177 a D-190.
+> Plan: `PLAN_M1.2.8.md`. Diseño: `DISEÑO_M1.2.md`, §5.12. Decisiones: D-177 a D-191.
 >
 > [D] lo dice el manual de OPUS, [R] se deduce de él y [P] es regla propia de NEODAPUS. Las 30 decisiones y su
 > clasificación están en la sección 1 del plan.
@@ -49,7 +49,7 @@ Son los de la sección 10 del plan. Las `u` son pasos de la prueba de uso, con r
 | Ningún precio, costo, fecha, moneda ni total cambia por usar documentos o campos | Segundo cálculo en `tests_documents.rs` y `tests_format9.rs`; `the_dates_and_costs_of_a_resource_are_read_as_before` | Pasa |
 | Ningún documento se pierde al guardar, copiar, respaldar o terminar el programa de golpe | `an_interruption_leaves_one_format_or_the_other`; `save_as_never_leaves_a_partial_file`; revisión independiente 2 | Pasa. El corte de luz real es a mano |
 | Se cumplen los ocho límites de los documentos | `--medir-documentos`, exigidos en la CI | Pasa |
-| Se cumplen los tres límites de los campos | `--medir-campos`, exigidos en la CI | Pasa |
+| Se cumplen los cuatro límites de los campos | `--medir-campos`, exigidos en la CI | Pasa |
 | Las 854 pruebas y las 597 comprobaciones de M1.2.7 se conservan y el presupuesto real cuadra al centavo | Suite completa; `presupuesto_real_cuadra_al_centavo` | Pasa |
 
 Los 44 casos críticos de la sección 8 del plan, con sus subescenarios, tienen su prueba, y cada una lleva la clave de su caso.
@@ -68,30 +68,34 @@ Todos son [P] y están en la bitácora, D-178, D-180 a D-187 y D-190. Los que m�
 
 ## 4. Verificación
 
-La corrida [52396181227](https://github.com/JAAM08/NEODAPUS/actions/runs/52396181227), sobre `606a1dd`, terminó con sus 7
-trabajos bien. Lo que se suba después de la revisión final se anota aquí.
+La corrida [52409435848](https://github.com/JAAM08/NEODAPUS/actions/runs/52409435848), sobre `edb5f70`, pasó todas las pruebas en
+los dos sistemas. Solo señaló un tiempo, guardar con el precio de los 50 000 materiales cambiado, que rebasaba los 2 segundos de
+entonces; con eso Antonio decidió su límite de 6 (D-191). Los tiempos de documentos y duplicados son de la corrida
+[52405238178](https://github.com/JAAM08/NEODAPUS/actions/runs/52405238178), sobre `1e40996`. La corrida del último commit, con todos
+los límites exigidos, se da en el informe de entrega.
 
 | Prueba | Linux | Windows |
 |---|---|---|
-| Suite automática | **990 pasan, 0 fallan** | **990 pasan, 0 fallan** |
-| Prueba de uso, con ratón y teclado | **671 de 671** | **671 de 671** |
+| Suite automática | **1 010 pasan, 0 fallan** | **1 010 pasan, 0 fallan** |
+| Prueba de uso, con ratón y teclado | **679 de 679** | **679 de 679** |
 | Recorrido de la interfaz | 87 de 87 | 87 de 87 |
 
 | Lo peor medido | Linux | Windows | Límite de Antonio |
 |---|---|---|---|
-| Abrir una obra con 300 MB de documentos | 0.12 s | 0.19 s | 2 s |
-| Agregar, abrir o guardar un documento de 25 MB | 0.17 s | 1.27 s | 10 s |
-| Guardar un cambio de texto | 0.02 s | 0.02 s | 0.5 s |
-| «Guardar como», copiar a una biblioteca o restaurar | 2.7 s | 3.4 s | 15 s |
-| Respaldar en .zip | 8.1 s | 8.0 s | 30 s |
-| La pausa más larga de la ventana, con documentos | 0.05 s | 0.07 s | 0.5 s |
-| Detener una tarea | 0.25 s | 0.34 s | 1 s |
-| La memoria más alta | 333 MB | 262 MB | 500 MB |
-| Abrir una obra de 50 000 materiales con diez campos | 1.6 s | 1.3 s | 3 s |
-| Guardarla la primera vez, con 50 000 precios que pasan al historial | 0.8 s | 0.9 s | 2 s |
-| Ordenar, filtrar, agrupar, deslizar o cambiar un valor | 0.09 s | 0.11 s | 0.5 s |
+| Abrir una obra con 300 MB de documentos | 0.10 s | 0.26 s | 2 s |
+| Agregar, abrir o guardar un documento de 25 MB | 0.39 s | 2.7 s | 10 s |
+| Guardar un cambio de texto | 0.31 s | 0.02 s | 0.5 s |
+| «Guardar como», copiar a una biblioteca o restaurar | 3.7 s | 4.7 s | 15 s |
+| Respaldar en .zip | 8.7 s | 12.7 s | 30 s |
+| La pausa más larga de la ventana, con documentos | 0.31 s | 0.15 s | 0.5 s |
+| Detener una tarea | 0.53 s | 0.42 s | 1 s |
+| La memoria más alta | 333 MB | 260 MB | 500 MB |
+| Abrir una obra de 50 000 materiales con diez campos | 1.1 s | 2.0 s | 3 s |
+| Guardarla la primera vez, con 50 000 precios que pasan al historial | 0.8 s | 1.2 s | 2 s |
+| Guardarla con los 50 000 materiales cambiados de golpe | 1.5 s | 4.5 s | 6 s |
+| Ordenar, filtrar, agrupar, deslizar o cambiar un valor | 0.08 s | 0.14 s | 0.5 s |
 
-Los límites de duplicados de M1.2.7 también se cumplen: 3.0 s la búsqueda, 0.11 s la pausa y 0.15 s detener, lo peor de los
+Los límites de duplicados de M1.2.7 también se cumplen: 2.5 s la búsqueda, 0.09 s la pausa y 0.15 s detener, lo peor de los
 dos sistemas.
 
 **Catorce pruebas de M1.2.7 se habían quitado por error** al construir el paso 2 (`2f74d62`), y ni las dos revisiones ni las
@@ -120,7 +124,8 @@ menores y un dato mal explicado, el tiempo de guardar con los 50 000 materiales 
 - **Una obra guardada con M1.2.8 no se abre en M1.2.7.**
 - **En un disco lento, una memoria USB u OneDrive tardará más.** No se ha medido ahí.
 - **La marca de archivo de internet** depende del disco y del programa. No es un antivirus.
-- **Guardar un cambio en 50 000 recursos a la vez** detiene la ventana cerca de un segundo.
+- **Guardar con 50 000 materiales cambiados de golpe** detiene la ventana: hasta 1.5 s en Linux y 4.5 s en Windows, con tu
+  límite de 6 s. Un guardado normal en esa misma obra tarda 0.2 s.
 - **«Fecha» y «Fecha del precio»** se siguen leyendo día/mes/año, sin preguntar, como en OPUS (21F).
 
 Queda fuera, como dice el plan: importar y exportar archivos de Excel completos (M1.9), Liga Office, buscar por campos o
