@@ -109,6 +109,7 @@ fn quote(app: &mut NeoApp, ctx: &egui::Context, _c: &mut C) {
     }
     note_midway(app, |app| catalog(app).suppliers.all().len() == 2 && app.views.purchasing.is_open());
     press(app, Key::Escape);
+    click(app, "proveedor.descartar");
     capture(app, "Proveedor A", "A-1", true, &["1160", "caja", "100"]);
     click(app, "cotizaciones.renglon.Proveedor A.A-1");
     click(app, "cotizaciones.documentos");
@@ -419,11 +420,16 @@ fn update(app: &mut NeoApp, _ctx: &egui::Context, c: &mut C) {
         app.dispatch(ctx, Action::CompareWithLibrary { selected: false });
     }));
     settle(app);
-    note_midway(app, |app| app.dialogs.compare.as_ref().is_some_and(|d| d.items.len() == 3));
+    app.injected.push_back(Injected::Call(|_, ctx| {
+        let seen = FIVE.map(|x| crate::script::was_drawn(ctx, &format!("comparar.renglon.{x}")));
+        MIDWAY.lock().expect("estado de la prueba").push(seen == [true, true, true, false, false]);
+    }));
     click(app, "comparar.todo");
     idle(app, 3);
     click(app, "comparar.aceptar");
     settle(app);
+    // La pregunta sale en el detalle del tercero.
+    click(app, "comparar.renglon.R-3");
     drawn_midway!(app, "comparar.parte.conserva");
     note_midway(app, |app| cost(app, "R-1") == Some(dec!(10)));
     click(app, "comparar.parte.conserva");
