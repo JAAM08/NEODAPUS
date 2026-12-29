@@ -183,6 +183,20 @@ pub trait ProjectStore {
         self.save_watched(path, Some(base), doc, control)
     }
 
+    /// Escribe la obra completa en lugar de una copia de ella. La obra sigue en `own` y tenía la
+    /// marca `token`: si al final ya tiene otra, no se escribe nada (D‑217).
+    fn save_over_copy(
+        &self,
+        path: &Path,
+        own: &Path,
+        token: &str,
+        doc: &ProjectDocument,
+        control: &Control,
+    ) -> Result<SaveReport, StoreFailure> {
+        let _ = (own, token);
+        self.save_watched(path, None, doc, control)
+    }
+
     /// Ese documento, leído de la obra de `path`. Leerlo falla si no está ahí.
     fn document_in(&self, path: &Path, document: &Attachment) -> Option<Arc<dyn StoredContent>> {
         let _ = (path, document);

@@ -3,6 +3,9 @@
 El criterio 8 de `DISEÑO_M1.2.md`, §15, pide menos de 200 ms para buscar en una biblioteca de 50 000 recursos. Antonio lo confirmó el
 29/12/2026 para los tres tamaños de resultado, ordenados por cualquier columna, en Linux y en Windows (D‑195). **El límite no cambió.**
 
+> **Estas cifras son de dos corridas:** 52570500710 sobre `43ce64d` (antes) y 52577806398 sobre `ac7fd85` (después). Las del candidato `3dc6977`,
+> corrida 52593905724, están más abajo en su propia sección.
+
 ## Resultado
 
 | | Antes, `43ce64d` | Después, `ac7fd85` | Límite |
@@ -95,6 +98,85 @@ En milisegundos, antes → después.
 ## Leer la biblioteca la primera vez
 
 Se anota aparte y no tiene límite. Con 50 000 recursos: 0.62 y 0.65 s en Linux; 0.97 y 1.32 s en Windows.
+
+## Candidato `3dc6977`, corrida 52593905724
+
+Es la corrida 84, del 29/12/2026. **Lo peor: 64.081 ms en Linux y 75.896 ms en Windows, con límite de 200 ms.** Las cifras de las secciones de arriba
+son las de `43ce64d` y `ac7fd85`, y se quedan como historia.
+
+- **Seis escenarios por sistema:** datos fáciles y datos revueltos, cada uno con 3 570, 10 712 y 50 000 resultados.
+- **Nueve columnas de orden y 30 mediciones por caso:** 1 620 tiempos por sistema. Las tablas dicen el peor de los 30, en milisegundos.
+- **Equipos de GitHub:** AMD EPYC 9V74 en Linux y AMD EPYC 9V45 en Windows. Son otros que en las corridas anteriores, y la búsqueda no cambió
+  desde `ac7fd85`: la diferencia con aquellos 82 y 138 ms no es una mejora del programa.
+
+| Escenario, el peor de sus nueve órdenes | Linux | Windows | Límite |
+|---|---|---|---|
+| Datos fáciles, 3 570 | 8.7 | 11.0 | 200 |
+| Datos fáciles, 10 712 | 12.6 | 16.3 | 200 |
+| Datos fáciles, 50 000 | 37.9 | 58.0 | 200 |
+| Datos revueltos, 3 570 | 16.4 | 26.5 | 200 |
+| Datos revueltos, 10 712 | 28.4 | 27.8 | 200 |
+| Datos revueltos, 50 000 | 64.1 | 75.9 | 200 |
+
+### Candidato: datos revueltos, en Linux
+
+| Ordenado por | 3 570 | 10 712 | 50 000 |
+|---|---|---|---|
+| Estado | 14.7 | 20.2 | 46.2 |
+| Clave | 14.9 | 20.8 | 46.0 |
+| Descripción | 16.4 | 28.4 | 64.1 |
+| Unidad | 15.2 | 21.6 | 49.1 |
+| Costo final | 15.5 | 22.5 | 54.1 |
+| Fecha del precio | 14.4 | 19.7 | 40.4 |
+| Familia | 15.2 | 22.6 | 53.3 |
+| Naturaleza | 14.7 | 20.2 | 41.9 |
+| Fuente | 14.6 | 20.2 | 40.8 |
+
+### Candidato: datos revueltos, en Windows
+
+| Ordenado por | 3 570 | 10 712 | 50 000 |
+|---|---|---|---|
+| Estado | 16.0 | 27.8 | 49.0 |
+| Clave | 16.5 | 22.3 | 54.0 |
+| Descripción | 19.3 | 26.4 | 75.9 |
+| Unidad | 17.0 | 21.6 | 55.9 |
+| Costo final | 16.7 | 22.6 | 48.1 |
+| Fecha del precio | 16.7 | 20.9 | 43.6 |
+| Familia | 16.5 | 22.7 | 54.2 |
+| Naturaleza | 17.7 | 21.0 | 44.3 |
+| Fuente | 26.5 | 20.7 | 43.4 |
+
+### Candidato: datos fáciles, en Linux
+
+| Ordenado por | 3 570 | 10 712 | 50 000 |
+|---|---|---|---|
+| Estado | 6.6 | 7.4 | 12.5 |
+| Clave | 7.9 | 8.3 | 15.1 |
+| Descripción | 8.7 | 12.6 | 37.9 |
+| Unidad | 6.7 | 11.5 | 13.9 |
+| Costo final | 7.2 | 8.0 | 14.3 |
+| Fecha del precio | 6.5 | 8.2 | 12.1 |
+| Familia | 7.0 | 8.1 | 14.1 |
+| Naturaleza | 7.5 | 7.5 | 13.8 |
+| Fuente | 6.8 | 7.8 | 12.0 |
+
+### Candidato: datos fáciles, en Windows
+
+| Ordenado por | 3 570 | 10 712 | 50 000 |
+|---|---|---|---|
+| Estado | 9.5 | 13.3 | 20.3 |
+| Clave | 9.8 | 11.0 | 24.2 |
+| Descripción | 11.0 | 16.3 | 58.0 |
+| Unidad | 9.7 | 11.0 | 24.2 |
+| Costo final | 9.9 | 11.3 | 22.8 |
+| Fecha del precio | 10.8 | 10.7 | 20.1 |
+| Familia | 10.0 | 11.0 | 23.3 |
+| Naturaleza | 9.8 | 10.6 | 19.4 |
+| Fuente | 9.8 | 11.0 | 19.2 |
+
+Leer la biblioteca la primera vez, sin límite: 0.45 y 0.49 s en Linux; 0.59 y 0.65 s en Windows.
+
+**El commit que corrige D‑218 es posterior a esta corrida.** No toca la búsqueda. Sus tiempos se anotan cuando termine su propia corrida.
 
 ## Lo que no se midió
 

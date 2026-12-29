@@ -13,16 +13,35 @@ La referencia funcional es el manual original de OPUS, Módulo 1. Las páginas s
 
 ## 1. Tus decisiones
 
-Son seis y **las seis están pendientes: ninguna está aprobada.** Ninguna la contestan el manual, el diseño ni tus decisiones anteriores. Mi recomendación y la de ChatGPT coinciden en las seis.
+### Cómo están hoy
+
+**Las seis están aprobadas por Antonio desde el 29/12/2026** («Las seis y construye», D‑195). En las seis eligió la opción que se recomendaba.
+
+| # | Asunto | Opción aprobada | Estado | Referencia |
+|---|---|---|---|---|
+| 1 | Cuál es el catálogo real | 1a: su lista de 49 insumos y sus categorías de mano de obra | Aprobada; la prueba en privado está hecha | D‑195 (1a) |
+| 2 | Cuándo se cierra M1.2 | 2a: después de su recorrido en Windows | Aprobada; el recorrido está sin hacer | D‑195 (2a) |
+| 3 | Qué búsquedas deben cumplir los 200 ms | 3a: las tres que se miden, por cualquier columna, en Linux y Windows | Aprobada; `MEDICION_M1.2.9.md` | D‑195 (3a) |
+| 4 | A qué etapa van los pendientes que no la tienen | 4a: Excel y fórmulas, a M1.9; las pantallas, a una revisión antes de cerrar M1 | Aprobada; `ROADMAP_M1.md` | D‑195 (4a) |
+| 5 | Un detalle de los campos de la hoja que falla al renombrar | 5a: corregirlo aquí | Aprobada; corregido | D‑195 (5a) |
+| 6 | Carpetas sincronizadas, de red y memorias USB | 6a: dejarlo escrito como algo no probado | Aprobada; escrito en `ENTREGA_M1.2.md`, §8 | D‑195 (6a) |
+
+Las opciones que siguen, también las que no eligió, son las del borrador y no se cambiaron.
+
+### Cómo estaban en el borrador, antes de D‑195
+
+**Registro histórico.** Es el texto del plan que Antonio revisó, en `a0517b8`. Donde dice «pendiente» habla de ese momento, no de hoy.
+
+«Son seis y las seis están pendientes: ninguna está aprobada.» Ninguna la contestan el manual, el diseño ni tus decisiones anteriores. Mi recomendación y la de ChatGPT coinciden en las seis.
 
 | # | Asunto | Recomendación | Estado |
 |---|---|---|---|
-| 1 | Cuál es el catálogo real | 1a: tu lista de 49 insumos, tus categorías de mano de obra y otra lista tuya si la tienes | Pendiente de Antonio |
-| 2 | Cuándo se cierra M1.2 | 2a: después de tu recorrido en Windows, si puedes hacerlo | Pendiente de Antonio |
-| 3 | Qué búsquedas deben cumplir los 200 ms | 3a: las tres que se miden, también la que encuentra los 50 000 | Pendiente de Antonio |
-| 4 | A qué etapa van los pendientes que no la tienen | 4a: Excel y fórmulas, a M1.9; las pantallas, a una revisión antes de cerrar M1 | Pendiente de Antonio |
-| 5 | Un detalle de los campos de la hoja que falla al renombrar | 5a: corregirlo aquí | Pendiente de Antonio |
-| 6 | Carpetas sincronizadas, de red y memorias USB | 6a: dejarlo escrito como algo no probado | Pendiente de Antonio |
+| 1 | Cuál es el catálogo real | 1a: tu lista de 49 insumos, tus categorías de mano de obra y otra lista tuya si la tienes | Pendiente en el borrador |
+| 2 | Cuándo se cierra M1.2 | 2a: después de tu recorrido en Windows, si puedes hacerlo | Pendiente en el borrador |
+| 3 | Qué búsquedas deben cumplir los 200 ms | 3a: las tres que se miden, también la que encuentra los 50 000 | Pendiente en el borrador |
+| 4 | A qué etapa van los pendientes que no la tienen | 4a: Excel y fórmulas, a M1.9; las pantallas, a una revisión antes de cerrar M1 | Pendiente en el borrador |
+| 5 | Un detalle de los campos de la hoja que falla al renombrar | 5a: corregirlo aquí | Pendiente en el borrador |
+| 6 | Carpetas sincronizadas, de red y memorias USB | 6a: dejarlo escrito como algo no probado | Pendiente en el borrador |
 
 ### Decisión 1. Cuál es el catálogo real
 
@@ -631,6 +650,7 @@ El plan aprobado no cambia. Esto dice qué salió de los pasos 1 a 4 y cómo que
 | «Guardar como» sobre la obra movida borraba lo que otra sesión guardó | Revisión aparte de `ac7fd85` (D‑216) | Se reconoce por su identidad y se detiene si alguien la cambió; otra obra no se sustituye (RN‑72a) | `obra_movida.rs` |
 | Un respaldo de la misma obra, si otra sesión ya la cambió | Revisión aparte de `fbbdf04`, M‑2; aprobado por Antonio (D‑217) | No se sustituye y pide un nombre nuevo | `obra_movida.rs` |
 | Un documento quitado no regresaba al guardar en la movida | Revisión aparte de `fbbdf04`, m‑7 | Se conserva antes de escribir, leyéndolo de ella | `a_removed_document_comes_back_after_saving_in_the_moved_one` |
+| Un respaldo idéntico a lo último que guardó la sesión sí se sustituía, aunque otra ya hubiera cambiado la obra | Auditoría final de ChatGPT sobre `3dc6977`, enviada por Antonio | Manda que la obra cambió, no en qué se distingue la copia (D‑218) | `a_backup_equal_to_the_last_save_is_kept_if_another_session_changed_the_project` |
 | Faltan «No está entre», «Y no» y «O no» en los filtros | Auditoría, m‑4 | No se construyó. Anotado en el diseño, §7.2, y en el roadmap | No lleva |
 | «Deshacer» se atoraba con dos familias del mismo nombre | Paso 2, obras al azar | Regresa y se juntan (RN‑32a, D‑197) | `familia_que_regresa.rs`, `todo_m12.rs` y 600 obras al azar corridas aparte |
 | Renombrar un campo de la hoja con `[ Peso ]` | Decisión 5 | Ya se puede | `renombrar_campo_de_la_hoja.rs`, los siete casos |

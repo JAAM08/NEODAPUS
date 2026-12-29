@@ -32,6 +32,9 @@ use crate::settings::{
 };
 use crate::stored::{InFile, Writing, now_in};
 
+/// Con qué empiezan los mensajes de un guardado.
+const CONTEXT: &str = "no se pudo guardar la obra";
+
 /// Tablas propias de la obra (sin las del catálogo ni `app_meta`), en el orden en
 /// que se vacían respetando llaves foráneas.
 const PROJECT_TABLES: [&str; 15] = [
@@ -704,6 +707,19 @@ pub(crate) fn write_mode(on_disk: Option<&str>, base: &str, migrated: bool) -> W
 }
 
 impl SqliteStore {
+    /// Escribe la obra completa. `unchanged`: ver [`NewFile::unchanged`].
+    fn write_whole(
+        path: &Path,
+        unchanged: Option<(&Path, &str)>,
+        doc: &ProjectDocument,
+        control: &Control,
+    ) -> Result<SaveReport, StoreFailure> {
+        let new = NewFile { path, kind: FileKind::Project, replace: true, unchanged, context: CONTEXT, control };
+        let w = new
+            .write(&doc.catalog, |tx, token, w| Self::write(tx, doc, token, w).map_err(|e| e.into_failure(CONTEXT)))?;
+        Ok(SaveReport { incremental: false, rows_written: w.rows, token: w.token, notices: w.notices })
+    }
+
     /// Sin `base` escribe uno completo con [`NewFile`]. Con ella
     /// guarda en su lugar: solo los cambios si corresponde al archivo; si no, ver
     /// [`WriteMode`]. Todo en una transacción: si algo falla, el archivo queda como estaba.
@@ -715,16 +731,9 @@ impl SqliteStore {
         chosen: Chosen,
         control: &Control,
     ) -> Result<SaveReport, StoreFailure> {
-        const CONTEXT: &str = "no se pudo guardar la obra";
         let kind = FileKind::Project;
         doc.catalog.check().map_err(|e| StoreFailure(format!("{CONTEXT}: {e}")))?;
-        let Some(base) = base else {
-            let new = NewFile { path, kind, replace: true, context: CONTEXT, control };
-            let w = new.write(&doc.catalog, |tx, token, w| {
-                Self::write(tx, doc, token, w).map_err(|e| e.into_failure(CONTEXT))
-            })?;
-            return Ok(SaveReport { incremental: false, rows_written: w.rows, token: w.token, notices: w.notices });
-        };
+        let Some(base) = base else { return Self::write_whole(path, None, doc, control) };
         // La obra que se abrió ya no está: no se crea otra en su lugar, porque quedarían dos y
         // la movida sería la vieja (RN‑72a).
         // Uno vacío que apareció ahí tampoco es ella.
@@ -828,6 +837,18 @@ impl ProjectStore for SqliteStore {
         let now = &doc.catalog.attachments;
         let documents = base.doc.catalog.attachments.all().iter().any(|a| now.get(a.id).is_some());
         self.save_impl(path, Some(base), doc, Chosen::Yes { documents }, control)
+    }
+
+    fn save_over_copy(
+        &self,
+        path: &Path,
+        own: &Path,
+        token: &str,
+        doc: &ProjectDocument,
+        control: &Control,
+    ) -> Result<SaveReport, StoreFailure> {
+        doc.catalog.check().map_err(|e| StoreFailure(format!("{CONTEXT}: {e}")))?;
+        Self::write_whole(path, Some((own, token)), doc, control)
     }
 
     fn document_in(&self, path: &Path, document: &Attachment) -> Option<Arc<dyn StoredContent>> {

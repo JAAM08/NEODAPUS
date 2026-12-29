@@ -95,7 +95,7 @@ impl SqliteLibraryStore {
             return Err(StoreFailure(format!("{CONTEXT}: una biblioteca no admite claves repetidas")));
         }
         let Some(base) = base else {
-            let new = NewFile { path, kind: KIND, replace, context: CONTEXT, control };
+            let new = NewFile { path, kind: KIND, replace, unchanged: None, context: CONTEXT, control };
             let w = new.write(&doc.catalog, |tx, token, w| write_whole(tx, doc, token, w))?;
             return Ok(SaveReport { incremental: false, rows_written: w.rows, token: w.token, notices: w.notices });
         };

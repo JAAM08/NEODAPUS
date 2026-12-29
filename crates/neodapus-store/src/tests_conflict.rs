@@ -163,7 +163,7 @@ fn new_quote(c: &mut Catalog) -> u64 {
     3
 }
 
-fn pdf(owner: AttachmentOwner) -> Attachment {
+pub(crate) fn pdf(owner: AttachmentOwner) -> Attachment {
     attachment(owner, "de la otra sesión.pdf", (0..=255u8).rev().cycle().take(40_000).collect())
 }
 

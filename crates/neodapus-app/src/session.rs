@@ -411,6 +411,18 @@ enum DoneKind {
     Library(Arc<OpenedLibrary>),
 }
 
+/// Cómo se escribe una obra en el archivo que se eligió.
+enum Way<'a> {
+    /// Completa, en un archivo nuevo o en lugar del que haya.
+    Whole,
+    /// En el archivo que se abrió, sobre lo que se conoce de él.
+    Opened(&'a SavedBase),
+    /// En la obra que se movió, sobre lo que se conoce de ella.
+    Moved(&'a SavedBase),
+    /// En lugar de una copia de la obra, que sigue en esa ruta y con esa marca.
+    Copy(&'a Path, String),
+}
+
 impl SaveJob {
     pub fn path(&self) -> &Path {
         &self.path
@@ -448,32 +460,64 @@ impl SaveJob {
         lost.map(|n| format!("No se pudo conservar «{n}» para deshacer: Ctrl+Z ya no lo podrá regresar.")).collect()
     }
 
-    /// Lo que se conoce del archivo donde se va a escribir, para que el almacén compruebe que
-    /// nadie más lo cambió. `None`: se escribe completo.
+    /// Cómo se escribe en el archivo elegido, según lo que haya en él y donde se abrió la obra.
     ///
     /// Si la obra ya no está donde se abrió, lo que se elige en «Guardar como» puede ser ella
     /// misma: se guarda con las comprobaciones de siempre. Otro archivo no se sustituye (RN‑72a).
-    fn known_there(&self, store: &dyn ProjectStore) -> Result<Option<&SavedBase>, AppError> {
+    /// Con la obra en su lugar y cambiada por otra sesión, ninguna copia de ella se sustituye,
+    /// tampoco una idéntica a lo que esta sesión conoce (D‑217).
+    fn way(&self, store: &dyn ProjectStore) -> Result<Way<'_>, AppError> {
         let base = self.base.as_deref();
         let (Some(known), Some(own), false) = (base, &self.own, self.same) else {
-            return Ok(base.filter(|_| self.same));
+            return Ok(base.filter(|_| self.same).map_or(Way::Whole, Way::Opened));
         };
         if !self.path.exists() {
-            return Ok(None);
+            return Ok(Way::Whole);
         }
         let mark = |p: &Path| p.is_file().then(|| store.save_token(p).unwrap_or_default());
         let (here, chosen) = (mark(own), mark(&self.path));
         let is_ours = |m: &Option<String>| m.as_deref().is_some_and(|m| same_identity(m, &known.token));
-        // Con la abierta en su lugar y como se conoce, lo elegido es una copia. Si no, puede ser
-        // la movida, con lo que otra sesión le haya guardado. Una obra en su lugar que otra sesión
-        // cambió se ve igual que una copia vieja que quedó ahí: también se comprueba, y un
-        // respaldo distinto no se sustituye (D‑217).
-        let untouched = is_ours(&here) && same_save(here.as_deref().unwrap_or_default(), &known.token);
-        if is_ours(&chosen) && !untouched {
-            return Ok(Some(known));
+        if is_ours(&chosen) {
+            return match here {
+                // En su lugar y como se conoce: lo elegido es una copia, y se sustituye.
+                Some(here) if same_identity(&here, &known.token) && same_save(&here, &known.token) => {
+                    Ok(Way::Copy(own, here))
+                }
+                // Lo que manda es que la obra cambió, no en qué se distingue la copia. Una copia
+                // vieja que quedó en el lugar de una obra movida se ve igual, y también se detiene.
+                Some(here) if same_identity(&here, &known.token) => Err(AppError::Invalid(format!(
+                    "la obra que hay en {} cambió desde que se abrió, y {} es un archivo de esa misma obra, que no \
+                         se sustituye. No se escribió nada y sus cambios siguen aquí, sin guardar. Guárdelos con un \
+                         nombre nuevo. Si movió la obra y en su lugar quedó una copia anterior, quite esa copia y \
+                         vuelva a elegir la que movió",
+                    own.display(),
+                    self.path.display()
+                ))),
+                // Una que ahora no se deja leer, porque otra sesión la está guardando, puede haber cambiado.
+                Some(here) if here.is_empty() && is_database(own) => Err(AppError::Invalid(format!(
+                    "no se pudo leer {} para comprobar que la obra no cambió, y {} es un archivo de esa misma obra. No \
+                     se escribió nada y sus cambios siguen aquí, sin guardar. Vuelva a intentarlo o guárdelos con un \
+                     nombre nuevo",
+                    own.display(),
+                    self.path.display()
+                ))),
+                // De esquema anterior, sin identidad: no se sabe si es otra obra o la misma, que otra
+                // sesión ya guardó en el formato de hoy.
+                Some(here) if !here.is_empty() && identity(chosen.as_deref().unwrap_or_default()).is_empty() => {
+                    Err(AppError::Invalid(format!(
+                        "el archivo que hay en {} cambió desde que se abrió la obra y ya no se puede reconocer, y {} es \
+                         un archivo de esa misma obra, que no se sustituye. No se escribió nada y sus cambios siguen \
+                         aquí, sin guardar. Guárdelos con un nombre nuevo",
+                        own.display(),
+                        self.path.display()
+                    )))
+                }
+                // Ya no está ahí: lo elegido puede ser la movida, con lo que otra sesión le haya guardado.
+                _ => Ok(Way::Moved(known)),
+            };
         }
         if is_ours(&here) {
-            return Ok(None);
+            return Ok(Way::Whole);
         }
         // Una de esquema anterior no trae identidad: si otra sesión ya la guardó, no se reconoce.
         let gone = if here.is_some() {
@@ -490,13 +534,16 @@ impl SaveJob {
 
     pub fn run_project(self, store: &dyn ProjectStore, control: &Control) -> Result<SaveDone, AppError> {
         control.expect(self.document_bytes());
-        let base = self.known_there(store)?;
+        let way = self.way(store)?;
         // Si es la movida, lo que se quitó todavía está en ella.
-        let chosen = base.filter(|_| !self.same);
-        let mut notices = self.keep_removed(&|a| chosen.and_then(|_| store.document_in(&self.path, a)), control);
-        let report = match chosen {
-            Some(base) => store.save_chosen(&self.path, base, &self.doc, control)?,
-            None => store.save_watched(&self.path, base, &self.doc, control)?,
+        let moved = matches!(way, Way::Moved(_));
+        let there = |a: &Attachment| if moved { store.document_in(&self.path, a) } else { None };
+        let mut notices = self.keep_removed(&there, control);
+        let report = match way {
+            Way::Whole => store.save_watched(&self.path, None, &self.doc, control)?,
+            Way::Opened(base) => store.save_watched(&self.path, Some(base), &self.doc, control)?,
+            Way::Moved(base) => store.save_chosen(&self.path, base, &self.doc, control)?,
+            Way::Copy(own, token) => store.save_over_copy(&self.path, own, &token, &self.doc, control)?,
         };
         notices.extend(report.notices.iter().cloned());
         let (path, revision) = (self.path, self.revision);
@@ -522,8 +569,20 @@ impl SaveJob {
 /// Una de esquema anterior no trae `file_uid`: cuenta su último guardado, y si tampoco lo
 /// tiene decide el almacén, que compara el contenido.
 fn same_identity(on_disk: &str, known: &str) -> bool {
-    let file = |t: &str| t.split_once('/').map_or(String::new(), |(f, _)| f.to_string());
-    if file(on_disk).is_empty() { same_save(on_disk, known) } else { file(on_disk) == file(known) }
+    if identity(on_disk).is_empty() { same_save(on_disk, known) } else { identity(on_disk) == identity(known) }
+}
+
+/// La del archivo, sin la del guardado. Vacía en los esquemas 1 a 4.
+fn identity(token: &str) -> &str {
+    token.split_once('/').map_or("", |(file, _)| file)
+}
+
+/// `true` si es un archivo de SQLite, aunque ahora no se pueda leer su contenido.
+fn is_database(path: &Path) -> bool {
+    use std::io::Read;
+    let mut head = [0; 16];
+    let read = std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut head));
+    read.is_ok() && head == *b"SQLite format 3\0"
 }
 
 /// Si las dos marcas son del mismo guardado.
